@@ -1,0 +1,120 @@
+module
+
+public import Lean.Elab.Tactic.Config
+
+@[expose] public meta section
+
+namespace NumLean.Tactic.FwdDeriv
+
+open Lean Meta
+
+/-- Whether synthesis retains the final proof term. Synthetic mode still validates every premise. -/
+inductive ProofMode where
+  | full
+  | synthetic
+deriving Inhabited, BEq, Repr
+
+/-- Configuration shared by the tactic and the future data-only command. -/
+structure Config where
+  proof : ProofMode := .full
+  maxDepth : Nat := 100
+  maxSteps : Nat := 10000
+  transparency : TransparencyMode := .reducible
+  profile : Bool := false
+deriving Inhabited, BEq, Repr
+
+/-- A recognized `HasFwdDeriv` goal with its output argument abstracted from the target. -/
+structure Goal where
+  abstractedTarget : Expr
+  𝕜 : Expr
+  f : Expr
+  x : Expr
+  y : Expr
+  xdx : Expr
+deriving Inhabited
+
+/-- A speculative target with an output metavariable private to one candidate. -/
+structure Candidate where
+  ydy : Expr
+  target : Expr
+deriving Inhabited
+
+/-- Data produced by a completely validated synthesis. -/
+structure Result where
+  ydy : Expr
+  proof : Option Expr
+deriving Inhabited
+
+/-- A non-throwing search result used to retain cache state after stable exhaustion. -/
+inductive SearchOutcome where
+  | success (result : Result)
+  | failure
+deriving Inhabited
+
+/-- Ordered dependency bits corresponding to the flattened input context. -/
+abbrev Dependencies := Array Bool
+
+/-- Expressions and certificate reused by one-shot forward projections. -/
+structure ProjectionPlan where
+  p₁ : Expr
+  dp₁ : Expr
+  hp₁ : Expr
+  projectedX : Expr
+  projectedXdx : Expr
+deriving Inhabited
+
+/-- Cache key for a projection from a particular product-context shape. -/
+structure ProjectionKey where
+  𝕜 : Expr
+  x : Expr
+  xdx : Expr
+  context : Expr
+  dependencies : Dependencies
+deriving BEq, Hashable
+
+/-- Counters collected without retaining or pretty-printing searched expressions. -/
+structure Statistics where
+  goalsEntered : Nat := 0
+  dependencyCacheHits : Nat := 0
+  projectionCount : Nat := 0
+  projectionOriginalDimensions : Nat := 0
+  projectionCompressedDimensions : Nat := 0
+  discrTreeLookups : Nat := 0
+  candidateCacheHits : Nat := 0
+  candidatesReturned : Nat := 0
+  candidatesAttempted : Nat := 0
+  conclusionUnificationFailures : Nat := 0
+  recursivePremiseFailures : Nat := 0
+  sideConditionFailures : Nat := 0
+  typeClassFailures : Nat := 0
+  successfulRules : Std.HashMap Name Nat := {}
+  successCacheHits : Nat := 0
+  failureCacheHits : Nat := 0
+  maxRecursionDepth : Nat := 0
+  generatedOutputSize : Nat := 0
+  generatedProofSize : Nat := 0
+  ruleTimeNs : Std.HashMap Name Nat := {}
+deriving Inhabited
+
+/-- Read-only inputs to one synthesis run. -/
+structure Context where
+  config : Config := {}
+  discharger : Expr → MetaM (Option Expr) := fun _ => pure none
+
+/-- Mutable search data. Candidate attempts must snapshot this together with metavariable state. -/
+structure State where
+  numSteps : Nat := 0
+  depth : Nat := 0
+  dependencyCache : ExprMap Dependencies := {}
+  projectionCache : Std.HashMap ProjectionKey ProjectionPlan := {}
+  candidateCache : ExprMap (Array Name) := {}
+  successCache : ExprMap Result := {}
+  failureCache : ExprSet := {}
+  inProgress : ExprSet := {}
+  statistics : Statistics := {}
+deriving Inhabited
+
+/-- Search monad used by the later recognition and synthesis modules. -/
+abbrev FwdDerivM := ReaderT Context <| StateT State MetaM
+
+end NumLean.Tactic.FwdDeriv

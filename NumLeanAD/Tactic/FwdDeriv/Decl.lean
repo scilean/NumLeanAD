@@ -1,0 +1,87 @@
+import NumLeanAD.AD.HasFwdDeriv
+import NumLeanAD.Tactic.FwdDeriv.Types
+
+meta section
+
+namespace NumLean.Tactic.FwdDeriv
+
+open Lean Meta
+
+/-- A recognized caller goal. The search-facing `goal` does not retain `output`. -/
+structure Decl where
+  mvarId : MVarId
+  goal : Goal
+  output : Expr
+
+private def throwNotFwdDeriv (target : Expr) : MetaM α :=
+  throwError "expected a goal headed by NumLean.HasFwdDeriv, got{indentExpr target}"
+
+/-- Recognize a fully applied `NumLean.HasFwdDeriv` goal and abstract only its final output argument. -/
+def recognize (mvarId : MVarId) : MetaM Decl := mvarId.withContext do
+  mvarId.checkNotAssigned `recognize
+  let target ← instantiateMVars (← mvarId.getType)
+  let target ← whnf target
+  let head := target.getAppFn
+  let args := target.getAppArgs
+  unless head.constName? == some ``NumLean.HasFwdDeriv do
+    throwNotFwdDeriv target
+  -- The declaration has four type parameters, nine instances, and the final five data arguments.
+  unless args.size == 19 do
+    throwNotFwdDeriv target
+  let output := args[18]!
+  let outputType ← inferType output
+  let abstractedTarget ← withLocalDeclD `ydy outputType fun ydy => do
+    let body := mkAppN head (args.set! 18 ydy)
+    mkLambdaFVars #[ydy] body
+  return {
+    mvarId
+    output
+    goal := {
+      abstractedTarget
+      𝕜 := args[0]!
+      f := args[14]!
+      x := args[15]!
+      y := args[16]!
+      xdx := args[17]!
+    }
+  }
+
+/-- Create an output metavariable and target isolated from the caller's output metavariable. -/
+def Goal.mkFreshCandidate (goal : Goal) : MetaM NumLean.Tactic.FwdDeriv.Candidate := do
+  let targetType ← inferType goal.abstractedTarget
+  let targetType ← whnf targetType
+  let .forallE _ outputType _ _ := targetType
+    | throwError "invalid abstracted HasFwdDeriv target{indentExpr goal.abstractedTarget}"
+  let ydy ← mkFreshExprMVar (some outputType) .natural `ydy
+  return { ydy, target := mkApp goal.abstractedTarget ydy }
+
+/--
+Commit a fully validated result to the caller. Validation and both assignments are transactional;
+in particular, a failed commit cannot leave the caller's output assigned. Full mode assigns the
+validated proof; profiling-only synthetic mode assigns a closed synthetic sorry after output
+unification.
+-/
+def Decl.commit (decl : Decl) (result : Result) (mode : ProofMode := .full) : MetaM Unit := decl.mvarId.withContext do
+  decl.mvarId.checkNotAssigned `Decl.commit
+  let savedState ← saveState
+  try
+    let expectedTarget := mkApp decl.goal.abstractedTarget result.ydy
+    withAssignableSyntheticOpaque do
+      unless ← isDefEq decl.output result.ydy do
+        throwError "forward-derivative result output is incompatible with the caller output"
+    match mode with
+    | .full =>
+      let some proof := result.proof
+        | throwError "cannot commit a forward-derivative result without a full proof"
+      unless ← isDefEq (← inferType proof) expectedTarget do
+        throwError "forward-derivative result proof has type{indentExpr (← inferType proof)}\nbut expected{indentExpr expectedTarget}"
+      decl.mvarId.assign proof
+    | .synthetic =>
+      -- Profiling only and intentionally unsound: search validated the proposition, but the caller
+      -- receives a closed synthetic sorry so no unresolved metavariable escapes into elaboration.
+      decl.mvarId.assign (← mkSorry expectedTarget true)
+  catch ex =>
+    restoreState savedState
+    throw ex
+
+end NumLean.Tactic.FwdDeriv
