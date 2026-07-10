@@ -44,7 +44,13 @@ private def prepareTheorem (info : TheoremInfo) (target : Expr)
     type := body.instantiate1 arg
   unless arguments.size == info.numBinders do
     throwError "registered binder count for {info.name} is stale"
-  unless ← withTransparency transparency <| isDefEq type target do
+  let theoremArgs := type.getAppArgs
+  let targetArgs := target.getAppArgs
+  if theoremArgs.size == 19 && targetArgs.size == 19 then
+    for index in #[14, 16, 15, 17] do
+      unless ← withTransparency .all <| isDefEq theoremArgs[index]! targetArgs[index]! do
+        throwError "the conclusion of {info.name} does not match the requested derivative"
+  unless ← withTransparency .all <| isDefEq type target do
     throwError "the conclusion of {info.name} does not match the requested derivative"
   pure { application, arguments, binderInfo }
 
@@ -55,7 +61,7 @@ private def assignArgument (arg value : Expr) : MetaM Unit := do
 private def tryRecursive (arg : Expr) (recurse : Recurse) : FwdDerivM Bool := do
   let .mvar mvarId := arg | return false
   if ← mvarId.isAssigned then return false
-  let type ← instantiateMVars (← mvarId.getType)
+  let type ← whnf (← instantiateMVars (← mvarId.getType))
   unless ← isFwdDerivType type do return false
   if let some proof ← localProof? type (← read).config.transparency then
     mvarId.assign proof
@@ -72,7 +78,7 @@ private def tryRecursive (arg : Expr) (recurse : Recurse) : FwdDerivM Bool := do
 private def tryForallRecursive (arg : Expr) (recurse : Recurse) : FwdDerivM Bool := do
   let .mvar mvarId := arg | return false
   if ← mvarId.isAssigned then return false
-  let type ← instantiateMVars (← mvarId.getType)
+  let type ← whnf (← instantiateMVars (← mvarId.getType))
   unless type.isForall do return false
   let proof? ← forallTelescope type fun locals body => do
     unless ← isFwdDerivType body do return none
@@ -175,8 +181,7 @@ private def attemptTheorem (goal : Goal) (info : TheoremInfo)
   let candidate ← goal.mkFreshCandidate
   let prepared? ← try
     pure (some (← prepareTheorem info candidate.target (← read).config.transparency))
-  catch ex =>
-    logInfo m!"fwd_deriv candidate {info.name} failed:{indentD ex.toMessageData}"
+  catch _ =>
     setMCtx savedMCtx
     modifyStats fun s => { s with conclusionUnificationFailures :=
       s.conclusionUnificationFailures + 1 }
@@ -195,8 +200,7 @@ private def attemptTheorem (goal : Goal) (info : TheoremInfo)
       { s with successfulRules := s.successfulRules.insert info.name (count + 1) }
     let retainedProof := if (← read).config.proof == .full then some proof else none
     return .success { ydy, proof := retainedProof }
-  catch ex =>
-    logInfo m!"fwd_deriv candidate {info.name} did not unify with{indentExpr candidate.target}:{indentD ex.toMessageData}"
+  catch _ =>
     setMCtx savedMCtx
     -- Work inside the failed `try` is rolled back by StateT. Only the candidate step/attempt made
     -- before it is retained here; recursive child counters from the failed attempt are not retained.

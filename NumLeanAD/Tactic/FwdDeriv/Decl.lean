@@ -7,6 +7,29 @@ namespace NumLean.Tactic.FwdDeriv
 
 open Lean Meta
 
+private partial def closeLevelMVars (level : Level) : MetaM Level := do
+  match ← instantiateLevelMVars level with
+  | .mvar _ => pure .zero
+  | .succ level => return .succ (← closeLevelMVars level)
+  | .max left right => return .max (← closeLevelMVars left) (← closeLevelMVars right)
+  | .imax left right => return .imax (← closeLevelMVars left) (← closeLevelMVars right)
+  | level => pure level
+
+partial def closeExprLevelMVars : Expr → MetaM Expr
+  | .const name levels => return .const name (← levels.mapM closeLevelMVars)
+  | .sort level => return .sort (← closeLevelMVars level)
+  | .app fn arg => return .app (← closeExprLevelMVars fn) (← closeExprLevelMVars arg)
+  | .lam name type body info =>
+      return .lam name (← closeExprLevelMVars type) (← closeExprLevelMVars body) info
+  | .forallE name type body info =>
+      return .forallE name (← closeExprLevelMVars type) (← closeExprLevelMVars body) info
+  | .letE name type value body nondep =>
+      return .letE name (← closeExprLevelMVars type) (← closeExprLevelMVars value)
+        (← closeExprLevelMVars body) nondep
+  | .mdata data body => return .mdata data (← closeExprLevelMVars body)
+  | .proj name index body => return .proj name index (← closeExprLevelMVars body)
+  | expr => pure expr
+
 /-- A recognized caller goal. The search-facing `goal` does not retain `output`. -/
 structure Decl where
   mvarId : MVarId
@@ -75,6 +98,11 @@ def Decl.commit (decl : Decl) (result : Result) (mode : ProofMode := .full) : Me
         | throwError "cannot commit a forward-derivative result without a full proof"
       unless ← isDefEq (← inferType proof) expectedTarget do
         throwError "forward-derivative result proof has type{indentExpr (← inferType proof)}\nbut expected{indentExpr expectedTarget}"
+      for levelMVarId in (collectLevelMVars {} proof).result do
+        match ← instantiateLevelMVars (.mvar levelMVarId) with
+        | .mvar unresolved => assignLevelMVar unresolved .zero
+        | _ => pure ()
+      let proof ← closeExprLevelMVars (← instantiateMVars proof)
       decl.mvarId.assign proof
     | .synthetic =>
       -- Profiling only and intentionally unsound: search validated the proposition, but the caller

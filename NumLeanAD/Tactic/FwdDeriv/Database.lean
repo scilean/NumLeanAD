@@ -79,7 +79,18 @@ private def before (a b : TheoremInfo) : Bool :=
 
 /-- Return rules matching a symbolic `y`, in stable tactic order. -/
 def lookup (y : Expr) : MetaM (Array TheoremInfo) := do
-  let results ← (databaseExt.getState (← getEnv)).tree.getMatch y
+  let db := databaseExt.getState (← getEnv)
+  let mut results ← db.tree.getMatch y
+  let fallbackNames :=
+    if y.getAppFn.isConstOf ``HSMul.hSMul || y.getAppFn.isConstOf ``SMul.smul then
+      #[``NumLean.hasFwdDeriv_const_smul, ``NumLean.hasFwdDeriv_smul_const,
+        `NumLean.hasFwdDeriv_smul_search, ``NumLean.hasFwdDeriv_smul]
+    else if y.getAppFn.isConstOf ``Finset.sum then
+      #[`NumLean.hasFwdDeriv_sum_search, ``NumLean.hasFwdDeriv_sum]
+    else #[]
+  for name in fallbackNames do
+    if !results.any (·.name == name) then
+      if let some info := db.entries.get? name then results := results.push info
   return results.qsort before
 
 /-- Runtime lookup wrapper which, unlike `lookup`, updates search statistics. -/

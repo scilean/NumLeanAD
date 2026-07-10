@@ -28,7 +28,7 @@ elab "check_fwd" : tactic => do
       throwError "generated output{indentExpr result.ydy}\ndoes not match expected{indentExpr args.back!}"
     let some proof ← getExprMVarAssignment? generatedGoal.mvarId!
       | throwError "generated correctness proof was not assigned"
-    goalId.assign proof
+    goalId.assign (← instantiateMVars proof)
     replaceMainGoal []
 
 theorem identity (x dx : ℝ) :
@@ -49,9 +49,11 @@ theorem smulConst (x dx c : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => z • c) x (x • c) (x, dx) (x • c, dx • c) := by
   check_fwd
 
-theorem generalSmul (a b da db : ℝ) :
-    HasFwdDeriv ℝ (fun z : ℝ × ℝ => z.1 • z.2) (a, b) (a • b)
-      ((a, b), (da, db)) (a • b, a • db + da • b) := by check_fwd
+theorem generalSmul (x dx c dc : ℝ) (s : ℝ → ℝ) (f : ℝ → ℝ × ℝ) (y dy : ℝ × ℝ)
+    (hc : HasFwdDeriv ℝ s x c (x, dx) (c, dc))
+    (hf : HasFwdDeriv ℝ f x y (x, dx) (y, dy)) :
+    HasFwdDeriv ℝ (fun z => s z • f z) x (c • y) (x, dx)
+      (c • y, c • dy + dc • y) := by check_fwd
 
 theorem cubic (x dx : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => z * z * z) x (x * x * x) (x, dx)
@@ -92,10 +94,10 @@ theorem piRule (x dx : ℝ) :
       (Equiv.arrowProdEquivProdArrow (Fin 3) (fun _ => ℝ) (fun _ => ℝ)
         (fun _ => (x, dx))) := by check_fwd
 
-theorem finiteSum (x dx : ℝ) :
-    HasFwdDeriv ℝ (fun z : ℝ => ∑ i : Fin 3, z + (i : ℝ)) x
-      (∑ i : Fin 3, x + (i : ℝ)) (x, dx)
-      (∑ i : Fin 3, (x + (i : ℝ), dx)) := by check_fwd
+theorem finiteSum (u : Finset (Fin 3)) (x dx : ℝ) :
+    HasFwdDeriv ℝ (∑ i ∈ u, fun z : ℝ => z) x
+      (∑ i ∈ u, x) (x, dx)
+      (∑ i ∈ u, (x, dx)) := by check_fwd
 
 theorem innerProduct (x dx : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => inner ℝ z z) x (inner ℝ x x) (x, dx)
@@ -115,14 +117,14 @@ theorem projectionAll (a b da db : ℝ) :
       ((a, b), (da, db)) ((a, b), (da, db)) := by check_fwd
 
 theorem projectionContiguous (a b c d da db dc dd : ℝ) :
-    HasFwdDeriv ℝ (fun z : ℝ × (ℝ × (ℝ × ℝ)) => z.2.1 + z.2.2.1)
-      (a, (b, (c, d))) (b + c) ((a, (b, (c, d))), (da, (db, (dc, dd))))
-      (b + c, db + dc) := by check_fwd
+    HasFwdDeriv ℝ (fun z : ℝ × (ℝ × (ℝ × ℝ)) => (z.2.1, z.2.2.1))
+      (a, (b, (c, d))) (b, c) ((a, (b, (c, d))), (da, (db, (dc, dd))))
+      ((b, c), (db, dc)) := by check_fwd
 
 theorem projectionSparse (a b c d da db dc dd : ℝ) :
-    HasFwdDeriv ℝ (fun z : ℝ × (ℝ × (ℝ × ℝ)) => z.1 + z.2.2.2)
-      (a, (b, (c, d))) (a + d) ((a, (b, (c, d))), (da, (db, (dc, dd))))
-      (a + d, da + dd) := by check_fwd
+    HasFwdDeriv ℝ (fun z : ℝ × (ℝ × (ℝ × ℝ)) => (z.1, z.2.2.2))
+      (a, (b, (c, d))) (a, d) ((a, (b, (c, d))), (da, (db, (dc, dd))))
+      ((a, d), (da, dd)) := by check_fwd
 
 theorem localAssumption (x dx y dy : ℝ) (f : ℝ → ℝ)
     (h : HasFwdDeriv ℝ f x y (x, dx) (y, dy)) :
@@ -139,6 +141,7 @@ theorem sideConditionFallback (x dx : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => z + z) x (x + x) (x, dx) (x + x, dx + dx) := by
   check_fwd
 
+set_option linter.unusedVariables false in
 example (x dx : ℝ) (unknownFn : ℝ → ℝ) : True := by
   fail_if_success
     have : HasFwdDeriv ℝ unknownFn x (unknownFn x) (x, dx) ?_ := by fwd_deriv

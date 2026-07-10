@@ -1,8 +1,6 @@
 import NumLean.Mathlib.Calculus.TDeriv
 import NumLeanAD.Mathlib.FiberedAddTorsor.Pi
 import NumLean.Data.Tensor
-import NumLean.Data.Scalars
-import NumLean.Data.Scalars.Float64
 
 namespace NumLean
 
@@ -10,10 +8,6 @@ open NumLean
 open Filter
 open FiberedAddTorsor
 open scoped Topology
-
-instance : HasDefaultFlatRepr Float Float64Vector where
-
-#check ⊞ (i : Fin 2) => 1.0
 
 variable (K I : Type*) in
 structure HasVecFwdDeriv

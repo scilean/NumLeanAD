@@ -263,10 +263,10 @@ private def transactional (attempt : FwdDerivM (Option Result)) : FwdDerivM (Opt
   let searchState ← get
   try
     return ← attempt
-  catch ex =>
+  catch _ =>
     setMCtx metaState
     set searchState
-    throw ex
+    pure none
 
 private def identity (goal : Goal) : FwdDerivM (Option Result) := transactional do
   let proof ← mkScalarApp ``NumLean.hasFwdDeriv_id goal.𝕜 #[goal.x, goal.xdx]
@@ -335,6 +335,7 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
       let proof ← mkProjectionTheorem goal child plan childResult
         plan.hp₁ childProof hu hf
       unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget childResult.ydy) do return none
+      let proof ← closeExprLevelMVars proof
       modify fun state => { state with statistics := { state.statistics with
         projectionCount := state.statistics.projectionCount + 1
         projectionOriginalDimensions := state.statistics.projectionOriginalDimensions + context.leaves.size
