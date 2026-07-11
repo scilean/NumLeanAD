@@ -21,8 +21,8 @@ axiom piFixture (x dx : ℝ) (out : (Fin 3 → ℝ) × (Fin 3 → ℝ)) :
   HasFwdDeriv ℝ (fun x : ℝ => fun _ : Fin 3 => x) x (fun _ : Fin 3 => x) (x, dx) out
 
 private partial def synthStructural (goal : Goal) : FwdDerivM Result := do
-  if let some result ← dispatchStructural goal synthStructural then return result
   if let some result ← dispatchBinderStructural goal synthStructural then return result
+  if let some result ← dispatchStructural goal synthStructural then return result
   throwError "binder structural test callback reached a non-structural goal\nx:{indentExpr goal.x}\ny:{indentExpr goal.y}"
 
 private def runFixture (name : Name) (expected : Array Expr → MetaM Expr) : MetaM Unit := do

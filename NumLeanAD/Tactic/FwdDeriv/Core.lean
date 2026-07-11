@@ -20,7 +20,10 @@ private def localProof? (target : Expr) (transparency : TransparencyMode) : Meta
   for decl in lctx do
     unless decl.isImplementationDetail do
       let saved ← getMCtx
-      if ← withTransparency transparency <| isDefEq decl.type target then return some decl.toExpr
+      let isMatch ← if transparency == .reducible then
+        withTransparency .instances <| isDefEq decl.type target
+      else withTransparency transparency <| isDefEq decl.type target
+      if isMatch then return some decl.toExpr
       setMCtx saved
   pure none
 
@@ -28,31 +31,33 @@ private structure PreparedTheorem where
   application : Expr
   arguments : Array Expr
   binderInfo : Array BinderInfo
+  conclusion : Expr
 
 private def prepareTheorem (info : TheoremInfo) (target : Expr)
     (transparency : TransparencyMode) : MetaM PreparedTheorem := do
-  let mut application ← mkConstWithFreshMVarLevels info.name
-  let mut type ← inferType application
-  let mut arguments := #[]
-  let mut binderInfo := #[]
-  while type.isForall do
-    let .forallE name domain body bi := type | unreachable!
-    let arg ← mkFreshExprMVar domain .natural name
-    arguments := arguments.push arg
-    binderInfo := binderInfo.push bi
-    application := mkApp application arg
-    type := body.instantiate1 arg
+  let theoremConst ← mkConstWithFreshMVarLevels info.name
+  let theoremType ← inferType theoremConst
+  let (arguments, binderInfo, conclusion) ← forallMetaTelescope theoremType
+  let application := mkAppN theoremConst arguments
   unless arguments.size == info.numBinders do
     throwError "registered binder count for {info.name} is stale"
-  let theoremArgs := type.getAppArgs
-  let targetArgs := target.getAppArgs
-  if theoremArgs.size == 19 && targetArgs.size == 19 then
-    for index in #[14, 16, 15, 17] do
-      unless ← withTransparency .all <| isDefEq theoremArgs[index]! targetArgs[index]! do
-        throwError "the conclusion of {info.name} does not match the requested derivative"
-  unless ← withTransparency .all <| isDefEq type target do
+  unless ← withTransparency transparency <| isDefEq conclusion target do
     throwError "the conclusion of {info.name} does not match the requested derivative"
-  pure { application, arguments, binderInfo }
+  pure { application, arguments, binderInfo, conclusion }
+
+private def commitValidatedChild (decl : Decl) (result : Result) (mode : ProofMode) : MetaM Unit := do
+  if result.ydy.hasExprMVar || result.proof.any (·.hasExprMVar) then
+    throwError "validated recursive result contains unresolved expression metavariables"
+  withAssignableSyntheticOpaque do
+    unless ← isDefEq decl.output result.ydy do
+      throwError "validated recursive result has an incompatible output"
+  match mode with
+  | .full =>
+    let some proof := result.proof
+      | throwError "validated recursive result did not retain its proof"
+    decl.mvarId.assign proof
+  | .synthetic =>
+    decl.mvarId.assign (← mkSorry (mkApp decl.goal.abstractedTarget result.ydy) true)
 
 private def assignArgument (arg value : Expr) : MetaM Unit := do
   let .mvar mvarId := arg | return
@@ -69,7 +74,7 @@ private def tryRecursive (arg : Expr) (recurse : Recurse) : FwdDerivM Bool := do
   try
     let decl ← recognize mvarId
     let result ← recurse decl.goal
-    decl.commit result (← read).config.proof
+    commitValidatedChild decl result (← read).config.proof
     return true
   catch _ =>
     modifyStats fun s => { s with recursivePremiseFailures := s.recursivePremiseFailures + 1 }
@@ -86,13 +91,10 @@ private def tryForallRecursive (arg : Expr) (recurse : Recurse) : FwdDerivM Bool
       let childMVar ← mkFreshExprSyntheticOpaqueMVar body
       let decl ← recognize childMVar.mvarId!
       let result ← recurse decl.goal
-      let bodyProof ← match (← read).config.proof, result.proof with
-        | .full, some proof => pure proof
-        | .full, none => throwError "recursive forall premise did not retain its proof"
-        | .synthetic, _ => mkSorry body (synthetic := true)
-      unless ← isDefEq (← inferType bodyProof) (mkApp decl.goal.abstractedTarget result.ydy) do
-        throwError "recursive forall premise produced a proof of the wrong proposition"
-      pure (some (← mkLambdaFVars locals bodyProof))
+      commitValidatedChild decl result (← read).config.proof
+      let some bodyProof ← getExprMVarAssignment? childMVar.mvarId!
+        | throwError "recursive forall premise was not committed"
+      pure (some (← mkLambdaFVars locals (← instantiateMVars bodyProof)))
     catch _ =>
       modifyStats fun s =>
         { s with recursivePremiseFailures := s.recursivePremiseFailures + 1 }
@@ -180,7 +182,8 @@ private def attemptTheorem (goal : Goal) (info : TheoremInfo)
     s.statistics with candidatesAttempted := s.statistics.candidatesAttempted + 1 } }
   let candidate ← goal.mkFreshCandidate
   let prepared? ← try
-    pure (some (← prepareTheorem info candidate.target (← read).config.transparency))
+    pure (some (← withPhaseTiming `theoremApplication <|
+      prepareTheorem info candidate.target (← read).config.transparency))
   catch _ =>
     setMCtx savedMCtx
     modifyStats fun s => { s with conclusionUnificationFailures :=
@@ -189,17 +192,20 @@ private def attemptTheorem (goal : Goal) (info : TheoremInfo)
   let some prepared := prepared? | return .stableReject
   try
     dischargeArguments prepared recurse
-    let ydy ← instantiateMVars candidate.ydy
-    let proof ← instantiateMVars prepared.application
-    if ydy.hasExprMVar || ((← read).config.proof == .full && proof.hasExprMVar) then
-      throwError "theorem application produced unresolved metavariables"
-    unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget ydy) do
-      throwError "theorem application produced a proof of the wrong proposition"
+    let result ← withPhaseTiming `theoremApplication do
+      unless ← withTransparency (← read).config.transparency <|
+          isDefEq (← instantiateMVars prepared.conclusion) (← whnf candidate.target) do
+        throwError "the discharged theorem conclusion does not match the requested derivative"
+      let ydy ← instantiateMVars candidate.ydy
+      let proof ← instantiateMVars prepared.application
+      if ydy.hasExprMVar || ((← read).config.proof == .full && proof.hasExprMVar) then
+        throwError "theorem application produced unresolved metavariables"
+      let retainedProof := if (← read).config.proof == .full then some proof else none
+      pure { ydy, proof := retainedProof }
     modifyStats fun s =>
       let count := (s.successfulRules.get? info.name).getD 0
       { s with successfulRules := s.successfulRules.insert info.name (count + 1) }
-    let retainedProof := if (← read).config.proof == .full then some proof else none
-    return .success { ydy, proof := retainedProof }
+    return .success result
   catch _ =>
     setMCtx savedMCtx
     -- Work inside the failed `try` is rolled back by StateT. Only the candidate step/attempt made
@@ -234,6 +240,11 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
   if state.numSteps >= ctx.config.maxSteps then throwError "forward-derivative maximum steps exceeded"
   let key ← instantiateMVars goal.abstractedTarget
   let cacheable := !key.hasExprMVar
+  if cacheable && ctx.config.proof == .synthetic then
+    if let some ydy := state.syntheticSuccessCache[key]? then
+      if !ydy.hasExprMVar then
+        modifyStats fun s => { s with successCacheHits := s.successCacheHits + 1 }
+        return .success { ydy, proof := none }
   if cacheable && ctx.config.proof == .full then
     if let some result := state.successCache[key]? then
       let valid ← try
@@ -264,7 +275,7 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
       else if let some result ← dispatchBinderStructural goal recurse then pure result
       else if let some result ← tryLocalAssumption goal then pure result
       else do
-        let candidates ← lookupM goal.y
+        let candidates ← withPhaseTiming `theoremDatabase (lookupM goal)
         let mut found : Option Result := none
         let mut transientFailure := false
         for info in candidates do
@@ -282,12 +293,20 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
             failureCache := if cacheable && !transientFailure then s.failureCache.insert key
               else s.failureCache }
           return .failure
+    let ydy ← instantiateMVars outcome.ydy
+    let proof ← outcome.proof.mapM instantiateMVars
+    if ydy.hasExprMVar || proof.any (·.hasExprMVar) then
+      throwError "forward-derivative synthesis produced unresolved metavariables"
+    let outcome := { ydy, proof }
     modify fun s => { s with
       depth := depth - 1
       inProgress := if cacheable then s.inProgress.erase key else s.inProgress
       successCache := if ctx.config.proof == .full && cacheable && !outcome.ydy.hasExprMVar &&
           outcome.proof.all (fun proof => !proof.hasExprMVar) then
-        s.successCache.insert key outcome else s.successCache }
+        s.successCache.insert key outcome else s.successCache
+      syntheticSuccessCache := if ctx.config.proof == .synthetic && cacheable &&
+          !outcome.ydy.hasExprMVar then s.syntheticSuccessCache.insert key outcome.ydy
+        else s.syntheticSuccessCache }
     pure (.success outcome)
   catch ex =>
     modify fun s => { s with
@@ -305,6 +324,10 @@ partial def synthesize (goal : Goal) : FwdDerivM Result := do
 def synthesizeMVar (mvarId : MVarId) (context : Context := {}) : MetaM (Result × State) := do
   let decl ← recognize mvarId
   let (result, state) ← ((synthesize decl.goal).run context).run {}
+  let ydy ← closeExprLevelMVars (← instantiateMVars result.ydy)
+  let proof ← result.proof.mapM fun proof => do
+    closeExprLevelMVars (← instantiateMVars proof)
+  let result := { ydy, proof }
   decl.commit result context.config.proof
   pure (result, state)
 

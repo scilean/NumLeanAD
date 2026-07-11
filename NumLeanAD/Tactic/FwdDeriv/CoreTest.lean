@@ -151,10 +151,23 @@ run_meta recognizedFixture ``addFixture fun goal => do
 run_meta recognizedFixture ``addFixture fun goal => do
   let (synthetic, state) ← ((synthesize goal).run { config := { proof := .synthetic } }).run {}
   if synthetic.proof.isSome then throwError "synthetic search retained a proof"
+  let syntheticHits := state.statistics.successCacheHits
   let (full, state) ← ((synthesize goal).run {}).run state
   if full.proof.isNone then throwError "a full run reused a proofless synthetic result"
-  unless state.statistics.successCacheHits == 0 do
+  unless state.statistics.successCacheHits == syntheticHits do
     throwError "synthetic success caching leaked across proof modes"
+
+run_meta recognizedFixture ``cubicFixture fun goal => do
+  let (first, state) ← ((synthesize goal).run
+    { config := { proof := .synthetic } }).run {}
+  let (second, state) ← ((synthesize goal).run
+    { config := { proof := .synthetic } }).run state
+  unless ← isDefEq first.ydy second.ydy do
+    throwError "synthetic success-cache output differs from validated search output"
+  unless state.statistics.successCacheHits > 0 do
+    throwError "repeated validated synthetic subgoals did not use the synthetic cache"
+  if first.proof.isSome || second.proof.isSome then
+    throwError "synthetic success cache retained a proof"
 
 run_meta do
   let info ← getConstInfo ``addFixture
@@ -175,8 +188,8 @@ run_meta do
 
 run_meta recognizedFixture ``addFixture fun goal => do
   let (_, state) ← ((do
-    discard <| lookupM goal.y
-    discard <| lookupM goal.y).run {}).run {}
+    discard <| lookupM goal
+    discard <| lookupM goal).run {}).run {}
   unless state.statistics.discrTreeLookups == 1 && state.statistics.candidateCacheHits == 1 do
     throwError "candidate lookup cache did not eliminate the repeated DiscrTree lookup"
 
@@ -193,8 +206,8 @@ run_meta recognizedFixture ``addFixture fun goal => do
 
 run_meta recognizedFixture ``addFixture fun goal => do
   let key ← instantiateMVars goal.abstractedTarget
-  let y ← instantiateMVars goal.y
-  let initial : State := { candidateCache := ({} : ExprMap (Array Name)).insert y #[] }
+  let cacheKey ← instantiateMVars goal.abstractedTarget
+  let initial : State := { candidateCache := ({} : ExprMap (Array Name)).insert cacheKey #[] }
   let (first, firstState) ← ((synthesizeAttempt goal).run {}).run initial
   unless first matches .failure do throwError "expected unsupported goal to fail"
   unless firstState.failureCache.contains key do

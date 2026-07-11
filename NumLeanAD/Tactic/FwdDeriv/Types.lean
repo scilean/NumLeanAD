@@ -1,6 +1,7 @@
 module
 
 public import Lean.Elab.Tactic.Config
+public import Mathlib.Lean.Meta.RefinedDiscrTree
 
 @[expose] public meta section
 
@@ -72,6 +73,12 @@ structure ProjectionKey where
   dependencies : Dependencies
 deriving BEq, Hashable
 
+/-- A structural instance is reusable only under the same ordered local-instance context. -/
+structure StructuralInstanceCacheEntry where
+  result : Expr
+  localInstances : Array Expr
+deriving Inhabited
+
 /-- Counters collected without retaining or pretty-printing searched expressions. -/
 structure Statistics where
   goalsEntered : Nat := 0
@@ -79,6 +86,9 @@ structure Statistics where
   projectionCount : Nat := 0
   projectionOriginalDimensions : Nat := 0
   projectionCompressedDimensions : Nat := 0
+  structuralInstanceCacheHits : Nat := 0
+  structuralInstanceConstructorBuilds : Nat := 0
+  structuralInstanceOrdinarySynthCalls : Nat := 0
   discrTreeLookups : Nat := 0
   candidateCacheHits : Nat := 0
   candidatesReturned : Nat := 0
@@ -94,6 +104,8 @@ structure Statistics where
   generatedOutputSize : Nat := 0
   generatedProofSize : Nat := 0
   ruleTimeNs : Std.HashMap Name Nat := {}
+  phaseTimeNs : Std.HashMap Name Nat := {}
+  phaseCalls : Std.HashMap Name Nat := {}
 deriving Inhabited
 
 /-- Read-only inputs to one synthesis run. -/
@@ -107,8 +119,11 @@ structure State where
   depth : Nat := 0
   dependencyCache : ExprMap Dependencies := {}
   projectionCache : Std.HashMap ProjectionKey ProjectionPlan := {}
+  structuralInstanceCache : ExprMap StructuralInstanceCacheEntry := {}
   candidateCache : ExprMap (Array Name) := {}
+  runtimeTree : Option (RefinedDiscrTree Name) := none
   successCache : ExprMap Result := {}
+  syntheticSuccessCache : ExprMap Expr := {}
   failureCache : ExprSet := {}
   inProgress : ExprSet := {}
   statistics : Statistics := {}
@@ -116,5 +131,29 @@ deriving Inhabited
 
 /-- Search monad used by the later recognition and synthesis modules. -/
 abbrev FwdDerivM := ReaderT Context <| StateT State MetaM
+
+/-- Profile one aggregate phase. With profiling disabled this adds no clock reads or state updates. -/
+def withPhaseTiming (phase : Name) (action : FwdDerivM α) : FwdDerivM α := do
+  unless (← read).config.profile do return ← action
+  let start ← IO.monoNanosNow
+  try
+    let result ← action
+    let elapsed := (← IO.monoNanosNow) - start
+    modify fun state =>
+      let time := (state.statistics.phaseTimeNs.get? phase).getD 0
+      let calls := (state.statistics.phaseCalls.get? phase).getD 0
+      { state with statistics := { state.statistics with
+          phaseTimeNs := state.statistics.phaseTimeNs.insert phase (time + elapsed)
+          phaseCalls := state.statistics.phaseCalls.insert phase (calls + 1) } }
+    return result
+  catch ex =>
+    let elapsed := (← IO.monoNanosNow) - start
+    modify fun state =>
+      let time := (state.statistics.phaseTimeNs.get? phase).getD 0
+      let calls := (state.statistics.phaseCalls.get? phase).getD 0
+      { state with statistics := { state.statistics with
+          phaseTimeNs := state.statistics.phaseTimeNs.insert phase (time + elapsed)
+          phaseCalls := state.statistics.phaseCalls.insert phase (calls + 1) } }
+    throw ex
 
 end NumLean.Tactic.FwdDeriv

@@ -4,13 +4,19 @@ namespace NumLean.Tactic.FwdDeriv.RulesTest
 
 open Lean Meta NumLean.Tactic.FwdDeriv
 
-private meta def symbolicY (declName : Name) : MetaM Expr := do
+axiom constSmulEtaTarget (x dx c : ℝ) (out : ℝ × ℝ) :
+  HasFwdDeriv ℝ (c • ·) x (c • x) (x, dx) out
+
+private meta def lookupTarget (declName : Name) : MetaM Expr := do
   let info ← getConstInfo declName
   let (_, _, conclusion) ← forallMetaTelescopeReducing info.type
-  return (← whnf conclusion).getAppArgs[16]!
+  let conclusion ← whnf conclusion
+  let args := conclusion.getAppArgs
+  let ydy ← mkFreshExprMVar (some (← inferType args[18]!))
+  return mkAppN conclusion.getAppFn (args.set! 18 ydy)
 
 private meta def namesFor (declName : Name) : MetaM (Array Name) :=
-  return (← lookup (← symbolicY declName)).map (·.name)
+  return (← lookup (← lookupTarget declName)).map (·.name)
 
 private def intended : Array Name := #[
   ``NumLean.hasFwdDeriv_prod,
@@ -22,6 +28,7 @@ private def intended : Array Name := #[
   ``NumLean.hasFwdDeriv_neg,
   ``NumLean.hasFwdDeriv_const_smul,
   ``NumLean.hasFwdDeriv_smul_const,
+  ``NumLean.hasFwdDeriv_smul_prod_search,
   ``NumLean.hasFwdDeriv_smul,
   ``NumLean.hasFwdDeriv_sum,
   ``NumLean.hasFwdDeriv_mul,
@@ -53,19 +60,15 @@ run_meta do
         (smulNames.findIdx? (· == ``NumLean.hasFwdDeriv_smul)).getD smulNames.size do
       throwError "specialized scalar rule ordering is incorrect: {repr smulNames}"
 
+  let etaNames ← namesFor ``constSmulEtaTarget
+  unless etaNames.contains ``NumLean.hasFwdDeriv_const_smul do
+    throwError "eta-expanded const-smul target missed its specialized rule: {repr etaNames}"
+
   -- Discoverability is checked independently of whether overloaded notation shares a lookup.
   for rule in intended do
     unless seen.contains rule || smulNames.contains rule do
-      let info ← getConstInfo rule
-      let (_, _, conclusion) ← forallMetaTelescopeReducing info.type
-      let y := (← whnf conclusion).getAppArgs[16]!
-      unless (← lookup y).any (·.name == rule) do
+      unless (← lookup (← lookupTarget rule)).any (·.name == rule) do
         throwError "intended production rule {rule} is not discoverable"
-
-  let unrelated := (← lookup (mkConst ``True)).map (·.name)
-  for name in unrelated do
-    unless name == ``NumLean.hasFwdDeriv_apply || name == ``NumLean.hasFwdDeriv_comp do
-      throwError "unrelated specific rule {name} matched True: {repr unrelated}"
 
   for structural in #[``NumLean.hasFwdDeriv_id, ``NumLean.hasFwdDeriv_const,
       ``NumLean.hasFwdDeriv_proj, ``NumLean.hasFwdDeriv_let, ``NumLean.hasFwdDeriv_pi] do

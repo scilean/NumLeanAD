@@ -10,6 +10,10 @@ axiom fixture (x dx : ℝ) (ydy : ℝ × ℝ) :
 run_meta do
   let fixtureInfo ← getConstInfo ``fixture
   let (xs, _, fixtureTarget) ← forallMetaTelescope fixtureInfo.type
+  let zeroInst ← synthInstance (mkApp (← mkConstWithFreshMVarLevels ``Zero) (mkConst ``Real))
+  let zero ← mkAppOptM ``Zero.zero #[some (mkConst ``Real), some zeroInst]
+  xs[0]!.mvarId!.assign zero
+  xs[1]!.mvarId!.assign zero
   let callerOutput ← mkFreshExprSyntheticOpaqueMVar (← inferType xs[2]!)
   let target := mkAppN fixtureTarget.getAppFn (fixtureTarget.getAppArgs.set! 18 callerOutput)
   let callerProof ← mkFreshExprSyntheticOpaqueMVar target
@@ -54,8 +58,14 @@ run_meta do
   if ← callerProof.mvarId!.isAssigned then
     throwError "failed commit assigned the caller proof"
 
-  let proof ← mkAppM ``fixture #[xs[0]!, xs[1]!, decl.goal.xdx]
-  decl.commit { ydy := decl.goal.xdx, proof := some proof }
+  let output ← closeExprLevelMVars (← instantiateMVars decl.goal.xdx)
+  let proof ← mkAppM ``fixture #[xs[0]!, xs[1]!, output]
+  let proof ← closeExprLevelMVars (← instantiateMVars proof)
+  if output.hasExprMVar || output.hasLevelMVar then
+    throwError "fixture output remains open:{indentExpr output}"
+  if proof.hasExprMVar || proof.hasLevelMVar then
+    throwError "fixture proof remains open:{indentExpr proof}"
+  decl.commit { ydy := output, proof := some proof }
   unless ← outputMVarId.isAssigned do
     throwError "commit did not assign the caller output"
   unless ← callerProof.mvarId!.isAssigned do

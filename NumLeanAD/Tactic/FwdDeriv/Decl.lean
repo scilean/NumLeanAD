@@ -15,20 +15,33 @@ private partial def closeLevelMVars (level : Level) : MetaM Level := do
   | .imax left right => return .imax (← closeLevelMVars left) (← closeLevelMVars right)
   | level => pure level
 
-partial def closeExprLevelMVars : Expr → MetaM Expr
+private partial def closeExprLevelMVarsAux : Expr → MetaM Expr
   | .const name levels => return .const name (← levels.mapM closeLevelMVars)
   | .sort level => return .sort (← closeLevelMVars level)
-  | .app fn arg => return .app (← closeExprLevelMVars fn) (← closeExprLevelMVars arg)
+  | .app fn arg => return .app (← closeExprLevelMVarsAux fn) (← closeExprLevelMVarsAux arg)
   | .lam name type body info =>
-      return .lam name (← closeExprLevelMVars type) (← closeExprLevelMVars body) info
+      return .lam name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux body) info
   | .forallE name type body info =>
-      return .forallE name (← closeExprLevelMVars type) (← closeExprLevelMVars body) info
+      return .forallE name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux body) info
   | .letE name type value body nondep =>
-      return .letE name (← closeExprLevelMVars type) (← closeExprLevelMVars value)
-        (← closeExprLevelMVars body) nondep
-  | .mdata data body => return .mdata data (← closeExprLevelMVars body)
-  | .proj name index body => return .proj name index (← closeExprLevelMVars body)
+      return .letE name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux value)
+        (← closeExprLevelMVarsAux body) nondep
+  | .mdata data body => return .mdata data (← closeExprLevelMVarsAux body)
+  | .proj name index body => return .proj name index (← closeExprLevelMVarsAux body)
   | expr => pure expr
+
+/-- Instantiate constrained universe metavariables and close genuinely unconstrained ones at `0`. -/
+def closeExprLevelMVars (expr : Expr) : MetaM Expr := do
+  for levelMVarId in (collectLevelMVars {} expr).result do
+    match ← instantiateLevelMVars (.mvar levelMVarId) with
+    | .mvar unresolved => assignLevelMVar unresolved .zero
+    | _ => pure ()
+  closeExprLevelMVarsAux expr
+
+def hasUnresolvedLevelMVars (expr : Expr) : MetaM Bool := do
+  for levelMVarId in (collectLevelMVars {} expr).result do
+    if (← instantiateLevelMVars (.mvar levelMVarId)).isMVar then return true
+  return false
 
 /-- A recognized caller goal. The search-facing `goal` does not retain `output`. -/
 structure Decl where
@@ -88,6 +101,9 @@ def Decl.commit (decl : Decl) (result : Result) (mode : ProofMode := .full) : Me
   decl.mvarId.checkNotAssigned `Decl.commit
   let savedState ← saveState
   try
+    if result.ydy.hasExprMVar || result.ydy.hasLevelMVar ||
+        result.proof.any fun proof => proof.hasExprMVar || proof.hasLevelMVar then
+      throwError "cannot commit a forward-derivative result with unresolved metavariables"
     let expectedTarget := mkApp decl.goal.abstractedTarget result.ydy
     withAssignableSyntheticOpaque do
       unless ← isDefEq decl.output result.ydy do
@@ -98,11 +114,6 @@ def Decl.commit (decl : Decl) (result : Result) (mode : ProofMode := .full) : Me
         | throwError "cannot commit a forward-derivative result without a full proof"
       unless ← isDefEq (← inferType proof) expectedTarget do
         throwError "forward-derivative result proof has type{indentExpr (← inferType proof)}\nbut expected{indentExpr expectedTarget}"
-      for levelMVarId in (collectLevelMVars {} proof).result do
-        match ← instantiateLevelMVars (.mvar levelMVarId) with
-        | .mvar unresolved => assignLevelMVar unresolved .zero
-        | _ => pure ()
-      let proof ← closeExprLevelMVars (← instantiateMVars proof)
       decl.mvarId.assign proof
     | .synthetic =>
       -- Profiling only and intentionally unsound: search validated the proposition, but the caller

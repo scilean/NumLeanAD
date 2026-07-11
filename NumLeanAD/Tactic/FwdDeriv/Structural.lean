@@ -53,7 +53,15 @@ private def prepareRule (name : Name) (fixed : Name → Option Expr)
 private def solvePremise (premise : Expr) (recurse : Recurse) : FwdDerivM Result := do
   let decl ← recognize premise.mvarId!
   let result ← recurse decl.goal
-  decl.commit result (← read).config.proof
+  withAssignableSyntheticOpaque do
+    unless ← isDefEq decl.output result.ydy do
+      throwError "validated structural child has an incompatible output"
+  match (← read).config.proof with
+  | .full =>
+    let some proof := result.proof | throwError "validated structural child has no proof"
+    decl.mvarId.assign proof
+  | .synthetic =>
+    decl.mvarId.assign (← mkSorry (mkApp decl.goal.abstractedTarget result.ydy) true)
   pure result
 
 private def leadingLet (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Result) :=

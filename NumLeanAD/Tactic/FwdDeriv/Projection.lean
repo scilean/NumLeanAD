@@ -33,6 +33,88 @@ private def replaceLeaves
 private def mkRfl (type : Expr) : MetaM Expr :=
   mkAppM ``Eq.refl #[type]
 
+private def productArgs? (type : Expr) : Option (Expr × Expr) :=
+  let args := type.getAppArgs
+  if type.isAppOfArity ``Prod 2 then some (args[0]!, args[1]!) else none
+
+private def activeLocalInstances : MetaM (Array Expr) := do
+  return (← getLocalInstances).map (·.fvar)
+
+private def cachedFVarsAreAvailable (result : Expr) : MetaM Bool := do
+  let fvars := (← result.collectFVars.run {}).2.fvarIds
+  let lctx ← getLCtx
+  return fvars.all lctx.contains
+
+private partial def synthesizeStructuralInstanceAux (requested : Expr) : FwdDerivM Expr := do
+  let requested ← instantiateMVars requested
+  let closed := !requested.hasExprMVar && !requested.hasLevelMVar
+  let localInstances ← activeLocalInstances
+  if closed then
+    if let some entry := (← get).structuralInstanceCache.get? requested then
+      if entry.localInstances == localInstances && (← cachedFVarsAreAvailable entry.result) then
+        modify fun state => { state with statistics := { state.statistics with
+          structuralInstanceCacheHits := state.statistics.structuralInstanceCacheHits + 1 } }
+        return entry.result
+  let args := requested.getAppArgs
+  let constructor? :=
+    if requested.getAppFn.isConstOf ``NumLean.FiberedAddTorsor then
+      some ``NumLean.FiberedAddTorsor.instProd
+    else if requested.getAppFn.isConstOf
+        ``NumLean.FiberedAddTorsor.TopologicalFiberedAddTorsor then
+      some ``NumLean.FiberedAddTorsor.instTopologicalFiberedAddTorsorProd
+    else none
+  let productShape? := constructor?.bind fun constructor =>
+    if args.size < 2 then none else
+      return (constructor, ← productArgs? args[0]!, ← productArgs? args[1]!)
+  let result ← match productShape? with
+    | some (constructor, (g₁, g₂), (p₁, p₂)) => do
+      let mut application ← mkConstWithFreshMVarLevels constructor
+      let mut type ← inferType application
+      while type.isForall do
+        let .forallE binderName binderType body binderInfo := type | unreachable!
+        let arg ← match binderName with
+          | `G => pure g₁ | `H => pure g₂ | `P => pure p₁ | `Q => pure p₂
+          | _ =>
+            if binderInfo.isInstImplicit then synthesizeStructuralInstanceAux binderType
+            else throwError "unexpected binder {binderName} in structural instance constructor {constructor}"
+        unless ← isDefEq (← inferType arg) binderType do
+          throwError "invalid prerequisite while constructing structural instance{indentExpr requested}"
+        application := mkApp application arg
+        type := body.instantiate1 arg
+      modify fun state => { state with statistics := { state.statistics with
+        structuralInstanceConstructorBuilds := state.statistics.structuralInstanceConstructorBuilds + 1 } }
+      pure application
+    | none => do
+      modify fun state => { state with statistics := { state.statistics with
+        structuralInstanceOrdinarySynthCalls := state.statistics.structuralInstanceOrdinarySynthCalls + 1 } }
+      synthInstance requested
+  let result ← instantiateMVars result
+  unless ← isDefEq (← inferType result) requested do
+    throwError "synthesized structural instance has type{indentExpr (← inferType result)}\nbut expected{indentExpr requested}"
+  if closed && !result.hasExprMVar && !result.hasLevelMVar then
+    modify fun state => { state with structuralInstanceCache :=
+      state.structuralInstanceCache.insert requested { result, localInstances } }
+  pure result
+
+private def synthesizeStructuralInstance (requested : Expr) : FwdDerivM Expr :=
+  withPhaseTiming `structuralInstanceSynthesis (synthesizeStructuralInstanceAux requested)
+
+private def synthesizeExprInstances (expr : Expr) : FwdDerivM Expr := do
+  for mvarId in (expr.collectMVars {}).result do
+    unless ← mvarId.isAssigned do
+      let type ← instantiateMVars (← mvarId.getType)
+      if (← isClass? type).isSome then
+        mvarId.assign (← synthesizeStructuralInstance type)
+  instantiateMVars expr
+
+namespace Internal
+
+/-- Internal test access; not part of the supported tactic API. -/
+def synthesizeStructuralInstanceForTest (requested : Expr) : FwdDerivM Expr :=
+  synthesizeStructuralInstance requested
+
+end Internal
+
 private def mkScalarApp (name : Name) (𝕜 : Expr) (args : Array Expr) : MetaM Expr := do
   let mut application ← mkConstWithFreshMVarLevels name
   let mut type ← inferType application
@@ -50,8 +132,7 @@ private def mkScalarApp (name : Name) (𝕜 : Expr) (args : Array Expr) : MetaM 
         pure arg
       else
         break
-    else
-      mkFreshExprMVar binderType .natural
+    else mkFreshExprMVar binderType .natural
     application := mkApp application arg
     type := body.instantiate1 arg
   unless nextArg == args.size do
@@ -73,8 +154,7 @@ private def mkExplicitApp (name : Name) (args : Array Expr) : MetaM Expr := do
         pure arg
       else
         break
-    else
-      mkFreshExprMVar binderType .natural
+    else mkFreshExprMVar binderType .natural
     application := mkApp application arg
     type := body.instantiate1 arg
   unless nextArg == args.size do throwError "too many explicit arguments while applying {name}"
@@ -82,77 +162,117 @@ private def mkExplicitApp (name : Name) (args : Array Expr) : MetaM Expr := do
 
 private def mkProjectionTheorem
     (goal child : Goal) (plan : ProjectionPlan) (result : Result)
-    (hp hg hu hf : Expr) : MetaM Expr := do
+    (hp hg hu hf : Expr) : FwdDerivM Expr := withPhaseTiming `projectionCertificate do
   let mut application ← mkConstWithFreshMVarLevels ``NumLean.hasFwdDeriv_proj
   let mut type ← inferType application
+  let xType ← inferType goal.x
+  let txType ← inferType (← mkAppM ``Prod.snd #[goal.xdx])
+  let yType ← inferType goal.y
+  let tyType ← inferType (← mkAppM ``Prod.snd #[result.ydy])
+  let projectedXType ← inferType plan.projectedX
+  let projectedTXType ← inferType (← mkAppM ``Prod.snd #[plan.projectedXdx])
   let explicit := #[hp, hg, hu, hf]
   let mut nextArg := 0
+  let mut instanceArgs : Array Expr := #[]
   while type.isForall do
     let .forallE binderName binderType body binderInfo := type | unreachable!
     let fixed? := match binderName with
-      | `𝕜 => some goal.𝕜 | `f => some goal.f | `g => some child.f
+      | `𝕜 => some goal.𝕜 | `TX => some txType | `TY => some tyType
+      | `X => some xType | `Y => some yType | `TX₁ => some projectedTXType
+      | `X₁ => some projectedXType | `f => some goal.f | `g => some child.f
       | `p₁ => some plan.p₁ | `dp₁ => some plan.dp₁ | `x => some goal.x
       | `u => some plan.projectedX | `e => some goal.y | `xdx => some goal.xdx
       | `ydy => some result.ydy | _ => none
     let arg ← match fixed? with
-      | some arg => pure arg
+      | some arg => do
+        unless ← isDefEq (← inferType arg) binderType do
+          throwError "failed to constrain a projection theorem argument"
+        pure arg
       | none => do
         if binderInfo.isExplicit then
           let arg := explicit[nextArg]!
           nextArg := nextArg + 1
           pure arg
-        else mkFreshExprMVar binderType .natural
+        else
+          let arg ← mkFreshExprMVar binderType .natural
+          if binderInfo.isInstImplicit then instanceArgs := instanceArgs.push arg
+          pure arg
     application := mkApp application arg
     type := body.instantiate1 arg
-  pure application
+  let _ ← inferType application
+  for arg in instanceArgs do
+    arg.mvarId!.assign (← synthesizeStructuralInstance (← instantiateMVars (← inferType arg)))
+  instantiateMVars application
 
 private def mkTDerivComp
-    (𝕜 point fn clm projectionFn outer outerProof innerProof : Expr) : MetaM Expr := do
+    (𝕜 point fn clm projectionFn outer outerProof innerProof : Expr) : FwdDerivM Expr :=
+    withPhaseTiming `hasTDerivCertificate do
   let mut application ← mkConstWithFreshMVarLevels
     ``NumLean.FiberedAddTorsor.HasTDerivAt.comp
   let mut type ← inferType application
   let explicit := #[outerProof, innerProof]
   let mut nextArg := 0
+  let mut instanceArgs : Array Expr := #[]
   while type.isForall do
     let .forallE binderName binderType body binderInfo := type | unreachable!
     let fixed? := match binderName with
       | `𝕜 => some 𝕜 | `f => some fn | `f' => some clm | `x => some point
       | `g => some projectionFn | `g' => some outer | _ => none
     let arg ← match fixed? with
-      | some arg => pure arg
+      | some arg => do
+        unless ← isDefEq (← inferType arg) binderType do
+          throwError "failed to constrain a composed derivative argument"
+        pure arg
       | none => do
         if binderInfo.isExplicit then
           let arg := explicit[nextArg]!
           nextArg := nextArg + 1
           pure arg
-        else mkFreshExprMVar binderType .natural
+        else
+          let arg ← mkFreshExprMVar binderType .natural
+          if binderInfo.isInstImplicit then instanceArgs := instanceArgs.push arg
+          pure arg
     application := mkApp application arg
     type := body.instantiate1 arg
-  pure application
+  let _ ← inferType application
+  for arg in instanceArgs do
+    arg.mvarId!.assign (← synthesizeStructuralInstance (← instantiateMVars (← inferType arg)))
+  instantiateMVars application
 
 private def mkTDerivProd
-    (𝕜 point leftFn leftClm rightFn rightClm leftProof rightProof : Expr) : MetaM Expr := do
+    (𝕜 point leftFn leftClm rightFn rightClm leftProof rightProof : Expr) : FwdDerivM Expr :=
+    withPhaseTiming `hasTDerivCertificate do
   let mut application ← mkConstWithFreshMVarLevels
     ``NumLean.FiberedAddTorsor.HasTDerivAt.prodMk
   let mut type ← inferType application
   let explicit := #[leftProof, rightProof]
   let mut nextArg := 0
+  let mut instanceArgs : Array Expr := #[]
   while type.isForall do
     let .forallE binderName binderType body binderInfo := type | unreachable!
     let fixed? := match binderName with
       | `𝕜 => some 𝕜 | `f => some leftFn | `f' => some leftClm
       | `g => some rightFn | `g' => some rightClm | `x => some point | _ => none
     let arg ← match fixed? with
-      | some arg => pure arg
+      | some arg => do
+        unless ← isDefEq (← inferType arg) binderType do
+          throwError "failed to constrain a product derivative argument"
+        pure arg
       | none => do
         if binderInfo.isExplicit then
           let arg := explicit[nextArg]!
           nextArg := nextArg + 1
           pure arg
-        else mkFreshExprMVar binderType .natural
+        else
+          let arg ← mkFreshExprMVar binderType .natural
+          if binderInfo.isInstImplicit then instanceArgs := instanceArgs.push arg
+          pure arg
     application := mkApp application arg
     type := body.instantiate1 arg
-  pure application
+  let _ ← inferType application
+  for arg in instanceArgs do
+    arg.mvarId!.assign (← synthesizeStructuralInstance (← instantiateMVars (← inferType arg)))
+  instantiateMVars application
 
 private structure LeafProjection where
   fn : Expr
@@ -161,7 +281,8 @@ private structure LeafProjection where
 deriving Inhabited
 
 private def buildLeafProjection
-    (𝕜 point tangent : Expr) (size index : Nat) : MetaM LeafProjection := do
+    (𝕜 point tangent : Expr) (size index : Nat) : FwdDerivM LeafProjection :=
+    withPhaseTiming `projectionExpressionConstruction do
   let domain ← inferType point
   let tangentType ← inferType tangent
   withLocalDeclD `z domain fun z => do
@@ -171,6 +292,7 @@ private def buildLeafProjection
     let identityType ← mkScalarApp ``NumLean.FiberedAddTorsor.HasTDerivAt 𝕜 #[fn, clm, point]
     unless ← isDefEq (← inferType identityProof) identityType do
       throwError "failed to constrain the structural identity derivative"
+    let identityProof ← synthesizeExprInstances identityProof
     let mut result : LeafProjection :=
       { fn, clm, proof := identityProof }
     let mut codomain := tangentType
@@ -195,6 +317,7 @@ private def buildLeafProjection
         #[projectionFn, outer, value]
       unless ← isDefEq (← inferType outerProof) outerProofType do
         throwError "failed to constrain a structural projection derivative"
+      let outerProof ← synthesizeExprInstances outerProof
       let nextFn ← withLocalDeclD `w domain fun w => do
         let nextFn ← mkLambdaFVars #[w] (← mkAppM projection #[← mkAppM' result.fn #[w]])
         pure nextFn
@@ -205,17 +328,19 @@ private def buildLeafProjection
         let nextProof ← mkTDerivComp 𝕜 point result.fn result.clm projectionFn outer
           outerProof result.proof
         result := { fn := nextFn, clm := nextClm, proof := nextProof }
-      let resultType ← mkScalarApp ``NumLean.FiberedAddTorsor.HasTDerivAt 𝕜
-        #[result.fn, result.clm, point]
-      unless ← isDefEq (← inferType result.proof) resultType do
-        throwError "failed to constrain a composed structural derivative"
       codomain := if useFst then leftTangent else rightTangent
+    result := { result with proof := ← synthesizeExprInstances result.proof }
+    let resultType ← mkScalarApp ``NumLean.FiberedAddTorsor.HasTDerivAt 𝕜
+      #[result.fn, result.clm, point]
+    unless ← isDefEq (← inferType result.proof) resultType do
+      throwError "failed to constrain the completed structural derivative"
     pure result
 
 /-- Build and cache the complete one-shot projection plan for a dependency subset. -/
 def buildProjectionPlan
     (𝕜 xdx : Expr) (context : ContextDescriptor)
-    (dependencies : Dependencies) : FwdDerivM ProjectionPlan := do
+    (dependencies : Dependencies) : FwdDerivM ProjectionPlan :=
+    withPhaseTiming `structuralProjectionPlanning do
   let x ← mkAppM ``Prod.fst #[xdx]
   let key : ProjectionKey := { 𝕜, x, xdx, context := context.expression, dependencies }
   if !𝕜.hasExprMVar && !x.hasExprMVar && !xdx.hasExprMVar && !context.expression.hasExprMVar then
@@ -271,6 +396,7 @@ private def transactional (attempt : FwdDerivM (Option Result)) : FwdDerivM (Opt
 private def identity (goal : Goal) : FwdDerivM (Option Result) := transactional do
   let proof ← mkScalarApp ``NumLean.hasFwdDeriv_id goal.𝕜 #[goal.x, goal.xdx]
   unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget goal.xdx) do return none
+  let proof ← closeExprLevelMVars (← synthesizeExprInstances proof)
   let retainedProof := if (← read).config.proof == .full then some proof else none
   pure <| some { ydy := goal.xdx, proof := retainedProof }
 
@@ -283,19 +409,23 @@ private def constant (goal : Goal) : FwdDerivM (Option Result) := transactional 
   let ydy ← mkAppM ``Prod.mk #[goal.y, zero]
   let proof ← mkScalarApp ``NumLean.hasFwdDeriv_const goal.𝕜 #[goal.x, goal.xdx, goal.y]
   unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget ydy) do return none
+  let ydy ← closeExprLevelMVars (← synthesizeExprInstances ydy)
+  let proof ← closeExprLevelMVars (← synthesizeExprInstances proof)
   let retainedProof := if (← read).config.proof == .full then some proof else none
   pure <| some { ydy, proof := retainedProof }
 
 /-- Dispatch identity, constant, and proper-subset projection in dependency order. -/
 def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Result) := do
-  let context ← flattenContext goal.x
-  let analysis ← analyzeDependencies context goal.y
+  let (context, analysis) ← withPhaseTiming `recognitionDependency do
+    let context ← flattenContext goal.x
+    return (context, ← analyzeDependencies context goal.y)
   if ← isDefEq goal.x goal.y then
     if let some result ← identity goal then return some result
   match analysis.kind with
   | .none => constant goal
   | .all => pure none
-  | .proper => transactional do
+  | .proper => withOptions (fun options => synthInstance.maxSize.set options
+      (max (synthInstance.maxSize.get options) (context.leaves.size * 1024))) <| transactional do
     let plan ← buildProjectionPlan goal.𝕜 goal.xdx context analysis.dependencies
     let compressedType ← inferType plan.projectedX
     withLocalDeclD `u compressedType fun u => do
@@ -323,24 +453,27 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
       let childResult ← recurse child
       let childProof ← match childResult.proof with
         | some proof => pure proof
-        | none => mkFreshExprSyntheticOpaqueMVar (mkApp child.abstractedTarget childResult.ydy)
+        | none => mkSorry (mkApp child.abstractedTarget childResult.ydy) true
       let huType ← mkAppM ``Eq #[plan.projectedX, ← mkAppM' plan.p₁ #[goal.x]]
       let hu ← mkRfl plan.projectedX
-      unless ← isDefEq (← inferType hu) huType do return none
+      unless ← isDefEq (← inferType hu) huType do throwError "projection input equality failed"
       let factor ← withLocalDeclD `z (← inferType goal.x) fun z => do
         mkLambdaFVars #[z] (← mkAppM' g #[← mkAppM' plan.p₁ #[z]])
       let hfType ← mkAppM ``Eq #[goal.f, factor]
       let hf ← mkRfl goal.f
-      unless ← isDefEq (← inferType hf) hfType do return none
+      unless ← isDefEq (← inferType hf) hfType do throwError "projection function equality failed"
       let proof ← mkProjectionTheorem goal child plan childResult
         plan.hp₁ childProof hu hf
-      unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget childResult.ydy) do return none
-      let proof ← closeExprLevelMVars proof
+      let ydy ← closeExprLevelMVars (← instantiateMVars childResult.ydy)
+      let proof ← closeExprLevelMVars (← instantiateMVars proof)
+      if ydy.hasExprMVar || proof.hasExprMVar || (← hasUnresolvedLevelMVars ydy) ||
+          (← hasUnresolvedLevelMVars proof) then
+        throwError "projection produced unresolved metavariables"
       modify fun state => { state with statistics := { state.statistics with
         projectionCount := state.statistics.projectionCount + 1
         projectionOriginalDimensions := state.statistics.projectionOriginalDimensions + context.leaves.size
         projectionCompressedDimensions := state.statistics.projectionCompressedDimensions + usedCount } }
       let retainedProof := if (← read).config.proof == .full then some proof else none
-      pure <| some { ydy := childResult.ydy, proof := retainedProof }
+      pure <| some { ydy, proof := retainedProof }
 
 end NumLean.Tactic.FwdDeriv

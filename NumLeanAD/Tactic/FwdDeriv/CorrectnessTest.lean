@@ -45,15 +45,45 @@ theorem constSmul (x dx c : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => c • z) x (c • x) (x, dx) (c • x, c • dx) := by
   check_fwd
 
+-- Regression for the eta-expanded `(c • ·)` query shape. Candidate preparation uses the standard
+-- meta telescope and one configured conclusion unification, matching production application.
+run_meta do
+  let info ← getConstInfo ``constSmul
+  forallTelescope info.type fun _ target => do
+    let args := target.getAppArgs
+    let mkGoal := do
+      let output ← mkFreshExprSyntheticOpaqueMVar (← inferType args[18]!)
+      let proofGoal ← mkFreshExprSyntheticOpaqueMVar
+        (mkAppN target.getAppFn (args.set! 18 output))
+      return (output, proofGoal, (← recognize proofGoal.mvarId!).goal)
+    let (_, _, probe) ← mkGoal
+    let candidates ← ((lookupM probe).run {}).run' {}
+    unless candidates.any (·.name == ``NumLean.hasFwdDeriv_const_smul) do
+      throwError "eta-expanded const-smul target did not retrieve the specialized theorem"
+    let theoremConst ← mkConstWithFreshMVarLevels ``NumLean.hasFwdDeriv_const_smul
+    let (_, _, conclusion) ← forallMetaTelescope (← inferType theoremConst)
+    let candidateOutput ← mkFreshExprMVar (some (← inferType args[18]!))
+    unless ← withTransparency .reducible <| isDefEq conclusion (mkApp probe.abstractedTarget candidateOutput) do
+      throwError "retrieved const-smul theorem did not unify with the eta-expanded target"
+    let (_, _, goal) ← mkGoal
+    let (result, state) ← ((synthesize goal).run { config := { transparency := .reducible } }).run {}
+    if result.proof.isNone then
+      throwError "eta-expanded const-smul synthesis did not produce a proof"
+    unless (state.statistics.successfulRules.get? ``NumLean.hasFwdDeriv_const_smul).getD 0 == 1 do
+      throwError "eta-expanded const-smul target did not select the specialized theorem"
+
 theorem smulConst (x dx c : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => z • c) x (x • c) (x, dx) (x • c, dx • c) := by
   check_fwd
 
-theorem generalSmul (x dx c dc : ℝ) (s : ℝ → ℝ) (f : ℝ → ℝ × ℝ) (y dy : ℝ × ℝ)
-    (hc : HasFwdDeriv ℝ s x c (x, dx) (c, dc))
-    (hf : HasFwdDeriv ℝ f x y (x, dx) (y, dy)) :
-    HasFwdDeriv ℝ (fun z => s z • f z) x (c • y) (x, dx)
-      (c • y, c • dy + dc • y) := by check_fwd
+theorem generalSmul (x c : ℝ) (y : ℝ × ℝ) (xdx cdc : ℝ × ℝ)
+    (ydy : (ℝ × ℝ) × (ℝ × ℝ)) (s : ℝ → ℝ) (f : ℝ → ℝ × ℝ)
+    (hc : HasFwdDeriv ℝ s x c xdx cdc)
+    (hf : HasFwdDeriv ℝ f x y xdx ydy) :
+    HasFwdDeriv ℝ (fun z => s z • f z) x (c • y) xdx
+      (let (c, dc) := cdc
+       let (y, dy) := ydy
+       (c • y, c • dy + dc • y)) := by check_fwd
 
 theorem cubic (x dx : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => z * z * z) x (x * x * x) (x, dx)
@@ -95,9 +125,9 @@ theorem piRule (x dx : ℝ) :
         (fun _ => (x, dx))) := by check_fwd
 
 theorem finiteSum (u : Finset (Fin 3)) (x dx : ℝ) :
-    HasFwdDeriv ℝ (∑ i ∈ u, fun z : ℝ => z) x
-      (∑ i ∈ u, x) (x, dx)
-      (∑ i ∈ u, (x, dx)) := by check_fwd
+    HasFwdDeriv ℝ (∑ _i ∈ u, fun z : ℝ => z) x
+      (∑ _i ∈ u, x) (x, dx)
+      (∑ _i ∈ u, (x, dx)) := by check_fwd
 
 theorem innerProduct (x dx : ℝ) :
     HasFwdDeriv ℝ (fun z : ℝ => inner ℝ z z) x (inner ℝ x x) (x, dx)
@@ -176,6 +206,10 @@ private def compareModes (declName : Name) : MetaM Unit := do
       throwError "{declName}: meta output does not match the explicit expected output"
     if fullResult.proof.isNone || syntheticResult.proof.isSome then
       throwError "{declName}: proof modes returned the wrong proof payload"
+    let some proof := fullResult.proof | unreachable!
+    if fullResult.ydy.hasExprMVar || proof.hasExprMVar ||
+        (← hasUnresolvedLevelMVars fullResult.ydy) || (← hasUnresolvedLevelMVars proof) then
+      throwError "{declName}: full result retained unresolved metavariables"
 
 run_meta for name in #[``identity, ``constant, ``addSubNeg, ``constSmul, ``smulConst,
     ``generalSmul, ``cubic, ``product, ``fstSnd, ``composition, ``dependentLet, ``nestedLet,
