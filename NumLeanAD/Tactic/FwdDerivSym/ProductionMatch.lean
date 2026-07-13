@@ -239,6 +239,23 @@ def runOwnerLocalTransaction (profile : Bool) (action : Sym.SymM α) :
     let rollbackNs ← profileElapsed profile rollbackStart
     pure (.error (ex, rollbackNs))
 
+inductive OwnerLocalTransactionResult (α : Type) where
+  | ok (value : α) (rollbackNs : Nat)
+  | ordinaryFailure (exception : Exception) (message : String) (rollbackNs : Nat)
+
+private def isFatalOwnerLocalException (ex : Exception) : Bool :=
+  ex.isInterrupt || ex.isMaxRecDepth || ex.isMaxHeartbeat || ex.isRuntime ||
+    (match ex with | .internal .. => true | _ => false)
+
+/-- Restore both owner-local states, retain ordinary failures as data, and rethrow fatal failures. -/
+def runOwnerLocalTransactionChecked (profile : Bool) (action : Sym.SymM α) :
+    Sym.SymM (OwnerLocalTransactionResult α) := do
+  match ← runOwnerLocalTransaction profile action with
+  | .ok (value, rollbackNs) => return .ok value rollbackNs
+  | .error (ex, rollbackNs) =>
+    if isFatalOwnerLocalException ex then throw ex
+    return .ordinaryFailure ex (← ex.toMessageData.toString) rollbackNs
+
 private def onlyOutputMVar (target : Expr) (output : MVarId) : Bool :=
   (target.collectMVars {}).result.all (· == output)
 
@@ -607,25 +624,23 @@ private partial def contractProductEta : Expr → Expr
     else .proj name index body
   | e => e
 
-private def projectionCandidate (search : ProductionSearchContext) (key : SearchKey)
-    (solve : RecursiveSolver) : Sym.SymM (Option CandidateMatch) := do
+private def projectionCandidateCore (search : ProductionSearchContext) (key : SearchKey)
+    (solve : RecursiveSolver) : Sym.SymM (Option CandidateMatch × Bool) := do
   let structuralStart ← profileNow search.profile
-  let saved ← Meta.saveState
-  let symSaved : Sym.State ← get
-  try
     let some structures := CalculusStructures.ofHasFwdDerivArgs search.targetArgs
-      | return some (candidateRejected ``NumLean.hasFwdDeriv_productProjection_compatibleSource .malformedTarget)
+      | return (some (candidateRejected
+          ``NumLean.hasFwdDeriv_productProjection_compatibleSource .malformedTarget), false)
     let context ← reflectProductContextExact search.targetArgs[15]! search.targetArgs[0]!
       search.targetArgs[1]! search.targetArgs[3]! structures
     let analysis ← analyzeDependencyDAG search.lineage context search.targetArgs[16]!
     unless analysis.kind == .proper && analysis.bits.count > 0 do
-      saved.restore
-      set symSaved
-      return none
+      return (none, false)
     let (descriptor, buildStats) ← buildProjectionRecipeProfiled context analysis.bits
       search.targetArgs[17]! search.targetArgs[16]! search.profile search.debugProjectionLeafMemo
-    let some compressedX := descriptor.compressedX | return none
-    let some compressedXdx := descriptor.compressedXdx | return none
+    let some compressedX := descriptor.compressedX
+      | throwError "fwd_deriv_sym: malformed nonempty ProductProjection compressed point"
+    let some compressedXdx := descriptor.compressedXdx
+      | throwError "fwd_deriv_sym: malformed nonempty ProductProjection compressed dual input"
     let programStart ← profileNow search.profile
     let projection ← withOptions (fun options =>
       maxRecDepth.set options (max (maxRecDepth.get options) 10000)) do
@@ -688,24 +703,45 @@ private def projectionCandidate (search : ProductionSearchContext) (key : Search
             projectionChildTargetNs := childTargetNs
             projectionChildSearchNs := childSearchNs
             projectionCompatibilityNs := buildStats.compatibilityNs } }
-    saved.restore
-    set symSaved
-    if analysis.stats.cacheHits == 1 then
-      Internal.recordDependencyCacheHitAfterRollback
-    pure (some candidate)
-  catch ex =>
-    saved.restore
-    set symSaved
-    if ex.isInterrupt || ex.isMaxRecDepth || ex.isMaxHeartbeat ||
-        (match ex with | .internal _ _ => true | _ => false) then throw ex
-    let message ← ex.toMessageData.toString
-    if message.contains "product calculus coherence rejection" then
-      let coherencePrefix := "fwd_deriv_sym: product calculus coherence rejection: "
-      let detail := if message.startsWith coherencePrefix then
-        (message.drop coherencePrefix.length).toString else message
-      pure (some (candidateRejected ``NumLean.hasFwdDeriv_productProjection_compatibleSource
-        (.productCoherence detail)))
-    else pure none
+    pure (some candidate, analysis.stats.cacheHits == 1)
+
+private inductive ProjectionDispatch where
+  | inapplicable
+  | candidate (result : CandidateMatch)
+
+private partial def isProjectionContextRoot (root : Expr) : Bool := Id.run do
+  let rec visit (current : Expr) : StateM FVarIdSet Bool := do
+    let current := current.consumeMData
+    if current.isAppOfArity ``Prod.mk 4 then
+      let left := current.getAppArgs[2]!.consumeMData
+      let .fvar id := left | return false
+      if (← get).contains id then return false
+      modify (·.insert id)
+      visit current.getAppArgs[3]!
+    else
+      let .fvar id := current | return false
+      return !(← get).contains id
+  return (visit root).run' {}
+
+def projectionExceptionReason (message : String) : ProductionRejection :=
+  let coherencePrefix := "fwd_deriv_sym: product calculus coherence rejection: "
+  if message.startsWith coherencePrefix then
+    .productCoherence (message.drop coherencePrefix.length).toString
+  else .exception s!"ProductProjection dispatch failed: {message}"
+
+private def projectionCandidate (search : ProductionSearchContext) (key : SearchKey)
+    (solve : RecursiveSolver) : Sym.SymM ProjectionDispatch := do
+  unless isProjectionContextRoot search.targetArgs[15]! do return .inapplicable
+  match ← runOwnerLocalTransactionChecked search.profile
+      (projectionCandidateCore search key solve) with
+  | .ok (result, dependencyCacheHit) rollbackNs =>
+    if dependencyCacheHit then Internal.recordDependencyCacheHitAfterRollback
+    return result.map (fun candidate => .candidate {
+      candidate with stats := { candidate.stats with rollbackNs } }) |>.getD .inapplicable
+  | .ordinaryFailure _ message rollbackNs =>
+    return .candidate (candidateRejected
+      ``NumLean.hasFwdDeriv_productProjection_compatibleSource
+      (projectionExceptionReason message) { rollbackNs })
 
 private def planExpr? : ArgumentPlan → Option Expr
   | .expression e | .instance e => some e
@@ -1140,8 +1176,9 @@ def finalArenaAudit (arena : Array RuleRecipe) (generation : Nat) : Sym.SymM Uni
     if let some reason := scanClosed allowed roots then
       throwError "fwd_deriv_sym: final complete arena closure audit failed: {repr reason}"
 
-/-- Root depth is zero; each entered target consumes one shared step. `maxDepth = 0`
-permits the root and rejects every child. -/
+/-- Root depth is zero. Each distinct uncached target consumes one shared step on its first entry;
+cache hits, active cycles, and retries of transient failures consume none. `maxDepth = 0` permits the
+root and rejects every child. -/
 def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContext)
     (maxDepth : Nat := 100) (maxSteps : Nat := 10000) : Sym.SymM ProductionSelection := do
   let start ← profileNow search.profile
@@ -1149,6 +1186,7 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
   let activeRef ← IO.mkRef (#[] : Array SearchKey)
   let successRef ← IO.mkRef ({} : Std.HashMap SearchKey RecipeTree)
   let failureRef ← IO.mkRef ({} : Std.HashMap SearchKey ProductionRejection)
+  let enteredRef ← IO.mkRef ({} : Std.HashSet SearchKey)
   let successHitsRef ← if search.profile then some <$> IO.mkRef 0 else pure none
   let failureHitsRef ← if search.profile then some <$> IO.mkRef 0 else pure none
   let maxDepthRef ← IO.mkRef 0
@@ -1183,11 +1221,6 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
       recordFailure .depthLimit
       return (none, #[], oneRejection .depthLimit)
     maxDepthRef.modify (·.max depth)
-    let steps ← stepsRef.get
-    if steps == 0 then
-      recordFailure .stepLimit
-      return (none, #[], oneRejection .stepLimit)
-    stepsRef.set (steps - 1)
     let key : SearchKey := {
       context := current.lineage, ruleSet, targetHash := current.keyHash, target := current.keyTarget }
     let cacheStart ← profileNow current.profile
@@ -1209,6 +1242,13 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
       return (none, #[], oneRejection .cycle)
     let cacheNs ← profileElapsed current.profile cacheStart
     recordPhase fun phases => { phases with cacheNs := phases.cacheNs + cacheNs }
+    unless (← enteredRef.get).contains key do
+      let steps ← stepsRef.get
+      if steps == 0 then
+        recordFailure .stepLimit
+        return (none, #[], oneRejection .stepLimit)
+      stepsRef.set (steps - 1)
+      enteredRef.modify (·.insert key)
     activeRef.modify (·.push key)
     let targetDagSize := if current.profile then exprDagSize current.target else 0
     let mut attempts := #[]
@@ -1239,7 +1279,8 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
         inclusiveNs := inclusiveNs
         certifiedRoots := tree.certifiedRoots }
       pure (.ok result)
-    if let some result ← projectionCandidate current key solve then
+    match ← projectionCandidate current key solve with
+    | .candidate result =>
       let publicResult : ProductionMatch := {
         rule := result.rule, recipe? := none, rejection? := result.rejection?, stats := result.stats
         depth, targetDagSize }
@@ -1253,6 +1294,7 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
         activeRef.modify (·.pop)
         successRef.modify (·.insert key tree)
         return (some tree, attempts, counts)
+    | .inapplicable => pure ()
     let lookupStart ← profileNow current.profile
     let normalizedFn := normalizeMatchRoot current.targetArgs[14]!
     let structural := structuralCandidates db normalizedFn

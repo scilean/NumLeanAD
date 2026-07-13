@@ -53,6 +53,16 @@ opaque cacheWrapper : ℝ → ℝ
     (h : NumLean.HasFwdDeriv ℝ cacheLeaf x x (x, dx) (x, ydy)) :
     NumLean.HasFwdDeriv ℝ cacheWrapper x x (x, dx) (x, ydy)
 axiom cacheTarget : NumLean.HasFwdDeriv ℝ cacheWrapper x0 x0 (x0, dx0) (x0, dx0)
+
+opaque transientWrapper : ℝ → ℝ
+@[fwd_deriv 2940] axiom transientRuleA (x dx ydy : ℝ)
+    (h : NumLean.HasFwdDeriv ℝ missingFn x x (x, dx) (x, ydy)) :
+    NumLean.HasFwdDeriv ℝ transientWrapper x x (x, dx) (x, ydy)
+@[fwd_deriv 2930] axiom transientRuleB (x dx ydy : ℝ)
+    (h : NumLean.HasFwdDeriv ℝ missingFn x x (x, dx) (x, ydy)) :
+    NumLean.HasFwdDeriv ℝ transientWrapper x x (x, dx) (x, ydy)
+axiom transientTarget : NumLean.HasFwdDeriv ℝ transientWrapper x0 x0
+  (x0, dx0) (x0, dx0)
 axiom letMulTarget : NumLean.HasFwdDeriv ℝ
     (fun z => let shared := fixtureFn x0 z + fixtureFn x0 z; shared * shared)
     x0 ((x0 + x0) * (x0 + x0)) (x0, dx0)
@@ -111,14 +121,15 @@ private def rule! (db : CompiledRules) (name : Name) : MetaM BackwardRule :=
   | some rule => pure rule
   | none => throwError "missing S4b fixture {name}"
 
-private def runSelection (db : CompiledRules) (target : Expr) (profile : Bool := false) : Sym.SymM
+private def runSelection (db : CompiledRules) (target : Expr) (profile : Bool := false)
+    (maxDepth : Nat := 100) (maxSteps : Nat := 10000) : Sym.SymM
     (ProductionSearchContext × ProductionSelection) := do
   let lineage ← registerContext (← getLCtx)
   let prepared ← prepareProductionSearch target lineage profile
   let .ok search := prepared
     | let .error reason := prepared | unreachable!
       throwError "fixture target failed sanitation: {repr reason}"
-  pure (search, ← selectProductionRecipe db search)
+  pure (search, ← selectProductionRecipe db search maxDepth maxSteps)
 
 run_meta do
   let db ← getCompiledRules
@@ -154,9 +165,10 @@ run_meta do
 run_meta do
   let db ← getCompiledRules
   let target ← targetFor ``recursiveRule
-  let (_, selection) ← Sym.SymM.run <| runSelection db target
+  let (_, selection) ← Sym.SymM.run <| runSelection db target false 100 1
   unless selection.recipe?.isNone do throwError "recursive premise unexpectedly produced a recipe"
-  unless selection.orderedFailures.contains .cycle && selection.failureCacheHits == 0 do
+  unless selection.orderedFailures.contains .cycle && selection.failureCacheHits == 0 &&
+      selection.stepsUsed == 1 && !selection.orderedFailures.contains .stepLimit do
     throwError "cycle was not reported as a transient ordered failure: {repr selection.orderedFailures}"
 
 run_meta do
@@ -178,6 +190,14 @@ run_meta do
   let child ← mkAppM ``premiseFree #[mkConst ``x0, mkConst ``dx0]
   let addProof ← mkAppM ``NumLean.hasFwdDeriv_add #[child, child]
   let target ← targetFromProof addProof
+  let (_, exactBudget) ← Sym.SymM.run <| runSelection db target true 100 2
+  unless exactBudget.recipe?.isSome && exactBudget.stepsUsed == 2 &&
+      exactBudget.successCacheHits > 0 do
+    throwError "shared DAG did not pass at its two distinct targets: steps={exactBudget.stepsUsed}, hits={exactBudget.successCacheHits}"
+  let (_, shortBudget) ← Sym.SymM.run <| runSelection db target true 100 1
+  unless shortBudget.recipe?.isNone && shortBudget.stepsUsed == 1 &&
+      shortBudget.orderedFailures.contains .stepLimit do
+    throwError "shared DAG did not fail one below its distinct-target boundary"
   let (selection, valid) ← Sym.SymM.run do
     let (search, selection) ← runSelection db target
     let some recipe := selection.recipe? | throwError "recursive add recipe was not selected"
@@ -380,11 +400,25 @@ run_meta do
 run_meta do
   let db ← getCompiledRules
   let target ← targetFromProof (mkConst ``cacheTarget)
-  let (_, selection) ← Sym.SymM.run <| runSelection db target true
+  let (_, selection) ← Sym.SymM.run <| runSelection db target true 100 2
   unless selection.recipe?.isNone && selection.failureCacheHits > 0 do
     throwError "stable child failure was not reused by the second parent rule: hits={selection.failureCacheHits}, failures={repr selection.orderedFailures}"
   unless selection.primaryFailure? == selection.orderedFailures[0]? do
     throwError "stable-cache primary failure order changed"
+  unless selection.stepsUsed == 2 && !selection.orderedFailures.contains .stepLimit do
+    throwError "failure-cache hit consumed a search step: steps={selection.stepsUsed}"
+
+run_meta do
+  let db ← getCompiledRules
+  let target ← targetFromProof (mkConst ``transientTarget)
+  let (_, selection) ← Sym.SymM.run <| runSelection db target true 100 2
+  let transientFailures := selection.orderedFailures.countP fun
+    | .instanceSynthesis _ => true
+    | _ => false
+  unless selection.recipe?.isNone && selection.stepsUsed == 2 &&
+      selection.failureCacheHits == 0 && transientFailures >= 2 &&
+      !selection.orderedFailures.contains .stepLimit do
+    throwError "transient retry semantics changed: steps={selection.stepsUsed}, failures={transientFailures}, cacheHits={selection.failureCacheHits}, ordered={repr selection.orderedFailures}"
 
 run_meta do
   let good ← targetFor ``premiseFree
@@ -501,6 +535,52 @@ run_meta do
       unless id == Lean.Meta.isDefEqStuckExceptionId do throwError "wrong fatal exception propagated"
     | _ => throwError "fatal internal exception was swallowed"
     checkRestored
+
+run_meta do
+  let before ← mctxSignature
+  Sym.SymM.run do
+    modifyDomainState fun state => { state with sharingChecks := {
+      state.sharingChecks with uniqueDagNodes := 719 } }
+    let checkRestored : Sym.SymM Unit := do
+      unless (← getDomainState).sharingChecks.uniqueDagNodes == 719 &&
+          (← mctxSignature) == before do
+        throwError "checked owner-local transaction leaked state"
+    for expected in #[none, some 3] do
+      let result ← runOwnerLocalTransactionChecked false do
+        modifyDomainState fun state => { state with sharingChecks := {
+          state.sharingChecks with uniqueDagNodes := 0 } }
+        discard <| mkFreshExprMVar (mkConst ``Nat)
+        return expected
+      match result with
+      | .ok actual _ => unless actual == expected do throwError "explicit early result changed"
+      | .ordinaryFailure .. => throwError "explicit early result became an exception"
+      checkRestored
+    let ordinary ← runOwnerLocalTransactionChecked false
+      (throwError "malformed tangent product topology" : Sym.SymM Unit)
+    match ordinary with
+    | .ordinaryFailure _ message _ =>
+      unless message == "malformed tangent product topology" do
+        throwError "ordinary construction diagnostic changed: {message}"
+    | .ok .. => throwError "ordinary construction exception was swallowed"
+    checkRestored
+    let propagated ← try
+        discard <| runOwnerLocalTransactionChecked false
+          (throw (Exception.internal Lean.Meta.isDefEqStuckExceptionId) : Sym.SymM Unit)
+        pure false
+      catch ex => pure <| match ex with
+        | .internal id _ => id == Lean.Meta.isDefEqStuckExceptionId
+        | _ => false
+    unless propagated do throwError "checked transaction did not propagate a fatal exception"
+    checkRestored
+  match projectionExceptionReason
+      "fwd_deriv_sym: product calculus coherence rejection: incompatible topology" with
+  | .productCoherence "incompatible topology" => pure ()
+  | other => throwError "coherence exception classification changed: {repr other}"
+  match projectionExceptionReason "fwd_deriv_sym: malformed tangent product topology" with
+  | .exception message =>
+    unless message == "ProductProjection dispatch failed: fwd_deriv_sym: malformed tangent product topology" do
+      throwError "ordinary ProductProjection diagnostic changed: {message}"
+  | other => throwError "ordinary ProductProjection exception was not recorded: {repr other}"
 
 run_meta do
   let db ← getCompiledRules

@@ -83,6 +83,7 @@ structure SharingStats where
   successCacheHits : Nat := 0
   failureCacheHits : Nat := 0
   maxRecursionDepth : Nat := 0
+  stepsUsed : Nat := 0
   productionSetupNs : Nat := 0
   productionPatternNs : Nat := 0
   productionCoarseCaptureSkips : Nat := 0

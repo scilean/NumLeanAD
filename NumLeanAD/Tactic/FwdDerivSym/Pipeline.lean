@@ -68,6 +68,7 @@ def runPipeline (goal : MVarId) (config : Config) : MetaM ReflectionReport := do
         let stats := { stats with successCacheHits := selection.successCacheHits }
         let stats := { stats with failureCacheHits := selection.failureCacheHits }
         let stats := { stats with maxRecursionDepth := selection.maxRecursionDepth }
+        let stats := { stats with stepsUsed := selection.stepsUsed }
         let stats := { stats with productionSetupNs := totals.setupNs }
         let stats := { stats with productionPatternNs := totals.patternNs }
         let stats := { stats with productionCoarseCaptureSkips := totals.coarseCaptureSkips }
