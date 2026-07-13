@@ -15,13 +15,15 @@ inductive ProofMode where
   | synthetic
 deriving Inhabited, BEq, Repr
 
-/-- Configuration shared by the tactic and the future data-only command. -/
+/-- Configuration shared by the tactic and the future data-only command.
+Set `productProjection := false` to use the complete legacy MetaM projection path. -/
 structure Config where
   proof : ProofMode := .full
   maxDepth : Nat := 100
   maxSteps : Nat := 10000
   transparency : TransparencyMode := .reducible
   profile : Bool := false
+  productProjection : Bool := true
 deriving Inhabited, BEq, Repr
 
 /-- A recognized `HasFwdDeriv` goal with its output argument abstracted from the target. -/
@@ -86,6 +88,11 @@ structure Statistics where
   projectionCount : Nat := 0
   projectionOriginalDimensions : Nat := 0
   projectionCompressedDimensions : Nat := 0
+  productProjectionSuccesses : Nat := 0
+  productProjectionFailures : Nat := 0
+  productProjectionLegacyFallbacks : Nat := 0
+  legacyCertificateConstructions : Nat := 0
+  productProjectionLastFailure : Option MessageData := none
   structuralInstanceCacheHits : Nat := 0
   structuralInstanceConstructorBuilds : Nat := 0
   structuralInstanceOrdinarySynthCalls : Nat := 0

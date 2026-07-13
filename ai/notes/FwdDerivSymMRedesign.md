@@ -1,5 +1,10 @@
 # `fwd_deriv` SymM redesign
 
+> Historical design record: the mode matrix and synthetic/proofless measurements below describe the
+> superseded legacy proposal, not the implemented `FwdDerivSym` interface. The shipped symbolic
+> interface has only full tactic execution and checked-command execution; both realize and check
+> the complete proof.
+
 ## Executive decision
 
 Redesign `fwd_deriv` as a small symbolic compiler rather than continuing to optimize the current
@@ -503,7 +508,7 @@ Full mode:
 Synthetic tactic mode:
 
 - runs the same reflection, matching, child recursion, side-condition solving, and recipe validation;
-- computes the same `ydy` and recipe ID;
+- computes the same `ydy` and diagnostic recipe fingerprint;
 - does not realize proof expressions or generate a declaration solely for proof retention;
 - closes the goal with synthetic `sorry` and remains loudly profiling-only/unsound.
 
@@ -714,7 +719,9 @@ Retain every current test and add the following groups.
 
 ### Mode equivalence
 
-- full, skip-kernel, synthetic, and data yield definitionally equal outputs and the same recipe ID;
+- full, skip-kernel, synthetic, and data yield definitionally equal outputs and the same diagnostic
+  recipe fingerprint; exact equality additionally compares structural reports and outputs because
+  fingerprints can collide and are not cache keys or security identities;
 - synthetic/data contain no realized proof and do not generate a declaration only needed by full;
 - data does not modify the environment;
 - a synthetic run cannot satisfy a later full request from a proofless cache entry;
@@ -756,3 +763,246 @@ This experiment isolates the highest measured costs with limited production surf
 hard mathematical issue, the declaration-cache safety model, and whether Lean treats the generated
 theorem application as compact during final validation. A successful result de-risks the complete
 recipe architecture; a failure supplies specific evidence before replacing the search monad.
+
+## Concrete parallel implementation plan (post-`ProductProjection`, Lean 4.30)
+
+This section supersedes the earlier Stage 2 proposal to add a private `NodeId` interner under the
+legacy `FwdDeriv` tree. `NumLeanAD/AD/ProductProjection.lean` and the reflected path in
+`NumLeanAD/Tactic/FwdDeriv/Projection.lean` now exist. The next experiment must be a parallel tactic,
+not a flag, fallback, or mutation of legacy `FwdDerivM`, `Core.synthesize`, `Dependency`, `Projection`,
+or `Elab`.
+
+### Public surface and ownership
+
+Use the module prefix `NumLeanAD.Tactic.FwdDerivSym` and namespace
+`NumLean.Tactic.FwdDerivSym`. The only user-facing import is:
+
+```lean
+import NumLeanAD.Tactic.FwdDerivSym
+```
+
+It exposes exactly the independent syntax (the existing `optConfig` grammar may be reused, but not
+legacy `Config`):
+
+```lean
+fwd_deriv_sym (profile := true)       -- tactic
+#fwd_deriv_sym (profile := true) <HasFwdDeriv proposition> -- command
+```
+
+Declare syntax names `fwdDerivSym` and `fwdDerivSymCommand`. The implemented config supports
+profiling and bounded search controls and rejects legacy proof-mode keys. `fwd_deriv_sym` requires
+one goal, realizes and root-checks a complete proof, then commits it transactionally.
+`#fwd_deriv_sym` realizes and root-checks the same proof and restores caller state without committing
+the goal or output. Neither entry point uses `sorry` or a proofless validation path. Do not import
+`NumLeanAD.Tactic.FwdDeriv` from the new umbrella and do not add the new umbrella to the legacy one.
+
+The finalized S5 implementation intentionally supports only the families proven by
+`S5CoverageTest.lean`; registration alone is not a support claim:
+
+| Registered rule/family | S5 status |
+|---|---|
+| `prod`, `fst`, `snd`, `add`, `sub`, `mul`, `inner`, `norm_sq`, `smul_const`, `apply` | full tactic realization, exact root check, and commit tested |
+| `smul_prod_search`, `smul_search` | full tactic realization, exact root check, and commit tested |
+| base `smul` | superseded by the higher-priority `smul_search` recipe for the covered syntax |
+| `neg` | unsupported; exact production result is `patternMismatch` |
+| `const_smul` | unsupported for captured-left scalar syntax; exact production result is `patternMismatch` |
+| `norm` | unsupported; derivative map binder 14 is undetermined, and the rule additionally needs external derivative proposition evidence |
+| `sum`, `sum_search` | unsupported; forall-recursive premise binder 18 is not implemented |
+| `comp` | unsupported; hidden intermediate/data binder 2 is undetermined before recursive premises can be formed |
+
+Structural identity, structural constant, and the explicit-product projection bridge have separate
+full realization/commit probes. `S5CoverageTest.lean` also checks that its table exactly equals the
+registered rule set, so adding a registration requires adding either a successful full probe or a
+precise expected rejection. All Sym tests are imported by `NumLeanAD.Tactic.FwdDerivSym.Test` and the
+default `NumLeanADTests` Lake target.
+
+The theorem attribute remains `@[fwd_deriv]`. Reuse registration data through a new read-only public
+query in the existing leaf module `NumLeanAD/Tactic/FwdDeriv/Database.lean` (for example
+`registeredTheorems : CoreM (Array TheoremInfo)`, in priority/order order). S1/S2 may inspect these
+records but must not call `lookupM`, alter `databaseExt`, compile a second registration extension, or
+run legacy candidate search. This is the sole planned edit to legacy production code and belongs to
+S2, not S1; if strict zero-production-edit isolation is required, defer rule enumeration to S3.
+
+### Use Lean's `SymM`, do not wrap or duplicate it
+
+Import `Lean.Meta.Sym` and use `Lean.Meta.Sym.SymM` directly. In particular use
+`Sym.shareCommon` for a complete imported expression, `Sym.shareCommonInc`/`Sym.share` only for a
+small expression built from already shared children, `Sym.ExprPtr` as pointer-map keys, and
+`Sym.isSameExpr` only after sharing. Run one request with `SymM.run`; do not define another
+`ReaderT ... (StateRefT ... MetaM)`, `NodeId`, hash-cons table, or expression arena.
+
+Register one domain extension at initialization:
+
+```lean
+structure DomainState where
+  nextContext       : Nat := 0
+  contexts          : Array ContextLineage := #[]
+  dependencies      : PHashMap (Sym.ExprPtr × ContextId) DependencyAnalysis := {}
+  reflectedGoals    : PHashMap Sym.ExprPtr ReflectedGoal := {}
+  recipes           : Array OutputRecipe := #[]
+  sharingChecks     : SharingStats := {}
+
+initialize domainExt : Sym.SymExtension DomainState ←
+  Sym.registerSymExtension (pure {})
+```
+
+Access it only with `domainExt.getState` and `domainExt.modifyState`. Lean's `Sym.Context` remains
+Lean-owned; tactic configuration and read-only request inputs are explicit function arguments or
+immutable fields copied into `DomainState` at request start. Do not modify `Sym.State`, especially
+`share`, `inferType`, `maxFVar`, or `extensions`, directly.
+
+### S1 data and APIs
+
+Place the following minimal types in `NumLeanAD/Tactic/FwdDerivSym/Types.lean`:
+
+```lean
+structure Config where profile : Bool := false
+structure ContextId where index : Nat
+structure ContextLineage where
+  parent? : Option ContextId
+  maxFVar? : Option FVarId
+structure SharedTerm where
+  expr : Expr                 -- guaranteed maximally shared
+  type : Expr                 -- guaranteed maximally shared
+structure ReflectedGoal where
+  target scalar fn x y xdx outputType : SharedTerm
+  outputMVar : MVarId
+  context : ContextId
+structure ProductContext where
+  root : SharedTerm
+  leaves : Array SharedTerm   -- nonempty, source order
+  leafIds : Array FVarId
+structure DependencyAnalysis where
+  bits : Array Bool
+  kind : DependencyKind
+inductive OutputRecipe where
+  | pending (goal : ReflectedGoal) (context : ProductContext)
+```
+
+`SharedTerm` is a contract wrapper, not an interner or stable ID. Equality/cache identity is
+`Sym.ExprPtr` over its `expr`; types are cached by Lean's `Sym.inferType` and shared before storage.
+`ReflectedGoal.target` is the shared, fully applied `HasFwdDeriv` proposition containing the original
+unassigned output metavariable; the six stable fields are recognized from it. No metavariable may
+occur in stable fields except that designated output occurrence. `OutputRecipe.pending` is an
+intentional typed stub: S2 proves preprocessing and product reflection can feed later search without
+claiming a solution.
+
+APIs and contracts:
+
+```lean
+def preprocess (goal : MVarId) (config : Config) : MetaM Preprocessed
+-- MetaM: enter goal context; instantiate assigned mvars; recognize HasFwdDeriv;
+-- verify one unassigned generated output mvar; consume metadata; perform only reducible head
+-- exposure needed for recognition; reject every other unresolved expr/level mvar.
+
+def reflect (p : Preprocessed) : Sym.SymM ReflectedGoal
+-- shareCommon each imported root, use Sym.inferType once per shared root, share returned types,
+-- allocate a lineage record, and preserve letE (no zeta) and typeclass terms (no unfolding).
+
+def reflectProductContext (x : SharedTerm) : Sym.SymM ProductContext
+-- flatten only explicit right-associated Prod.mk; every non-final left and final leaf is a distinct
+-- fvar; product-valued fvars remain leaves; reject empty, duplicate, or malformed contexts.
+
+def dependencies (ctx : ProductContext) (term : SharedTerm) : Sym.SymM DependencyAnalysis
+-- traverse the already shared DAG, reject mvars, and cache by (ExprPtr term.expr, ctx.context/root
+-- identity); leaves are matched by FVarId, never names or structural Expr hashing.
+
+def stageS2 (p : Preprocessed) : Sym.SymM OutputRecipe
+-- reflect goal/context, analyze y, return .pending.
+```
+
+`Preprocessed` is MetaM-only and must not escape with live temporary metavariables. Preprocessing may
+use `instantiateMVars`, `whnf` at reducible transparency, `inferType`, and local-context inspection;
+it must not zeta-reduce `xdx`/`y`, synthesize instances, assign the output, or invoke theorem search.
+`MetaM` is otherwise crossed only through documented `Sym` operations. A tactic request snapshots the
+caller metavariable context before preprocessing and restores it on every S1/S2 failure; successful
+S1/S2 is observationally read-only.
+
+Context lineage is monotone: allocate a root from the goal local context; an eventual child may only
+append declarations and records `parent?`. Reuse context-bound cache data only when its owner is the
+same context or an ancestor. S1/S2 need only `isAncestor`; no sibling reuse and no context removal.
+Closed terms may use a distinguished root-independent owner later. `maxFVar?` records the newest
+visible declaration as an audit check; rely on public `Sym.getMaxFVar?` behavior rather than reading
+Lean's internal cache.
+
+### Maximal-sharing and pointer-key acceptance checks
+
+After `reflect`, recursively audit every stored `SharedTerm`: re-running `shareCommon` must return a
+root pointer satisfying `Sym.isSameExpr`; repeated structurally equal subterms in the fixture must
+have the same pointer. Cache lookup is permitted only with `Sym.ExprPtr` produced after that audit.
+Never construct keys with `mkApp`, raw `Expr` hash maps, points, or pretty names. Add debug counters
+for imported roots, visited DAG nodes, repeated nodes, pointer hits, and failed audits. A debug audit
+failure is an internal error, not a fallback to legacy code.
+
+The product descriptor deliberately reuses the mathematics already in
+`NumLeanAD/AD/ProductProjection.lean`: `ProductContext` records parallel point leaves now; S2 also
+reflects tangent leaves by projecting `xdx.2`, checks identical product topology, and records a
+nonempty ordered mask. A later lowering module will build `NumLean.ProductSpace.of/prod` and
+`NumLean.ProductProjection.id/fst/snd/comp/prodMk`; S1/S2 must not duplicate those mathematical
+structures or construct a derivative certificate.
+
+### Exact files, imports, and compile order
+
+1. Existing leaves: `NumLeanAD/AD/HasFwdDeriv.lean`, then
+   `NumLeanAD/AD/ProductProjection.lean`.
+2. `NumLeanAD/Tactic/FwdDerivSym/Types.lean`: imports `Lean.Meta.Sym` and
+   `NumLeanAD.AD.ProductProjection`; owns config, extension state, reflected records, and recipe stub.
+3. `NumLeanAD/Tactic/FwdDerivSym/Preprocess.lean`: imports `Types`; the only ordinary `MetaM`
+   recognition boundary.
+4. `NumLeanAD/Tactic/FwdDerivSym/Reflect.lean`: imports `Preprocess`; sharing, lineage, and reflected
+   goal.
+5. `NumLeanAD/Tactic/FwdDerivSym/Dependency.lean`: imports `Reflect`; pointer-keyed DAG traversal.
+6. `NumLeanAD/Tactic/FwdDerivSym/ProductContext.lean`: imports `Dependency`; context/tangent topology,
+   mask, and `ProductProjection` lowering descriptor (not a proof).
+7. Optional S2 read-only adapter `NumLeanAD/Tactic/FwdDerivSym/Rules.lean`: imports
+   `NumLeanAD.Tactic.FwdDeriv.Database` and `ProductContext`; no reverse import is allowed.
+8. `NumLeanAD/Tactic/FwdDerivSym/Elab.lean`: imports `ProductContext` (and `Rules` only when added);
+   owns both new elaborators.
+9. `NumLeanAD/Tactic/FwdDerivSym.lean`: imports only `FwdDerivSym.Elab`.
+10. Tests compile afterward and separately:
+    `NumLeanAD/Tactic/FwdDerivSym/PreprocessTest.lean`, `ReflectTest.lean`,
+    `DependencyTest.lean`, `ProductContextTest.lean`, and `ElabTest.lean`; each imports the narrow
+    module under test, while end-to-end syntax tests import `NumLeanAD.Tactic.FwdDerivSym`.
+
+This direction prevents cycles: the new implementation points down to AD mathematics and, optionally,
+sideways to the legacy database leaf; no AD, legacy database, legacy umbrella, or legacy test imports
+any `FwdDerivSym` module. Tests comparing tactics import both umbrellas in a test-only
+`NumLeanAD/Tactic/FwdDerivSym/ComparisonTest.lean`.
+
+Benchmarks live in a new `benchmarks/FwdDerivSym/` directory with their own `run.py`, `README.md`, and
+sources importing only `NumLeanAD.Tactic.FwdDerivSym`. Do not add `fwd_deriv_sym` cases to the legacy
+runner during S1/S2. A separate comparison script may invoke both runners/processes; this keeps import
+cost and initialization attributable and proves the symbolic module is not reached by legacy imports.
+
+### S1/S2 acceptance gates
+
+**S1 (boundary and reflection):** all new modules through `Reflect.lean` compile on pinned Lean
+4.30.0; importing the legacy umbrella does not initialize `domainExt`; malformed/non-`HasFwdDeriv`
+goals and non-generated outputs are rejected; successful preprocessing leaves environment, goal, and
+metavariable assignments unchanged; stored terms/types contain no unsupported mvars; explicit lets
+remain; every sharing audit passes; same shared roots yield pointer hits; sibling lineage reuse is
+rejected and descendant reuse is accepted. No legacy search/projection function appears in the import
+or runtime call graph.
+
+**S2 (dependencies/product/recipe stub):** exact dependency bits agree with current
+`DependencyTest` fixtures for singleton/right-associated contexts; cache keys are audited
+`ExprPtr + ContextId`; duplicate/malformed/empty contexts and topology mismatches fail; point/tangent
+leaf types may differ; masks are nonempty and source ordered; descriptors map directly to existing
+`ProductProjection` combinators; `#fwd_deriv_sym` is environment/read-only and deterministic;
+`fwd_deriv_sym` fails without closing the goal; theorem registrations, if exposed, have identical
+name/priority/order and no legacy lookup/search state changes. Warm reflection plus dependency analysis
+is <= 100 ms for projection-16 and balanced-32, with >= 80% pointer hits on repeated-node fixtures.
+
+### Lean 4.30 API availability/risk
+
+The supported import is `Lean.Meta.Sym`, which publicly re-exports `SymM`, `SymM.run`,
+`SymExtension`, `registerSymExtension`, extension accessors, `shareCommon`, `shareCommonInc`,
+`ExprPtr`, `isSameExpr`, symbolic `inferType`, and max-fvar utilities. `Sym.Context` is constructible but fixed to Lean's fields; there is no public `SymM.run` variant
+returning `Sym.State` and no context-extension mechanism,
+and the `SymExtension` constructor/id, global extension registry, `mkSharedExprs`, and raw extension
+cast/access implementations are private or opaque. Do not depend on them. `Sym.State.share` and the
+`AlphaShareCommon` implementation are implementation state, even though source declarations are
+visible through public modules; direct access is not a supported interning API. `Lean.Meta.Sym.Offset`
+is not re-exported by `Lean.Meta.Sym` and is unnecessary. If a required operation cannot be expressed
+with the umbrella's APIs above, stop and document the gap rather than importing an internal source
+module or cloning its interner.

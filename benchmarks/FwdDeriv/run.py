@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fresh-process scaling benchmarks for fwd_deriv.
+"""Fresh- and warm-process scaling benchmarks for fwd_deriv.
 
 Each measurement writes one small Lean source file and invokes `lake env lean`.
 The generated sources and complete process logs are retained in the output directory.
@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ("full", "skip-kernel", "synthetic", "data")
 PROFILE_RE = re.compile(r"fwd_deriv profile: (.*)")
+TACTIC_TIME_RE = re.compile(
+    r"tactic execution of NumLean\.Tactic\.FwdDeriv\.fwdDeriv took ([0-9]+(?:\.[0-9]+)?)(ms|s)")
 
 
 def left_mul(n: int) -> str:
@@ -97,7 +99,12 @@ def target(case: str, size: int) -> tuple[str, str]:
     raise ValueError(case)
 
 
-def source(case: str, size: int, mode: str, profiler: str, trace_threshold: int) -> str:
+def tactic_config(proof: str, product_projection: bool) -> str:
+    return f"(proof := {proof}) (profile := true) (productProjection := {str(product_projection).lower()})"
+
+
+def source(case: str, size: int, mode: str, profiler: str, trace_threshold: int,
+           product_projection: bool) -> str:
     binders, proposition = target(case, size)
     profiler_options = ""
     if profiler == "lean":
@@ -109,16 +116,66 @@ def source(case: str, size: int, mode: str, profiler: str, trace_threshold: int)
         )
     prelude = f"import NumLeanAD.Tactic.FwdDeriv\n\nset_option maxRecDepth 10000\nset_option maxHeartbeats 0\nset_option synthInstance.maxSize 100000\n{profiler_options}\nopen NumLean\nopen scoped BigOperators\n\n"
     if mode == "data":
-        return prelude + f"section\nvariable {binders}\n#fwd_deriv (proof := synthetic) (profile := true) {proposition}\nend\n"
+        return prelude + f"section\nvariable {binders}\n#fwd_deriv {tactic_config('synthetic', product_projection)} {proposition}\nend\n"
     proof = "synthetic" if mode == "synthetic" else "full"
     option = "set_option debug.skipKernelTC true in\n" if mode == "skip-kernel" else ""
     if case == "unsupported":
-        body = f"example {binders} : True := by\n  fail_if_success\n    have : {proposition} := by fwd_deriv (proof := {proof}) (profile := true)\n  trivial\n"
+        body = f"example {binders} : True := by\n  fail_if_success\n    have : {proposition} := by fwd_deriv {tactic_config(proof, product_projection)}\n  trivial\n"
     else:
         # A declaration-header `_` is resolved before its proof. Keep the generated output in a
         # local `have`, exactly as clients of the tactic do, so the tactic can assign it.
-        body = f"{option}example {binders} : True := by\n  have : {proposition} := by\n    fwd_deriv (proof := {proof}) (profile := true)\n  trivial\n"
+        body = f"{option}example {binders} : True := by\n  have : {proposition} := by\n    fwd_deriv {tactic_config(proof, product_projection)}\n  trivial\n"
     return prelude + body
+
+
+def warm_source(case: str, size: int, mode: str, product_projection: bool, runs: int) -> str:
+    if case == "unsupported":
+        raise ValueError("warm benchmarks do not support expected-failure cases")
+    binders, proposition = target(case, size)
+    proof = "synthetic" if mode == "synthetic" else "full"
+    declaration_prefix = f"warm_{case.replace('-', '_')}_{size}_{mode.replace('-', '_')}"
+    declarations = []
+    for i in range(runs):
+        if mode == "data":
+            section_name = f"{declaration_prefix}_{i}"
+            declarations.append(
+                f"section {section_name}\n"
+                f"variable {binders}\n"
+                f"#fwd_deriv {tactic_config('synthetic', product_projection)} {proposition}\n"
+                f"end {section_name}\n")
+        else:
+            option = "set_option debug.skipKernelTC true in\n" if mode == "skip-kernel" else ""
+            declarations.append(
+                f"{option}theorem {declaration_prefix}_{i} {binders} : True := by\n"
+                f"  have : {proposition} := by\n"
+                f"    fwd_deriv {tactic_config(proof, product_projection)}\n"
+                "  trivial\n")
+    return ("import NumLeanAD.Tactic.FwdDeriv\n\nset_option maxRecDepth 10000\n"
+            "set_option maxHeartbeats 0\nset_option synthInstance.maxSize 100000\n"
+            "set_option profiler true\n\nopen NumLean\nopen scoped BigOperators\n\n" +
+            "\n".join(declarations))
+
+
+def smoke_check_sources() -> None:
+    full = warm_source("left-mul", 3, "full", True, 2)
+    skip = warm_source("left-mul", 3, "skip-kernel", True, 2)
+    synthetic = warm_source("left-mul", 3, "synthetic", True, 2)
+    data = warm_source("left-mul", 3, "data", True, 2)
+    checks = (
+        ("(proof := full)" in full and "theorem warm_" in full, "full warm source"),
+        ("set_option debug.skipKernelTC true in" in skip, "skip-kernel warm source"),
+        ("(proof := synthetic)" in synthetic, "synthetic warm source"),
+        (data.count("#fwd_deriv") == 2 and "theorem warm_" not in data, "data warm source"),
+    )
+    for valid, description in checks:
+        if not valid:
+            raise RuntimeError(f"invalid {description}")
+    try:
+        warm_source("unsupported", 17, "full", True, 2)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("unsupported warm source was not rejected")
 
 
 def parse_profile(output: str) -> str:
@@ -133,6 +190,12 @@ def main() -> None:
     parser.add_argument("--case", dest="only_case", help="run one family from the selected suite")
     parser.add_argument("--size", type=int, help="run one generated size (requires --case)")
     parser.add_argument("--mode", choices=MODES, help="run one mode")
+    parser.add_argument("--product-projection", choices=("old", "new", "both"), default="new",
+                        help="select explicit legacy false, default true, or both paths")
+    parser.add_argument("--warm-runs", type=int, metavar="N",
+                        help="run N distinct same-shape declarations in one Lean process")
+    parser.add_argument("--smoke-check", action="store_true",
+                        help="validate generated warm source semantics and exit")
     parser.add_argument("--output", type=Path, default=ROOT / "benchmarks/FwdDeriv/results")
     profiler_group = parser.add_mutually_exclusive_group()
     profiler_group.add_argument("--lean-profiler", action="store_true",
@@ -142,10 +205,15 @@ def main() -> None:
     parser.add_argument("--trace-threshold", type=int, default=50, metavar="MS",
                         help="trace profiler threshold in milliseconds (default: 50)")
     args = parser.parse_args()
+    if args.smoke_check:
+        smoke_check_sources()
+        return
     if args.size is not None and not args.only_case:
         parser.error("--size requires --case")
     if args.trace_threshold <= 0:
         parser.error("--trace-threshold must be nonzero")
+    if args.warm_runs is not None and args.warm_runs < 2:
+        parser.error("--warm-runs must be at least 2")
     core = [("left-mul", n) for n in (3, 9, 17, 33, 65)]
     representative = [("balanced-mul", 32), ("lets", 16), ("pi", 16), ("sum", 16),
                       *(case for n in (8, 16, 32) for case in (("projection-one", n), ("projection-sparse", n))),
@@ -159,6 +227,10 @@ def main() -> None:
             size = f" at size {args.size}" if args.size is not None else ""
             raise SystemExit(f"case {args.only_case!r}{size} is not in suite {args.suite!r}")
     modes = (args.mode,) if args.mode else MODES
+    if args.warm_runs and any(case == "unsupported" for case, _ in cases):
+        parser.error("--warm-runs does not support the expected-failure 'unsupported' case")
+    paths = (("old", False), ("new", True)) if args.product_projection == "both" else (
+        (args.product_projection, args.product_projection == "new"),)
     profiler = "trace" if args.trace_profiler else "lean" if args.lean_profiler else "off"
     if profiler == "trace":
         unsafe = [(case, size) for case, size in cases
@@ -170,12 +242,14 @@ def main() -> None:
 
     rows: list[dict[str, object]] = []
     baseline = "import NumLeanAD.Tactic.FwdDeriv\n"
-    jobs = [("import", 0, "baseline", baseline)] + [
-        (case, size, mode, source(case, size, mode, profiler, args.trace_threshold))
-        for case, size in cases for mode in modes
+    jobs = [("import", 0, "baseline", "none", baseline)] + [
+        (case, size, mode, path,
+         warm_source(case, size, mode, enabled, args.warm_runs)
+         if args.warm_runs else source(case, size, mode, profiler, args.trace_threshold, enabled))
+        for case, size in cases for mode in modes for path, enabled in paths
     ]
-    for case, size, mode, text in jobs:
-        stem = f"{case}-{size}-{mode}"
+    for case, size, mode, path, text in jobs:
+        stem = f"{case}-{size}-{mode}" + (f"-{path}" if path != "none" else "")
         lean_file = args.output / f"{stem}.lean"
         lean_file.write_text(text)
         elapsed = []
@@ -198,12 +272,22 @@ def main() -> None:
                 raise SystemExit(f"{stem} unexpectedly succeeded (see {stem}-{repetition}.{log_kind}.log)")
             elapsed.append(seconds)
             profile = parse_profile(log) or profile
-            rows.append({"case": case, "size": size, "mode": mode, "repetition": repetition,
-                         "seconds": f"{seconds:.6f}", "profile": parse_profile(log)})
+            profiles = PROFILE_RE.findall(log)
+            command_ms = [str(float(value) * (1000 if unit == "s" else 1))
+                          for value, unit in TACTIC_TIME_RE.findall(log)] if args.warm_runs else []
+            rows.append({"case": case, "size": size, "mode": mode, "path": path,
+                         "repetition": repetition, "seconds": f"{seconds:.6f}",
+                         "profile": parse_profile(log), "profiles": " || ".join(profiles),
+                         "command_ms": "|".join(command_ms)})
         print(f"{case:18} {size:3} {mode:11} median={statistics.median(elapsed):.3f}s {profile}", flush=True)
 
-    with (args.output / "raw.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=("case", "size", "mode", "repetition", "seconds", "profile"))
+    raw_path = args.output / "raw.csv"
+    if raw_path.exists():
+        with raw_path.open(newline="") as stream:
+            rows = list(csv.DictReader(stream)) + rows
+    with raw_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=("case", "size", "mode", "path", "repetition",
+                                                        "seconds", "profile", "profiles", "command_ms"))
         writer.writeheader()
         writer.writerows(rows)
 

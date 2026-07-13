@@ -1,4 +1,4 @@
-import NumLeanAD.AD.HasFwdDeriv
+import NumLeanAD.AD.ProductProjection
 import NumLeanAD.Tactic.FwdDeriv.Decl
 import NumLeanAD.Tactic.FwdDeriv.Dependency
 
@@ -7,6 +7,9 @@ meta section
 namespace NumLean.Tactic.FwdDeriv
 
 open Lean Meta
+
+initialize registerTraceClass `NumLeanAD.fwdDeriv.productProjection
+
 
 /-- The recursive entry point used after structural context reduction. -/
 abbrev Recurse := Goal → FwdDerivM Result
@@ -32,6 +35,7 @@ private def replaceLeaves
 
 private def mkRfl (type : Expr) : MetaM Expr :=
   mkAppM ``Eq.refl #[type]
+
 
 private def productArgs? (type : Expr) : Option (Expr × Expr) :=
   let args := type.getAppArgs
@@ -112,6 +116,7 @@ namespace Internal
 /-- Internal test access; not part of the supported tactic API. -/
 def synthesizeStructuralInstanceForTest (requested : Expr) : FwdDerivM Expr :=
   synthesizeStructuralInstance requested
+
 
 end Internal
 
@@ -204,6 +209,40 @@ private def mkProjectionTheorem
     arg.mvarId!.assign (← synthesizeStructuralInstance (← instantiateMVars (← inferType arg)))
   instantiateMVars application
 
+private def mkProductProjectionTheorem
+    (goal child : Goal) (result : Result) (projection childProof hu hf : Expr) : FwdDerivM Expr :=
+    withPhaseTiming `productProjectionBridgeApplication do
+  let mut application ← mkConstWithFreshMVarLevels ``NumLean.hasFwdDeriv_productProjection
+  let mut type ← inferType application
+  let outputPointType ← inferType goal.y
+  let outputTangentType ← inferType (← mkAppM ``Prod.snd #[result.ydy])
+  -- This preserves the legacy tactic's current instance boundary.  If these captured output
+  -- structures do not match the child certificate exactly, theorem application fails honestly.
+  let outputSpace ← synthesizeExprInstances
+    (← mkScalarApp ``NumLean.ProductSpace.of goal.𝕜 #[outputTangentType, outputPointType])
+  let explicit := #[projection, childProof, hu, hf]
+  let mut nextArg := 0
+  while type.isForall do
+    let .forallE binderName binderType body binderInfo := type | unreachable!
+    let fixed? := match binderName with
+      | `𝕜 => some goal.𝕜 | `PZ => some outputSpace
+      | `f => some goal.f | `g => some child.f
+      | `x => some goal.x | `y => some child.x | `e => some goal.y
+      | `xdx => some goal.xdx | `ydy => some result.ydy | _ => none
+    let arg ← match fixed? with
+      | some arg => pure arg
+      | none =>
+        if binderInfo.isExplicit then
+          let arg := explicit[nextArg]!
+          nextArg := nextArg + 1
+          pure arg
+        else mkFreshExprMVar binderType .natural
+    unless ← isDefEq (← inferType arg) binderType do
+      throwError "failed to constrain ProductProjection bridge argument {binderName}"
+    application := mkApp application arg
+    type := body.instantiate1 arg
+  synthesizeExprInstances application
+
 private def mkTDerivComp
     (𝕜 point fn clm projectionFn outer outerProof innerProof : Expr) : FwdDerivM Expr :=
     withPhaseTiming `hasTDerivCertificate do
@@ -280,9 +319,82 @@ private structure LeafProjection where
   proof : Expr
 deriving Inhabited
 
+private structure ReflectedProjectionPlan where
+  projection : Expr
+  p₁ : Expr
+  projectedX : Expr
+  projectedXdx : Expr
+deriving Inhabited
+
+private def mkProductSpace (𝕜 pointType tangentType : Expr) : FwdDerivM Expr := do
+  synthesizeExprInstances (← mkScalarApp ``NumLean.ProductSpace.of 𝕜 #[tangentType, pointType])
+
+private def mkProductSpaceProd (left right : Expr) : FwdDerivM Expr := do
+  synthesizeExprInstances (← mkExplicitApp ``NumLean.ProductSpace.prod #[left, right])
+
+private partial def mkParallelProductSpaces (𝕜 : Expr) (points tangents : Array Expr) :
+    FwdDerivM (Expr × Array Expr) := do
+  unless points.size == tangents.size && !points.isEmpty do
+    throwError "parallel product-space descriptors have inconsistent dimensions"
+  let mut leaves := #[]
+  for i in [:points.size] do
+    leaves := leaves.push (← mkProductSpace 𝕜 (← inferType points[i]!) (← inferType tangents[i]!))
+  let mut result := leaves.back!
+  for i in [0:leaves.size - 1] do
+    result ← mkProductSpaceProd leaves[leaves.size - 2 - i]! result
+  pure (result, leaves)
+
+private partial def mkReflectedLeafProjection
+    (spaces : Array Expr) (index : Nat) : FwdDerivM Expr := do
+  if spaces.size == 1 then
+    return ← synthesizeExprInstances (← mkExplicitApp ``NumLean.ProductProjection.id #[spaces[0]!])
+  let restSpaces := spaces.extract 1 spaces.size
+  let (rest, _) ← mkParallelProductSpacesFromSpaces restSpaces
+  if index == 0 then
+    synthesizeExprInstances (← mkExplicitApp ``NumLean.ProductProjection.fst #[spaces[0]!, rest])
+  else
+    let snd ← synthesizeExprInstances
+      (← mkExplicitApp ``NumLean.ProductProjection.snd #[spaces[0]!, rest])
+    let selected ← mkReflectedLeafProjection restSpaces (index - 1)
+    synthesizeExprInstances (← mkExplicitApp ``NumLean.ProductProjection.comp #[selected, snd])
+where
+  mkParallelProductSpacesFromSpaces (spaces : Array Expr) : FwdDerivM (Expr × Array Expr) := do
+    let mut result := spaces.back!
+    for i in [0:spaces.size - 1] do
+      result ← mkProductSpaceProd spaces[spaces.size - 2 - i]! result
+    pure (result, spaces)
+
+/-- Reflect the dependency mask into a compact mathematical product-projection program. -/
+private def buildReflectedProjectionPlan (𝕜 xdx : Expr) (context : ContextDescriptor)
+    (dependencies : Dependencies) : FwdDerivM ReflectedProjectionPlan :=
+    withPhaseTiming `reflectedProgramConstructionInclusive do
+  let point ← mkAppM ``Prod.fst #[xdx]
+  let tangent ← mkAppM ``Prod.snd #[xdx]
+  let mut tangentLeaves := #[]
+  for i in [:context.leaves.size] do
+    tangentLeaves := tangentLeaves.push (← projectIndex tangent context.leaves.size i)
+  let (_, spaces) ← mkParallelProductSpaces 𝕜 context.leaves tangentLeaves
+  let mut selected := #[]
+  let mut selectedPoints := #[]
+  for i in [:context.leaves.size] do
+    if dependencies[i]! then
+      selected := selected.push (← mkReflectedLeafProjection spaces i)
+      selectedPoints := selectedPoints.push context.leaves[i]!
+  if selected.isEmpty then throwError "cannot build a projection for an empty dependency set"
+  let mut projection := selected.back!
+  for i in [0:selected.size - 1] do
+    projection ← synthesizeExprInstances (← mkExplicitApp ``NumLean.ProductProjection.prodMk
+      #[selected[selected.size - 2 - i]!, projection])
+  let projectedX ← mkRightAssociated selectedPoints
+  let p₁ ← mkAppM ``NumLean.ProductProjection.primal #[projection]
+  let dp₁ ← mkAppM ``NumLean.ProductProjection.tangent #[projection]
+  let projectedXdx ← mkAppM ``Prod.mk
+    #[← mkAppM' p₁ #[point], ← mkAppM' (← mkAppM ``DFunLike.coe #[dp₁]) #[tangent]]
+  pure { projection, p₁, projectedX, projectedXdx }
+
 private def buildLeafProjection
     (𝕜 point tangent : Expr) (size index : Nat) : FwdDerivM LeafProjection :=
-    withPhaseTiming `projectionExpressionConstruction do
+    withPhaseTiming `legacyProjectionExpressionConstructionLeaf do
   let domain ← inferType point
   let tangentType ← inferType tangent
   withLocalDeclD `z domain fun z => do
@@ -340,7 +452,7 @@ private def buildLeafProjection
 def buildProjectionPlan
     (𝕜 xdx : Expr) (context : ContextDescriptor)
     (dependencies : Dependencies) : FwdDerivM ProjectionPlan :=
-    withPhaseTiming `structuralProjectionPlanning do
+    withPhaseTiming `legacyStructuralProjectionPlanningLeaf do
   let x ← mkAppM ``Prod.fst #[xdx]
   let key : ProjectionKey := { 𝕜, x, xdx, context := context.expression, dependencies }
   if !𝕜.hasExprMVar && !x.hasExprMVar && !xdx.hasExprMVar && !context.expression.hasExprMVar then
@@ -383,14 +495,49 @@ def buildProjectionPlan
     modify fun s => { s with projectionCache := s.projectionCache.insert key plan }
   pure plan
 
-private def transactional (attempt : FwdDerivM (Option Result)) : FwdDerivM (Option Result) := do
+private def isFatalProjectionException (ex : Exception) : Bool :=
+  ex.isMaxHeartbeat || ex.isMaxRecDepth || ex.isRuntime || ex.isInterrupt ||
+    (match ex with | .internal .. => true | _ => false)
+
+private def transactional (attempt : FwdDerivM (Option α)) : FwdDerivM (Option α) := do
   let metaState ← getMCtx
   let searchState ← get
   try
     return ← attempt
-  catch _ =>
+  catch ex =>
     setMCtx metaState
     set searchState
+    if isFatalProjectionException ex then throw ex else pure none
+
+namespace Internal
+
+def isFatalProjectionExceptionForTest (ex : Exception) : Bool :=
+  isFatalProjectionException ex
+
+def transactionalForTest (attempt : FwdDerivM (Option α)) : FwdDerivM (Option α) :=
+  transactional attempt
+
+end Internal
+
+private def tryReflectedProjectionPlan (𝕜 xdx : Expr) (context : ContextDescriptor)
+    (dependencies : Dependencies) : FwdDerivM (Option ReflectedProjectionPlan) := do
+  let metaState ← getMCtx
+  let searchState ← get
+  try
+    if (← read).config.transparency != .reducible then
+      throwError "ProductProjection reflection requires reducible descriptor transparency"
+    return some (← buildReflectedProjectionPlan 𝕜 xdx context dependencies)
+  catch ex =>
+    if isFatalProjectionException ex then
+      throw ex
+    setMCtx metaState
+    set searchState
+    let diagnostic := ex.toMessageData
+    modify fun state => { state with statistics := { state.statistics with
+      productProjectionFailures := state.statistics.productProjectionFailures + 1
+      productProjectionLastFailure := some diagnostic } }
+    trace[NumLeanAD.fwdDeriv.productProjection]
+      "reflected construction failed; using legacy projection: {diagnostic}"
     pure none
 
 private def identity (goal : Goal) : FwdDerivM (Option Result) := transactional do
@@ -414,7 +561,8 @@ private def constant (goal : Goal) : FwdDerivM (Option Result) := transactional 
   let retainedProof := if (← read).config.proof == .full then some proof else none
   pure <| some { ydy, proof := retainedProof }
 
-/-- Dispatch identity, constant, and proper-subset projection in dependency order. -/
+/-- Dispatch structural rules. Proper subsets use reflected projections by default and fall back to
+the legacy MetaM construction when reflection is ordinarily inapplicable. -/
 def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Result) := do
   let (context, analysis) ← withPhaseTiming `recognitionDependency do
     let context ← flattenContext goal.x
@@ -426,8 +574,22 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
   | .all => pure none
   | .proper => withOptions (fun options => synthInstance.maxSize.set options
       (max (synthInstance.maxSize.get options) (context.leaves.size * 1024))) <| transactional do
-    let plan ← buildProjectionPlan goal.𝕜 goal.xdx context analysis.dependencies
-    let compressedType ← inferType plan.projectedX
+    let useProductProjection := (← read).config.productProjection
+    let reflected? ← if useProductProjection then
+      tryReflectedProjectionPlan goal.𝕜 goal.xdx context analysis.dependencies
+    else pure none
+    let legacy? ← if reflected?.isSome then pure none else do
+      if useProductProjection then
+        modify fun state => { state with statistics := { state.statistics with
+          productProjectionLegacyFallbacks := state.statistics.productProjectionLegacyFallbacks + 1 } }
+      modify fun state => { state with statistics := { state.statistics with
+        legacyCertificateConstructions := state.statistics.legacyCertificateConstructions + 1 } }
+      some <$> withPhaseTiming `legacyCertificateConstructionInclusive
+        (buildProjectionPlan goal.𝕜 goal.xdx context analysis.dependencies)
+    let p₁ := reflected?.map (·.p₁) |>.getD legacy?.get!.p₁
+    let projectedX := reflected?.map (·.projectedX) |>.getD legacy?.get!.projectedX
+    let projectedXdx := reflected?.map (·.projectedXdx) |>.getD legacy?.get!.projectedXdx
+    let compressedType ← inferType projectedX
     withLocalDeclD `u compressedType fun u => do
       let mut replacements : Array Expr := #[]
       let mut usedLeaves : Array Expr := #[]
@@ -441,29 +603,39 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
       let g ← mkLambdaFVars #[u] restrictedBody
       let outputType ← inferType (← goal.mkFreshCandidate).ydy
       let abstractedTarget ← withLocalDeclD `ydy outputType fun ydy => do
-        let body ← mkAppM ``NumLean.HasFwdDeriv #[goal.𝕜, g, plan.projectedX, goal.y, plan.projectedXdx, ydy]
+        let body ← mkAppM ``NumLean.HasFwdDeriv #[goal.𝕜, g, projectedX, goal.y, projectedXdx, ydy]
         mkLambdaFVars #[ydy] body
       let child : Goal :=
         { abstractedTarget := abstractedTarget
           𝕜 := goal.𝕜
           f := g
-          x := plan.projectedX
+          x := projectedX
           y := goal.y
-          xdx := plan.projectedXdx }
+          xdx := projectedXdx }
       let childResult ← recurse child
       let childProof ← match childResult.proof with
         | some proof => pure proof
         | none => mkSorry (mkApp child.abstractedTarget childResult.ydy) true
-      let huType ← mkAppM ``Eq #[plan.projectedX, ← mkAppM' plan.p₁ #[goal.x]]
-      let hu ← mkRfl plan.projectedX
+      let huType ← mkAppM ``Eq #[projectedX, ← mkAppM' p₁ #[goal.x]]
+      let hu ← mkRfl projectedX
       unless ← isDefEq (← inferType hu) huType do throwError "projection input equality failed"
       let factor ← withLocalDeclD `z (← inferType goal.x) fun z => do
-        mkLambdaFVars #[z] (← mkAppM' g #[← mkAppM' plan.p₁ #[z]])
+        mkLambdaFVars #[z] (← mkAppM' g #[← mkAppM' p₁ #[z]])
       let hfType ← mkAppM ``Eq #[goal.f, factor]
       let hf ← mkRfl goal.f
       unless ← isDefEq (← inferType hf) hfType do throwError "projection function equality failed"
-      let proof ← mkProjectionTheorem goal child plan childResult
-        plan.hp₁ childProof hu hf
+      let proof ← match (reflected?, legacy?) with
+        | (some reflected, none) =>
+          let proof ← mkProductProjectionTheorem goal child childResult
+            reflected.projection childProof hu hf
+          modify fun state => { state with statistics := { state.statistics with
+            productProjectionSuccesses := state.statistics.productProjectionSuccesses + 1 } }
+          pure proof
+        | (none, some plan) =>
+          withPhaseTiming `legacyCertificateConstructionInclusive
+            (mkProjectionTheorem goal child plan childResult plan.hp₁ childProof hu hf)
+        | (some _, some _) | (none, none) =>
+          throwError "invalid projection implementation selection"
       let ydy ← closeExprLevelMVars (← instantiateMVars childResult.ydy)
       let proof ← closeExprLevelMVars (← instantiateMVars proof)
       if ydy.hasExprMVar || proof.hasExprMVar || (← hasUnresolvedLevelMVars ydy) ||

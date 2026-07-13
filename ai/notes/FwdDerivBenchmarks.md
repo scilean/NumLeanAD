@@ -318,6 +318,91 @@ cache entries was reverted after the cache-scope test stopped observing valid hi
 justified: size 16 already exercised hundreds of hits, while prior size-32 profiles were resource-heavy.
 Final whole-proof validation was unchanged throughout.
 
+## 2026-07-11: retained `ProductProjection` bridge benchmark
+
+This benchmark compared the legacy projection certificate path with the generic `ProductProjection`
+bridge in the same binary before making the bridge the production default. The runner
+emits `(productProjection := false|true)`, can append multiple invocations to one raw CSV, and has an
+in-process warm mode containing distinct named declarations with identical shape/mask. Distinct
+declarations prevent theorem-result reuse; six declarations provide one first use plus five warm
+observations. Every fresh repetition is a separate `lake env lean` process. Sizes 8 and 16 have three
+repetitions; resource-heavy size 32 has one bounded run.
+
+Fresh-process wall medians (seconds):
+
+| Family | Size | Full old | Full new | Synthetic old | Synthetic new |
+|---|---:|---:|---:|---:|---:|
+| projection-one | 8 | 4.217 | 4.168 | 3.937 | 4.108 |
+| projection-one | 16 | 10.223 | 5.285 | 7.251 | 4.926 |
+| projection-one | 32 | 106.751 | 13.031 | 57.341 | 7.801 |
+| projection-sparse | 8 | 4.960 | 4.596 | 4.536 | 4.316 |
+| projection-sparse | 16 | 15.125 | 6.268 | 9.907 | 5.545 |
+| projection-sparse | 32 | resource failure | 12.698 | 87.472 | 10.124 |
+
+Legacy sparse-32 full exited nonzero without Lean diagnostics after resource exhaustion. It was not
+rerun: the retained failure log plus successful bounded new full run and old/new synthetic runs give
+the useful size-32 comparison without repeating the expensive failure. The one new sparse-32 full run
+followed an unusually slow 13.497 s import baseline, so its wall value should be treated as directional;
+its internal tactic phases are still usable.
+
+Warm full tactic times from Lean's profiler (milliseconds):
+
+| Family/size | Path | First | Subsequent median | Subsequent p90 | Warm speedup |
+|---|---|---:|---:|---:|---:|
+| projection-one-16 | old | 5570 | 5540 | 5760 | - |
+| projection-one-16 | new | 1460 | 1550 | 1640 | 3.57x |
+| projection-sparse-16 | old | 11700 | 10900 | 11600 | - |
+| projection-sparse-16 | new | 2360 | 2330 | 2630 | 4.68x |
+
+There is no cold-to-warm reduction in either path. The generic bridge does not generate declarations
+or maintain a cross-invocation theorem-result cache; each profile reports the same work and output.
+Thus these warm measurements test repeated elaboration in one process, not a generated-declaration
+cache hit. They also show that generic bridge application alone supplies the measured speedup.
+
+One-run `set_option profiler true` results at size 16 (seconds except DAG sizes):
+
+| Case/mode | Path | Total tactic | Final closure/type validation | Reflected construction | Bridge application | Structural instances | Output/proof DAG |
+|---|---|---:|---:|---:|---:|---:|---:|
+| one full | old | 5.51 | 2.489 | 0 | 0 | 0.320 | 1111 / 2071 |
+| one full | new | 1.51 | 0.551 | 0.056 | 0.035 | 0.023 | 468 / 541 |
+| one synthetic | old | 3.23 | 0.163 | 0 | 0 | 0.312 | 1111 / 0 |
+| one synthetic | new | 1.12 | 0.164 | 0.049 | 0.019 | 0.021 | 468 / 0 |
+| sparse full | old | 9.57 | 4.260 | 0 | 0 | 0.334 | 1250 / 2336 |
+| sparse full | new | 2.27 | 0.888 | 0.060 | 0.048 | 0.021 | 501 / 634 |
+| sparse synthetic | old | 6.14 | 0.371 | 0 | 0 | 0.413 | 1250 / 0 |
+| sparse synthetic | new | 1.79 | 0.252 | 0.059 | 0.035 | 0.021 | 501 / 0 |
+
+The old path's reflected/bridge columns are zero because it instead reports inclusive legacy
+certificate construction. The new path reports 60 structural-instance cache hits and 20 ordinary
+synthesis calls at size 16, versus 412/67 for legacy one and 605/67 for legacy sparse. Every measured
+new profile has `productProjectionSuccesses=1`, `productProjectionFailures=0`,
+`productProjectionLegacyFallbacks=0`, and `legacyCertificateConstructions=0`. Full and synthetic DAG
+outputs agree within each path; synthetic intentionally has no proof.
+
+Against the Stage 1 thresholds in `FwdDerivSymMRedesign.md`, the generic bridge passes the substantive
+size-16 gates: warm full speedups exceed 2x, final validation is below 1.0 s for one and 1.5 s for
+sparse, and root proof DAG reductions are 73.9% and 72.9%. The cold-generation <=1.5 s criterion is
+not applicable because no declaration is generated. A generated declaration is therefore not needed
+to establish the Stage 1 projection result, and the absence of a first/subsequent warm gap gives no
+evidence that declaration caching alone would help. The long-term 500/750 ms warm targets are not yet
+met. At size 32, new full final validation rises to 1.858 s for one and 2.955 s for sparse despite a
+small bridge-application phase, so representation-dependent unfolding/checking still scales during
+validation at larger dimensions. Recommendation: **retain** the generic bridge as the default, do not require
+generated declarations before retaining it, and revise the next experiment toward reducing root
+validation/representation cost rather than declaration-cache reuse.
+
+The retained integration defaults `productProjection` to `true`, preserving
+`(productProjection := false)` as the complete legacy MetaM path. Ordinary reflected applicability
+failures automatically fall back to that path. Generated declarations are neither retained nor
+retried; the measured 3.57x and 4.68x warm speedups come from the generic bridge itself.
+
+Raw artifacts:
+
+- fresh matrix: `benchmarks/FwdDeriv/results-product-projection-2026-07-11/`
+- warm distinct declarations: `benchmarks/FwdDeriv/results-product-projection-warm-2026-07-11/`
+- Lean profiler runs: `benchmarks/FwdDeriv/results-product-projection-profiler-2026-07-11/`
+- syntax smoke test: `benchmarks/FwdDeriv/results-product-projection-smoke/`
+
 ## 2026-07-11: aggregate phase instrumentation
 
 `profile := true` now records monotonic nanosecond totals and call counts for recognition/dependency
@@ -353,3 +438,33 @@ Logs are in `results-structural-overhead-before-sequential` and
 `results-structural-overhead-after-sequential`. No production optimization from this follow-up was
 retained; the test hook was moved under `Internal`, and the constrained-outparameter test diagnostics
 now accurately describe an assigned metavariable.
+
+## 2026-07-11: rejected reusable generated declaration prototype
+
+A second opt-in prototype generalized the complete generic `ProductProjection` bridge proof over all
+referenced local types, explicit instances, functions, and runtime values, then attempted to insert it
+as an opaque theorem. Its proposed persistent environment-extension entry contained a structural hash,
+declaration name, and generalized-type fingerprint; reuse additionally checked the actual declaration
+type definitionally before constructing a constant application. Names used a deterministic structural
+hash plus a collision suffix, and declaration plus extension insertion was guarded by an environment
+snapshot. Synthetic/data mode bypassed generation and retained the generic bridge.
+
+The prototype was rejected and removed before retention. During theorem-body tactic elaboration Lean's
+environment safety guard permits auxiliary declarations only below the theorem currently being defined.
+Each attempted reusable sibling declaration failed with, for example,
+`cannot add declaration _numlean_generated_projection.<hash> to environment as it is restricted to the
+prefix warm_projection_one_16_full_0`. `withExporting` did not relax this guard. Nesting the declaration
+below that prefix would make its name specific to one client theorem and therefore cannot provide the
+required cross-declaration same-key reuse. No process-global cache or unsafe environment bypass was used.
+
+The bounded size-16 fallback run confirmed unchanged generic behavior rather than a generated A/B:
+
+| Case | Generic first / subsequent median | Generation attempts | Hits | Fallbacks per declaration | Final validation | Root proof DAG |
+|---|---:|---:|---:|---:|---:|---:|
+| projection-one 16 | 1.47 s / 1.51 s | 0 | 0 | 1 | 0.56-0.61 s | 541 |
+| projection-sparse 16 | 2.36 s / 2.33 s (prior baseline) | 0 | 0 | 1 | about 0.90 s | 634 |
+
+The instrumented generated counters remained zero because mutation was rejected before atomic cache
+insertion; the temporary fallback counter was one for every declaration. Thus there was no warm
+generated speedup and no reduction in final validation, failing both retention gates. Per the bounded
+benchmark rule, size 32 was not run. The production tree retains only legacy and generic bridge paths.

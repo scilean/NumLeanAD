@@ -1,5 +1,6 @@
 import NumLeanAD.Tactic.FwdDeriv.Structural
 import NumLeanAD.Tactic.FwdDeriv.Rules
+import NumLeanAD.Tactic.FwdDeriv.Database
 import Mathlib.Tactic.FunProp.Decl
 
 meta section
