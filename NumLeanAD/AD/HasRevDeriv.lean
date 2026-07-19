@@ -17,8 +17,8 @@ structure HasRevDeriv
     [NormedAddCommGroup TY] [InnerProductSpace 𝕜 TY] [CompleteSpace TY]
     [TopologicalSpace X] [TopologicalSpace Y]
     [FiberedAddTorsor TX X] [FiberedAddTorsor TY Y]
-    (f : X → Y) (x : X) (y : Y) (x₀ : X) (ydf' : Y × (TY → TX → TX)) : Prop where
+    (f : X → Y) (x : X) (ydf' : Y × (TY → TX → TX)) : Prop where
   deriv : ∃ f' : TX →L[𝕜] TY,
-    HasTDerivAt f f' x₀ ∧
+    HasTDerivAt f f' x ∧
     y = f x ∧
-    ydy = (f x₀, fun dy dx => dx + f'.adjoint dy)
+    ydy = (f x, fun dy dx => dx + f'.adjoint dy)

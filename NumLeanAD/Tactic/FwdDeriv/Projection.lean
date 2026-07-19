@@ -210,7 +210,7 @@ private def mkProjectionTheorem
   instantiateMVars application
 
 private def mkProductProjectionTheorem
-    (goal child : Goal) (result : Result) (projection childProof hu hf : Expr) : FwdDerivM Expr :=
+    (goal child : Goal) (result : Result) (projection childProof hf : Expr) : FwdDerivM Expr :=
     withPhaseTiming `productProjectionBridgeApplication do
   let mut application ← mkConstWithFreshMVarLevels ``NumLean.hasFwdDeriv_productProjection
   let mut type ← inferType application
@@ -220,14 +220,13 @@ private def mkProductProjectionTheorem
   -- structures do not match the child certificate exactly, theorem application fails honestly.
   let outputSpace ← synthesizeExprInstances
     (← mkScalarApp ``NumLean.ProductSpace.of goal.𝕜 #[outputTangentType, outputPointType])
-  let explicit := #[projection, childProof, hu, hf]
+  let explicit := #[projection, childProof, hf]
   let mut nextArg := 0
   while type.isForall do
     let .forallE binderName binderType body binderInfo := type | unreachable!
     let fixed? := match binderName with
       | `𝕜 => some goal.𝕜 | `PZ => some outputSpace
       | `f => some goal.f | `g => some child.f
-      | `x => some goal.x | `y => some child.x | `e => some goal.y
       | `xdx => some goal.xdx | `ydy => some result.ydy | _ => none
     let arg ← match fixed? with
       | some arg => pure arg
@@ -541,7 +540,7 @@ private def tryReflectedProjectionPlan (𝕜 xdx : Expr) (context : ContextDescr
     pure none
 
 private def identity (goal : Goal) : FwdDerivM (Option Result) := transactional do
-  let proof ← mkScalarApp ``NumLean.hasFwdDeriv_id goal.𝕜 #[goal.x, goal.xdx]
+  let proof ← mkScalarApp ``NumLean.hasFwdDeriv_id goal.𝕜 #[goal.xdx]
   unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget goal.xdx) do return none
   let proof ← closeExprLevelMVars (← synthesizeExprInstances proof)
   let retainedProof := if (← read).config.proof == .full then some proof else none
@@ -554,7 +553,7 @@ private def constant (goal : Goal) : FwdDerivM (Option Result) := transactional 
   let zeroInst ← synthInstance (mkApp (← mkConstWithFreshMVarLevels ``Zero) tangentType)
   let zero := mkApp2 (← mkConstWithFreshMVarLevels ``Zero.zero) tangentType zeroInst
   let ydy ← mkAppM ``Prod.mk #[goal.y, zero]
-  let proof ← mkScalarApp ``NumLean.hasFwdDeriv_const goal.𝕜 #[goal.x, goal.xdx, goal.y]
+  let proof ← mkScalarApp ``NumLean.hasFwdDeriv_const goal.𝕜 #[goal.xdx, goal.y]
   unless ← isDefEq (← inferType proof) (mkApp goal.abstractedTarget ydy) do return none
   let ydy ← closeExprLevelMVars (← synthesizeExprInstances ydy)
   let proof ← closeExprLevelMVars (← synthesizeExprInstances proof)
@@ -603,7 +602,7 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
       let g ← mkLambdaFVars #[u] restrictedBody
       let outputType ← inferType (← goal.mkFreshCandidate).ydy
       let abstractedTarget ← withLocalDeclD `ydy outputType fun ydy => do
-        let body ← mkAppM ``NumLean.HasFwdDeriv #[goal.𝕜, g, projectedX, goal.y, projectedXdx, ydy]
+        let body ← mkAppM ``NumLean.HasFwdDeriv #[goal.𝕜, g, projectedXdx, ydy]
         mkLambdaFVars #[ydy] body
       let child : Goal :=
         { abstractedTarget := abstractedTarget
@@ -627,7 +626,7 @@ def dispatchStructural (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
       let proof ← match (reflected?, legacy?) with
         | (some reflected, none) =>
           let proof ← mkProductProjectionTheorem goal child childResult
-            reflected.projection childProof hu hf
+            reflected.projection childProof hf
           modify fun state => { state with statistics := { state.statistics with
             productProjectionSuccesses := state.statistics.productProjectionSuccesses + 1 } }
           pure proof

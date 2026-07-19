@@ -89,12 +89,11 @@ abbrev HasTDerivAt (X : ProductSpace.{u, v₁, w₁} 𝕜)
 /-- The exact forward-derivative proposition determined by two product spaces. -/
 abbrev HasFwdDeriv (X : ProductSpace.{u, v₁, w₁} 𝕜)
     (Y : ProductSpace.{u, v₂, w₂} 𝕜) (f : X.Point → Y.Point)
-    (x : X.Point) (y : Y.Point) (xdx : X.Point × X.Tangent)
-    (ydy : Y.Point × Y.Tangent) : Prop :=
+    (xdx : X.Point × X.Tangent) (ydy : Y.Point × Y.Tangent) : Prop :=
   @NumLean.HasFwdDeriv 𝕜 X.Tangent Y.Tangent X.Point Y.Point _
     X.normedAddCommGroup X.normedSpace Y.normedAddCommGroup Y.normedSpace
     X.topologicalSpace Y.topologicalSpace X.fiberedAddTorsor Y.fiberedAddTorsor
-    f x y xdx ydy
+    f xdx ydy
 
 /-- Product structures are built directly from the exact component fields. -/
 def prod (X : ProductSpace.{u, v₁, w₁} 𝕜) (Y : ProductSpace.{u, v₂, w₂} 𝕜) :
@@ -190,17 +189,16 @@ theorem hasFwdDeriv_productProjection
     [topZ : TopologicalSpace Z] [torsorZ : FiberedAddTorsor TZ Z]
     (p : ProductProjection 𝕜 PX PY)
     {f : PX.Point → Z} {g : PY.Point → Z}
-    {x : PX.Point} {y : PY.Point} {e : Z}
     {xdx : PX.Point × PX.Tangent} {ydy : Z × TZ}
     (hg : @HasFwdDeriv 𝕜 PY.Tangent TZ PY.Point Z _
       PY.normedAddCommGroup PY.normedSpace ngZ nsZ PY.topologicalSpace topZ
-      PY.fiberedAddTorsor torsorZ g y e (p.primal xdx.1, p.tangent xdx.2) ydy)
-    (hy : y = p.primal x) (hf : f = fun z => g (p.primal z)) :
+      PY.fiberedAddTorsor torsorZ g (p.primal xdx.1, p.tangent xdx.2) ydy)
+    (hf : f = fun z => g (p.primal z)) :
     @HasFwdDeriv 𝕜 PX.Tangent TZ PX.Point Z _
       PX.normedAddCommGroup PX.normedSpace ngZ nsZ PX.topologicalSpace topZ
-      PX.fiberedAddTorsor torsorZ f x e xdx ydy :=
+      PX.fiberedAddTorsor torsorZ f xdx ydy :=
   by
-    obtain ⟨dg, hg', hge, hgout⟩ := hg.deriv
+    obtain ⟨dg, hg', hgout⟩ := hg.deriv
     use dg.comp p.tangent
     constructor
     · rw [hf]
@@ -211,14 +209,9 @@ theorem hasFwdDeriv_productProjection
       let hp := p.hasTDerivAt xdx.1
       exact hg''.comp_of_continuousAt hp hp.continuousAt
         (continuousAt_vadd_const (G := PX.Tangent) xdx.1)
-    · constructor
-      · rw [hf]
-        change e = g (p.primal x)
-        rw [← hy]
-        exact hge
-      · rw [hf]
-        change ydy = (g (p.primal xdx.1), (dg.comp p.tangent) xdx.2)
-        simpa using hgout
+    · rw [hf]
+      change ydy = (g (p.primal xdx.1), (dg.comp p.tangent) xdx.2)
+      simpa using hgout
 
 /-- Product projection with an explicitly compatible source torsor. The conclusion retains the
 caller's torsor rather than replacing it with the descriptor's componentwise product torsor. -/
@@ -233,17 +226,16 @@ theorem hasFwdDeriv_productProjection_compatibleSource
     (sourceCompatible : FiberedAddTorsor.VAddCompatible PX.fiberedAddTorsor sourceTorsor)
     (p : ProductProjection 𝕜 PX PY)
     {f : PX.Point → Z} {g : PY.Point → Z}
-    {x : PX.Point} {y : PY.Point} {e : Z}
     {xdx : PX.Point × PX.Tangent} {ydy : Z × TZ}
     (hg : @HasFwdDeriv 𝕜 PY.Tangent TZ PY.Point Z _
       PY.normedAddCommGroup PY.normedSpace ngZ nsZ PY.topologicalSpace topZ
-      PY.fiberedAddTorsor torsorZ g y e (p.primal xdx.1, p.tangent xdx.2) ydy)
-    (hy : y = p.primal x) (hf : f = fun z => g (p.primal z)) :
+      PY.fiberedAddTorsor torsorZ g (p.primal xdx.1, p.tangent xdx.2) ydy)
+    (hf : f = fun z => g (p.primal z)) :
     @HasFwdDeriv 𝕜 PX.Tangent TZ PX.Point Z _
       PX.normedAddCommGroup PX.normedSpace ngZ nsZ PX.topologicalSpace topZ
-      sourceTorsor torsorZ f x e xdx ydy := by
+      sourceTorsor torsorZ f xdx ydy := by
   apply (FiberedAddTorsor.hasFwdDeriv_iff_of_vaddCompatible
-    PX.fiberedAddTorsor sourceTorsor torsorZ sourceCompatible f x e xdx ydy).mp
-  exact hasFwdDeriv_productProjection p hg hy hf
+    PX.fiberedAddTorsor sourceTorsor torsorZ sourceCompatible f xdx ydy).mp
+  exact hasFwdDeriv_productProjection p hg hf
 
 end NumLean

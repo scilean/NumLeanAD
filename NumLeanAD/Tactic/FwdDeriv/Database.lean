@@ -9,7 +9,7 @@ open Lean Meta Elab
 
 /-- Runtime lookup wrapper which, unlike `lookup`, updates search statistics. -/
 def lookupM (goal : Goal) : FwdDerivM (Array TheoremInfo) := do
-  let cacheKey ← instantiateMVars goal.abstractedTarget
+  let cacheKey ← instantiateMVars goal.y
   if !cacheKey.hasExprMVar then
     if let some names := (← get).candidateCache[cacheKey]? then
       let db := registrationDatabase (← getEnv)
@@ -19,11 +19,7 @@ def lookupM (goal : Goal) : FwdDerivM (Array TheoremInfo) := do
           candidateCacheHits := s.statistics.candidateCacheHits + 1
           candidatesReturned := s.statistics.candidatesReturned + results.size } }
       return results
-  let targetType ← whnf (← inferType goal.abstractedTarget)
-  let .forallE _ outputType _ _ := targetType
-    | throwError "invalid abstracted HasFwdDeriv target{indentExpr goal.abstractedTarget}"
-  let ydy ← mkFreshExprMVar (some outputType) .natural `ydy
-  let target := mkApp goal.abstractedTarget ydy
+  let target := goal.y
   let db := registrationDatabase (← getEnv)
   let tree := (← get).runtimeTree.getD db.tree
   let (matchResult, tree) ← tree.getMatch target (unify := false) (matchRootStar := true)

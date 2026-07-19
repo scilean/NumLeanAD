@@ -103,17 +103,17 @@ theorem hasFwdDeriv_iff_of_compatible
     (sourceA sourceB : FiberedAddTorsor TX X)
     (targetA targetB : FiberedAddTorsor TY Y)
     (hs : Compatible sourceA sourceB) (ht : Compatible targetA targetB)
-    (f : X → Y) (x : X) (y : Y) (xdx : X × TX) (ydy : Y × TY) :
-    @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA targetA f x y xdx ydy ↔
-      @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB targetB f x y xdx ydy := by
+    (f : X → Y) (xdx : X × TX) (ydy : Y × TY) :
+    @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA targetA f xdx ydy ↔
+      @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB targetB f xdx ydy := by
   constructor <;> intro h
   · obtain ⟨⟨f', hf', hrest⟩⟩ := h
     exact @NumLean.HasFwdDeriv.mk 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB targetB
-      f x y xdx ydy ⟨f', (hasTDerivAt_iff_of_compatible sourceA sourceB
+      f xdx ydy ⟨f', (hasTDerivAt_iff_of_compatible sourceA sourceB
         targetA targetB hs ht f f' xdx.1).mp hf', hrest⟩
   · obtain ⟨⟨f', hf', hrest⟩⟩ := h
     exact @NumLean.HasFwdDeriv.mk 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA targetA
-      f x y xdx ydy ⟨f', (hasTDerivAt_iff_of_compatible sourceA sourceB
+      f xdx ydy ⟨f', (hasTDerivAt_iff_of_compatible sourceA sourceB
         targetA targetB hs ht f f' xdx.1).mpr hf', hrest⟩
 
 /-- Source-only forward-derivative transport. -/
@@ -124,17 +124,17 @@ theorem hasFwdDeriv_iff_of_vaddCompatible
     [TopologicalSpace X] [TopologicalSpace Y]
     (sourceA sourceB : FiberedAddTorsor TX X) (target : FiberedAddTorsor TY Y)
     (hs : VAddCompatible sourceA sourceB)
-    (f : X → Y) (x : X) (y : Y) (xdx : X × TX) (ydy : Y × TY) :
-    @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA target f x y xdx ydy ↔
-      @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB target f x y xdx ydy := by
+    (f : X → Y) (xdx : X × TX) (ydy : Y × TY) :
+    @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA target f xdx ydy ↔
+      @NumLean.HasFwdDeriv 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB target f xdx ydy := by
   constructor <;> intro h
   · obtain ⟨⟨f', hf', hrest⟩⟩ := h
     exact @NumLean.HasFwdDeriv.mk 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceB target
-      f x y xdx ydy ⟨f', (hasTDerivAt_iff_of_vaddCompatible sourceA sourceB
+      f xdx ydy ⟨f', (hasTDerivAt_iff_of_vaddCompatible sourceA sourceB
         target hs f f' xdx.1).mp hf', hrest⟩
   · obtain ⟨⟨f', hf', hrest⟩⟩ := h
     exact @NumLean.HasFwdDeriv.mk 𝕜 TX TY X Y _ _ _ _ _ _ _ sourceA target
-      f x y xdx ydy ⟨f', (hasTDerivAt_iff_of_vaddCompatible sourceA sourceB
+      f xdx ydy ⟨f', (hasTDerivAt_iff_of_vaddCompatible sourceA sourceB
         target hs f f' xdx.1).mpr hf', hrest⟩
 
 end FiberedAddTorsor

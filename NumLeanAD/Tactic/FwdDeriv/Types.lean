@@ -9,6 +9,31 @@ namespace NumLean.Tactic.FwdDeriv
 
 open Lean Meta
 
+-- Application layout of the current `NumLean.HasFwdDeriv` declaration.
+namespace RelationLayout
+
+def arity : Nat := 17
+def scalarIndex : Nat := 0
+def functionIndex : Nat := 14
+def dualInputIndex : Nat := 15
+def outputIndex : Nat := 16
+
+def isRelationApp (expr : Expr) : Bool :=
+  expr.getAppFn.constName? == some `NumLean.HasFwdDeriv && expr.getAppArgs.size == arity
+
+partial def reduceProductProjectionHead (expr : Expr) : MetaM Expr := do
+  unless expr.getAppFn.isConstOf ``Prod.fst || expr.getAppFn.isConstOf ``Prod.snd || expr.isProj do
+    return expr
+  let reduced := (← whnf expr).headBeta
+  if reduced == expr then pure reduced else reduceProductProjectionHead reduced
+
+/-- Expose the expression differentiated by a relation without zeta-reducing a leading let. -/
+def body (f x : Expr) : MetaM Expr :=
+  withConfig (fun config => { config with zeta := false, zetaDelta := false }) <|
+    reduceProductProjectionHead (f.beta #[x])
+
+end RelationLayout
+
 /-- Whether synthesis retains the final proof term. Synthetic mode still validates every premise. -/
 inductive ProofMode where
   | full
@@ -26,7 +51,8 @@ structure Config where
   productProjection : Bool := true
 deriving Inhabited, BEq, Repr
 
-/-- A recognized `HasFwdDeriv` goal with its output argument abstracted from the target. -/
+/-- A recognized `HasFwdDeriv` goal with its output argument abstracted from the target.
+`x` and `y` are derived from `xdx.1` and the controlled weak-head form of `f x`. -/
 structure Goal where
   abstractedTarget : Expr
   𝕜 : Expr

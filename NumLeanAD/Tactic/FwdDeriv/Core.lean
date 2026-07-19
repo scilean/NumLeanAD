@@ -14,7 +14,7 @@ private def modifyStats (f : Statistics → Statistics) : FwdDerivM Unit :=
 
 private def isFwdDerivType (type : Expr) : MetaM Bool := do
   let type ← whnf type
-  pure (type.getAppFn.constName? == some ``NumLean.HasFwdDeriv && type.getAppArgs.size == 19)
+  pure (RelationLayout.isRelationApp type)
 
 private def localProof? (target : Expr) (transparency : TransparencyMode) : MetaM (Option Expr) := do
   let lctx ← getLCtx

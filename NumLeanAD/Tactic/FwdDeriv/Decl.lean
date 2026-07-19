@@ -57,28 +57,29 @@ def recognize (mvarId : MVarId) : MetaM Decl := mvarId.withContext do
   mvarId.checkNotAssigned `recognize
   let target ← instantiateMVars (← mvarId.getType)
   let target ← whnf target
+  unless RelationLayout.isRelationApp target do
+    throwNotFwdDeriv target
   let head := target.getAppFn
   let args := target.getAppArgs
-  unless head.constName? == some ``NumLean.HasFwdDeriv do
-    throwNotFwdDeriv target
-  -- The declaration has four type parameters, nine instances, and the final five data arguments.
-  unless args.size == 19 do
-    throwNotFwdDeriv target
-  let output := args[18]!
+  let output := args[RelationLayout.outputIndex]!
   let outputType ← inferType output
   let abstractedTarget ← withLocalDeclD `ydy outputType fun ydy => do
-    let body := mkAppN head (args.set! 18 ydy)
+    let body := mkAppN head (args.set! RelationLayout.outputIndex ydy)
     mkLambdaFVars #[ydy] body
+  let xdx := args[RelationLayout.dualInputIndex]!
+  let x ← whnf (← mkAppM ``Prod.fst #[xdx])
+  let f := args[RelationLayout.functionIndex]!
+  let y ← RelationLayout.body f x
   return {
     mvarId
     output
     goal := {
       abstractedTarget
-      𝕜 := args[0]!
-      f := args[14]!
-      x := args[15]!
-      y := args[16]!
-      xdx := args[17]!
+      𝕜 := args[RelationLayout.scalarIndex]!
+      f
+      x
+      y
+      xdx
     }
   }
 

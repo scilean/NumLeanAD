@@ -86,12 +86,8 @@ private def leadingLet (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
         mkLambdaFVars #[yv] inner
       let prepared ← prepareRule ``NumLean.hasFwdDeriv_let (fun
         | `𝕜 => some goal.𝕜
-        | `x => some goal.x
-        | `y => some yv
         | `g => some g
         | `f => some f
-        | `e₁ => some value
-        | `e₂ => some (body.instantiate1 yv)
         | `xdx => some goal.xdx
         | `zdz => some candidate.ydy
         | _ => none) candidate.target

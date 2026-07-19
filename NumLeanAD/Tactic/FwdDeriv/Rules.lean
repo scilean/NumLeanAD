@@ -8,9 +8,9 @@ theorem hasFwdDeriv_smul_search {𝕜 TX TY X : Type*}
     [NontriviallyNormedField 𝕜] [NormedAddCommGroup TX] [NormedSpace 𝕜 TX]
     [NormedAddCommGroup TY] [NormedSpace 𝕜 TY] [TopologicalSpace X]
     [TopologicalFiberedAddTorsor TX X]
-    (c : X → 𝕜) (f : X → TY) {x e₁ e₂ xdx ydy zdz}
-    (hc : HasFwdDeriv 𝕜 c x e₁ xdx ydy) (hf : HasFwdDeriv 𝕜 f x e₂ xdx zdz) :
-    HasFwdDeriv 𝕜 (fun x => c x • f x) x (e₁ • e₂) xdx
+    (c : X → 𝕜) (f : X → TY) {xdx ydy zdz}
+    (hc : HasFwdDeriv 𝕜 c xdx ydy) (hf : HasFwdDeriv 𝕜 f xdx zdz) :
+    HasFwdDeriv 𝕜 (fun x => c x • f x) xdx
       (let (y, dy) := ydy; let (z, dz) := zdz; (y • z, y • dz + dy • z)) :=
   hasFwdDeriv_smul hc hf
 
@@ -21,15 +21,16 @@ theorem hasFwdDeriv_smul_prod_search {𝕜 TX TY₁ TY₂ X : Type*}
     [NormedAddCommGroup TY₁] [NormedSpace 𝕜 TY₁]
     [NormedAddCommGroup TY₂] [NormedSpace 𝕜 TY₂] [TopologicalSpace X]
     [TopologicalFiberedAddTorsor TX X]
-    (c : X → 𝕜) (f : X → TY₁ × TY₂) {x e₁ e₂ xdx ydy zdz}
-    (hc : HasFwdDeriv 𝕜 c x e₁ xdx ydy) (hf : HasFwdDeriv 𝕜 f x e₂ xdx zdz) :
-    HasFwdDeriv 𝕜 (fun x => c x • f x) x (e₁ • e₂) xdx
+    (c : X → 𝕜) (f : X → TY₁ × TY₂) {xdx ydy zdz}
+    (hc : HasFwdDeriv 𝕜 c xdx ydy) (hf : HasFwdDeriv 𝕜 f xdx zdz) :
+    HasFwdDeriv 𝕜 (fun x => c x • f x) xdx
       (let (y, dy) := ydy; let (z, dz) := zdz; (y • z, y • dz + dy • z)) := by
   letI : TopologicalFiberedAddTorsor (TY₁ × TY₂) (TY₁ × TY₂) :=
     FiberedAddTorsor.instTopologicalFiberedAddTorsorProd
-  obtain ⟨c', hc', hcsym, hcout⟩ := hc.deriv
-  obtain ⟨f', hf', hfsym, hfout⟩ := hf.deriv
-  refine ⟨c xdx.1 • f' + c'.smulRight (f xdx.1), ?_, ?_, ?_⟩
+  constructor
+  obtain ⟨c', hc', hcout⟩ := hc.deriv
+  obtain ⟨f', hf', hfout⟩ := hf.deriv
+  refine ⟨c xdx.1 • f' + c'.smulRight (f xdx.1), ?_, ?_⟩
   · have hfDisplacement :
         HasFDerivAt (fun v : TX => f (v +ᵥ xdx.1) - f xdx.1) f' 0 := by
         exact hasFDerivWithinAt_univ.1 (by
@@ -47,16 +48,15 @@ theorem hasFwdDeriv_smul_prod_search {𝕜 TX TY₁ TY₂ X : Type*}
       simpa only [FiberedAddTorsor.prod_vsub, vsub_eq_sub, sub_eq_add_neg, zero_vadd] using
         hDisplacement
   · simp_all
-  · simp_all
 
 theorem hasFwdDeriv_sum_search {𝕜 TX TY X ι : Type*}
     [NontriviallyNormedField 𝕜] [NormedAddCommGroup TX] [NormedSpace 𝕜 TX]
     [NormedAddCommGroup TY] [NormedSpace 𝕜 TY] [TopologicalSpace X]
     [TopologicalFiberedAddTorsor TX X]
-    (u : Finset ι) (A : ι → X → TY) {x} {e : ι → TY} {xdx} {ydy : ι → TY × TY}
-    (h : ∀ i ∈ u, HasFwdDeriv 𝕜 (A i) x (e i) xdx (ydy i)) :
-    HasFwdDeriv 𝕜 (∑ i ∈ u, A i) x (∑ i ∈ u, e i) xdx (∑ i ∈ u, ydy i) :=
-  hasFwdDeriv_sum h
+    (u : Finset ι) (A : ι → X → TY) {xdx} {ydy : ι → TY × TY}
+    (h : ∀ i ∈ u, HasFwdDeriv 𝕜 (A i) xdx (ydy i)) :
+    HasFwdDeriv 𝕜 (∑ i ∈ u, A i) xdx (∑ i ∈ u, ydy i) :=
+  hasFwdDeriv_sum (x := xdx.1) (e := fun i => (ydy i).1) h
 
 end NumLean
 
@@ -80,9 +80,6 @@ attribute [fwd_deriv 1000]
   NumLean.hasFwdDeriv_smul
   NumLean.hasFwdDeriv_sum
   NumLean.hasFwdDeriv_mul
-  NumLean.hasFwdDeriv_norm
-  NumLean.hasFwdDeriv_inner
-  NumLean.hasFwdDeriv_norm_sq
 
 attribute [fwd_deriv 1100]
   NumLean.hasFwdDeriv_const_smul

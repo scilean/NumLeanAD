@@ -1,5 +1,6 @@
 import Mathlib.Lean.Meta.RefinedDiscrTree
 import NumLeanAD.AD.HasFwdDeriv
+import NumLeanAD.Tactic.FwdDeriv.Types
 
 syntax (name := fwdDerivAttr) "fwd_deriv" (prio)? : attr
 
@@ -15,8 +16,8 @@ structure TheoremInfo where
   priority : Nat
   order : Nat
   numBinders : Nat
-  yArgIndex : Nat := 16
-  ydyArgIndex : Nat := 18
+  xdxArgIndex : Nat := RelationLayout.dualInputIndex
+  ydyArgIndex : Nat := RelationLayout.outputIndex
 deriving Inhabited, BEq, Repr
 
 structure RegistrationDatabase where
@@ -45,12 +46,16 @@ private def theoremEntry (declName : Name) (priority order : Nat) : MetaM Entry 
   let info ← getConstInfo declName
   let (xs, _, conclusion) ← forallMetaTelescopeReducing info.type
   let conclusion ← whnf conclusion
-  let args := conclusion.getAppArgs
-  unless conclusion.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 do
+  unless RelationLayout.isRelationApp conclusion do
     throwError "@[fwd_deriv] requires a theorem whose conclusion is a fully applied NumLean.HasFwdDeriv, got{indentExpr conclusion}"
-  let ydy ← mkFreshExprMVar (some (← inferType args[18]!)) .natural `ydy
-  let erasedConclusion := mkAppN conclusion.getAppFn (args.set! 18 ydy)
-  let keys ← RefinedDiscrTree.initializeLazyEntryWithEta erasedConclusion
+  let args := conclusion.getAppArgs
+  let f := args[RelationLayout.functionIndex]!
+  let fType ← whnf (← inferType f)
+  let .forallE _ sourceType _ _ := fType
+    | throwError "@[fwd_deriv] conclusion function is not unary{indentExpr f}"
+  let x ← mkFreshExprMVar (some sourceType) .natural `x
+  let body ← RelationLayout.body f x
+  let keys ← RefinedDiscrTree.initializeLazyEntryWithEta body
   return {
     info := { name := declName, priority, order, numBinders := xs.size }
     keys
@@ -77,7 +82,7 @@ private def before (a b : TheoremInfo) : Bool :=
 def registeredTheorems (env : Environment) : Array TheoremInfo :=
   (databaseExt.getState env).entries.toArray.map (·.2) |>.qsort before
 
-/-- Return rules matching a fully applied, output-erased `HasFwdDeriv` target. -/
+/-- Return rules matching a differentiated expression body. -/
 def lookup (target : Expr) : MetaM (Array TheoremInfo) := do
   let db := databaseExt.getState (← getEnv)
   let (matchResult, _) ← db.tree.getMatch target (unify := false) (matchRootStar := true)
