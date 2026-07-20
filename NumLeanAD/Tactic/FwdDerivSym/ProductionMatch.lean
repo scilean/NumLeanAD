@@ -52,7 +52,7 @@ structure SolutionRef where
   deriving Inhabited, BEq, Hashable, Repr
 
 inductive StructuralRecipeKind where
-  | identity | constant | productProjection
+  | identity | constant | projection | productProjection
   deriving Inhabited, BEq, Hashable, Repr
 
 inductive ArgumentPlan where
@@ -101,6 +101,8 @@ structure ProductionSearchContext where
   target : Expr
   targetArgs : Array Expr
   normalizedTargetArgs : Array Expr
+  x : Expr
+  y : Expr
   keyTarget : Expr
   keyHash : UInt64
   preparationNs : Nat
@@ -180,6 +182,7 @@ def ProductionSelection.recipeDag? (selection : ProductionSelection) : Option Re
       | none => .rule
       | some .identity => .identity
       | some .constant => .constant
+      | some .projection => .rule
       | some .productProjection => .productProjection
     { id, rule := recipe.ruleName, kind, children, incomingReferences := incoming[id]! }
   let reusedChildReferences := incoming.foldl (init := 0) fun reused count =>
@@ -261,34 +264,46 @@ private def onlyOutputMVar (target : Expr) (output : MVarId) : Bool :=
 
 /-- Sanitize a target once before candidate enumeration. -/
 def prepareProductionSearch (target : Expr) (lineage : ContextId) (profile : Bool := false)
-    (debugProjectionLeafMemo : Bool := true) (debugCoarseCaptureGuard : Bool := true) : Sym.SymM
+    (debugProjectionLeafMemo : Bool := true) (debugCoarseCaptureGuard : Bool := true)
+    (allowOpenMetadata : Bool := false) : Sym.SymM
     (Except ProductionRejection ProductionSearchContext) := do
   let preparationStart ← profileNow profile
   -- Argument roots must belong to the same sharing lineage used by S2/cache keys.
-  let target ← Sym.shareCommon target
+  let target ← if allowOpenMetadata then pure target else Sym.shareCommon target
   let args := target.getAppArgs
-  unless target.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 do
+  unless RelationLayout.isRelationApp target do
     return .error .malformedTarget
-  let .mvar output := args[18]! | return .error .targetOutput
+  let outputIndex := RelationLayout.outputIndex args
+  let functionIndex := RelationLayout.functionIndex args
+  let dualInputIndex := RelationLayout.dualInputIndex args
+  let .mvar output := args[outputIndex]! | return .error .targetOutput
   if ← output.isAssigned then return .error .targetOutput
-  if target.hasLevelMVar then return .error .targetUniverseMetavariables
-  unless onlyOutputMVar target output do return .error .targetMetavariables
-  for i in [:18] do
-    if args[i]!.hasExprMVar then return .error (.targetArgumentMetavariables i)
-  let outputType ← instantiateMVars (← Sym.inferType args[18]!)
-  let outputType ← Sym.shareCommon outputType
-  if outputType.hasExprMVar || outputType.hasLevelMVar then return .error .targetOutputTypeMetavariables
+  if !allowOpenMetadata && target.hasLevelMVar then return .error .targetUniverseMetavariables
+  unless allowOpenMetadata || onlyOutputMVar target output do return .error .targetMetavariables
+  unless allowOpenMetadata do
+    for i in [:outputIndex] do
+      if args[i]!.hasExprMVar then return .error (.targetArgumentMetavariables i)
+  let outputType ← instantiateMVars (← Sym.inferType args[outputIndex]!)
+  let outputType ← if allowOpenMetadata then pure outputType else Sym.shareCommon outputType
+  if !allowOpenMetadata && (outputType.hasExprMVar || outputType.hasLevelMVar) then
+    return .error .targetOutputTypeMetavariables
   let some slots ← contextSlots? lineage | return .error .temporaryLocal
   unless (collectFVars {} target).fvarIds.all slots.contains do return .error .temporaryLocal
-  let normalizedTargetArgs := args.mapIdx fun i arg =>
-    if i == 18 then arg else normalizeMatchRoot arg
-  let keyTarget ← Sym.shareCommon <| mkAppN target.getAppFn normalizedTargetArgs[:18]
+  let normalizedTargetArgs := args
+  let x ← RelationLayout.point args[dualInputIndex]!
+  let x ← if allowOpenMetadata then pure x else Sym.shareCommon x
+  let y ← RelationLayout.body args[functionIndex]! x
+  let y ← if allowOpenMetadata then pure y else Sym.shareCommon y
+  let keyTarget := mkAppN target.getAppFn ((args.extract 0 outputIndex).push y)
+  let keyTarget ← if allowOpenMetadata then pure keyTarget else Sym.shareCommon keyTarget
   let keyHash := hash keyTarget
   let preparationNs ← profileElapsed profile preparationStart
   let search : ProductionSearchContext := {
     target := target
     targetArgs := args
     normalizedTargetArgs
+    x
+    y
     keyTarget
     keyHash
     preparationNs
@@ -329,6 +344,7 @@ mutual
     universes : List Level
     arguments : Array TreeArgument
     output : Expr
+    conclusion : Expr
     owner : ContextId
     key : SearchKey
     certifiedRoots : Array Expr := #[]
@@ -337,6 +353,7 @@ end
 private structure RecursiveResult where
   recipe : RecipeTree
   output : Expr
+  conclusion : Expr
   inclusiveNs : Nat
   certifiedRoots : Array Expr
   dispatchNs : Nat := 0
@@ -451,6 +468,48 @@ private def candidateRejected (rule : Name) (reason : ProductionRejection)
     (stats : ProductionPhaseStats := {}) : CandidateMatch :=
   { rule, recipe? := none, rejection? := some reason, stats }
 
+private def canonicalLeadingLet? (fn : Expr) : MetaM (Option Expr) :=
+  lambdaTelescope fn fun xs body => do
+    let #[x] := xs | return none
+    let .letE name type value letBody _ := body.consumeMData | return none
+    withLocalDeclD name type fun y => do
+      let g ← mkLambdaFVars #[x] value
+      let f ← mkLambdaFVars #[y, x] (letBody.instantiate1 y)
+      mkLambdaFVars #[x] (mkApp2 f (mkApp g x) x) <&> some
+
+private def canonicalProjectionComposition? (fn : Expr) : MetaM (Option Expr) :=
+  lambdaTelescope fn fun xs body => do
+    let #[x] := xs | return none
+    let body ← withConfig (fun config => { config with zeta := false, zetaDelta := false }) do
+      whnf body.consumeMData
+    let build (source : Expr) (project : Expr → MetaM Expr) : MetaM (Option Expr) := do
+      if source == x then return none
+      let sourceType ← inferType source
+      withLocalDeclD `projectionSource sourceType fun y => do
+        let g ← mkLambdaFVars #[x] source
+        let f ← mkLambdaFVars #[y] (← project y)
+        mkLambdaFVars #[x] (mkApp f (mkApp g x)) <&> some
+    match body with
+    | .proj typeName index source =>
+      if typeName != ``Prod || index > 1 then return none
+      build source fun y => mkAppM (if index == 0 then ``Prod.fst else ``Prod.snd) #[y]
+    | _ =>
+      let head? := body.getAppFn.constName?
+      unless head? == some ``Prod.fst || head? == some ``Prod.snd do return none
+      let args := body.getAppArgs
+      let some source := args.back? | return none
+      build source fun y => pure <| mkAppN body.getAppFn (args.set! (args.size - 1) y)
+
+private def foldDirectProductProjection? (fn : Expr) : MetaM (Option (Nat × Expr)) :=
+  lambdaTelescope fn fun xs body => do
+    let #[x] := xs | return none
+    let body ← withConfig (fun config => { config with zeta := false, zetaDelta := false }) do
+      whnf body.consumeMData
+    let .proj ``Prod index source := body | return none
+    unless index < 2 && source == x do return none
+    let projected ← mkAppM (if index == 0 then ``Prod.fst else ``Prod.snd) #[x]
+    pure (some (index, ← mkLambdaFVars #[x] projected))
+
 private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
     (key : SearchKey) (stabilityCache : IO.Ref (Std.HashMap ContextId (PHashSet Sym.ExprPtr)))
     (stabilityHits stabilityMisses : Option (IO.Ref Nat))
@@ -467,8 +526,22 @@ private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
     return candidateRejected rule.name .patternMismatch
   let setupStart ← profileNow search.profile
   let candidateOutput ← mkFreshExprMVar (some search.outputType)
-  let candidateTarget := mkAppN search.target.getAppFn
-    (search.normalizedTargetArgs.set! 18 candidateOutput)
+  let mut candidateArgs := search.normalizedTargetArgs.set!
+    (RelationLayout.outputIndex search.normalizedTargetArgs) candidateOutput
+  if rule.name == ``NumLean.hasFwdDeriv_let then
+    if let some fn ← canonicalLeadingLet?
+        candidateArgs[RelationLayout.functionIndex candidateArgs]! then
+      candidateArgs := candidateArgs.set! (RelationLayout.functionIndex candidateArgs) fn
+  else if rule.name == ``NumLean.hasFwdDeriv_comp then
+    if let some fn ← canonicalProjectionComposition?
+        candidateArgs[RelationLayout.functionIndex candidateArgs]! then
+      candidateArgs := candidateArgs.set! (RelationLayout.functionIndex candidateArgs) fn
+  else if rule.name == ``NumLean.hasFwdDeriv_fst || rule.name == ``NumLean.hasFwdDeriv_snd then
+    if let some (index, fn) ← foldDirectProductProjection?
+        candidateArgs[RelationLayout.functionIndex candidateArgs]! then
+      if (index == 0) == (rule.name == ``NumLean.hasFwdDeriv_fst) then
+        candidateArgs := candidateArgs.set! (RelationLayout.functionIndex candidateArgs) fn
+  let candidateTarget := mkAppN search.target.getAppFn candidateArgs
   let setupNs ← profileElapsed search.profile setupStart
   let patternStart ← profileNow search.profile
   let result? ← rule.productionPattern.unify? candidateTarget
@@ -484,7 +557,6 @@ private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
     pendingArguments := result.args.countP (fun e => e.hasExprMVar) }
   unless result.args.size == rule.binders.size && result.us.length == rule.universeParams.length do
     return candidateRejected rule.name .resultDimensions base
-  unless result.us.all fun u => !u.hasMVar do return candidateRejected rule.name .universeMapping base
 
   let argumentsStart ← profileNow search.profile
   let mut args := result.args
@@ -492,7 +564,10 @@ private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
   let mut childInclusiveNs := 0
   let mut recursiveDispatchNs := 0
   let mut childPlans : Std.HashMap Nat RecipeTree := {}
-  for i in [:args.size] do
+  let argumentOrder :=
+    ((Array.range args.size).filter fun i => rule.binders[i]!.kind == .recursive) ++
+    ((Array.range args.size).filter fun i => rule.binders[i]!.kind != .recursive)
+  for i in argumentOrder do
     let arg ← instantiateMVars args[i]!
     if let .mvar mvarId := arg then
       if !(← mvarId.isAssigned) then
@@ -512,12 +587,11 @@ private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
             let dispatchInclusiveNs ← profileElapsed search.profile dispatchStart
             childInclusiveNs := childInclusiveNs + child.inclusiveNs
             recursiveDispatchNs := recursiveDispatchNs + (dispatchInclusiveNs - child.inclusiveNs)
-            -- Child search rolled its Meta state back; constrain the premise output here.
+            -- Child search rolled its Meta state back; replay its inferred relation metadata here.
             let premiseType ← instantiateMVars type
-            let premiseArgs := premiseType.getAppArgs
-            unless premiseArgs.size == 19 do
+            unless RelationLayout.isRelationApp premiseType do
               return candidateRejected rule.name (.recursivePremise i) base
-            unless ← isDefEq premiseArgs[18]! child.output do
+            unless ← isDefEq premiseType child.conclusion do
               return candidateRejected rule.name (.recursivePremise i) base
             childPlans := childPlans.insert i child.recipe
         | .forallRecursive => return candidateRejected rule.name (.forallRecursivePremise i) base
@@ -567,9 +641,14 @@ private def matchCore (rule : BackwardRule) (search : ProductionSearchContext)
   let stabilityNs ← profileElapsed search.profile stabilityStart
   let finalStats := { stats with outputNs := outputNs }
   let finalStats := { finalStats with stabilityNs := stabilityNs }
+  let universes ← result.us.mapM instantiateLevelMVars
+  unless universes.all fun u => !u.hasMVar do
+    return candidateRejected rule.name .universeMapping finalStats
+  let theoremExpr := rule.theoremTemplate.instantiateLevelParams rule.universeParams universes
+  let conclusion ← instantiateMVars (← inferType (mkAppN theoremExpr args))
   let recipe : RecipeTree := {
-    ruleName := rule.name, universes := result.us, arguments := plans,
-    output, owner := search.lineage, key, certifiedRoots := roots }
+    ruleName := rule.name, universes, arguments := plans,
+    output, conclusion, owner := search.lineage, key, certifiedRoots := roots }
   pure ⟨rule.name, some recipe, none, finalStats⟩
 
 /-- Candidate-local transaction inside the existing Sym owner. -/
@@ -599,7 +678,9 @@ private def projectionSource? (name : Name) (e : Expr) : Option Expr :=
 
 private partial def contractProductEta : Expr → Expr
   | .mdata _ body => contractProductEta body
-  | .letE _ _ value body _ => contractProductEta (body.instantiate1 value)
+  | .letE name type value body nondep =>
+    .letE name (contractProductEta type) (contractProductEta value)
+      (contractProductEta body) nondep
   | .app f a =>
     let e := .app (contractProductEta f) (contractProductEta a)
     if e.getAppFn.constName? == some ``Prod.mk then
@@ -630,13 +711,14 @@ private def projectionCandidateCore (search : ProductionSearchContext) (key : Se
     let some structures := CalculusStructures.ofHasFwdDerivArgs search.targetArgs
       | return (some (candidateRejected
           ``NumLean.hasFwdDeriv_productProjection_compatibleSource .malformedTarget), false)
-    let context ← reflectProductContextExact search.targetArgs[15]! search.targetArgs[0]!
+    let context ← reflectProductContextExact search.x search.targetArgs[0]!
       search.targetArgs[1]! search.targetArgs[3]! structures
-    let analysis ← analyzeDependencyDAG search.lineage context search.targetArgs[16]!
+    let analysis ← analyzeDependencyDAG search.lineage context search.y
     unless analysis.kind == .proper && analysis.bits.count > 0 do
       return (none, false)
     let (descriptor, buildStats) ← buildProjectionRecipeProfiled context analysis.bits
-      search.targetArgs[17]! search.targetArgs[16]! search.profile search.debugProjectionLeafMemo
+      search.targetArgs[RelationLayout.dualInputIndex search.targetArgs]! search.y search.profile
+        search.debugProjectionLeafMemo
     let some compressedX := descriptor.compressedX
       | throwError "fwd_deriv_sym: malformed nonempty ProductProjection compressed point"
     let some compressedXdx := descriptor.compressedXdx
@@ -661,7 +743,7 @@ private def projectionCandidateCore (search : ProductionSearchContext) (key : Se
         projectedPoint, search.targetArgs[4]!, structures.field, projectedNg, projectedNs,
         structures.targetNormedAddCommGroup, structures.targetNormedSpace, projectedTop,
         structures.targetTopology, projectedTorsor, structures.targetFiberedAddTorsor,
-        restrictedFn, compressedX, search.targetArgs[16]!, compressedXdx, childOutput]
+        restrictedFn, compressedXdx, childOutput]
       let childTarget := mkAppN search.target.getAppFn childArgs
       discard <| inferType childTarget
       pure (restrictedFn, childTarget)
@@ -675,8 +757,10 @@ private def projectionCandidateCore (search : ProductionSearchContext) (key : Se
       | .ok child =>
         let payload : ProductProjectionPayload := {
           scalar := search.targetArgs[0]!, structures, projection, compressedX, restrictedFn
-          parentFn := search.targetArgs[14]!, parentX := search.targetArgs[15]!
-          parentY := search.targetArgs[16]!, parentXdx := search.targetArgs[17]!, descriptor }
+          parentFn := search.targetArgs[RelationLayout.functionIndex search.targetArgs]!,
+          parentX := search.x
+          parentY := search.y
+          parentXdx := search.targetArgs[RelationLayout.dualInputIndex search.targetArgs]!, descriptor }
         let tree : RecipeTree := {
           structural? := some .productProjection
           productProjection? := some payload
@@ -684,6 +768,8 @@ private def projectionCandidateCore (search : ProductionSearchContext) (key : Se
           universes := []
           arguments := #[.child child.recipe]
           output := child.output
+          conclusion := mkAppN search.target.getAppFn
+            (search.targetArgs.set! (RelationLayout.outputIndex search.targetArgs) child.output)
           owner := search.lineage
           key
           certifiedRoots := #[child.output, projection, compressedX, compressedXdx,
@@ -731,7 +817,7 @@ def projectionExceptionReason (message : String) : ProductionRejection :=
 
 private def projectionCandidate (search : ProductionSearchContext) (key : SearchKey)
     (solve : RecursiveSolver) : Sym.SymM ProjectionDispatch := do
-  unless isProjectionContextRoot search.targetArgs[15]! do return .inapplicable
+  unless isProjectionContextRoot search.x do return .inapplicable
   match ← runOwnerLocalTransactionChecked search.profile
       (projectionCandidateCore search key solve) with
   | .ok (result, dependencyCacheHit) rollbackNs =>
@@ -769,13 +855,9 @@ def debugValidateProductionRecipe (search : ProductionSearchContext)
       unless args.size == 1 do return none
       let childType ← whnf (← inferType args[0]!)
       let childTypeArgs := childType.getAppArgs
-      unless childType.getAppFn.isConstOf ``NumLean.HasFwdDeriv && childTypeArgs.size == 19 do
+      unless RelationLayout.isRelationApp childType do
         return none
       let primal ← mkAppM ``NumLean.ProductProjection.primal #[payload.projection]
-      let projectedX ← mkAppM' primal #[payload.parentX]
-      let hyType ← mkAppM ``Eq #[payload.compressedX, projectedX]
-      let hy ← mkAppM ``Eq.refl #[payload.compressedX]
-      unless ← isDefEq (← inferType hy) hyType do return none
       let parentType ← inferType payload.parentX
       let factor ← withLocalDeclD `z parentType fun z => do
         let projected ← mkAppM' primal #[z]
@@ -803,13 +885,9 @@ def debugValidateProductionRecipe (search : ProductionSearchContext)
           | `p => some payload.projection
           | `f => some payload.parentFn
           | `g => some payload.restrictedFn
-          | `x => some payload.parentX
-          | `y => some payload.compressedX
-          | `e => some payload.parentY
           | `xdx => some payload.parentXdx
           | `ydy => some recipe.output
           | `hg => some args[0]!
-          | `hy => some hy
           | `hf => some hf
           | _ => none
         let arg ← match fixed? with
@@ -827,7 +905,7 @@ def debugValidateProductionRecipe (search : ProductionSearchContext)
       pure (some (← instantiateMVars bridge))
     else
       if recipe.structural? == some .identity then
-        unless args.size == 3 do return none
+        unless args.size == 2 do return none
         let mut proof ← mkConstWithFreshMVarLevels ``NumLean.hasFwdDeriv_id
         let mut proofType ← inferType proof
         let mut pendingInstances : Array MVarId := #[]
@@ -835,8 +913,7 @@ def debugValidateProductionRecipe (search : ProductionSearchContext)
           let .forallE name binderType body bi := proofType | unreachable!
           let fixed? := match name with
             | `𝕜 => some args[0]!
-            | `x => some args[1]!
-            | `xdx => some args[2]!
+            | `xdx => some args[1]!
             | _ => none
           let arg ← match fixed? with
             | some arg => pure arg
@@ -881,7 +958,8 @@ def debugValidateProductionRecipe (search : ProductionSearchContext)
     let some slots ← contextSlots? recipe.owner | return false
     unless roots.all fun e => (collectFVars {} e).fvarIds.all slots.contains do return false
     let some proof ← materialize recipe (arena.size + 1) | return false
-    let expected := mkAppN search.target.getAppFn (search.targetArgs.set! 18 recipe.output)
+    let expected := mkAppN search.target.getAppFn
+      (search.targetArgs.set! (RelationLayout.outputIndex search.targetArgs) recipe.output)
     isDefEq (← inferType proof) expected
   catch _ => pure false
 
@@ -927,7 +1005,9 @@ private structure SearchLog where
 
 private def structuralIdentitySearch? (search : ProductionSearchContext) :
     Sym.SymM (Option ProductionSearchContext) := do
-  let .lam name type body bi := normalizeMatchRoot search.targetArgs[14]! | return none
+  let functionIndex := RelationLayout.functionIndex search.targetArgs
+  let .lam name type body bi := search.targetArgs[functionIndex]!.consumeMData
+    | return none
   let identity := .lam name type (.bvar 0) bi
   let guardedDefEq (left right : Expr) : Sym.SymM Bool := do
     if left.hasExprMVar || right.hasExprMVar || left.hasLevelMVar || right.hasLevelMVar then
@@ -940,25 +1020,25 @@ private def structuralIdentitySearch? (search : ProductionSearchContext) :
     catch _ =>
       saved.restore
       pure false
-  unless contractProductEta body == .bvar 0 || (← guardedDefEq search.targetArgs[14]! identity) do
+  unless contractProductEta body == .bvar 0 ||
+      (← guardedDefEq search.targetArgs[functionIndex]! identity) do
     return none
-  let primal := contractProductEta search.targetArgs[16]!
-  let input := contractProductEta search.targetArgs[15]!
+  let primal := contractProductEta search.y
+  let input := contractProductEta search.x
   let equal ← if primal == input then pure true else guardedDefEq primal input
   unless equal do return none
-  let args := search.targetArgs.set! 14 identity |>.set! 16 search.targetArgs[15]!
+  let args := search.targetArgs.set! functionIndex identity
   let target := mkAppN search.target.getAppFn args
-  let normalizedTargetArgs := search.normalizedTargetArgs.set! 14 identity
-    |>.set! 16 search.targetArgs[15]!
-  pure (some { search with target, targetArgs := args, normalizedTargetArgs })
+  let normalizedTargetArgs := search.normalizedTargetArgs.set! functionIndex identity
+  pure (some { search with target, targetArgs := args, normalizedTargetArgs, y := search.x })
 
 private def identityCandidate (search : ProductionSearchContext) (key : SearchKey)
     (stabilityCache : IO.Ref (Std.HashMap ContextId (PHashSet Sym.ExprPtr)))
     (stabilityHits stabilityMisses : Option (IO.Ref Nat)) : Sym.SymM CandidateMatch := do
-  let output := search.targetArgs[17]!
+  let output := search.targetArgs[RelationLayout.dualInputIndex search.targetArgs]!
   unless ← Sym.isDefEqI (← Sym.inferType output) search.outputType do
     return candidateRejected ``NumLean.hasFwdDeriv_id .outputType
-  let roots := #[search.targetArgs[0]!, search.targetArgs[15]!, output]
+  let roots := #[search.targetArgs[0]!, output]
   if let some reason ← scanClosedCached search.lineage search.allowedFVars stabilityCache
       stabilityHits stabilityMisses roots then
     return candidateRejected ``NumLean.hasFwdDeriv_id reason
@@ -966,13 +1046,73 @@ private def identityCandidate (search : ProductionSearchContext) (key : SearchKe
     structural? := some .identity
     ruleName := ``NumLean.hasFwdDeriv_id
     universes := []
-    arguments := #[.expression search.targetArgs[0]!, .expression search.targetArgs[15]!,
-      .expression output]
+    arguments := #[.expression search.targetArgs[0]!, .expression output]
     output
+    conclusion := mkAppN search.target.getAppFn
+      (search.targetArgs.set! (RelationLayout.outputIndex search.targetArgs) output)
     owner := search.lineage
     key
     certifiedRoots := roots }
   pure { rule := ``NumLean.hasFwdDeriv_id, recipe? := some recipe, rejection? := none }
+
+private def structuralProof (name : Name) (fixed : Std.HashMap Name Expr) : Sym.SymM Expr := do
+  let mut proof ← mkConstWithFreshMVarLevels name
+  let mut type ← inferType proof
+  let mut instances : Array MVarId := #[]
+  while type.isForall do
+    let .forallE binder binderType body bi := type | unreachable!
+    let arg ← match fixed[binder]? with
+      | some value => pure value
+      | none =>
+        let value ← mkFreshExprMVar binderType
+        if bi.isInstImplicit then instances := instances.push value.mvarId!
+        pure value
+    unless ← isDefEq (← inferType arg) binderType do
+      throwError "fwd_deriv_sym: structural argument type mismatch for {name}.{binder}"
+    proof := mkApp proof arg
+    type := body.instantiate1 arg
+  for id in instances do
+    unless ← id.isAssigned do id.assign (← synthInstance (← instantiateMVars (← id.getType)))
+  instantiateMVars proof
+
+private def directProjectionCandidate (ruleName : Name) (search : ProductionSearchContext)
+    (key : SearchKey) (stabilityCache : IO.Ref (Std.HashMap ContextId (PHashSet Sym.ExprPtr)))
+    (stabilityHits stabilityMisses : Option (IO.Ref Nat)) : Sym.SymM CandidateMatch := do
+  let fn := search.targetArgs[RelationLayout.functionIndex search.targetArgs]!
+  let directIndex? := if fn.getAppFn.constName? == some ``Prod.fst then some 0
+    else if fn.getAppFn.constName? == some ``Prod.snd then some 1 else none
+  let index? ← match directIndex? with
+    | some index => pure (some index)
+    | none => pure ((← foldDirectProductProjection? fn).map (·.1))
+  let some index := index?
+    | return candidateRejected ruleName .patternMismatch
+  unless (index == 0) == (ruleName == ``NumLean.hasFwdDeriv_fst) do
+    return candidateRejected ruleName .patternMismatch
+  let xdx := search.targetArgs[RelationLayout.dualInputIndex search.targetArgs]!
+  let proof ← structuralProof ruleName <| ({} : Std.HashMap Name Expr)
+    |>.insert `𝕜 search.targetArgs[0]! |>.insert `xydxy xdx
+  let conclusion ← instantiateMVars (← inferType proof)
+  let conclusionArgs := conclusion.getAppArgs
+  unless RelationLayout.isRelationApp conclusion do
+    return candidateRejected ruleName .theoremApplicationType
+  let output := conclusionArgs[RelationLayout.outputIndex conclusionArgs]!
+  unless ← Sym.isDefEqI (← Sym.inferType output) search.outputType do
+    return candidateRejected ruleName .outputType
+  let roots := #[search.targetArgs[0]!, xdx, output]
+  if let some reason ← scanClosedCached search.lineage search.allowedFVars stabilityCache
+      stabilityHits stabilityMisses roots then
+    return candidateRejected ruleName reason
+  let recipe : RecipeTree := {
+    structural? := some .projection
+    ruleName
+    universes := []
+    arguments := #[.expression search.targetArgs[0]!, .expression xdx]
+    output
+    conclusion
+    owner := search.lineage
+    key
+    certifiedRoots := roots }
+  pure { rule := ruleName, recipe? := some recipe, rejection? := none }
 
 private def structuralCandidates (db : CompiledRules) (fn : Expr) : Array BackwardRule :=
   match fn with
@@ -1001,10 +1141,13 @@ private def violatesShapeGuard (rule : BackwardRule) (fn : Expr) : MetaM Bool :=
 /-- Test-only oracle comparing the coarse capture decision with the unchanged raw pattern matcher. -/
 def debugCaptureGuardProbe (rule : BackwardRule) (search : ProductionSearchContext) :
     Sym.SymM (Bool × Bool) := do
-  let guarded ← violatesShapeGuard rule (normalizeMatchRoot search.targetArgs[14]!)
+  let guarded ← violatesShapeGuard rule
+    search.targetArgs[RelationLayout.functionIndex search.targetArgs]!
   let transaction ← runOwnerLocalTransaction false do
     let output ← mkFreshExprMVar (some search.outputType)
-    let target := mkAppN search.target.getAppFn (search.normalizedTargetArgs.set! 18 output)
+    let target := mkAppN search.target.getAppFn
+      (search.normalizedTargetArgs.set! (RelationLayout.outputIndex search.normalizedTargetArgs)
+        output)
     pure (← rule.productionPattern.unify? target).isSome
   let rawMatches ← match transaction with
     | .ok (matched, _) => pure matched
@@ -1129,13 +1272,18 @@ def finalArenaAudit (arena : Array RuleRecipe) (generation : Nat) : Sym.SymM Uni
       unless recipe.arguments.size == binderCount do
         throwError "fwd_deriv_sym: final ArgumentPlan binder count audit failed"
     | some .identity =>
-      unless recipe.ruleName == ``NumLean.hasFwdDeriv_id && recipe.arguments.size == 3 &&
+      unless recipe.ruleName == ``NumLean.hasFwdDeriv_id && recipe.arguments.size == 2 &&
           recipe.productProjection?.isNone do
         throwError "fwd_deriv_sym: identity structural payload audit failed"
     | some .constant =>
       unless recipe.ruleName == ``NumLean.hasFwdDeriv_const &&
           recipe.arguments.size == binderCount && recipe.productProjection?.isNone do
         throwError "fwd_deriv_sym: constant structural payload audit failed"
+    | some .projection =>
+      unless (recipe.ruleName == ``NumLean.hasFwdDeriv_fst ||
+          recipe.ruleName == ``NumLean.hasFwdDeriv_snd) && recipe.arguments.size == 2 &&
+          recipe.productProjection?.isNone do
+        throwError "fwd_deriv_sym: projection structural payload audit failed"
     | some .productProjection =>
       unless recipe.ruleName == ``NumLean.hasFwdDeriv_productProjection_compatibleSource &&
           recipe.arguments.size == 1 && recipe.productProjection?.isSome do
@@ -1257,12 +1405,13 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
     let solve : RecursiveSolver := fun target => do
       let childStart ← profileNow current.profile
       let targetArgs := target.getAppArgs
-      unless targetArgs.size == 19 do return .error .malformedTarget
-      let outputType ← inferType targetArgs[18]!
+      unless RelationLayout.isRelationApp target do return .error .malformedTarget
+      let outputType ← inferType targetArgs[RelationLayout.outputIndex targetArgs]!
       let childOutput ← mkFreshExprMVar (some outputType)
-      let openTarget := mkAppN target.getAppFn (targetArgs.set! 18 childOutput)
+      let openTarget := mkAppN target.getAppFn
+        (targetArgs.set! (RelationLayout.outputIndex targetArgs) childOutput)
       let prepared ← prepareProductionSearch openTarget current.lineage current.profile
-        current.debugProjectionLeafMemo current.debugCoarseCaptureGuard
+        current.debugProjectionLeafMemo current.debugCoarseCaptureGuard true
       let childSearch ← match prepared with
         | .ok childSearch => pure childSearch
         | .error reason => return .error reason
@@ -1276,6 +1425,7 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
       let result : RecursiveResult := {
         recipe := tree
         output := tree.output
+        conclusion := tree.conclusion
         inclusiveNs := inclusiveNs
         certifiedRoots := tree.certifiedRoots }
       pure (.ok result)
@@ -1296,14 +1446,27 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
         return (some tree, attempts, counts)
     | .inapplicable => pure ()
     let lookupStart ← profileNow current.profile
-    let normalizedFn := normalizeMatchRoot current.targetArgs[14]!
-    let structural := structuralCandidates db normalizedFn
-    let candidates := structural ++ coarseCandidates db (coarseHead? normalizedFn)
+    let fn := current.targetArgs[RelationLayout.functionIndex current.targetArgs]!.consumeMData
+    let directProjectionIndex? ← if fn.getAppFn.constName? == some ``Prod.fst then pure (some 0)
+      else if fn.getAppFn.constName? == some ``Prod.snd then pure (some 1)
+      else pure ((← foldDirectProductProjection? fn).map (·.1))
+    let structural := match directProjectionIndex? with
+      | some 0 => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_fst)
+      | some 1 => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_snd)
+      | _ => match current.y.consumeMData with
+      | .letE .. => db.structuralRules.filter (·.name == ``NumLean.hasFwdDeriv_let)
+      | .proj ``Prod 0 _ => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_fst)
+      | .proj ``Prod 1 _ => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_snd)
+      | _ => match coarseHead? current.y with
+        | some ``Prod.fst => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_fst)
+        | some ``Prod.snd => db.rules.filter (·.name == ``NumLean.hasFwdDeriv_snd)
+        | _ => structuralCandidates db fn
+    let candidates := structural ++ coarseCandidates db (coarseHead? current.y)
     let lookupNs ← profileElapsed current.profile lookupStart
     recordPhase fun phases =>
       { phases with coarseLookupNs := phases.coarseLookupNs + lookupNs }
     for rule in candidates do
-      let result ← if current.debugCoarseCaptureGuard && (← violatesShapeGuard rule normalizedFn) then
+      let result ← if current.debugCoarseCaptureGuard && (← violatesShapeGuard rule fn) then
         pure (candidateRejected rule.name .patternMismatch { coarseCaptureSkips := 1 })
       else if rule.name == ``NumLean.hasFwdDeriv_id then
         let structuralStart ← profileNow current.profile
@@ -1313,6 +1476,9 @@ def selectProductionRecipe (db : CompiledRules) (search : ProductionSearchContex
         | none => pure (candidateRejected rule.name .patternMismatch)
         let structuralNs ← profileElapsed current.profile structuralStart
         pure { result with stats := { result.stats with structuralDispatchNs := structuralNs } }
+      else if rule.name == ``NumLean.hasFwdDeriv_fst || rule.name == ``NumLean.hasFwdDeriv_snd then
+        directProjectionCandidate rule.name current key stabilityCache
+          stabilityHitsRef stabilityMissesRef
       else
         matchProductionCandidate rule current key stabilityCache
           stabilityHitsRef stabilityMissesRef solve

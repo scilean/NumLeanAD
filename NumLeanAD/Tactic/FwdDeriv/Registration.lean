@@ -10,25 +10,18 @@ namespace NumLean.Tactic.FwdDeriv
 
 open Lean Meta Elab
 
-/-- Information fixed when a forward-derivative theorem is registered. -/
-structure TheoremInfo where
-  name : Name
-  priority : Nat
-  order : Nat
-  numBinders : Nat
-  xdxArgIndex : Nat := RelationLayout.dualInputIndex
-  ydyArgIndex : Nat := RelationLayout.outputIndex
-deriving Inhabited, BEq, Repr
-
 structure RegistrationDatabase where
   tree : RefinedDiscrTree Name := {}
   entries : Std.HashMap Name TheoremInfo := {}
+  headEntries : Std.HashMap Name (Array Name) := {}
+  fallbackEntries : Array Name := #[]
   nextOrder : Nat := 0
 deriving Inhabited
 
 private structure Entry where
   info : TheoremInfo
   keys : List (RefinedDiscrTree.Key × RefinedDiscrTree.LazyEntry)
+  head? : Option Name
 deriving Inhabited
 
 initialize databaseExt : SimpleScopedEnvExtension Entry RegistrationDatabase ←
@@ -39,6 +32,12 @@ initialize databaseExt : SimpleScopedEnvExtension Entry RegistrationDatabase ←
       { tree := entry.keys.foldl (fun tree (key, lazyEntry) =>
           tree.insert key (lazyEntry, entry.info.name)) db.tree
         entries := db.entries.insert entry.info.name entry.info
+        headEntries := match entry.head? with
+          | some head => db.headEntries.insert head
+              ((db.headEntries.get? head).getD #[] |>.push entry.info.name)
+          | none => db.headEntries
+        fallbackEntries := if entry.head?.isNone then
+          db.fallbackEntries.push entry.info.name else db.fallbackEntries
         nextOrder := db.nextOrder + 1 }
   }
 
@@ -59,6 +58,7 @@ private def theoremEntry (declName : Name) (priority order : Nat) : MetaM Entry 
   return {
     info := { name := declName, priority, order, numBinders := xs.size }
     keys
+    head? := body.consumeMData.getAppFn.constName?
   }
 
 def addTheorem (declName : Name) (kind : AttributeKind := .global)
@@ -78,6 +78,12 @@ initialize registerBuiltinAttribute {
 private def before (a b : TheoremInfo) : Bool :=
   a.priority > b.priority || (a.priority == b.priority && a.order < b.order)
 
+def coarseCandidates (db : RegistrationDatabase) (body : Expr) : Array TheoremInfo :=
+  let names := match body.consumeMData.getAppFn.constName? with
+    | some head => (db.headEntries.get? head).getD #[] ++ db.fallbackEntries
+    | none => db.fallbackEntries
+  names.filterMap (db.entries.get? ·) |>.qsort before
+
 /-- Read-only registration snapshot for tooling and independent tactic implementations. -/
 def registeredTheorems (env : Environment) : Array TheoremInfo :=
   (databaseExt.getState env).entries.toArray.map (·.2) |>.qsort before
@@ -85,9 +91,10 @@ def registeredTheorems (env : Environment) : Array TheoremInfo :=
 /-- Return rules matching a differentiated expression body. -/
 def lookup (target : Expr) : MetaM (Array TheoremInfo) := do
   let db := databaseExt.getState (← getEnv)
+  if target.consumeMData.getAppFn.constName?.isSome then
+    return coarseCandidates db target
   let (matchResult, _) ← db.tree.getMatch target (unify := false) (matchRootStar := true)
-  let results := matchResult.flatten.flatten.filterMap fun name => db.entries.get? name
-  return results.qsort before
+  return (matchResult.flatten.flatten.filterMap fun name => db.entries.get? name).qsort before
 
 def registrationDatabase (env : Environment) : RegistrationDatabase :=
   databaseExt.getState env

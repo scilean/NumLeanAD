@@ -176,7 +176,8 @@ def recipeFingerprint (arena : Array RuleRecipe) (root : RuleRecipe) : Sym.SymM 
       fingerprint := mixHash fingerprint (← hashLevels recipe.universes)
       fingerprint := mixHash fingerprint (← hashExpr recipe.output)
       fingerprint := mixHash fingerprint <| match recipe.structural? with
-        | none => 0 | some .identity => 1 | some .constant => 2 | some .productProjection => 3
+        | none => 0 | some .identity => 1 | some .constant => 2 | some .projection => 3
+        | some .productProjection => 4
       fingerprint ← match recipe.productProjection? with
         | none => pure (mixHash fingerprint 0)
         | some payload => hashPayload (mixHash fingerprint 1) payload
@@ -217,14 +218,9 @@ private def realizeProjection (recipe : RuleRecipe) (payload : ProductProjection
     (child : Expr) : Sym.SymM Expr := do
   let childType ← whnf (← inferType child)
   let childTypeArgs := childType.getAppArgs
-  unless childType.getAppFn.isConstOf ``NumLean.HasFwdDeriv && childTypeArgs.size == 19 do
+  unless RelationLayout.isRelationApp childType do
     throwError "fwd_deriv_sym: malformed ProductProjection child certificate"
   let primal ← mkAppM ``NumLean.ProductProjection.primal #[payload.projection]
-  let projectedX ← mkAppM' primal #[payload.parentX]
-  let hyType ← mkAppM ``Eq #[payload.compressedX, projectedX]
-  let hy ← mkAppM ``Eq.refl #[payload.compressedX]
-  unless ← isDefEq (← inferType hy) hyType do
-    throwError "fwd_deriv_sym: invalid ProductProjection point evidence"
   let parentType ← inferType payload.parentX
   let factor ← withLocalDeclD `z parentType fun z => do
     let projected ← mkAppM' primal #[z]
@@ -247,9 +243,8 @@ private def realizeProjection (recipe : RuleRecipe) (payload : ProductProjection
       |>.insert `sourceCompatible payload.descriptor.sourceVAddCompatibility
       |>.insert `p payload.projection
       |>.insert `f payload.parentFn |>.insert `g payload.restrictedFn
-      |>.insert `x payload.parentX |>.insert `y payload.compressedX
-      |>.insert `e payload.parentY |>.insert `xdx payload.parentXdx
-      |>.insert `ydy recipe.output |>.insert `hg child |>.insert `hy hy |>.insert `hf hf
+      |>.insert `xdx payload.parentXdx |>.insert `ydy recipe.output
+      |>.insert `hg child |>.insert `hf hf
 
 /-- Realize an audited immutable arena bottom-up. The memo array preserves shared children. -/
 def realizeRecipeArena (search : ProductionSearchContext) (arena : Array RuleRecipe)
@@ -275,13 +270,17 @@ def realizeRecipeArena (search : ProductionSearchContext) (arena : Array RuleRec
         args := args.push proofs[ref.id]!
     let proof ← match recipe.structural?, recipe.productProjection? with
       | some .identity, none =>
-        unless args.size == 3 do throwError "fwd_deriv_sym: malformed identity recipe"
+        unless args.size == 2 do throwError "fwd_deriv_sym: malformed identity recipe"
         structuralApp ``NumLean.hasFwdDeriv_id <| ({} : Std.HashMap Name Expr)
-          |>.insert `𝕜 args[0]! |>.insert `x args[1]! |>.insert `xdx args[2]!
+          |>.insert `𝕜 args[0]! |>.insert `xdx args[1]!
       | some .constant, none =>
         unless args.size == expectedBinders do
           throwError "fwd_deriv_sym: malformed constant recipe"
         pure (mkAppN (mkConst recipe.ruleName recipe.universes) args)
+      | some .projection, none =>
+        unless args.size == 2 do throwError "fwd_deriv_sym: malformed projection recipe"
+        structuralApp recipe.ruleName <| ({} : Std.HashMap Name Expr)
+          |>.insert `𝕜 args[0]! |>.insert `xydxy args[1]!
       | some .productProjection, some payload =>
         unless args.size == 1 && payload.child?.isSome do
           throwError "fwd_deriv_sym: malformed ProductProjection recipe"
@@ -311,7 +310,8 @@ def validateAndRealize (search : ProductionSearchContext) (selection : Productio
     throwError "fwd_deriv_sym: realization left unresolved metavariables"
   let closureNs ← elapsed profile start
   let start ← if profile then IO.monoNanosNow else pure 0
-  let expected := mkAppN search.target.getAppFn (search.targetArgs.set! 18 output)
+  let expected := mkAppN search.target.getAppFn
+    (search.targetArgs.set! (RelationLayout.outputIndex search.targetArgs) output)
   let actual ← inferType proof
   unless actual == expected || (← isDefEq actual expected) do
     let actualArgs := actual.getAppArgs
@@ -431,7 +431,7 @@ def synthesizeAndCommit (goal : MVarId) (config : Config) : MetaM RealizationSta
         else pure stats
         let commitStart ← if config.profile then IO.monoNanosNow else pure 0
         withAssignableSyntheticOpaque do
-          unless ← isDefEq search.targetArgs[18]! output do
+          unless ← isDefEq search.targetArgs[RelationLayout.outputIndex search.targetArgs]! output do
             throwError "fwd_deriv_sym: synthesized output is incompatible with caller output"
         goal.assign proof
         let commitNs ← elapsed config.profile commitStart

@@ -38,14 +38,16 @@ private def compileAll
     let mut byHead : Std.HashMap Name (Array Nat) := {}
     let mut fallback := #[]
     for info in infos do
-      let rule ← compileRule info
+      let rule ← try compileRule info catch ex =>
+        throwError "fwd_deriv_sym: failed to compile rule {info.name}: {ex.toMessageData}"
       let i := rules.size
       rules := rules.push rule
       match rule.patternDisposition with
       | .keyed head => byHead := byHead.insert head ((byHead[head]?).getD #[] |>.push i)
       | .fallback _ => fallback := fallback.push i
     let mut structuralRules := #[]
-    for name in #[``NumLean.hasFwdDeriv_id, ``NumLean.hasFwdDeriv_const] do
+    for name in #[``NumLean.hasFwdDeriv_id, ``NumLean.hasFwdDeriv_const,
+        ``NumLean.hasFwdDeriv_let] do
       let ci ← getConstInfo name
       let numBinders ← forallTelescope ci.type fun xs _ => pure xs.size
       structuralRules := structuralRules.push (← compileRule {

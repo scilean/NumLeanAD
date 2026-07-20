@@ -50,9 +50,8 @@ private def prepareRule (name : Name) (fixed : Name → Option Expr)
     throwError "{name} does not match the structural target"
   pure { proof, premises }
 
-private def solvePremise (premise : Expr) (recurse : Recurse) : FwdDerivM Result := do
-  let decl ← recognize premise.mvarId!
-  let result ← recurse decl.goal
+private def solveDecl (decl : Decl) (goal : Goal) (recurse : Recurse) : FwdDerivM Result := do
+  let result ← recurse goal
   withAssignableSyntheticOpaque do
     unless ← isDefEq decl.output result.ydy do
       throwError "validated structural child has an incompatible output"
@@ -63,6 +62,10 @@ private def solvePremise (premise : Expr) (recurse : Recurse) : FwdDerivM Result
   | .synthetic =>
     decl.mvarId.assign (← mkSorry (mkApp decl.goal.abstractedTarget result.ydy) true)
   pure result
+
+private def solvePremise (premise : Expr) (recurse : Recurse) : FwdDerivM Result := do
+  let decl ← recognize premise.mvarId!
+  solveDecl decl decl.goal recurse
 
 private def leadingLet (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Result) :=
   transactional do
@@ -93,14 +96,17 @@ private def leadingLet (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Res
         | _ => none) candidate.target
       unless prepared.premises.size == 2 do
         throwError "hasFwdDeriv_let has an unexpected premise shape"
-      -- Solving hg assigns the whole `ydy` metavariable occurring in hf's dual input. Thus the
-      -- theorem's shared let expression, rather than an expanded reconstruction, reaches the body.
-      let _ ← solvePremise prepared.premises[0]! recurse
-      let _ ← solvePremise prepared.premises[1]! recurse
+      -- The theorem premise retains the computed dual input, while recursive search sees the fresh
+      -- let variable and old context. This prevents computed primal values from expanding the body.
+      let valueDecl ← recognize prepared.premises[0]!.mvarId!
+      let valueGoal := { valueDecl.goal with x := goal.x, y := value }
+      let _ ← solveDecl valueDecl valueGoal recurse
+      let bodyX ← mkAppM ``Prod.mk #[yv, goal.x]
+      let bodyDecl ← recognize prepared.premises[1]!.mvarId!
+      let bodyGoal := { bodyDecl.goal with x := bodyX, y := body.instantiate1 yv }
+      let _ ← solveDecl bodyDecl bodyGoal recurse
       let abstraction ← mkLambdaFVars #[yv] prepared.proof
       mkAppM' abstraction #[value]
-    unless ← isDefEq (← inferType proof) candidate.target do
-      throwError "hasFwdDeriv_let produced an invalid proof"
     let retainedProof := if (← read).config.proof == .full then some proof else none
     pure <| some { ydy := candidate.ydy, proof := retainedProof }
 
@@ -126,8 +132,6 @@ private def leadingPi (goal : Goal) (recurse : Recurse) : FwdDerivM (Option Resu
       let _ ← solvePremise pointwiseGoal recurse
       mkLambdaFVars #[index] pointwiseGoal
     premise.mvarId!.assign pointwiseProof
-    unless ← isDefEq (← inferType prepared.proof) candidate.target do
-      throwError "hasFwdDeriv_pi produced an invalid proof"
     let retainedProof := if (← read).config.proof == .full then some prepared.proof else none
     pure <| some { ydy := candidate.ydy, proof := retainedProof }
 

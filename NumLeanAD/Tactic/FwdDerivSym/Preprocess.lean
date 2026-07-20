@@ -32,15 +32,17 @@ private def preprocessCore (goal : MVarId) (_config : Config) : MetaM Preprocess
   if target.hasLevelMVar then
     throwError "fwd_deriv_sym: unresolved universe metavariable in target"
   let args := target.getAppArgs
-  unless target.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 do
+  unless RelationLayout.isRelationApp target do
     throwError "fwd_deriv_sym: expected a goal headed by NumLean.HasFwdDeriv, got{indentExpr target}"
-  let output := args[18]!
+  let outputIndex := RelationLayout.outputIndex args
+  let output := args[outputIndex]!
   let .mvar outputMVar := output
     | throwError "fwd_deriv_sym: the HasFwdDeriv output must be a generated metavariable"
   if ← outputMVar.isAssigned then
     throwError "fwd_deriv_sym: the HasFwdDeriv output must be unassigned"
   let outputType ← instantiateMVars (← inferType output)
-  let stable := ((Array.range 18).map fun i => (s!"HasFwdDeriv argument {i}", args[i]!)).push
+  let stable := ((Array.range outputIndex).map fun i =>
+    (s!"HasFwdDeriv argument {i}", args[i]!)).push
     ("output type", outputType)
   for (label, expr) in stable do rejectMVars label expr
   let mvars := (target.collectMVars {}).result
@@ -48,11 +50,16 @@ private def preprocessCore (goal : MVarId) (_config : Config) : MetaM Preprocess
     throwError "fwd_deriv_sym: target contains an unresolved metavariable other than its output"
   let some structures := CalculusStructures.ofHasFwdDerivArgs args
     | throwError "fwd_deriv_sym: malformed HasFwdDeriv calculus arguments"
+  let xdxIndex := RelationLayout.dualInputIndex args
+  let functionIndex := RelationLayout.functionIndex args
+  let x ← RelationLayout.point args[xdxIndex]!
+  let y ← RelationLayout.body args[functionIndex]! x
   pure {
     target, targetArgs := args, scalar := args[0]!, sourceTangent := args[1]!,
     targetTangent := args[2]!, sourcePoint := args[3]!, targetPoint := args[4]!, structures,
-    fn := args[14]!, x := args[15]!, y := args[16]!,
-    xdx := args[17]!, outputType, outputMVar, localContext := (← getLCtx)
+    fn := args[functionIndex]!, x, y,
+    xdx := args[xdxIndex]!, outputType, outputMVar,
+    localContext := (← getLCtx)
   }
 
 /-- Recognize and sanitize a forward-derivative goal in its caller's transaction. -/

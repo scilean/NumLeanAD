@@ -5,6 +5,47 @@ namespace NumLean.Tactic.FwdDerivSym
 
 open Lean Meta
 
+-- Application layout and derived expressions for `NumLean.HasFwdDeriv`.
+namespace RelationLayout
+
+def functionIndex (args : Array Expr) : Nat := args.size - 3
+def dualInputIndex (args : Array Expr) : Nat := args.size - 2
+def outputIndex (args : Array Expr) : Nat := args.size - 1
+def instanceStart (args : Array Expr) : Nat := functionIndex args - 9
+
+def isRelationApp (expr : Expr) : Bool :=
+  expr.getAppFn.constName? == some ``NumLean.HasFwdDeriv && expr.getAppArgs.size >= 3
+
+partial def reduceProductProjectionHead (expr : Expr) : MetaM Expr := do
+  unless expr.getAppFn.isConstOf ``Prod.fst || expr.getAppFn.isConstOf ``Prod.snd || expr.isProj do
+    return expr
+  let reduced := (← whnf expr).headBeta
+  if reduced == expr then pure reduced else reduceProductProjectionHead reduced
+
+def point (xdx : Expr) : MetaM Expr := do
+  whnf (← mkAppM ``Prod.fst #[xdx])
+
+private partial def reduceHeadBeta (expr : Expr) : Expr :=
+  let reduced := expr.headBeta
+  if reduced == expr then expr else reduceHeadBeta reduced
+
+/-- Beta-reduce `f x` and projection heads without zeta-reducing an exposed leading let. -/
+def body (f x : Expr) : MetaM Expr :=
+  reduceProductProjectionHead (reduceHeadBeta (mkApp f x))
+
+def bodyFromArgs (args : Array Expr) : MetaM Expr := do
+  let x ← point args[dualInputIndex args]!
+  body args[functionIndex args]! x
+
+def ruleBodyFromArgs (args : Array Expr) : MetaM Expr := do
+  let f := args[functionIndex args]!
+  let .forallE _ sourceType _ _ ← whnf (← inferType f)
+    | throwError "HasFwdDeriv function argument is not unary"
+  let x ← mkFreshExprMVar (some sourceType) .natural `x
+  body f x
+
+end RelationLayout
+
 /-- User-facing controls for the bounded, full-proof symbolic search. -/
 structure Config where
   /-- Emit the S1-S5 phase profile. Disabled by default; no timings are collected when false. -/
@@ -33,16 +74,18 @@ structure CalculusStructures where
   deriving Inhabited
 
 def CalculusStructures.ofHasFwdDerivArgs (args : Array Expr) : Option CalculusStructures :=
-  if args.size == 19 then some {
-    field := args[5]!
-    sourceNormedAddCommGroup := args[6]!
-    sourceNormedSpace := args[7]!
-    targetNormedAddCommGroup := args[8]!
-    targetNormedSpace := args[9]!
-    sourceTopology := args[10]!
-    targetTopology := args[11]!
-    sourceFiberedAddTorsor := args[12]!
-    targetFiberedAddTorsor := args[13]! }
+  if args.size >= 12 then
+    let start := RelationLayout.instanceStart args
+    some {
+    field := args[start]!
+    sourceNormedAddCommGroup := args[start + 1]!
+    sourceNormedSpace := args[start + 2]!
+    targetNormedAddCommGroup := args[start + 3]!
+    targetNormedSpace := args[start + 4]!
+    sourceTopology := args[start + 5]!
+    targetTopology := args[start + 6]!
+    sourceFiberedAddTorsor := args[start + 7]!
+    targetFiberedAddTorsor := args[start + 8]! }
   else none
 
 def CalculusStructures.roots (s : CalculusStructures) : Array Expr :=

@@ -87,7 +87,7 @@ def BackwardRule.diagnostic (rule : BackwardRule) : RuleDiagnostic := {
 
 private def isFwdDeriv (e : Expr) : MetaM Bool := do
   let e ← whnf e
-  pure (e.getAppFn.constName? == some ``NumLean.HasFwdDeriv && e.getAppArgs.size == 19)
+  pure (RelationLayout.isRelationApp e)
 
 private def isForallFwdDeriv (e : Expr) : MetaM Bool :=
   forallTelescope e fun _ body => isFwdDeriv body
@@ -97,26 +97,9 @@ private def dependencies (type : Expr) (locals : Array Expr) : Array Nat :=
 
 partial def coarseHead? : Expr → Option Name
   | .lam _ _ body _ => coarseHead? body
-  | .letE _ _ value body _ => coarseHead? (body.instantiate1 value)
+  | .letE _ _ _ body _ => coarseHead? body
+  | .mdata _ body => coarseHead? body
   | e => e.getAppFn.constName?
-
-/-- Zeta-normalization used by both compiled patterns and production targets.
-The conclusion output is deliberately excluded so output-program lets remain shared. -/
-partial def normalizeMatchRoot : Expr → Expr
-  | .letE _ _ value body _ => normalizeMatchRoot (body.instantiate1 value)
-  | .app f a => .app (normalizeMatchRoot f) (normalizeMatchRoot a)
-  | .lam n t b bi => .lam n (normalizeMatchRoot t) (normalizeMatchRoot b) bi
-  | .forallE n t b bi => .forallE n (normalizeMatchRoot t) (normalizeMatchRoot b) bi
-  | .proj n i b => .proj n i (normalizeMatchRoot b)
-  | .mdata _ b => normalizeMatchRoot b
-  | e => e
-
-def normalizeProductionConclusion (conclusion : Expr) : Expr :=
-  let args := conclusion.getAppArgs
-  if conclusion.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 then
-    mkAppN conclusion.getAppFn <| args.mapIdx fun i arg =>
-      if i == 18 then arg else normalizeMatchRoot arg
-  else normalizeMatchRoot conclusion
 
 private def classify (type : Expr) (bi : BinderInfo) : MetaM PremiseKind := do
   if ← isFwdDeriv type then return .recursive
@@ -133,28 +116,30 @@ def compileRule (info : NumLean.Tactic.FwdDeriv.TheoremInfo) : MetaM BackwardRul
   let pattern ← Lean.Meta.Sym.mkPatternFromDeclWithKey info.name fun conclusion => do
     let conclusion ← whnf conclusion
     let args := conclusion.getAppArgs
-    unless conclusion.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 do
+    unless RelationLayout.isRelationApp conclusion do
       throwError "fwd_deriv_sym: stale registration {info.name}"
-    pure (normalizeMatchRoot args[14]!, ())
+    pure (args[RelationLayout.functionIndex args]!, ())
   let (pattern, _) := pattern
   let productionPattern ← Lean.Meta.Sym.mkPatternFromDeclWithKey info.name fun conclusion => do
     let conclusion ← whnf conclusion
-    let args := conclusion.getAppArgs
-    unless conclusion.getAppFn.constName? == some ``NumLean.HasFwdDeriv && args.size == 19 do
+    unless RelationLayout.isRelationApp conclusion do
       throwError "fwd_deriv_sym: stale registration {info.name}"
-    pure (normalizeProductionConclusion conclusion, ())
+    pure (conclusion, ())
   let (productionPattern, _) := productionPattern
   forallTelescope ci.type fun locals conclusion => do
     let conclusion ← whnf conclusion
     let args := conclusion.getAppArgs
-    unless locals.size == info.numBinders && args.size == 19 do
+    unless locals.size == info.numBinders && RelationLayout.isRelationApp conclusion do
       throwError "fwd_deriv_sym: stale binder metadata for {info.name}"
-    let outputType ← inferType args[18]!
+    let outputIndex := RelationLayout.outputIndex args
+    let outputType ← inferType args[outputIndex]!
     withLocalDeclD `generatedOutput outputType fun outputFVar => do
-      let erasedOpen := mkAppN conclusion.getAppFn (args.set! 18 outputFVar)
+      let erasedOpen := mkAppN conclusion.getAppFn
+        (args.set! outputIndex outputFVar)
       let erased ← mkForallFVars (locals.push outputFVar) erasedOpen
       let conclusionTemplate ← mkForallFVars locals conclusion
-      let fixedExpr := mkAppN conclusion.getAppFn (args.set! 18 outputFVar)
+      let fixedExpr := mkAppN conclusion.getAppFn
+        (args.set! outputIndex outputFVar)
       let mut binders := #[]
       for h : i in [:locals.size] do
         let binder := locals[i]
@@ -169,8 +154,9 @@ def compileRule (info : NumLean.Tactic.FwdDeriv.TheoremInfo) : MetaM BackwardRul
           kind := ← classify type decl.binderInfo
           determinedByConclusion := fixed
         }
-      let fn := args[14]!
-      let productionShapeGuard? ← match normalizeMatchRoot fn with
+      let fn := args[RelationLayout.functionIndex args]!
+      let derivedBody ← RelationLayout.bodyFromArgs args
+      let productionShapeGuard? ← match fn.consumeMData with
         | .lam _ _ body _ =>
           match body.getAppFn.constName? with
           | some head =>
@@ -187,9 +173,9 @@ def compileRule (info : NumLean.Tactic.FwdDeriv.TheoremInfo) : MetaM BackwardRul
               head, arity := bodyArgs.size, independentArgs })
           | none => pure none
         | _ => pure none
-      let patternDisposition := match coarseHead? fn with
+      let patternDisposition := match coarseHead? derivedBody with
         | some head => .keyed head
-        | none => .fallback "function pattern has no constant head after lambda/let traversal"
+        | none => .fallback "derived body has no constant head after let traversal"
       let recursiveBinders := (Array.range binders.size).filter fun i =>
         !binders[i]!.determinedByConclusion && binders[i]!.kind == .recursive
       let forallRecursiveBinders := (Array.range binders.size).filter fun i =>
@@ -200,8 +186,8 @@ def compileRule (info : NumLean.Tactic.FwdDeriv.TheoremInfo) : MetaM BackwardRul
           for j in [i + 1:binders.size] do
             if binders[j]!.kind == .recursive then
               let premiseType ← whnf (← inferType locals[j]!)
-              let premiseArgs := premiseType.getAppArgs
-              if premiseArgs.size == 19 && premiseArgs[18]!.containsFVar locals[i]!.fvarId! then
+              if RelationLayout.isRelationApp premiseType &&
+                   premiseType.containsFVar locals[i]!.fvarId! then
                 recursiveOutputData := recursiveOutputData.push i
                 break
       let unresolvedFlatBinders := (Array.range binders.size).filter fun i =>

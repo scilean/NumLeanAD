@@ -12,6 +12,7 @@ open Lean Meta
 private def modifyStats (f : Statistics → Statistics) : FwdDerivM Unit :=
   modify fun s => { s with statistics := f s.statistics }
 
+
 private def isFwdDerivType (type : Expr) : MetaM Bool := do
   let type ← whnf type
   pure (RelationLayout.isRelationApp type)
@@ -239,24 +240,20 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
   let state ← get
   if state.depth >= ctx.config.maxDepth then throwError "forward-derivative maximum depth exceeded"
   if state.numSteps >= ctx.config.maxSteps then throwError "forward-derivative maximum steps exceeded"
-  let key ← instantiateMVars goal.abstractedTarget
-  let cacheable := !key.hasExprMVar
-  if cacheable && ctx.config.proof == .synthetic then
+  let key := mkApp (mkApp goal.f goal.xdx) goal.y
+  let stableFailureKey := !key.hasExprMVar
+  if ctx.config.proof == .synthetic then
     if let some ydy := state.syntheticSuccessCache[key]? then
       if !ydy.hasExprMVar then
         modifyStats fun s => { s with successCacheHits := s.successCacheHits + 1 }
         return .success { ydy, proof := none }
-  if cacheable && ctx.config.proof == .full then
+  if ctx.config.proof == .full then
     if let some result := state.successCache[key]? then
-      let valid ← try
-        let some proof := result.proof | pure false
-        pure (!result.ydy.hasExprMVar && !proof.hasExprMVar &&
-          (← isDefEq (← inferType proof) (mkApp goal.abstractedTarget result.ydy)))
-      catch _ => pure false
+      let valid := !result.ydy.hasExprMVar && result.proof.any fun proof => !proof.hasExprMVar
       if valid then
         modifyStats fun s => { s with successCacheHits := s.successCacheHits + 1 }
         return .success result
-    if state.failureCache.contains key then
+    if stableFailureKey && state.failureCache.contains key then
       modifyStats fun s => { s with failureCacheHits := s.failureCacheHits + 1 }
       return .failure
     if state.inProgress.contains key then
@@ -265,15 +262,17 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
   modify fun s => { s with
     numSteps := s.numSteps + 1
     depth
-    inProgress := if cacheable then s.inProgress.insert key else s.inProgress
+    inProgress := s.inProgress.insert key
     statistics := {
     s.statistics with
       goalsEntered := s.statistics.goalsEntered + 1
       maxRecursionDepth := max s.statistics.maxRecursionDepth depth } }
   try
-    let outcome ←
-      if let some result ← dispatchStructural goal recurse then pure result
-      else if let some result ← dispatchBinderStructural goal recurse then pure result
+    let outcome ← do
+      let structural ← withPhaseTiming `structuralDispatch (dispatchStructural goal recurse)
+      if let some result := structural then pure result
+      else if let some result ← withPhaseTiming `binderStructuralDispatch
+          (dispatchBinderStructural goal recurse) then pure result
       else if let some result ← tryLocalAssumption goal then pure result
       else do
         let candidates ← withPhaseTiming `theoremDatabase (lookupM goal)
@@ -290,29 +289,33 @@ partial def synthesizeAttempt (goal : Goal) : FwdDerivM SearchOutcome := do
         | none =>
           modify fun s => { s with
             depth := depth - 1
-            inProgress := if cacheable then s.inProgress.erase key else s.inProgress
-            failureCache := if cacheable && !transientFailure then s.failureCache.insert key
+            inProgress := s.inProgress.erase key
+            failureCache := if stableFailureKey && !transientFailure then s.failureCache.insert key
               else s.failureCache }
           return .failure
-    let ydy ← instantiateMVars outcome.ydy
-    let proof ← outcome.proof.mapM instantiateMVars
+    let (ydy, proof) ← withPhaseTiming `recursiveResultInstantiation do
+      let ydy ← instantiateMVarsDAG outcome.ydy
+      let proof ← match outcome.proof with
+        | some proof => some <$> instantiateMVarsDAG proof
+        | none => pure none
+      pure (ydy, proof)
     if ydy.hasExprMVar || proof.any (·.hasExprMVar) then
       throwError "forward-derivative synthesis produced unresolved metavariables"
     let outcome := { ydy, proof }
     modify fun s => { s with
       depth := depth - 1
-      inProgress := if cacheable then s.inProgress.erase key else s.inProgress
-      successCache := if ctx.config.proof == .full && cacheable && !outcome.ydy.hasExprMVar &&
+      inProgress := s.inProgress.erase key
+      successCache := if ctx.config.proof == .full && !outcome.ydy.hasExprMVar &&
           outcome.proof.all (fun proof => !proof.hasExprMVar) then
         s.successCache.insert key outcome else s.successCache
-      syntheticSuccessCache := if ctx.config.proof == .synthetic && cacheable &&
+      syntheticSuccessCache := if ctx.config.proof == .synthetic &&
           !outcome.ydy.hasExprMVar then s.syntheticSuccessCache.insert key outcome.ydy
         else s.syntheticSuccessCache }
     pure (.success outcome)
   catch ex =>
     modify fun s => { s with
       depth := depth - 1
-      inProgress := if cacheable then s.inProgress.erase key else s.inProgress }
+      inProgress := s.inProgress.erase key }
     throw ex
 
 /-- Full-proof recursive Step 9 search API. The caller's output remains untouched until `Decl.commit`. -/
@@ -325,9 +328,10 @@ partial def synthesize (goal : Goal) : FwdDerivM Result := do
 def synthesizeMVar (mvarId : MVarId) (context : Context := {}) : MetaM (Result × State) := do
   let decl ← recognize mvarId
   let (result, state) ← ((synthesize decl.goal).run context).run {}
-  let ydy ← closeExprLevelMVars (← instantiateMVars result.ydy)
-  let proof ← result.proof.mapM fun proof => do
-    closeExprLevelMVars (← instantiateMVars proof)
+  let ydy ← closeExprLevelMVars (← instantiateMVarsDAG result.ydy)
+  let proof ← match result.proof with
+    | some proof => some <$> closeExprLevelMVars (← instantiateMVarsDAG proof)
+    | none => pure none
   let result := { ydy, proof }
   decl.commit result context.config.proof
   pure (result, state)

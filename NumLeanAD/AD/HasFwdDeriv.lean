@@ -106,13 +106,13 @@ theorem hasFwdDeriv_let {xdx ydy zdz}
       xdx zdz := by
   sorry
 
-theorem hasFwdDeriv_fst (xy : X × Y) (xydxy : (X × Y) × (TX × TY)) :
+theorem hasFwdDeriv_fst (xydxy : (X × Y) × (TX × TY)) :
     HasFwdDeriv 𝕜 (Prod.fst : X × Y → X) xydxy
       (let ((x, _), (dx, _)) := xydxy
        (x, dx)) where
   deriv := by sorry
 
-theorem hasFwdDeriv_snd (xy : X × Y) (xydxy : (X × Y) × (TX × TY)) :
+theorem hasFwdDeriv_snd (xydxy : (X × Y) × (TX × TY)) :
     HasFwdDeriv 𝕜 (Prod.snd : X × Y → Y) xydxy
       (let ((_, y), (_, dy)) := xydxy
        (y, dy)) where
@@ -272,7 +272,9 @@ theorem hasFwdDeriv_mul {A : Type*} [NormedCommRing A] [NormedAlgebra 𝕜 A]
        let (z, dz) := zdz
        let y := y
        let z := z
-       (y * z, y • dz + z • dy)) where
+       have dy := dy
+       have dz := dz
+       (y * z, y * dz + z * dy)) where
   deriv := by
     obtain ⟨c', hc', hcsym, hcout⟩ := hc.deriv
     obtain ⟨d', hd', hdsym, hdout⟩ := hd.deriv

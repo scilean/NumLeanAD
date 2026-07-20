@@ -18,13 +18,13 @@ private def ensureGeneratedOutput (decl : Decl) : MetaM Unit := do
 
 private def phaseSummary (values : Std.HashMap Name Nat) : String :=
   let value (phase : Name) := (values.get? phase).getD 0
-  s!"inclusive.reflectedProgramConstruction:{value `reflectedProgramConstructionInclusive}|inclusive.legacyCertificateConstruction:{value `legacyCertificateConstructionInclusive}|leaf.legacyStructuralProjectionPlanning:{value `legacyStructuralProjectionPlanningLeaf}|leaf.legacyProjectionExpressionConstruction:{value `legacyProjectionExpressionConstructionLeaf}|leaf.structuralInstanceSynthesis:{value `structuralInstanceSynthesis}|leaf.hasTDerivCertificate:{value `hasTDerivCertificate}|leaf.projectionCertificate:{value `projectionCertificate}|leaf.productProjectionBridgeApplication:{value `productProjectionBridgeApplication}|recognitionDependency:{value `recognitionDependency}|recursiveSearch:{value `recursiveSearch}|theoremDatabase:{value `theoremDatabase}|theoremApplication:{value `theoremApplication}|finalClosureValidation:{value `finalClosureValidation}|proofDagSizing:{value `proofDagSizing}|goalCommit:{value `goalCommit}"
+  s!"inclusive.reflectedProgramConstruction:{value `reflectedProgramConstructionInclusive}|inclusive.legacyCertificateConstruction:{value `legacyCertificateConstructionInclusive}|leaf.legacyStructuralProjectionPlanning:{value `legacyStructuralProjectionPlanningLeaf}|leaf.legacyProjectionExpressionConstruction:{value `legacyProjectionExpressionConstructionLeaf}|leaf.structuralInstanceSynthesis:{value `structuralInstanceSynthesis}|leaf.hasTDerivCertificate:{value `hasTDerivCertificate}|leaf.projectionCertificate:{value `projectionCertificate}|leaf.productProjectionBridgeApplication:{value `productProjectionBridgeApplication}|recognitionDependency:{value `recognitionDependency}|recursiveSearch:{value `recursiveSearch}|structuralDispatch:{value `structuralDispatch}|binderStructuralDispatch:{value `binderStructuralDispatch}|recursiveResultInstantiation:{value `recursiveResultInstantiation}|theoremDatabase:{value `theoremDatabase}|theoremApplication:{value `theoremApplication}|finalClosureValidation:{value `finalClosureValidation}|proofDagSizing:{value `proofDagSizing}|goalCommit:{value `goalCommit}"
 
 private def statisticsMessage (statistics : Statistics) : MessageData :=
-  m!"fwd_deriv profile: goals={statistics.goalsEntered}, dependencyCacheHits={statistics.dependencyCacheHits}, projections={statistics.projectionCount}, projectionDimensions={statistics.projectionOriginalDimensions}->{statistics.projectionCompressedDimensions}, productProjectionSuccesses={statistics.productProjectionSuccesses}, productProjectionFailures={statistics.productProjectionFailures}, productProjectionLegacyFallbacks={statistics.productProjectionLegacyFallbacks}, legacyCertificateConstructions={statistics.legacyCertificateConstructions}, productProjectionLastFailure={statistics.productProjectionLastFailure}, structuralInstanceConstructorBuilds={statistics.structuralInstanceConstructorBuilds}, structuralInstanceCacheHits={statistics.structuralInstanceCacheHits}, structuralInstanceOrdinarySynthCalls={statistics.structuralInstanceOrdinarySynthCalls}, lookups={statistics.discrTreeLookups}, candidateCacheHits={statistics.candidateCacheHits}, candidatesReturned={statistics.candidatesReturned}, candidates={statistics.candidatesAttempted}, unificationFailures={statistics.conclusionUnificationFailures}, recursiveFailures={statistics.recursivePremiseFailures}, sideConditionFailures={statistics.sideConditionFailures}, typeClassFailures={statistics.typeClassFailures}, successCacheHits={statistics.successCacheHits}, failureCacheHits={statistics.failureCacheHits}, depth={statistics.maxRecursionDepth}, outputSize={statistics.generatedOutputSize}, proofSize={statistics.generatedProofSize}, phaseNs={phaseSummary statistics.phaseTimeNs}, phaseCalls={phaseSummary statistics.phaseCalls}"
+  m!"fwd_deriv profile: goals={statistics.goalsEntered}, dependencyCacheHits={statistics.dependencyCacheHits}, projections={statistics.projectionCount}, projectionDimensions={statistics.projectionOriginalDimensions}->{statistics.projectionCompressedDimensions}, productProjectionSuccesses={statistics.productProjectionSuccesses}, productProjectionFailures={statistics.productProjectionFailures}, productProjectionLegacyFallbacks={statistics.productProjectionLegacyFallbacks}, legacyCertificateConstructions={statistics.legacyCertificateConstructions}, productProjectionLastFailure={statistics.productProjectionLastFailure}, structuralInstanceConstructorBuilds={statistics.structuralInstanceConstructorBuilds}, structuralInstanceCacheHits={statistics.structuralInstanceCacheHits}, structuralInstanceOrdinarySynthCalls={statistics.structuralInstanceOrdinarySynthCalls}, lookups={statistics.discrTreeLookups}, candidateCacheHits={statistics.candidateCacheHits}, candidatesReturned={statistics.candidatesReturned}, candidates={statistics.candidatesAttempted}, unificationFailures={statistics.conclusionUnificationFailures}, recursiveFailures={statistics.recursivePremiseFailures}, sideConditionFailures={statistics.sideConditionFailures}, typeClassFailures={statistics.typeClassFailures}, successCacheHits={statistics.successCacheHits}, failureCacheHits={statistics.failureCacheHits}, depth={statistics.maxRecursionDepth}, outputSize={statistics.generatedOutputSize}, outputRepeatedEdges={statistics.generatedOutputRepeatedEdges}, proofSize={statistics.generatedProofSize}, proofRepeatedEdges={statistics.generatedProofRepeatedEdges}, phaseNs={phaseSummary statistics.phaseTimeNs}, phaseCalls={phaseSummary statistics.phaseCalls}"
 
-private partial def dagSize (expr : Expr) (seen : ExprSet := {}) : Nat × ExprSet :=
-  if seen.contains expr then (0, seen) else
+private partial def dagSize (expr : Expr) (seen : ExprSet := {}) : Nat × Nat × ExprSet :=
+  if seen.contains expr then (0, 1, seen) else
     let seen := seen.insert expr
     let children := match expr with
       | .app f a => #[f, a]
@@ -32,15 +32,15 @@ private partial def dagSize (expr : Expr) (seen : ExprSet := {}) : Nat × ExprSe
       | .letE _ t v b _ => #[t, v, b]
       | .mdata _ b | .proj _ _ b => #[b]
       | _ => #[]
-    children.foldl (init := (1, seen)) fun (size, seen) child =>
-      let (childSize, seen) := dagSize child seen
-      (size + childSize, seen)
+    children.foldl (init := (1, 0, seen)) fun (size, repeated, seen) child =>
+      let (childSize, childRepeated, seen) := dagSize child seen
+      (size + childSize, repeated + childRepeated, seen)
 
 private def finalize (result : Result) (state : State) (profile : Bool) : MetaM (Result × State) := do
   let closureStart ← if profile then IO.monoNanosNow else pure 0
-  let ydy ← closeExprLevelMVars (← instantiateMVars result.ydy)
+  let ydy ← closeExprLevelMVars (← instantiateMVarsDAG result.ydy)
   let proof ← result.proof.mapM fun proof => do
-    closeExprLevelMVars (← instantiateMVars proof)
+    closeExprLevelMVars (← instantiateMVarsDAG proof)
   if ydy.hasExprMVar || ydy.hasLevelMVar ||
       proof.any fun proof => proof.hasExprMVar || proof.hasLevelMVar then
     throwError "forward-derivative synthesis produced unresolved metavariables"
@@ -48,11 +48,16 @@ private def finalize (result : Result) (state : State) (profile : Bool) : MetaM 
   if !profile then return (result, state)
   let closureElapsed := (← IO.monoNanosNow) - closureStart
   let dagStart ← IO.monoNanosNow
-  let outputSize := (dagSize ydy).1
-  let proofSize := proof.map (fun proof => (dagSize proof).1) |>.getD 0
+  let (outputSize, outputRepeatedEdges, _) := dagSize ydy
+  let (proofSize, proofRepeatedEdges) := proof.map (fun proof =>
+    let (size, repeated, _) := dagSize proof
+    (size, repeated)) |>.getD (0, 0)
   let dagElapsed := (← IO.monoNanosNow) - dagStart
   return (result, { state with statistics := { state.statistics with
-    generatedOutputSize := outputSize, generatedProofSize := proofSize
+    generatedOutputSize := outputSize
+    generatedOutputRepeatedEdges := outputRepeatedEdges
+    generatedProofSize := proofSize
+    generatedProofRepeatedEdges := proofRepeatedEdges
     phaseTimeNs := state.statistics.phaseTimeNs.insert `finalClosureValidation closureElapsed |>
       (·.insert `proofDagSizing dagElapsed)
     phaseCalls := state.statistics.phaseCalls.insert `finalClosureValidation 1 |>

@@ -34,6 +34,16 @@ def body (f x : Expr) : MetaM Expr :=
 
 end RelationLayout
 
+/-- Rule metadata compiled once when a differentiation theorem is registered. -/
+structure TheoremInfo where
+  name : Name
+  priority : Nat
+  order : Nat
+  numBinders : Nat
+  xdxArgIndex : Nat := RelationLayout.dualInputIndex
+  ydyArgIndex : Nat := RelationLayout.outputIndex
+deriving Inhabited, BEq, Repr
+
 /-- Whether synthesis retains the final proof term. Synthetic mode still validates every premise. -/
 inductive ProofMode where
   | full
@@ -135,7 +145,9 @@ structure Statistics where
   failureCacheHits : Nat := 0
   maxRecursionDepth : Nat := 0
   generatedOutputSize : Nat := 0
+  generatedOutputRepeatedEdges : Nat := 0
   generatedProofSize : Nat := 0
+  generatedProofRepeatedEdges : Nat := 0
   ruleTimeNs : Std.HashMap Name Nat := {}
   phaseTimeNs : Std.HashMap Name Nat := {}
   phaseCalls : Std.HashMap Name Nat := {}
@@ -153,7 +165,7 @@ structure State where
   dependencyCache : ExprMap Dependencies := {}
   projectionCache : Std.HashMap ProjectionKey ProjectionPlan := {}
   structuralInstanceCache : ExprMap StructuralInstanceCacheEntry := {}
-  candidateCache : ExprMap (Array Name) := {}
+  candidateCache : Std.HashMap Name (Array TheoremInfo) := {}
   runtimeTree : Option (RefinedDiscrTree Name) := none
   successCache : ExprMap Result := {}
   syntheticSuccessCache : ExprMap Expr := {}

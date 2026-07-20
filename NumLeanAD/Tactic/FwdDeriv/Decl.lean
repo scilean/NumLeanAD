@@ -15,20 +15,77 @@ private partial def closeLevelMVars (level : Level) : MetaM Level := do
   | .imax left right => return .imax (← closeLevelMVars left) (← closeLevelMVars right)
   | level => pure level
 
-private partial def closeExprLevelMVarsAux : Expr → MetaM Expr
-  | .const name levels => return .const name (← levels.mapM closeLevelMVars)
-  | .sort level => return .sort (← closeLevelMVars level)
-  | .app fn arg => return .app (← closeExprLevelMVarsAux fn) (← closeExprLevelMVarsAux arg)
-  | .lam name type body info =>
-      return .lam name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux body) info
-  | .forallE name type body info =>
-      return .forallE name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux body) info
-  | .letE name type value body nondep =>
-      return .letE name (← closeExprLevelMVarsAux type) (← closeExprLevelMVarsAux value)
-        (← closeExprLevelMVarsAux body) nondep
-  | .mdata data body => return .mdata data (← closeExprLevelMVarsAux body)
-  | .proj name index body => return .proj name index (← closeExprLevelMVarsAux body)
-  | expr => pure expr
+private partial def instantiateMVarsDAGAux (expr : Expr) (cache : ExprMap Expr) :
+    MetaM (Expr × ExprMap Expr) := do
+  if let some result := cache[expr]? then return (result, cache)
+  let (result, cache) ← match expr with
+    | .mvar mvarId =>
+      match ← getExprMVarAssignment? mvarId with
+      | some value => instantiateMVarsDAGAux value cache
+      | none => pure (expr, cache)
+    | .const name levels => pure (.const name (← levels.mapM instantiateLevelMVars), cache)
+    | .sort level => pure (.sort (← instantiateLevelMVars level), cache)
+    | .app fn arg =>
+      let (fn, cache) ← instantiateMVarsDAGAux fn cache
+      let (arg, cache) ← instantiateMVarsDAGAux arg cache
+      pure (.app fn arg, cache)
+    | .lam name type body info =>
+      let (type, cache) ← instantiateMVarsDAGAux type cache
+      let (body, cache) ← instantiateMVarsDAGAux body cache
+      pure (.lam name type body info, cache)
+    | .forallE name type body info =>
+      let (type, cache) ← instantiateMVarsDAGAux type cache
+      let (body, cache) ← instantiateMVarsDAGAux body cache
+      pure (.forallE name type body info, cache)
+    | .letE name type value body nondep =>
+      let (type, cache) ← instantiateMVarsDAGAux type cache
+      let (value, cache) ← instantiateMVarsDAGAux value cache
+      let (body, cache) ← instantiateMVarsDAGAux body cache
+      pure (.letE name type value body nondep, cache)
+    | .mdata data body =>
+      let (body, cache) ← instantiateMVarsDAGAux body cache
+      pure (.mdata data body, cache)
+    | .proj name index body =>
+      let (body, cache) ← instantiateMVarsDAGAux body cache
+      pure (.proj name index body, cache)
+    | expr => pure (expr, cache)
+  return (result, cache.insert expr result)
+
+/-- Instantiate assigned metavariables once per shared expression node. -/
+def instantiateMVarsDAG (expr : Expr) : MetaM Expr :=
+  return (← instantiateMVarsDAGAux expr {}).1
+
+private partial def closeExprLevelMVarsAux (expr : Expr) (cache : ExprMap Expr) :
+    MetaM (Expr × ExprMap Expr) := do
+  if let some result := cache[expr]? then return (result, cache)
+  let (result, cache) ← match expr with
+    | .const name levels => pure (.const name (← levels.mapM closeLevelMVars), cache)
+    | .sort level => pure (.sort (← closeLevelMVars level), cache)
+    | .app fn arg =>
+      let (fn, cache) ← closeExprLevelMVarsAux fn cache
+      let (arg, cache) ← closeExprLevelMVarsAux arg cache
+      pure (.app fn arg, cache)
+    | .lam name type body info =>
+      let (type, cache) ← closeExprLevelMVarsAux type cache
+      let (body, cache) ← closeExprLevelMVarsAux body cache
+      pure (.lam name type body info, cache)
+    | .forallE name type body info =>
+      let (type, cache) ← closeExprLevelMVarsAux type cache
+      let (body, cache) ← closeExprLevelMVarsAux body cache
+      pure (.forallE name type body info, cache)
+    | .letE name type value body nondep =>
+      let (type, cache) ← closeExprLevelMVarsAux type cache
+      let (value, cache) ← closeExprLevelMVarsAux value cache
+      let (body, cache) ← closeExprLevelMVarsAux body cache
+      pure (.letE name type value body nondep, cache)
+    | .mdata data body =>
+      let (body, cache) ← closeExprLevelMVarsAux body cache
+      pure (.mdata data body, cache)
+    | .proj name index body =>
+      let (body, cache) ← closeExprLevelMVarsAux body cache
+      pure (.proj name index body, cache)
+    | expr => pure (expr, cache)
+  return (result, cache.insert expr result)
 
 /-- Instantiate constrained universe metavariables and close genuinely unconstrained ones at `0`. -/
 def closeExprLevelMVars (expr : Expr) : MetaM Expr := do
@@ -36,7 +93,7 @@ def closeExprLevelMVars (expr : Expr) : MetaM Expr := do
     match ← instantiateLevelMVars (.mvar levelMVarId) with
     | .mvar unresolved => assignLevelMVar unresolved .zero
     | _ => pure ()
-  closeExprLevelMVarsAux expr
+  return (← closeExprLevelMVarsAux expr {}).1
 
 def hasUnresolvedLevelMVars (expr : Expr) : MetaM Bool := do
   for levelMVarId in (collectLevelMVars {} expr).result do
