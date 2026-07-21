@@ -176,7 +176,7 @@ structure Context where
   normalizationCoreCache : IO.Ref (ExprMap Expr)
   normalizationArgumentCache : IO.Ref (ExprMap (Array Expr))
   normalizationCseKeyCache : IO.Ref (ExprMap Expr)
-  normalizationResultCache : IO.Ref (ExprMap Expr)
+  normalizationResultCache : IO.Ref (ExprMap Simp.Result)
 
 structure Statistics where
   goalsEntered : Nat := 0

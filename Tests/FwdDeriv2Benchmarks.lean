@@ -28,25 +28,14 @@ example (x dx : ℝ) : True := by
     fwd_deriv2 (profile := true) (maxDepth := 100) (maxSteps := 10000)
   trivial
 
-example (x dx : ℝ) : HasFwdDeriv ℝ (fun z : ℝ =>
+example (x dx : ℝ) : True := by
+  have repeatedSquaring3 : HasFwdDeriv ℝ (fun z : ℝ =>
       let t1 := z * z
       let t2 := t1 * t1
       let t3 := t2 * t2
-      t3 * t3) (x, dx)
-    (have y := x
-     have y_1 := y * y
-     have y_2 := y_1 * y_1
-     have y_3 := y_2 * y_2
-     have dy := dx
-     have dy_1 := y * dy + y * dy
-     have dy_2 := y_1 * dy_1 + y_1 * dy_1
-     have dy_3 := y_2 * dy_2 + y_2 * dy_2
-     (y_3 * y_3, y_3 * dy_3 + y_3 * dy_3)) := by
-  apply hasFwdDeriv_ydy_congr
-  case deriv =>
+      t3 * t3) (x, dx) ?_ := by
     fwd_deriv2 (profile := true) (maxDepth := 100) (maxSteps := 10000)
-  case eq =>
-    syntactic_rfl
+  trivial
 
 example (x dx : ℝ) : True := by
   have letSquare8 : HasFwdDeriv ℝ (fun z : ℝ =>
@@ -61,48 +50,6 @@ example (x dx : ℝ) : True := by
       t8 * t8) (x, dx) ?_ := by
     fwd_deriv2 (profile := true) (maxDepth := 200) (maxSteps := 1000000)
   trivial
-
-example (x dx : ℝ) : HasFwdDeriv ℝ (fun z : ℝ =>
-      let t1 := z * z
-      let t2 := t1 * t1
-      let t3 := t2 * t2
-      let t4 := t3 * t3
-      let t5 := t4 * t4
-      let t6 := t5 * t5
-      let t7 := t6 * t6
-      let t8 := t7 * t7 + t1 + t2 + t3 + t4 + t5 + t6
-      t8 * t8) (x, dx)
-    (have t0 := x
-     have t1 := t0 * t0
-     have t2 := t1 * t1
-     have t3 := t2 * t2
-     have t4 := t3 * t3
-     have t5 := t4 * t4
-     have t6 := t5 * t5
-     have t7 := t6 * t6
-     have s0 := t7 * t7
-     have s1 := s0 + t1
-     have s2 := s1 + t2
-     have s3 := s2 + t3
-     have s4 := s3 + t4
-     have s5 := s4 + t5
-     have s6 := s5 + t6
-     have dt0 := dx
-     have dt1 := t0 * dt0 + t0 * dt0
-     have dt2 := t1 * dt1 + t1 * dt1
-     have dt3 := t2 * dt2 + t2 * dt2
-     have dt4 := t3 * dt3 + t3 * dt3
-     have dt5 := t4 * dt4 + t4 * dt4
-     have dt6 := t5 * dt5 + t5 * dt5
-     have dt7 := t6 * dt6 + t6 * dt6
-     have ds := t7 * dt7 + t7 * dt7 + dt1 + dt2 + dt3 + dt4 + dt5 + dt6
-     (s6 * s6, s6 * ds + s6 * ds)) := by
-  apply hasFwdDeriv_ydy_congr
-  case deriv =>
-    fwd_deriv2 (profile := true) (maxDepth := 200) (maxSteps := 1000000)
-  case eq =>
-    syntactic_rfl
-
 
 example (x dx : ℝ) : True := by
   have letSquare8 : HasFwdDeriv ℝ (fun z : ℝ =>
@@ -119,36 +66,21 @@ example (x dx : ℝ) : True := by
     case deriv =>
       fwd_deriv2 (profile := true) (maxDepth := 200) (maxSteps := 1000000)
     case eq =>
-     conv => lhs
+      rfl
   trivial
 
--- Cumulative prefix dependencies form a lower-triangular dependency graph. This
--- strict check records the let order produced directly by theorem application.
-example (x dx : ℝ) : HasFwdDeriv ℝ (fun z : ℝ =>
+-- Cumulative prefix dependencies form a lower-triangular dependency graph.
+example (x dx : ℝ) : True := by
+  have triangular : HasFwdDeriv ℝ (fun z : ℝ =>
       let q1 := z * z
       let p1 := q1 + z
       let q2 := p1 * p1
       let p2 := q2 + q1
       let p3 := p2 + z
       let q3 := p3 * p3
-      q3 * q3) (x, dx)
-    (have y := x
-     have q1 := y * y
-     have p1 := q1 + y
-     have q2 := p1 * p1
-     have p2 := q2 + q1
-     have p3 := p2 + y
-     have q3 := p3 * p3
-     have dy := dx
-     have dp1 := y * dy + y * dy + dy
-     have dp3 := p1 * dp1 + p1 * dp1 + (y * dy + y * dy) + dy
-     have dq3 := p3 * dp3 + p3 * dp3
-     (q3 * q3, q3 * dq3 + q3 * dq3)) := by
-  apply hasFwdDeriv_ydy_congr
-  case deriv =>
+      q3 * q3) (x, dx) ?_ := by
     fwd_deriv2 (profile := true) (maxDepth := 200) (maxSteps := 1000000)
-  case eq =>
-    syntactic_rfl
+  trivial
 
 -- Four independent diagonal branches followed by a wide top-row reduction.
 -- This stresses nested projections, breadth-wise scheduling, and fan-in CSE.

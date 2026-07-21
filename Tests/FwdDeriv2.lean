@@ -31,11 +31,10 @@ example : HasFwdDeriv 𝕜 (fun x : 𝕜 => x + x) (x, dx)
     syntactic_rfl
 
 example : HasFwdDeriv 𝕜 (fun x : 𝕜 => x * x * x) (x, dx)
-    (have y := x
-     have y_1 := y * y
-     have dy := dx
-     have dy_1 := y * dy + y * dy
-     (y_1 * y, y_1 * dy + y * dy_1)) := by
+    (have y := x * x
+     have y_1 := y * dx
+     have y_2 := x * dx
+     (y * x, y_1 + x * (y_2 + y_2))) := by
   apply hasFwdDeriv_ydy_congr
   case deriv =>
     fwd_deriv2
@@ -70,10 +69,9 @@ section Structural
 variable {x dx : 𝕜}
 
 example : HasFwdDeriv 𝕜 (fun x : 𝕜 => let y := x * x; y + x) (x, dx)
-    (have y := x
-     have dy := dx
-     have y_1 := y * y
-     (y_1 + y, y * dy + y * dy + dy)) := by
+    (have y := x * x
+     have y_1 := x * dx
+     (y + x, y_1 + y_1 + dx)) := by
   apply hasFwdDeriv_ydy_congr
   case deriv =>
     fwd_deriv2
@@ -81,8 +79,7 @@ example : HasFwdDeriv 𝕜 (fun x : 𝕜 => let y := x * x; y + x) (x, dx)
     syntactic_rfl
 
 example : HasFwdDeriv 𝕜 (fun x : 𝕜 => fun _ : Fin 2 => x) (x, dx)
-    (Equiv.arrowProdEquivProdArrow (Fin 2) (fun _ => 𝕜) (fun _ => 𝕜)
-      (fun _ => (x, dx))) := by
+    ((fun _ => x), fun _ => dx) := by
   apply hasFwdDeriv_ydy_congr
   case deriv =>
     fwd_deriv2

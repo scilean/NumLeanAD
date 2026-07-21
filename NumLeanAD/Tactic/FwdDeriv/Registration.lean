@@ -45,10 +45,17 @@ private def theoremEntry (declName : Name) (priority order : Nat) : MetaM Entry 
   let info ← getConstInfo declName
   let (xs, _, conclusion) ← forallMetaTelescopeReducing info.type
   let conclusion ← whnf conclusion
-  unless RelationLayout.isRelationApp conclusion do
-    throwError "@[fwd_deriv] requires a theorem whose conclusion is a fully applied NumLean.HasFwdDeriv, got{indentExpr conclusion}"
+  let relationName? := conclusion.getAppFn.constName?
+  unless relationName? == some ``NumLean.HasFwdDeriv ||
+      relationName? == some `NumLean.HasRevDeriv do
+    throwError "@[fwd_deriv] requires a theorem whose conclusion is a supported derivative relation, got{indentExpr conclusion}"
   let args := conclusion.getAppArgs
-  let f := args[RelationLayout.functionIndex]!
+  if args.size < 3 then
+    throwError "@[fwd_deriv] derivative relation has no final function/input/output triple"
+  let functionIndex := args.size - 3
+  let inputIndex := args.size - 2
+  let outputIndex := args.size - 1
+  let f := args[functionIndex]!
   let fType ← whnf (← inferType f)
   let .forallE _ sourceType _ _ := fType
     | throwError "@[fwd_deriv] conclusion function is not unary{indentExpr f}"
@@ -56,7 +63,13 @@ private def theoremEntry (declName : Name) (priority order : Nat) : MetaM Entry 
   let body ← RelationLayout.body f x
   let keys ← RefinedDiscrTree.initializeLazyEntryWithEta body
   return {
-    info := { name := declName, priority, order, numBinders := xs.size }
+    info := {
+      name := declName
+      priority
+      order
+      numBinders := xs.size
+      xdxArgIndex := inputIndex
+      ydyArgIndex := outputIndex }
     keys
     head? := body.consumeMData.getAppFn.constName?
   }
@@ -68,7 +81,7 @@ def addTheorem (declName : Name) (kind : AttributeKind := .global)
 
 initialize registerBuiltinAttribute {
   name := `fwdDerivAttr
-  descr := "register a theorem in NumLeanAD's symbolic forward-derivative database"
+  descr := "register a theorem in NumLeanAD's symbolic derivative database"
   applicationTime := .afterCompilation
   add := fun declName stx kind => MetaM.run' do
     addTheorem declName kind (← getAttrParamOptPrio stx[1])

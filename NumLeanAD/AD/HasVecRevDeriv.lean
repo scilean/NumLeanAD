@@ -1,7 +1,6 @@
 import NumLean.Mathlib.Calculus.TDeriv
 import NumLeanAD.Mathlib.FiberedAddTorsor.Pi
-import Mathlib.Analysis.InnerProductSpace.Basic
-import Mathlib.Analysis.InnerProductSpace.Adjoint
+import NumLeanAD.Mathlib.AdjointSpace.Adjoint
 import NumLean.Data.Tensor
 
 namespace NumLean
@@ -17,12 +16,13 @@ structure HasRevDeriv
     [HasFlatRepr TX Ks nTX] [HasDefaultFlatRepr TX Ks] [Inhabited TX]
     [HasFlatRepr TY Ks nTY] [HasDefaultFlatRepr TY Ks]
     [RCLike K] [TensorRingOps Ks K]
-    [NormedAddCommGroup TX] [InnerProductSpace K TX] [CompleteSpace TX]
-    [NormedAddCommGroup TY] [InnerProductSpace K TY] [CompleteSpace TY]
+    [NormedAddCommGroup TX] [NormedSpace K TX] [AdjointSpace K TX] [CompleteSpace TX]
+    [NormedAddCommGroup TY] [NormedSpace K TY] [AdjointSpace K TY] [CompleteSpace TY]
     [TopologicalSpace X] [TopologicalSpace Y]
     [FiberedAddTorsor TX X] [FiberedAddTorsor TY Y]
     (f : X → Y) (x : X) (y : Y) (x₀ : X) (ydf' : Y × (TY^[I] → TX^[I] → TX^[I])) : Prop where
   deriv : ∃ f' : TX →L[K] TY,
     HasTDerivAt f f' x₀ ∧
     y = f x ∧
-    ydf' = (f x₀, fun (dy : TY^[I]) (dx : TX^[I]) => (dx + ⊞ (i : I) => f'.adjoint dy[i]))
+    ydf' = (f x₀, fun (dy : TY^[I]) (dx : TX^[I]) =>
+      (dx + ⊞ (i : I) => _root_.adjoint K f' dy[i]))
