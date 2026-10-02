@@ -1,6 +1,30 @@
 # NumLeanAD
 
-## Symbolic forward derivatives
+## Lean 4.34.1 baseline
+
+The active build is a minimal Mathlib-backed smoke test for the new SymM implementation.
+The active Lean files use the module system. `NumLeanAD.lean` re-exports Mathlib with
+`public import Mathlib`; `Main.lean` imports Mathlib directly; `Tests.lean` checks a small theorem.
+Lake builds only the explicitly listed roots, so the older experimental submodules are outside
+the active build. Mathlib is pinned directly to `v4.34.1`; NumLean integration is a later step.
+
+Fetch the prebuilt dependencies and verify them before building:
+
+```bash
+lake exe cache get
+lake build --no-build Mathlib
+lake build
+lake env lean Main.lean
+```
+
+If the no-build check fails, repair/fetch the matching cache rather than compiling Mathlib.
+
+The implementation plan is [ai/notes/data_synth_symm_plan.md](ai/notes/data_synth_symm_plan.md).
+
+## Historical symbolic forward derivatives (Lean 4.30)
+
+The interface and measurements below describe the earlier experimental implementation, which has
+not been migrated to 4.34.1 and is not part of the active build.
 
 Import the independent full-proof interface:
 

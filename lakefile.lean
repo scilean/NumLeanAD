@@ -5,12 +5,13 @@ package «NumLeanAD» where
   version := v!"0.1.0"
   moreLeancArgs := #["-march=native"]
 
-require "lecopivo" / NumLean from git "https://github.com/lecopivo/NumLean"
+require mathlib from git
+  "https://github.com/leanprover-community/mathlib4.git" @ "v4.34.1"
 
-lean_lib «NumLeanAD»
+@[default_target] lean_lib «NumLeanAD» where
+  roots := #[`NumLeanAD]
+  globs := #[Glob.one `NumLeanAD]
 
 @[default_target] lean_lib «NumLeanADTests» where
-  roots := #[`NumLeanAD.Tactic.FwdDerivSym.Test]
-
-lean_exe «numleanad» where
-  root := `Main
+  roots := #[`Tests]
+  globs := #[Glob.one `Tests]
