@@ -8,6 +8,8 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.34.1"
 
+require NumLean from "../NumLean"
+
 @[default_target] lean_lib «NumLeanAD» where
   roots := #[`NumLeanAD]
   globs := #[Glob.one `NumLeanAD]
