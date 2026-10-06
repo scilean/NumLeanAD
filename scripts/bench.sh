@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the library and tests, runs the benchmark driver and updates benchmarks/RESULTS.md.
 # Run from the repository root. Environment (all optional):
-#   BENCH_SYNTH     space-separated synthesizer names (default "naive")
+#   BENCH_SYNTH     space-separated synthesizer names (default "fast"; `naive`, the spikes)
 #   BENCH_SIZES     space-separated sizes (default: the synthesizer's defaultSizes)
 #   BENCH_FAMILIES  comma-separated family names (default: all)
 #   BENCH_MODES     "forward", "reverse" (default: both)
