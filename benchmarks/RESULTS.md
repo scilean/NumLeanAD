@@ -1,4 +1,6 @@
-Synthesizer: naive, Lean 4.34.1, sizes #[8, 16, 32, 64]
+## naive
+
+Lean 4.34.1, sizes #[8, 16, 32, 64], modes forward, reverse, families all
 
 | mode | benchmark | ms n=8 | ms n=16 | ms n=32 | ms n=64 | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

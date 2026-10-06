@@ -171,7 +171,7 @@ explicit binders for SciLean's auto-bound ones, `HasREvFDeriv` spelling fixed, `
 `NumLeanADTests/Naive.lean` is the oracle for all three relations; it needs `synthInstance.maxSize := 4096`.
 Harness (`Bench/Harness.lean`, `scripts/bench.sh`, sizes from `BENCH_SIZES`): synthesis plus one kernel check,
 median of three, 2,000,000 heartbeats per run, `skipped` after a timeout; output bindings = distinct `let` nodes of `f'`.
-Open: the harness builds the theorem statement with `mkAppM` inside the timed region; its cost at n = 512 is unmeasured.
+The Phase 0 `naive` rows were timed with `mkAppM` of the statement inside the timed region; the harness now builds `pre` once outside it (at n = 512 that takes at most 0.2 s, `left product`, `wide projections`).
 
 ## Phase 1: Forward-mode core on SymM
 

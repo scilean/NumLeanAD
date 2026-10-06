@@ -24,14 +24,25 @@ structure SynthStats where
   isDefEqFallbacks : Option Nat := none
   instSyntheses : Option Nat := none
 
-/-- A synthesizer: `f'`, the proof of `rel K f f'`, and its counters. -/
+/-- A synthesizer. `run rel K f pre` returns `f'`, a proof of `pre f'` and its counters, where
+`pre` is the relation applied to all its arguments except the last one (the output), i.e.
+`@rel K _ X _ _ Y _ _ f` with the instances synthesized. -/
 structure Synthesizer where
   name : String
-  run : (rel : Name) → (K f : Expr) → MetaM (Expr × Expr × SynthStats)
+  defaultSizes : Array Nat
+  /-- Whether the synthesizer supports forward mode (`HasFwdFDeriv`). -/
+  forward : Bool := true
+  /-- Whether the synthesizer supports reverse mode (`HasRevFDeriv`). -/
+  reverse : Bool := true
+  /-- The families it supports by name; `none` is all seven. -/
+  families : Option (List String) := none
+  run : (rel : Name) → (K f pre : Expr) → MetaM (Expr × Expr × SynthStats)
 
+/-- The naive reference synthesizer; it ignores `pre`. -/
 def naive : Synthesizer where
   name := "naive"
-  run rel K f := do
+  defaultSizes := #[8, 16, 32, 64]
+  run rel K f _ := do
     let (f', proof) ← Naive.synth rel K f
     return (f', proof, {})
 
@@ -52,31 +63,43 @@ where
     | .mdata _ e | .proj _ _ e => go e
     | _ => pure ()
 
+/-- Runs `x` under the harness options and its own finite heartbeat budget. -/
+def withBudget (x : MetaM α) : MetaM α :=
+  -- the statement of a theorem over a wide product needs instances beyond the default size
+  withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) runBudget) do
+    Core.withCurrHeartbeats <|
+      withTheReader Core.Context (fun c => { c with maxHeartbeats := runBudget * 1000 }) x
+
+/-- `none` if `x` exhausts the heartbeat budget. -/
+def catchBudget (x : MetaM α) : MetaM (Option α) :=
+  tryCatchRuntimeEx (some <$> withBudget x) fun ex => do
+    -- instance synthesis and the kernel report the budget as an ordinary error
+    let msg ← ex.toMessageData.toString
+    if ex.isMaxHeartbeat || (msg.contains "deterministic" && msg.contains "timeout") then
+      return none
+    throw ex
+
+/-- `rel` applied to all its arguments except the last one (the output), with the instances
+synthesized: `@rel K _ X _ _ Y _ _ f`. -/
+def mkPre (rel : Name) (K f : Expr) : MetaM Expr := do
+  let n := (← getConstInfo rel).type.getNumHeadForalls
+  let args : Array (Option Expr) := (Array.replicate (n - 1) none).set! 0 (some K)
+    |>.set! (n - 2) (some f)
+  mkAppOptM rel args
+
 /-- One run: milliseconds, output bindings and counters, or `none` if the heartbeat budget ran
-out. -/
-def runOnce (synth : Synthesizer) (rel : Name) (f : Expr) :
+out. The timed region is the synthesizer call, `mkApp pre f'` and the kernel check. -/
+def runOnce (synth : Synthesizer) (rel : Name) (K f pre : Expr) :
     MetaM (Option (Float × Nat × SynthStats)) := do
-  let K := mkConst `Real
   let t0 ← IO.monoNanosNow
-  let run : MetaM (Option (Nat × SynthStats)) :=
-    -- the statement of a theorem over a wide product needs instances beyond the default size
-    withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) runBudget) do
-      let (f', proof, stats) ← synth.run rel K f
-      let type ← mkAppM rel #[K, f, f']
-      withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
-        { name := `NumLeanADTests.Bench.thm, levelParams := [], type, value := proof }
-      return some (countLets f', stats)
-  let r ← tryCatchRuntimeEx
-    (Core.withCurrHeartbeats <|
-      withTheReader Core.Context (fun c => { c with maxHeartbeats := runBudget * 1000 }) run)
-    fun ex => do
-      -- instance synthesis and the kernel report the budget as an ordinary error
-      let msg ← ex.toMessageData.toString
-      if ex.isMaxHeartbeat || (msg.contains "deterministic" && msg.contains "timeout") then
-        return none
-      throw ex
+  let r ← catchBudget do
+    let (f', proof, stats) ← synth.run rel K f pre
+    let type := mkApp pre f'
+    withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+      { name := `NumLeanADTests.Bench.thm, levelParams := [], type, value := proof }
+    return (f', stats)
   let t1 ← IO.monoNanosNow
-  return r.map fun (b, st) => ((t1 - t0).toFloat / 1e6, b, st)
+  return r.map fun (f', st) => ((t1 - t0).toFloat / 1e6, countLets f', st)
 
 /-- The result of one table cell. -/
 inductive Cell where
@@ -84,13 +107,16 @@ inductive Cell where
   | timeout
   | skipped
 
-/-- Median over three runs of one (family, size); `timeout` as soon as a run times out. -/
+/-- Median over three runs of one (family, size); `timeout` as soon as a run times out. The input
+and the statement prefix `pre` are built once, outside the timed region. -/
 def measure (synth : Synthesizer) (rel : Name) (fam : Family) (n : Nat) : MetaM Cell := do
-  let f ← Core.withCurrHeartbeats (fam.gen n)
+  let K := mkConst `Real
+  let some (f, pre) ← catchBudget (do let f ← fam.gen n; return (f, ← mkPre rel K f))
+    | return .timeout
   let mut times : Array Float := #[]
   let mut last := (0, ({} : SynthStats))
   for _ in [0:3] do
-    let some (ms, b, st) ← runOnce synth rel f | return .timeout
+    let some (ms, b, st) ← runOnce synth rel K f pre | return .timeout
     times := times.push ms
     last := (b, st)
   return .ok (times.qsort (· < ·))[1]! last.1 last.2
@@ -137,19 +163,30 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
   return s!"| {mode} | {fam.name} | {" | ".intercalate cellStr.toList} | {exp} | {perBinding} | \
     {defEq} | {inst} | {bindings} |"
 
-/-- A Markdown table: forward for all seven families, reverse for `compChain`, `letChain`,
-`diamond` and `repeatedSquaring`. -/
-def runAll (synth : Synthesizer) (sizes : Array Nat) : MetaM String := do
+/-- The families of the reverse-mode table. -/
+def reverseFamilies : List String :=
+  ["composition chain", "let chain", "diamond", "repeated squaring"]
+
+/-- A Markdown table: for each mode in `modes` (`forward`, `reverse`) the families that the
+synthesizer supports and `famFilter` admits (`none` is all). Forward mode covers all seven
+families, reverse mode `reverseFamilies`. -/
+def runAll (synth : Synthesizer) (sizes : Array Nat) (modes : List String := ["forward", "reverse"])
+    (famFilter : Option (List String) := none) : MetaM String := do
   let header := s!"| mode | benchmark | {" | ".intercalate (sizes.map fun n => s!"ms n={n}").toList} \
     | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |"
   let sep := "|" ++ "".pushn '-' 3 ++ "|---|" ++ "".intercalate (sizes.toList.map fun _ => "---:|")
     ++ "---:|---:|---:|---:|---:|"
+  let admitted (fam : Family) :=
+    (synth.families.all (·.contains fam.name)) && (famFilter.all (·.contains fam.name))
   let mut rows := #[header, sep]
-  for fam in families do
-    rows := rows.push (← row synth "forward" `NumLeanAD.HasFwdFDeriv fam sizes)
-  for fam in families do
-    if ["composition chain", "let chain", "diamond", "repeated squaring"].contains fam.name then
-      rows := rows.push (← row synth "reverse" `NumLeanAD.HasRevFDeriv fam sizes)
+  if synth.forward && modes.contains "forward" then
+    for fam in families do
+      if admitted fam then
+        rows := rows.push (← row synth "forward" `NumLeanAD.HasFwdFDeriv fam sizes)
+  if synth.reverse && modes.contains "reverse" then
+    for fam in families do
+      if admitted fam && reverseFamilies.contains fam.name then
+        rows := rows.push (← row synth "reverse" `NumLeanAD.HasRevFDeriv fam sizes)
   return "\n".intercalate rows.toList
 
 end NumLeanADTests.Bench
