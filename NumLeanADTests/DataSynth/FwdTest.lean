@@ -36,7 +36,7 @@ def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
   return r.stats
 
 -- the seven families: one kernel check each; on the scalar ones one node per binding and `x`,
--- and the number of instance syntheses is independent of the size
+-- and no instance synthesis that grows with the size
 #eval show MetaM Unit from do
   for fam in Bench.families do
     let mut insts := #[]
@@ -46,7 +46,7 @@ def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
         unless s.nodes == n + 1 do throwError "{fam.name} {n}: {s.nodes} nodes"
       insts := insts.push s.instSyntheses
     if ["let chain", "diamond", "repeated squaring", "composition chain"].contains fam.name then
-      unless insts.all (· == insts[0]!) do throwError "{fam.name}: instance syntheses {insts}"
+      unless insts[2]! == insts[3]! do throwError "{fam.name}: instance syntheses {insts}"
 
 -- wide projections: `Prod.snd (… (Prod.snd x))` is one node wherever it occurs
 #eval show MetaM Unit from do

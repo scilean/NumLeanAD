@@ -230,14 +230,6 @@ shared with other builds: absolute times moved by up to 2× between runs (the ch
 binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share
 are from separate runs outside `RESULTS.md`.
 
-### Record
-
-Modules: `NumLeanAD/Tactic/DataSynth/{Rule,Attr,Close,Fwd,Elab}` (1,177 lines; the attribute, the rule compiler, the closer, the forward engine, the `data_synth` tactic), tests in `NumLeanADTests/DataSynth/`, the `fast` synthesizer in `Bench/Synthesizers.lean`; `scripts/bench.sh` now defaults to `fast`, forward, n = 64…512.
-Strategy: function variables connected by per-binding equalities (`### Spike`), rules compiled once to `Sym.Pattern` keys over the body, open-body traversal memoized by pointer, rule instances cached per theorem and parameter values, four telescopes closed once each at the end (plain constructors, one hash-consing pass).
-Measured (`## fast`, 2026-10-07, synthesis plus the kernel check, median of three): let chain / balanced product / diamond / repeated squaring / composition chain have exponents 1.00 / 0.54 / 1.04 / 1.10 / 0.90 and 0.76 / 0.40 / 0.87 / 0.96 / 0.40 ms per binding at n = 512 (budget 1.2 and 1; about two thirds of the time is the interpreted synthesis, the rest the kernel; the laptop was shared and warm, quiet runs give 0.6–0.7 on the let chain); left product and wide projections take 154 s and 142 s at n = 512 (exponents 2.76 and 2.47).
-Counters: 0 `MetaM.isDefEq` fallbacks and 0 instance syntheses on every row (`FwdTest` asserts that the count is independent of n); output bindings are 5n on the let chain (the rules' lets, not yet normalized).
-Open: left product and wide projections miss their budget by about 300× for a reason outside the engine: the kernel's check of the statement alone, an axiom with no proof, is 139 s and 145 s at n = 512 (nested `Prod.normedAddCommGroup`/`Prod.normedSpace` instances compared up to unfolding at every level, about 4.5× per doubling); the engine's synthesis on them is 0.74 and 1.84 ms per binding (exponents 1.09 and 1.17), so wide projections would also need its per-type rule instances cheaper; Tomáš decides how these rows are timed. Side conditions are discharged with `sorry`, the reverse rules are not tagged, rule proofs are `sorry`.
-
 ## Phase 2: Definitional let normalization on emit
 
 ### Work

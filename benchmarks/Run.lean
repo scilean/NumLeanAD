@@ -15,7 +15,7 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
   return if ws.isEmpty then none else some ws
 
 #eval show MetaM Unit from do
-  let names := (← envWords "BENCH_SYNTH" " ").getD ["fast"]
+  let names := (← envWords "BENCH_SYNTH" " ").getD ["naive"]
   let sizesEnv := (← envWords "BENCH_SIZES" " ").map fun ws => (ws.filterMap String.toNat?).toArray
   let modes := (← envWords "BENCH_MODES" " ").getD ["forward", "reverse"]
   let fams ← envWords "BENCH_FAMILIES" ","
@@ -31,10 +31,8 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
       | throwError "BENCH_SYNTH: unknown synthesizer {name} ({synthesizers.map (·.name)})"
     let sizes := sizesEnv.getD synth.defaultSizes
     let table ← runAll synth sizes modes fams
-    -- the modes the synthesizer supports among the requested ones
-    let ran := modes.filter fun m => (m == "forward" && synth.forward) || (m == "reverse" && synth.reverse)
     sections := sections.push s!"## {name}\n\nLean {Lean.versionString}, sizes {sizes}, \
-      modes {", ".intercalate ran}, families {", ".intercalate (fams.getD ["all"])}{budget}\
+      modes {", ".intercalate modes}, families {", ".intercalate (fams.getD ["all"])}{budget}\
       \n\n{table}"
   IO.println ("\n\n".intercalate sections.toList)
 

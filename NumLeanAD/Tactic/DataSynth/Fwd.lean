@@ -113,14 +113,6 @@ structure Ctx where
   instArgs : Array Nat
   (goalPre X x dx : Expr)
 
-/-- The `comp` rule `fun x => f (g x)` of the relation, read once: the rule, the premise of `f` and
-of `g` as (function, output, proof) positions, and the prefixes of the two premises over the
-arguments as loose bvars. -/
-structure CompRule where
-  rule : Rule
-  (f g : Nat × Nat × Nat)
-  (pf pg : Expr)
-
 structure State where
   stats : Stats := {}
   /-- The local context: the caller's, `x` and the atoms. -/
@@ -134,10 +126,7 @@ structure State where
   conclusion) or else the one with synthesized instances. -/
   types : Std.HashMap ExprPtr Pre := {}
   tmpls : Std.HashMap (Name × List Level) Tmpl := {}
-  comp? : Option CompRule := none
-  /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
-  values are the same pointer). -/
-  insts : Std.HashMap (Name × Array Expr) RuleInst := {}
+  insts : Std.HashMap (Name × Array ExprPtr) RuleInst := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -328,7 +317,7 @@ def mkInst (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
     margs := margs.set! f bad |>.set! o a |>.set! h bad
   let pre ← canon (← getPre (← instantiateRevS tmpl.pre margs))
   let body ← instantiateRevBetaS tmpl.out.bindingBody!.bindingBody! (margs ++ #[c.x, c.dx])
-  if body.containsFVar bad.fvarId! then unsupported tmpl.out
+  if (body.find? (· == bad)).isSome then unsupported tmpl.out
   if ns.isEmpty then
     return { tmpl, args, slots, sides, pre, outBody := body, congA := body, congB := body }
   let G ← closeTelescope
@@ -369,7 +358,7 @@ def ruleArgs (r : Rule) (res : MatchUnifyResult) :
 
 /-- The rule `r` at the match `res`, with the slots `ns` (none for a `simple` rule at `x`). -/
 def ruleInst (r : Rule) (res : MatchUnifyResult) (ns : Array Node) : FwdM RuleInst := do
-  let key := (r.thmName, res.args.extract 0 r.numVars)
+  let key := (r.thmName, r.args.filterMap fun | .var k => some ⟨res.args[k]!⟩ | _ => none)
   if let some i := (← get).insts[key]? then return i
   let (tmpl, args, sides) ← ruleArgs r res
   let idx (s : ArgSource) := (r.args.idxOf? s).getD 0
@@ -379,45 +368,37 @@ def ruleInst (r : Rule) (res : MatchUnifyResult) (ns : Array Node) : FwdM RuleIn
   modify fun s => { s with insts := s.insts.insert key i }
   return i
 
-/-- The `comp` rule of the relation, read once per run. -/
-def compRule : FwdM CompRule := do
-  if let some c := (← get).comp? then return c
-  let rel := (← read).rel
-  let some c ← getLambdaRule? rel.name .comp
-    | throwError "data_synth: {rel.name} has no composition rule"
-  let n := c.numArgs
-  let .lam _ _ (.app (.bvar kf) (.app (.bvar kg) _)) _ := c.fn | unsupported c.fn
-  -- the premise of the function at the position `j`: (function, output, proof) and prefix
-  let types ← argTypes c
-  let prem (j : Nat) : Option ((Nat × Nat × Nat) × Expr) := (Array.range n).findSome? fun h =>
-    let ty := types[h]!
-    if ty.isAppOfArity rel.name rel.nargs && ty.appFn!.appArg! == .bvar (n - 1 - j) then
-      some ((j, n - 1 - ty.appArg!.bvarIdx!, h), ty.appFn!.appFn!) else none
-  let (some (f, pf), some (g, pg)) := (prem (n - kf), prem (n - kg)) | unsupported c.fn
-  let r : CompRule := { rule := c, f, g, pf, pg }
-  modify fun s => { s with comp? := some r }
-  return r
-
 /-- The `comp` rule `fun x => f (g x)` with the `simple` rule `r` at the match `res` for `f`; the
 slot is `g`, filled by the node `t` of the argument. The arguments of `comp` are read off the
 prefixes of its two premises. -/
 def compInst (r : Rule) (res : MatchUnifyResult) (t : Node) : FwdM RuleInst := do
-  let key := (r.thmName ++ `comp, (res.args.extract 0 r.numVars).push t.pre.pre)
+  let key := (r.thmName ++ `comp,
+    (r.args.filterMap fun | .var k => some ⟨res.args[k]!⟩ | _ => none).push ⟨t.pre.pre⟩)
   if let some i := (← get).insts[key]? then return i
+  let rel := (← read).rel
   -- the `simple` rule at its arguments: closed terms, with the rule's own domain
   let (ts, sargs, sides) ← ruleArgs r res
   let sargs ← withSides sides sargs
   let (f, f', hf) := (← instantiateRevS ts.fn sargs, ← instantiateRevS ts.out sargs,
     ← mkAppNS ts.thm sargs)
-  let c ← compRule
-  let n := c.rule.numArgs
-  let ((jf, jf', jhf), (jg, jg', jhg)) := (c.f, c.g)
-  let (args, ls) := bare n #[(c.pf, ← instantiateRevS ts.pre sargs), (c.pg, t.pre.pre)]
+  let some c ← getLambdaRule? rel.name .comp
+    | throwError "data_synth: {rel.name} has no composition rule"
+  let n := c.numArgs
+  let .lam _ _ (.app (.bvar kf) (.app (.bvar kg) _)) _ := c.fn | unsupported c.fn
+  -- the premise of the function at the position `j`: (function, output, proof, prefix)
+  let types ← argTypes c
+  let prem (j : Nat) : Option (Nat × Nat × Nat × Expr) := (Array.range n).findSome? fun h =>
+    let ty := types[h]!
+    if ty.isAppOfArity rel.name rel.nargs && ty.appFn!.appArg! == .bvar (n - 1 - j) then
+      some (j, n - 1 - ty.appArg!.bvarIdx!, h, ty.appFn!.appFn!) else none
+  let (some (jf, jf', jhf, pf), some (jg, jg', jhg, pg)) := (prem (n - kf), prem (n - kg))
+    | unsupported c.fn
+  let (args, ls) := bare n #[(pf, ← instantiateRevS ts.pre sargs), (pg, t.pre.pre)]
   let args := args.set! jf f |>.set! jf' f' |>.set! jhf hf
-  let some us := levelsOf c.rule ls | unsupported c.rule.fn
+  let some us := levelsOf c ls | unsupported c.fn
   unless (Array.range n).all fun j => args[j]!.isSome || j == jg || j == jg' || j == jhg do
-    unsupported c.rule.fn
-  let i ← mkInst (← getTmpl c.rule us) (args.map (·.getD default)) #[(jg, jg', jhg)] #[] #[t]
+    unsupported c.fn
+  let i ← mkInst (← getTmpl c us) (args.map (·.getD default)) #[(jg, jg', jhg)] #[] #[t]
   modify fun s => { s with insts := s.insts.insert key i }
   return i
 

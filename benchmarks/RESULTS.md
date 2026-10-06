@@ -1,17 +1,3 @@
-## fast
-
-Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all
-
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| forward | let chain | 48.5 | 99.2 | 210.0 | 390.9 | 1.00 | 0.76 | 0 | 0 | 2564 |
-| forward | left product | 499.0 | 3240.4 | 18115.1 | 154267.6 | 2.76 | 301.30 | 0 | 0 | 3595 |
-| forward | balanced product | 66.2 | 95.0 | 136.9 | 202.5 | 0.54 | 0.40 | 0 | 0 | 196 |
-| forward | diamond | 51.4 | 97.0 | 241.3 | 447.9 | 1.04 | 0.87 | 0 | 0 | 532 |
-| forward | repeated squaring | 49.7 | 95.8 | 239.4 | 489.7 | 1.10 | 0.96 | 0 | 0 | 522 |
-| forward | wide projections | 833.2 | 4423.3 | 17137.2 | 141606.7 | 2.47 | 276.58 | 0 | 0 | 6640 |
-| forward | composition chain | 31.7 | 57.6 | 105.7 | 205.8 | 0.90 | 0.40 | 0 | 0 | 527 |
-
 ## spike-packing
 
 Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families let chain, diamond, 200000,000 heartbeats per run
