@@ -214,8 +214,9 @@ def fromL2 : WithLp 2 E →L[𝕜] E where
         simp [smul_eq_mul] at h
         apply (le_inv_mul_iff₀' hc).2
         convert h using 1
-        simp only [WithLp.equiv_apply]
-        ring
+        · simp only [WithLp.equiv_apply]
+          ring
+        · rfl
 
 lemma fromL2_inner_left (x : WithLp 2 E) (y : E) : ⟪fromL2 𝕜 x, y⟫ = ⟪x, toL2 𝕜 y⟫ := rfl
 
@@ -270,7 +271,8 @@ lemma ext_inner_left' {x y : E} (h : ∀ v, ⟪v, x⟫ = ⟪v, y⟫) : x = y :=
 variable (𝕜) in
 lemma ext_inner_right' {x y : E} (h : ∀ v, ⟪x, v⟫ = ⟪y, v⟫) : x = y :=
   (WithLp.equiv 2 E).symm.injective <| ext_inner_right (E := WithLp 2 E) 𝕜 <| by
-  simpa [← ofLp_inner_left] using fun v => h (WithLp.ofLp v)
+  intro v
+  exact (toLp_inner_left v x).trans ((h v.ofLp).trans (toLp_inner_left v y).symm)
 
 @[simp]
 lemma inner_conj_symm' (x y : E) : ⟪y, x⟫† = ⟪x, y⟫ :=
@@ -321,11 +323,12 @@ lemma inner_sum'{ι : Type*} [Fintype ι] (x : E) (g : ι → E) :
   have h1 := inner_sum (𝕜 := 𝕜) (E:=WithLp 2 E) (x := WithLp.toLp 2 x)
     (f := fun i => WithLp.toLp 2 (g i))
   convert h1 (Finset.univ)
-  rw [← ofLp_inner_left]
-  simp only
-  congr
-  change _ = (WithLp.linearEquiv 2 𝕜 E) _
-  simp
+  · rw [← ofLp_inner_left]
+    simp only
+    congr
+    change _ = (WithLp.linearEquiv 2 𝕜 E) _
+    simp
+  · rfl
 
 @[fun_prop]
 lemma Continuous.inner' {α} [TopologicalSpace α] (f g : α → E)
@@ -529,7 +532,6 @@ instance {ι : Type*} [Fintype ι] : AdjointSpace 𝕜 (ι → E) where
             (WithLp.toLp 2 (x i)) (WithLp.toLp 2 (x i))))
           (s := {i}) (by
             intro i
-            simp only
             exact InnerProductSpace.Core.inner_self_nonneg)
 
         apply le_trans _ (le_trans h1 _)
