@@ -11,3 +11,4 @@ public import NumLeanAD.Tactic.DataSynth.Rule
 public import NumLeanAD.Tactic.DataSynth.Attr
 public import NumLeanAD.Tactic.DataSynth.Close
 public import NumLeanAD.Tactic.DataSynth.Fwd
+public import NumLeanAD.Tactic.DataSynth.Elab

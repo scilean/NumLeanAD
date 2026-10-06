@@ -12,6 +12,17 @@ lake exe cache get
 lake build NumLeanAD NumLeanADTests
 ```
 
+The `data_synth` tactic proves `HasFwdFDeriv K f f'` for a first-order `f` over `ℝ` (products,
+`let`, `+ - * / •`, `Real.exp/sin/cos`, outer variables; rules tagged `@[data_synth]` in
+`NumLeanAD/AD/HasFwdFDeriv.lean`). If `f'` is a metavariable it is synthesized, else it must be
+definitionally equal to the synthesized one. The tactic checks nothing itself (the declaration's
+kernel check is the only one; `set_option data_synth.check true` also runs `Meta.check`). Not yet:
+reverse mode, local hypotheses and side-condition discharge, normalization of the output.
+
+```lean
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
+```
+
 Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/RESULTS.md`, which a run
 updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
 

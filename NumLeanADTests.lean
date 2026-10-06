@@ -9,6 +9,7 @@ import NumLeanADTests.Bench.Synthesizers
 import NumLeanADTests.Spike.PackingTest
 import NumLeanADTests.Spike.FunVarsTest
 import NumLeanADTests.DataSynth.RuleTest
+import NumLeanADTests.DataSynth.ElabTest
 import NumLeanADTests.DataSynth.FwdTest
 
 -- Minimal kernel-checked smoke test for the cached Mathlib baseline.
