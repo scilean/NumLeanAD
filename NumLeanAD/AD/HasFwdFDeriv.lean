@@ -8,6 +8,8 @@ public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 public import NumLeanAD.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
+meta import NumLeanAD.Tactic.DataSynth.Attr
+public import NumLeanAD.Tactic.DataSynth.Rule
 
 @[expose] public section
 
@@ -20,6 +22,7 @@ variable
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z]
 
 variable (K) in
+@[data_synth out f' in f]
 structure HasFwdFDeriv (f : X → Y) (f' : X → X → Y×Y) where
   val : ∀ x dx, (f' x dx).1 = f x
   deriv : ∃ df : X → X →L[K] Y,
@@ -55,6 +58,7 @@ theorem hasFwdFDeriv_from_hasFwdFDeriv {f : X → Y}
 
 namespace HasFwdFDeriv
 
+@[data_synth]
 theorem id_rule : HasFwdFDeriv K (fun x : X => x) (λ x dx => (x, dx)) := by
   apply hasFwdFDeriv_from_hasFDerivAt
   case deriv =>
@@ -62,6 +66,7 @@ theorem id_rule : HasFwdFDeriv K (fun x : X => x) (λ x dx => (x, dx)) := by
     apply hasFDerivAt_id
   case simp => simp
 
+@[data_synth]
 theorem const_rule (c : Y) : HasFwdFDeriv K (fun _ : X => c) (λ _ _ => (c, 0)) := by
   apply hasFwdFDeriv_from_hasFDerivAt
   case deriv =>
@@ -69,6 +74,7 @@ theorem const_rule (c : Y) : HasFwdFDeriv K (fun _ : X => c) (λ _ _ => (c, 0)) 
     apply hasFDerivAt_const
   case simp => simp
 
+@[data_synth]
 theorem comp_rule {g : X → Y} {f : Y → Z} {g' : X → X → Y×Y} {f' : Y → Y → Z×Z}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
     HasFwdFDeriv K
@@ -87,6 +93,7 @@ theorem comp_rule {g : X → Y} {f : Y → Z} {g' : X → X → Y×Y} {f' : Y �
     intros
     simp_all
 
+@[data_synth]
 theorem let_rule {g : X → Y} {f : Y → X → Z} {f' g'}
     (hg : HasFwdFDeriv K g g') (hf : HasFwdFDeriv K (fun yx : Y×X => f yx.1 yx.2) f') :
     HasFwdFDeriv K
@@ -112,6 +119,7 @@ theorem let_rule {g : X → Y} {f : Y → X → Z} {f' g'}
     simp_all
 
 set_option linter.unusedVariables false in
+@[data_synth]
 theorem proj_rule
     {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁]
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂]
@@ -137,6 +145,7 @@ variable
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z]
   {W : Type*} [NormedAddCommGroup W] [NormedSpace K W]
 
+@[data_synth]
 theorem Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule
     {f : X → Y} {g : X → Z} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -148,18 +157,21 @@ theorem Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule
         ((y, z), (dy, dz))) := by
   sorry
 
+@[data_synth]
 theorem Prod.fst.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K
       (fun xy : X×Y => xy.1)
       (fun x dx => (x.1,dx.1)) := by
   sorry
 
+@[data_synth]
 theorem Prod.snd.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K
       (fun xy : X×Y => xy.2)
       (fun x dx => (x.2,dx.2)) := by
   sorry
 
+@[data_synth]
 theorem HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule
     {f : X → Y} {g : X → Y} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -171,6 +183,7 @@ theorem HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule
         (y + z, dy + dz)) := by
   sorry
 
+@[data_synth]
 theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
     {f : X → Y} {g : X → Y} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -182,6 +195,7 @@ theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
         (y - z, dy - dz)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
     {f : X → Y} {f'}
     (hf : HasFwdFDeriv K f f') :
@@ -192,12 +206,14 @@ theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
         (- y, - dy)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv K
       (fun x : X => - x)
       (fun x dx => (- x, - dx)) := by
   sorry
 
+@[data_synth]
 theorem HSMul.hSMul.arg_a0a1.HasFwdFDeriv_comp_rule
     {f : X → K} {g : X → Y} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -209,6 +225,7 @@ theorem HSMul.hSMul.arg_a0a1.HasFwdFDeriv_comp_rule
         (y • z, y • dz + dy • z)) := by
   sorry
 
+@[data_synth]
 theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
     {f g : X → K} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -220,6 +237,7 @@ theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
         (y * z, y * dz + z * dy)) := by
   sorry
 
+@[data_synth]
 theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
     {f g : X → K} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g')
@@ -232,6 +250,7 @@ theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
         (y / z, (z * dy - y * dz) / z^2)) := by
   sorry
 
+@[data_synth]
 theorem HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule
     {f : X → K} (c : K) {f'}
     (hf : HasFwdFDeriv K f f')  :
@@ -245,14 +264,17 @@ theorem HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule
   -- so the proof is not immediate
   sorry
 
+@[data_synth]
 theorem Real.exp.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x) (fun x dx => let y := Real.exp x; (y, dx * y)) := by
   sorry
 
+@[data_synth]
 theorem Real.sin.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.sin x) (fun x dx => (Real.sin x, dx * Real.cos x)) := by
   sorry
 
+@[data_synth]
 theorem Real.cos.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.cos x) (fun x dx => (Real.cos x, -(dx * Real.sin x))) := by
   sorry

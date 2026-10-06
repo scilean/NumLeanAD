@@ -11,8 +11,16 @@ open Lean Meta NumLeanAD.DataSynth
 
 meta section
 
-/-- `HasFwdFDeriv K f f'` by hand: 10 arguments, `f` at 8, `f'` at 9. -/
-def fwd : RelDecl := { name := ``NumLeanAD.HasFwdFDeriv, nargs := 10, fnArg := 8, outArg := 9 }
+/-- `HasFwdFDeriv K f f'`, registered by `@[data_synth out f' in f]`. -/
+def getFwd : MetaM RelDecl := do
+  let some d ← getRelDecl? ``NumLeanAD.HasFwdFDeriv | throwError "HasFwdFDeriv is not registered"
+  return d
+
+-- 10 arguments, `f` at 8, `f'` at 9
+#eval show MetaM Unit from do
+  let d ← getFwd
+  unless d.nargs == 10 && d.fnArg == 8 && d.outArg == 9 do throwError "{repr d}"
+  unless (← getRelDecl? ``Nat).isNone do throwError "Nat is a relation"
 
 /-- The 19 forward rules with the expected kind and head. -/
 def fwdRules : List (Name × RuleKind × Name) := [
@@ -38,6 +46,7 @@ def fwdRules : List (Name × RuleKind × Name) := [
 
 -- Kinds and heads; no type checks in the `fn`/`simple` patterns; the templates keep their lets.
 #eval show MetaM Unit from do
+  let fwd ← getFwd
   for (thm, kind, head) in fwdRules do
     let r ← compileRule fwd thm
     unless r.kind == kind && r.head == head do
@@ -77,6 +86,7 @@ def withSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : Meta
 
 /-- The key of `body`, whose arguments `slots` depend on the variable. -/
 def keyOf (body : Expr) (slots : Array (Expr × Expr × Expr × Expr)) : MetaM Expr := do
+  let fwd ← getFwd
   let instArgs ← fwd.instArgs
   let entries ← slots.mapM fun (a, _, _, h) => do mkSlot instArgs a (← inferType h).appFn!.appFn!
   let key := mkKey (← Typed.infer body) entries
@@ -86,6 +96,7 @@ def keyOf (body : Expr) (slots : Array (Expr × Expr × Expr × Expr)) : MetaM E
 /-- The rule `thm` does not match the key of `body`. -/
 def checkNoMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr × Expr)) :
     MetaM Unit := do
+  let fwd ← getFwd
   let r ← compileRule fwd thm
   let key ← keyOf body slots
   if (← Sym.SymM.run do r.pattern.match? (← Sym.shareCommon key)).isSome then
@@ -95,6 +106,7 @@ def checkNoMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr
 and the application of `thm` type-checks. -/
 def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr × Expr)) :
     MetaM Unit := do
+  let fwd ← getFwd
   let r ← compileRule fwd thm
   let key ← keyOf body slots
   let res ← Sym.SymM.run do
@@ -150,5 +162,46 @@ def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr �
       #[s₁, s₂]
   withSlot R (← mkAppM ``Prod #[R, RR]) fun s => do
     checkMatch ``Prod.snd.arg_self.HasFwdFDeriv_proj_rule (← mkAppM ``Prod.snd #[s.1]) #[s]
+
+/-! ## `@[data_synth]`: the registered rules, in selection order -/
+
+#eval show MetaM Unit from do
+  let rel := ``NumLeanAD.HasFwdFDeriv
+  let names (head : Name) : MetaM (Array Name) := return (← getRules rel head).map (·.thmName)
+  let expect (head : Name) (thms : Array Name) : MetaM Unit := do
+    let got ← names head
+    unless got == thms do throwError "{head}: {got} instead of {thms}"
+  expect ``HMul.hMul #[``HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule]
+  expect ``HDiv.hDiv #[``HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule,
+    ``HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule]
+  expect ``Neg.neg #[``Neg.neg.arg_a0.HasFwdFDeriv_simple_rule,
+    ``Neg.neg.arg_a0.HasFwdFDeriv_comp_rule]
+  expect ``Real.sin #[``Real.sin.arg_x.HasFwdFDeriv_simple_rule]
+  expect ``Real.sqrt #[]
+  -- every `fn` and `simple` rule is found under its head, with the kind it was compiled to
+  for (thm, kind, head) in fwdRules do
+    if kind == .fn || kind == .simple then
+      let rs ← getRules rel head
+      let some r := rs.find? (·.thmName == thm) | throwError "{thm} is not registered"
+      unless r.kind == kind && r.head == head && r.relName == rel do throwError "{thm}: {repr r.kind}"
+  for (kind, thm) in [(RuleKind.id, ``NumLeanAD.HasFwdFDeriv.id_rule),
+      (.const, ``NumLeanAD.HasFwdFDeriv.const_rule), (.comp, ``NumLeanAD.HasFwdFDeriv.comp_rule),
+      (.letE, ``NumLeanAD.HasFwdFDeriv.let_rule)] do
+    let some r ← getLambdaRule? rel kind | throwError "no {repr kind} rule"
+    unless r.thmName == thm && r.kind == kind do throwError "{repr kind}: {r.thmName}"
+  unless (← getLambdaRule? rel .fn).isNone && (← getLambdaRule? `Nat .id).isNone do
+    throwError "a lambda rule where there is none"
+
+/-- error: data_synth: notARule is neither a relation (its type does not end in a sort) nor a theorem whose conclusion is a registered relation -/
+#guard_msgs in
+@[data_synth] theorem notARule : (1 : Nat) = 1 := rfl
+
+/-- error: data_synth: Bad₁ needs the function argument: `@[data_synth out f' in f]` -/
+#guard_msgs in
+@[data_synth out y] structure Bad₁ (x y : Nat) : Prop where
+
+/-- error: data_synth: Bad₂ needs exactly one output argument: `@[data_synth out f' in f]` -/
+#guard_msgs in
+@[data_synth out x y in x] structure Bad₂ (x y : Nat) : Prop where
 
 end

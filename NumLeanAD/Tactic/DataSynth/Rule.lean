@@ -340,7 +340,7 @@ def compileHead (rel : RelDecl) (rule : Rule) (xs : Array Expr) (concl x body : 
 def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000) : MetaM Rule := do
   unless rel.fnArg + 2 == rel.nargs && rel.outArg + 1 == rel.nargs do
     throwError "data_synth: the function and the output must be the last arguments of {rel.name}"
-  let info ← getConstInfo thm
+  let info := (← getAsyncConstInfo thm).sig.get
   let n := info.type.getNumHeadForalls
   let concl := info.type.getForallBodyMaxDepth n
   unless concl.isAppOfArity rel.name rel.nargs do
