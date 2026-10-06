@@ -20,18 +20,18 @@ open Lean Meta
 
 /-- A rule: the constant at universe level `0` and its conclusion with a loose bound variable for
 each argument. -/
-structure Rule where
+public structure Rule where
   const : Expr
   concl : Expr
 
-def Rule.mk' (n : Name) : MetaM Rule := do
+public def Rule.mk' (n : Name) : MetaM Rule := do
   let ci ← getConstInfo n
   let us := ci.levelParams.map fun _ => Level.zero
   let ty := ci.type.instantiateLevelParams ci.levelParams us
   return { const := mkConst n us, concl := ty.getForallBodyMaxDepth ty.getNumHeadForalls }
 
 /-- The proof `rule args` and the output function of its conclusion. -/
-def Rule.app (r : Rule) (args : Array Expr) : Expr × Expr :=
+public def Rule.app (r : Rule) (args : Array Expr) : Expr × Expr :=
   (mkAppN r.const args, r.concl.appArg!.instantiateRev args)
 
 structure Env where
@@ -51,7 +51,7 @@ structure Env where
   mulR : Rule
   addR : Rule
 
-def prodConst (n : Name) : Expr := mkConst n [0, 0]
+public def prodConst (n : Name) : Expr := mkConst n [0, 0]
 
 /-- `snds[m]` is `snd^m c : T (k - m)`. -/
 def Env.snds (E : Env) (k : Nat) (c : Expr) : Array Expr := Id.run do
@@ -99,14 +99,14 @@ def prodInsts (R : Expr) : MetaM (Expr × Expr) :=
 
 /-- A binding `yᵢ := a ⊙ b` with `head = @HMul.hMul ℝ ℝ ℝ inst`; `a`, `b` are positions
 (`0` is `x`, `j` is `yⱼ`). -/
-structure Binding where
+public structure Binding where
   head : Expr
   a : Nat
   b : Nat
   deriving Inhabited
 
 /-- The bindings, the bodies `S k` after `k` lets and the position of the result. -/
-partial def parse (f : Expr) : MetaM (Array Binding × Array Expr × Nat) := do
+public partial def parse (f : Expr) : MetaM (Array Binding × Array Expr × Nat) := do
   let .lam _ ty body _ := f | throwError "packing: not a lambda{indentExpr f}"
   unless ty == mkConst ``Real do throwError "packing: not a function on ℝ{indentExpr f}"
   go body #[] #[body]

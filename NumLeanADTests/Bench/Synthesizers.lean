@@ -2,6 +2,7 @@ module
 
 public import NumLeanADTests.Bench.Harness
 public import NumLeanADTests.Spike.Packing
+public import NumLeanADTests.Spike.FunVars
 
 /-!
 # Registry of the benchmarked synthesizers
@@ -24,8 +25,19 @@ def spikePacking : Synthesizer where
     let (f', proof) ← Spike.Packing.synth pre f
     return (f', proof, {})
 
+/-- Spike B (Phase 1): function variables, connected to the statement by kernel def-eq. -/
+def spikeFnVars : Synthesizer where
+  name := "spike-fnvars"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ f pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "spike-fnvars: forward mode only"
+    let (f', proof) ← Spike.FunVars.synth pre f
+    return (f', proof, {})
+
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive, spikePacking]
+def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)
