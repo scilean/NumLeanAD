@@ -12,4 +12,11 @@ lake exe cache get
 lake build NumLeanAD NumLeanADTests
 ```
 
+Benchmarks (wall clock, naive reference synthesizer for now):
+
+```bash
+scripts/bench.sh                        # builds, runs the harness, writes benchmarks/RESULTS.md (about 35 min)
+BENCH_SIZES="8 16" scripts/bench.sh     # other sizes (default: 8 16 32 64)
+```
+
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md).

@@ -161,6 +161,13 @@ on-emit result must agree with the oracle applied to the un-normalized output, u
 Both targets build. The relations and rules are stated as in SciLean. The harness prints the table
 for the naive synthesizer at n = 8…64. No old tactic generation remains in the build or the tree.
 
+### Record
+
+- `exp`/`sin`/`cos` are simple rules for `Real.exp`/`Real.sin`/`Real.cos` over ℝ; product benchmarks are `Prod.mk` tuples.
+- The naive synthesizer and the harness live in `NumLeanADTests` (`Naive.lean`, `Bench/`), driven by
+  `lake env lean benchmarks/Run.lean` (`scripts/bench.sh`); a run is synthesis plus one kernel check, finite heartbeat budget.
+- Results: `benchmarks/RESULTS.md`.
+
 ## Phase 1: Forward-mode core on SymM
 
 ### Work
