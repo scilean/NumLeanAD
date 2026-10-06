@@ -1,8 +1,9 @@
 module
 
-public import NumLeanADTests.Bench.Harness
-public import NumLeanADTests.Spike.Packing
-public import NumLeanADTests.Spike.FunVars
+public meta import NumLeanADTests.Bench.Harness
+public meta import NumLeanADTests.Spike.Packing
+public meta import NumLeanADTests.Spike.FunVars
+public import NumLeanAD
 
 /-!
 # Registry of the benchmarked synthesizers
@@ -10,7 +11,7 @@ public import NumLeanADTests.Spike.FunVars
 `benchmarks/Run.lean` selects from `synthesizers` by name (`BENCH_SYNTH`).
 -/
 
-@[expose] public section
+public meta section
 
 namespace NumLeanADTests.Bench
 
@@ -47,8 +48,20 @@ def spikeFnVarsEq : Synthesizer where
     let (f', proof) ← Spike.FunVars.synthEq pre f
     return (f', proof, {})
 
+/-- The forward engine (`NumLeanAD.DataSynth.synthFwd`), on what it supports so far. -/
+def fast : Synthesizer where
+  name := "fast"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ _ pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast: forward mode only"
+    let r ← NumLeanAD.DataSynth.synthFwd pre
+    return (r.out, r.proof,
+      { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses })
+
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq]
+def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)

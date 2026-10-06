@@ -1,7 +1,8 @@
 module
 
 import NumLeanAD
-meta import NumLeanADTests.Bench.Synthesizers
+import NumLeanADTests.Bench.Synthesizers
+meta import NumLeanADTests.Bench.Harness
 
 open Lean NumLeanADTests.Bench
 

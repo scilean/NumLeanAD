@@ -55,6 +55,15 @@ partial def kinds : Expr → List String
     -- a prefix and the order of the declarations
     let r ← closeCheck #[x, y, z] (add z y)
     unless kinds r == ["lam", "let", "let"] do throwError "{kinds r}"
+    -- `start`: the telescope of `z` alone, as a term under `x`, `y`
+    let r ← Sym.SymM.run do
+      let bs ← #[x, y, z].mapM fun x => do
+        let d ← x.fvarId!.getDecl
+        return { fvarId := d.fvarId, name := d.userName, type := ← Sym.shareCommon d.type,
+                 value? := ← d.value?.mapM Sym.shareCommon : Binder }
+      closeTelescope bs (← Sym.shareCommon (add z y)) 2
+    unless r == .letE `z N (mkApp f (add (.bvar 0) (.bvar 1))) (add (.bvar 0) (.bvar 1)) false do
+      throwError "start:{indentExpr r}"
 
 -- (iv) a chain of lets, each value using the previous two, closes in linear time
 def closeChain (n : Nat) : MetaM Float := Sym.SymM.run do

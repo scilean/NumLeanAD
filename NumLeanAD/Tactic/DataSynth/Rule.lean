@@ -107,7 +107,10 @@ structure Rule where
   numSlots : Nat := 0
   /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`). -/
   entries : Array Nat := #[]
-  /-- The function and the output of the conclusion, raw, over the arguments as loose bvars. -/
+  /-- The number of arguments of the theorem. -/
+  numArgs : Nat
+  /-- The conclusion `pre fn out`, raw, over the arguments as loose bvars. -/
+  pre : Expr
   fn : Expr
   out : Expr
   deriving Inhabited
@@ -117,6 +120,7 @@ structure Typed where
   e : Expr
   ty : Expr
   lvl : Level
+  deriving Inhabited
 
 def Typed.infer (e : Expr) : MetaM Typed := do
   let ty ← inferType e
@@ -346,8 +350,8 @@ def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000) : MetaM Rule :
   unless concl.isAppOfArity rel.name rel.nargs do
     throwError "data_synth: the conclusion of {thm} is not an application of {rel.name}"
   let rule : Rule := {
-    thmName := thm, relName := rel.name, prio, levelParams := info.levelParams,
-    fn := concl.getArg! rel.fnArg, out := concl.getArg! rel.outArg }
+    thmName := thm, relName := rel.name, prio, levelParams := info.levelParams, numArgs := n,
+    pre := concl.appFn!.appFn!, fn := concl.getArg! rel.fnArg, out := concl.getArg! rel.outArg }
   forallBoundedTelescope info.type n fun xs concl => do
     let .lam xn dom b _ := concl.getArg! rel.fnArg | return rule
     withLocalDeclD xn dom fun x => do
