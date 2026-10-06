@@ -5,6 +5,7 @@
 #   BENCH_SIZES     space-separated sizes (default: the synthesizer's defaultSizes)
 #   BENCH_FAMILIES  comma-separated family names (default: all)
 #   BENCH_MODES     "forward", "reverse" (default: both)
+#   BENCH_HEARTBEATS  heartbeat budget of one run in thousands (default 2000000); a run over it is a `timeout`
 #   BENCH_DRY=1     print the sections and leave benchmarks/RESULTS.md alone
 # RESULTS.md consists of `## <synthesizer>` sections; a run replaces the sections of the
 # synthesizers it ran, appends new ones and keeps the others.

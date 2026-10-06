@@ -36,8 +36,19 @@ def spikeFnVars : Synthesizer where
     let (f', proof) ← Spike.FunVars.synth pre f
     return (f', proof, {})
 
+/-- Spike C (Phase 1): function variables, connected to the statement by per-binding equalities. -/
+def spikeFnVarsEq : Synthesizer where
+  name := "spike-fnvars-eq"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ f pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "spike-fnvars-eq: forward mode only"
+    let (f', proof) ← Spike.FunVars.synthEq pre f
+    return (f', proof, {})
+
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars]
+def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)

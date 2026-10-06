@@ -46,8 +46,12 @@ def naive : Synthesizer where
     let (f', proof) ← Naive.synth rel K f
     return (f', proof, {})
 
-/-- Heartbeat budget of one run, in thousands of heartbeats (the unit of `maxHeartbeats`). -/
+/-- Default heartbeat budget of one run, in thousands of heartbeats (the unit of `maxHeartbeats`). -/
 def runBudget : Nat := 2000000
+
+/-- The heartbeat budget of one run: `BENCH_HEARTBEATS` (thousands) if set, else `runBudget`. -/
+def getRunBudget : IO Nat := do
+  return ((← IO.getEnv "BENCH_HEARTBEATS").bind (·.trimAscii.toString.toNat?)).getD runBudget
 
 /-- Number of distinct `let` nodes (up to structural equality) in `e`. -/
 partial def countLets (e : Expr) : Nat :=
@@ -64,11 +68,12 @@ where
     | _ => pure ()
 
 /-- Runs `x` under the harness options and its own finite heartbeat budget. -/
-def withBudget (x : MetaM α) : MetaM α :=
+def withBudget (x : MetaM α) : MetaM α := do
+  let budget ← getRunBudget
   -- the statement of a theorem over a wide product needs instances beyond the default size
-  withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) runBudget) do
+  withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) budget) do
     Core.withCurrHeartbeats <|
-      withTheReader Core.Context (fun c => { c with maxHeartbeats := runBudget * 1000 }) x
+      withTheReader Core.Context (fun c => { c with maxHeartbeats := budget * 1000 }) x
 
 /-- `none` if `x` exhausts the heartbeat budget. -/
 def catchBudget (x : MetaM α) : MetaM (Option α) :=

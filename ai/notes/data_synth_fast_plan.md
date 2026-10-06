@@ -195,6 +195,41 @@ All forward benchmarks meet the budget table, with zero `MetaM.isDefEq` fallback
 benchmarks and instance syntheses independent of n. Results agree with the naive synthesizer on
 small inputs (defeq). The spike table and the choice are recorded in this note.
 
+### Spike
+
+`BENCH_HEARTBEATS=200000 BENCH_SYNTH="spike-packing spike-fnvars spike-fnvars-eq" BENCH_FAMILIES="let chain,diamond"
+BENCH_MODES=forward BENCH_SIZES="64 128 256 512" scripts/bench.sh` (packing in a run of its own); forward mode,
+ms for synthesis plus the kernel check, median of three; sources in `NumLeanADTests/Spike/`.
+
+| candidate | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | exponent 64→512 | ms/binding at 512 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| packing (`spike-packing`) | let chain | 1610.5 | 12471.7 | 133958.7 | timeout | 3.43 (128→256) | 523.28 (at 256) |
+| packing (`spike-packing`) | diamond | 651.0 | 3593.6 | 23307.5 | timeout | 2.70 (128→256) | 91.04 (at 256) |
+| function variables, kernel def-eq (`spike-fnvars`) | let chain | 31.0 | 63.7 | 161.0 | 485.3 | 1.32 | 0.95 |
+| function variables, kernel def-eq (`spike-fnvars`) | diamond | 26.2 | 45.7 | 85.2 | 169.0 | 0.90 | 0.33 |
+| function variables, per-binding equalities (`spike-fnvars-eq`) | let chain | 36.9 | 67.8 | 132.2 | 270.1 | 0.96 | 0.53 |
+| function variables, per-binding equalities (`spike-fnvars-eq`) | diamond | 36.3 | 66.2 | 129.6 | 260.3 | 0.95 | 0.51 |
+
+**Choice: function variables, connected to the statement by per-binding equalities** (`Spike.FunVars.synthEq`).
+It is the only candidate within the budget on both benchmarks: exponent 0.96 and 0.95 (budget 1.2), 0.53 and
+0.51 ms per binding at n = 512 (budget 1), which leaves the engine about 0.45 ms per binding for matching; about
+three quarters of the time is the kernel, the rest the interpreted term construction. Per source binding the proof
+has `Fᵢ`, `Fᵢ'`, `hᵢ` and two equations, `eᵢ : Fᵢ x = yᵢ` and `eᵢ' : Fᵢ' x dx = pᵢ`, each one `congrArg₂` of the
+operands' equations (for `eᵢ'` over the rule's output body as a closed function of the operands' pairs, built
+once per rule); `hₙ` is transported by `Eq.mp (congrArg₂ (HasFwdFDeriv K) (funext …) (funext …))`. The kernel
+work is local: an equation is checked by one unfolding of each side, and the let telescopes of `f` and `f'` are
+zeta-reduced once; the proof still checks at n = 4096 and reaches the kernel's `deep recursion` limit (default
+`maxRecDepth`) at n = 8192. Kernel def-eq has the smallest proof and is 1.5× faster on the diamond, but it is over
+the exponent budget on the let chain (1.32): the kernel proves `Fₙ ≡ f` and `Fₙ' ≡ f'` in one def-eq whose
+recursion is as deep as the program (`deep recursion` at n = 4096) and whose time on the let chain is quadratic
+(the kernel check alone grows about 4× per doubling from n = 512 to 2048). Packing is out by a factor of 180 to
+1000 at n = 256: every `let_rule` carries the rest of the program over a context type of depth k, the exponent is
+above 2.5 and n = 512 is a `timeout`. `BENCH_HEARTBEATS=200000` (Lean's default `maxHeartbeats`) is what bounds
+packing: under the harness default of 2,000,000 its n = 512 run passed 16 GB without finishing. The laptop was
+shared with other builds: absolute times moved by up to 2× between runs (the chosen candidate had 0.29 ms per
+binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share
+are from separate runs outside `RESULTS.md`.
+
 ## Phase 2: Definitional let normalization on emit
 
 ### Work

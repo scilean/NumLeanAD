@@ -23,5 +23,6 @@ BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md a
 
 `BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`naive`: 8 16 32 64). The timed region is the
 synthesizer call, `mkApp pre f'` and the kernel check; the statement prefix `pre` is built outside it.
+A run over the heartbeat budget (`BENCH_HEARTBEATS`, in thousands, default 2000000) is a `timeout`.
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md).

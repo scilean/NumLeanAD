@@ -21,6 +21,9 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
   for mode in modes do
     unless ["forward", "reverse"].contains mode do
       throwError "BENCH_MODES: unknown mode {mode} (forward, reverse)"
+  let runBudget ← getRunBudget
+  let budget := if (← IO.getEnv "BENCH_HEARTBEATS").isSome then
+    s!", {runBudget},000 heartbeats per run" else ""
   let mut sections := #[]
   for name in names do
     let some synth := findSynthesizer? name
@@ -28,7 +31,8 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
     let sizes := sizesEnv.getD synth.defaultSizes
     let table ← runAll synth sizes modes fams
     sections := sections.push s!"## {name}\n\nLean {Lean.versionString}, sizes {sizes}, \
-      modes {", ".intercalate modes}, families {", ".intercalate (fams.getD ["all"])}\n\n{table}"
+      modes {", ".intercalate modes}, families {", ".intercalate (fams.getD ["all"])}{budget}\
+      \n\n{table}"
   IO.println ("\n\n".intercalate sections.toList)
 
 end

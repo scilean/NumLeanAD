@@ -9,14 +9,14 @@ open Lean Meta NumLeanADTests
 
 meta section
 
-/-- Runs the function-variables spike on `f`, kernel-checks `pre f' := proof` once and compares
-`f'` with the naive synthesizer's up to defeq. -/
-def funVarsCheck (f : Expr) : MetaM Unit := do
+/-- Runs a function-variables spike (`synth` or `synthEq`) on `f`, kernel-checks `pre f' := proof`
+once and compares `f'` with the naive synthesizer's up to defeq. -/
+def funVarsCheck (synth : Expr → Expr → MetaM (Expr × Expr)) (f : Expr) : MetaM Unit := do
   let rel := ``NumLeanAD.HasFwdFDeriv
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
   let pre ← Bench.mkPre rel K f
-  let (f', proof) ← Spike.FunVars.synth pre f
+  let (f', proof) ← synth pre f
   withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.funVarsCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
@@ -28,6 +28,7 @@ def funVarsCheck (f : Expr) : MetaM Unit := do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
       for n in [2, 4, 8] do
-        funVarsCheck (← fam.gen n)
+        funVarsCheck Spike.FunVars.synth (← fam.gen n)
+        funVarsCheck Spike.FunVars.synthEq (← fam.gen n)
 
 end
