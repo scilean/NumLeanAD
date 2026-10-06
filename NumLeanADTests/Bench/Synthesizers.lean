@@ -1,6 +1,7 @@
 module
 
 public import NumLeanADTests.Bench.Harness
+public import NumLeanADTests.Spike.Packing
 
 /-!
 # Registry of the benchmarked synthesizers
@@ -12,8 +13,19 @@ public import NumLeanADTests.Bench.Harness
 
 namespace NumLeanADTests.Bench
 
+/-- Spike A (Phase 1): `let_rule` with a product context, forward mode, scalar `let` programs. -/
+def spikePacking : Synthesizer where
+  name := "spike-packing"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ f pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "spike-packing: forward mode only"
+    let (f', proof) ← Spike.Packing.synth pre f
+    return (f', proof, {})
+
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive]
+def synthesizers : Array Synthesizer := #[naive, spikePacking]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)

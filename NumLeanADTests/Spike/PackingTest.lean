@@ -1,0 +1,33 @@
+module
+
+import NumLeanAD
+meta import NumLeanADTests.Naive
+meta import NumLeanADTests.Spike.Packing
+meta import NumLeanADTests.Bench.Harness
+
+open Lean Meta NumLeanADTests
+
+meta section
+
+/-- Runs the packing spike on `f`, kernel-checks `pre f' := proof` once and compares `f'` with the
+naive synthesizer's up to defeq. -/
+def packingCheck (f : Expr) : MetaM Unit := do
+  let rel := ``NumLeanAD.HasFwdFDeriv
+  let K := mkConst ``Real
+  withOptions (synthInstance.maxSize.set · 4096) do
+  let pre ← Bench.mkPre rel K f
+  let (f', proof) ← Spike.Packing.synth pre f
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+    { name := `NumLeanADTests.packingCheck.thm, levelParams := [], type := mkApp pre f',
+      value := proof }
+  let (g', _) ← Naive.synth rel K f
+  unless ← isDefEq f' g' do
+    throwError "packing: f' differs from the naive one for{indentExpr f}"
+
+#eval show MetaM Unit from do
+  for fam in Bench.families do
+    if ["let chain", "diamond", "repeated squaring"].contains fam.name then
+      for n in [2, 4, 8] do
+        packingCheck (← fam.gen n)
+
+end
