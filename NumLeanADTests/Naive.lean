@@ -45,8 +45,49 @@ def fwdRules : Rules where
     (``Real.sin, [``Real.sin.arg_x.HasFwdFDeriv_simple_rule]),
     (``Real.cos, [``Real.cos.arg_x.HasFwdFDeriv_simple_rule])]
 
+def revRules : Rules where
+  id := ``NumLeanAD.HasRevFDeriv.id_rule
+  const := ``NumLeanAD.HasRevFDeriv.const_rule
+  comp := ``NumLeanAD.HasRevFDeriv.comp_rule
+  let_ := ``NumLeanAD.HasRevFDeriv.let_rule
+  fn := [
+    (``Prod.mk, [``Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule]),
+    (``Prod.fst, [``Prod.fst.arg_self.HasRevFDeriv_simple_rule]),
+    (``Prod.snd, [``Prod.snd.arg_self.HasRevFDeriv_simple_rule]),
+    (``HAdd.hAdd, [``HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule]),
+    (``HSub.hSub, [``HSub.hSub.arg_a0a1.HasRevFDeriv_rule]),
+    (``Neg.neg, [``Neg.neg.arg_a0.HasRevFDeriv_simple_rule, ``Neg.neg.arg_a0.HasRevFDeriv_rule]),
+    (``HSMul.hSMul, [``HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule]),
+    (``HMul.hMul, [``HMul.hMul.arg_a0a1.HasRevFDeriv_rule]),
+    (``HDiv.hDiv, [``HDiv.hDiv.arg_a0a1.HasRevFDeriv_rule]),
+    (``Real.exp, [``Real.exp.arg_x.HasRevFDeriv_simple_rule]),
+    (``Real.sin, [``Real.sin.arg_x.HasRevFDeriv_simple_rule]),
+    (``Real.cos, [``Real.cos.arg_x.HasRevFDeriv_simple_rule])]
+
+def updRules : Rules where
+  id := ``NumLeanAD.HasRevFDerivUpdate.id_rule
+  const := ``NumLeanAD.HasRevFDerivUpdate.const_rule
+  comp := ``NumLeanAD.HasRevFDerivUpdate.comp_rule
+  let_ := ``NumLeanAD.HasRevFDerivUpdate.let_rule
+  fn := [
+    (``Prod.mk, [``Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule]),
+    (``Prod.fst, [``Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule]),
+    (``Prod.snd, [``Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule]),
+    (``HAdd.hAdd, [``HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule]),
+    (``HSub.hSub, [``HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule]),
+    (``Neg.neg, [``Neg.neg.arg_a0.HasRevFDerivUpdate_simple_rule,
+      ``Neg.neg.arg_a0.HasRevFDerivUpdate_rule]),
+    (``HSMul.hSMul, [``HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule]),
+    (``HMul.hMul, [``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule]),
+    (``HDiv.hDiv, [``HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule]),
+    (``Real.exp, [``Real.exp.arg_x.HasRevFDerivUpdate_simple_rule]),
+    (``Real.sin, [``Real.sin.arg_x.HasRevFDerivUpdate_simple_rule]),
+    (``Real.cos, [``Real.cos.arg_x.HasRevFDerivUpdate_simple_rule])]
+
 /-- The rule table of every supported relation. -/
-def rules : List (Name × Rules) := [(``NumLeanAD.HasFwdFDeriv, fwdRules)]
+def rules : List (Name × Rules) :=
+  [(``NumLeanAD.HasFwdFDeriv, fwdRules), (``NumLeanAD.HasRevFDeriv, revRules),
+   (``NumLeanAD.HasRevFDerivUpdate, updRules)]
 
 /-- Fresh metavariables for the arguments of the constant `c`, where the arguments in `named` are
 given by binder name. Returns the applied constant, the arguments, their binder infos and the

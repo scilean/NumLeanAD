@@ -4,7 +4,7 @@ import NumLeanAD
 meta import NumLeanADTests.Naive
 meta import NumLeanADTests.Bench.Generators
 
-open Lean Meta Elab Term NumLeanADTests
+open Lean Meta Elab Term NumLeanADTests ComplexConjugate
 
 meta section
 
@@ -63,5 +63,25 @@ def naiveCheckTerm (rel : Name) (f : TermElabM Term) (expected : Option (TermEla
   for fam in Bench.families do
     for n in [2, 4, 8] do
       discard <| naiveCheck ``NumLeanAD.HasFwdFDeriv (← fam.gen n)
+
+-- reverse mode: the same inputs for both relations, two of them with the expected pullback
+#eval show TermElabM Unit from do
+  for rel in [``NumLeanAD.HasRevFDeriv, ``NumLeanAD.HasRevFDerivUpdate] do
+    naiveCheckTerm rel `(fun x : ℝ => let y := x * x; y + x)
+    naiveCheckTerm rel `(fun x : ℝ × ℝ => (x.1 * x.2, Real.exp x.2))
+  let rel := ``NumLeanAD.HasRevFDeriv
+  naiveCheckTerm rel `(fun x : ℝ => x * x + Real.sin x)
+    (some `(fun x => (x * x + Real.sin x,
+      fun dy => conj x • dy + conj x • dy + dy * Real.cos x)))
+  naiveCheckTerm rel `(fun x : ℝ => -x - x) (some `(fun x => (-x - x, fun dy => -dy + -dy)))
+  let rel := ``NumLeanAD.HasRevFDerivUpdate
+  naiveCheckTerm rel `(fun x : ℝ => x * x + Real.sin x)
+  naiveCheckTerm rel `(fun x : ℝ => -x - x)
+
+#eval show MetaM Unit from do
+  for fam in Bench.families do
+    if ["composition chain", "let chain", "diamond", "repeated squaring"].contains fam.name then
+      for n in [2, 4, 8] do
+        discard <| naiveCheck ``NumLeanAD.HasRevFDeriv (← fam.gen n)
 
 end
