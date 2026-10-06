@@ -48,12 +48,11 @@ def spikeFnVarsEq : Synthesizer where
     let (f', proof) ← Spike.FunVars.synthEq pre f
     return (f', proof, {})
 
-/-- The forward engine (`NumLeanAD.DataSynth.synthFwd`), on what it supports so far. -/
+/-- The forward engine (`NumLeanAD.DataSynth.synthFwd`). -/
 def fast : Synthesizer where
   name := "fast"
   defaultSizes := #[64, 128, 256, 512]
   reverse := false
-  families := some ["let chain", "diamond", "repeated squaring"]
   run rel _ _ pre := do
     unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast: forward mode only"
     let r ← NumLeanAD.DataSynth.synthFwd pre

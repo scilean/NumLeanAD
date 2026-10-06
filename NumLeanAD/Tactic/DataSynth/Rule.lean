@@ -105,8 +105,10 @@ structure Rule where
   /-- One entry per argument of the theorem. -/
   args : Array ArgSource := #[]
   numSlots : Nat := 0
-  /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`). -/
+  /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`) and the
+  position of its argument among the arguments of the body. -/
   entries : Array Nat := #[]
+  pos : Array Nat := #[]
   /-- The number of arguments of the theorem. -/
   numArgs : Nat
   /-- The conclusion `pre fn out`, raw, over the arguments as loose bvars. -/
@@ -338,7 +340,7 @@ def compileHead (rel : RelDecl) (rule : Rule) (xs : Array Expr) (concl x body : 
   if pattern.checkTypeMask?.isSome || pattern.varTypes.size != vars.size then return none
   return some { rule with
     kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size,
-    entries := occ.map (·.2.getD 0) }
+    entries := occ.map (·.2.getD 0), pos := occ.map (·.1) }
 
 /-- Compiles the theorem `thm : ∀ args, R K (fun x => body) out` of the relation `rel`. -/
 def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000) : MetaM Rule := do
