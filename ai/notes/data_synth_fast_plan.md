@@ -140,7 +140,7 @@ let telescope must not be quadratic in the kernel (see `Sym/Simp/Have.lean`).
 **Oracle.** Port `normalizeCore` into the tests as a pure reference function. On the fixtures, the
 on-emit result must agree with the oracle applied to the un-normalized output, up to binder names.
 
-## Phase 0: Clean slate, relations, rules, benchmarks
+## Phase 0: Clean slate, relations, rules, benchmarks [done]
 
 ### Work
 
@@ -163,10 +163,15 @@ for the naive synthesizer at n = 8…64. No old tactic generation remains in the
 
 ### Record
 
-- `exp`/`sin`/`cos` are simple rules for `Real.exp`/`Real.sin`/`Real.cos` over ℝ; product benchmarks are `Prod.mk` tuples.
-- The naive synthesizer and the harness live in `NumLeanADTests` (`Naive.lean`, `Bench/`), driven by
-  `lake env lean benchmarks/Run.lean` (`scripts/bench.sh`); a run is synthesis plus one kernel check, finite heartbeat budget.
-- Results: `benchmarks/RESULTS.md`.
+Done. Modules: `NumLeanAD/AD/{HasFwdFDeriv,HasRevFDeriv}`, `Analysis/IsContinuousLinearMap`, `Notation/LetPrime`,
+`Mathlib/AdjointSpace/`. Statements follow SciLean except: `[NormedSpace K _]` before `[AdjointSpace K _]`,
+explicit binders for SciLean's auto-bound ones, `HasREvFDeriv` spelling fixed, `@[data_synth]` dropped
+(Phase 1 adds the attribute), `⟪x, y⟫[K]` defined as a local macro. Rule proofs are mostly `sorry`.
+`exp`/`sin`/`cos` are simple rules over ℝ for all three relations; product benchmarks are `Prod.mk` tuples.
+`NumLeanADTests/Naive.lean` is the oracle for all three relations; it needs `synthInstance.maxSize := 4096`.
+Harness (`Bench/Harness.lean`, `scripts/bench.sh`, sizes from `BENCH_SIZES`): synthesis plus one kernel check,
+median of three, 2,000,000 heartbeats per run, `skipped` after a timeout; output bindings = distinct `let` nodes of `f'`.
+Open: the harness builds the theorem statement with `mkAppM` inside the timed region; its cost at n = 512 is unmeasured.
 
 ## Phase 1: Forward-mode core on SymM
 
