@@ -35,10 +35,13 @@ and identifies the let telescopes of `f` and `f'` with `A` and `B` by zeta.
 The output is normalized on emit (`Emit.lean`): the body of the rule's output at the slots'
 pairs is emitted through `emitValue` into the engine's scope, with the engine's variable supply,
 so its lets are hoisted, its projections of the slots' pairs reduce, its aliases vanish and its
-pair is virtual: only the components are bound. `e' : F' x dx = (y₁, y₂)` is proved by the
-congruence over the raw output body, which the kernel identifies with `(y₁, y₂)` locally, by
-zeta of `y₁`, `y₂` and projection reduction of the slots' pairs. `f'` is closed without its dead
-bindings; `A`, `B` and the proof may keep them (kernel-only: a dead let is harmless under zeta).
+pair is virtual: only the components are bound. `f'` returns the tuple `(y₁, y₂)` (`Node.p`), but
+the proof side never contains it, since it grows with the node's depth on a product family and
+closing it would be O(depth) per binder: `B` binds a variable `pv := <raw output body over the
+slots' variables>` (kernel-only, as Phase 1's `let p`) and `e' : F' x dx = pv` is the congruence
+over that body. The final equation of `B` is identified with `f'` by the kernel, by zeta of the
+lets of both sides and projection reduction. `f'` is closed without its dead bindings; `A`, `B`
+and the proof may keep them (kernel-only: a dead let is harmless under zeta).
 With `normalize := false` the Phase 1 output `let p := <raw body>` is kept, for the oracle
 comparison. The time in the emitter is `Stats.emitNanos`, its visits `Stats.emitVisits`. The
 emission of a rule instance's output body depends only on the instance and the shape of the slots'
@@ -120,10 +123,14 @@ structure Pre where
   preT : Typed
   deriving Inhabited
 
-/-- A node: `Fx = F x`, `e : F x = atom`, `F'xdx = F' x dx`, `e' : F' x dx = p`; `slot` is the key
-entry of `atom`. -/
+/-- A node: `Fx = F x`, `e : F x = atom`, `F'xdx = F' x dx`, `e' : F' x dx = pv`; `slot` is the key
+entry of `atom`. `p` is the output as a tuple of atoms (what `f'` returns and the emitter
+registers), `pv` the output as the proof side names it: a variable `pv`, bound to the raw output
+body over the slots' variables in the telescope of `B` (`p` itself if that is not a term of
+size 1, as for the leaves), so that no term of the proof side contains a tuple that grows with
+the node's depth. -/
 structure Node where
-  (atom p F F' h Fx e F'xdx e' slot : Expr)
+  (atom p pv F F' h Fx e F'xdx e' slot : Expr)
   pre : Pre
   deriving Inhabited
 
@@ -482,7 +489,7 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
   modify fun s => { s with
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
     eqA := s.eqA.push de, eqB := s.eqB ++ bs |>.push de' }
-  addNode { atom, p, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
+  addNode { atom, p, pv := p, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
 
 /-- `args` with the side conditions discharged. -/
 def withSides (sides : Array (Nat × Expr)) (args : Array Expr) : FwdM (Array Expr) := do
@@ -690,25 +697,33 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
   let pre := i.pre
   let (F, F', h, y, e, e') := (← newVar, ← newVar, ← newVar, ← newVar, ← newVar, ← newVar)
   let inputs := ns.foldl (init := i.vars) fun as n =>
-    as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.p, n.e']
+    as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.pv, n.e']
   -- plain instantiation: these terms are only closed, never matched or memoized, and the closing
   -- pass hash-conses them once
   let ps := (i.tmpl.nodePack.instantiateRev (inputs ++ #[F, F', h, y, e, e', S])).getAppArgs
   let (Fx, F'xdx) := (ps[3]!, ps[4]!)
-  -- the output: the raw body `ps[7]` through the smart constructor
-  let (p, bs) ← emitNode i ns pre.P ps[7]!
-  let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! p else ps[6]!
+  -- the output: the raw body `ps[7]`, over the slots' variables, with their tuples in place of
+  -- these (the emitter knows them), through the smart constructor; the proof side names it
+  let normalize := (← read).normalize
+  let olds := ns.filter fun n => n.pv.isFVar && n.pv != n.p
+  let raw := ps[7]!
+  let body := if normalize && !olds.isEmpty then raw.replaceFVars (olds.map (·.pv)) (olds.map (·.p))
+    else raw
+  let (p, bs) ← emitNode i ns pre.P body
+  let (pv, bsB) ← if normalize then do pure ((← newVar), #[]) else pure (p, bs)
+  let bsB := if normalize then #[bind pv `p pre.P raw] else bsB
+  let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! pv else ps[6]!
   let dF := bind F `F pre.fT ps[0]!
   let dF' := bind F' `F' pre.f'T ps[1]!
   let dh := bind h `h (← mkAppS₂ pre.pre F F') ps[2]! true
   let dy := bind y `y pre.Y v
   let de := bind e `e (← mkAppS₂ pre.eqY Fx y) ps[5]! true
-  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx p) eB true
+  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx pv) eB true
   modify fun s => { s with
     lctx := s.lctx.mkLocalDecl y.fvarId! `y pre.Y
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
-    eqA := s.eqA.push dy |>.push de, eqB := s.eqB ++ bs |>.push de' }
-  addNode { atom := y, p, F, F', h, Fx, e, F'xdx, e', pre, slot := y } v
+    eqA := s.eqA.push dy |>.push de, eqB := s.eqB ++ bsB |>.push de' }
+  addNode { atom := y, p, pv, F, F', h, Fx, e, F'xdx, e', pre, slot := y } v
 
 /-- Whether the open term `e` does not depend on `x`: its maximal free variable is the caller's. -/
 def isConst (e : Expr) : FwdM Bool := do
