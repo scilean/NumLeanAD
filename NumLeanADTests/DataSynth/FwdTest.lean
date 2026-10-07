@@ -36,22 +36,17 @@ def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
   return r.stats
 
 -- the seven families: one kernel check each; on the scalar ones one node per binding and `x`,
--- and the number of instance syntheses is independent of the size; the number of rule templates
--- is independent of the size on every family (at 8 and 32: a small input may use fewer rules)
+-- and the number of instance syntheses is independent of the size
 #eval show MetaM Unit from do
   for fam in Bench.families do
     let mut insts := #[]
-    let mut tmpls := #[]
     for n in [2, 4, 8, 32] do
       let s ← fwdCheck (← fam.gen n) (n ≤ 8)
       if ["let chain", "diamond", "repeated squaring", "composition chain"].contains fam.name then
         unless s.nodes == n + 1 do throwError "{fam.name} {n}: {s.nodes} nodes"
       insts := insts.push s.instSyntheses
-      tmpls := tmpls.push s.templates
     if ["let chain", "diamond", "repeated squaring", "composition chain"].contains fam.name then
       unless insts.all (· == insts[0]!) do throwError "{fam.name}: instance syntheses {insts}"
-    unless tmpls[2]! == tmpls[3]! && 0 < tmpls[3]! && tmpls[3]! ≤ 8 do
-      throwError "{fam.name}: rule templates {tmpls}"
 
 -- wide projections: `Prod.snd (… (Prod.snd x))` is one node wherever it occurs
 #eval show MetaM Unit from do
