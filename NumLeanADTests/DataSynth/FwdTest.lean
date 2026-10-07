@@ -79,20 +79,24 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) : MetaM Result := do
 
 -- the emitter's visits grow linearly: at n = 512 at most 9 times those at n = 64 (on the product
 -- families the output of a node is a tuple that the next node's output body contains: it is
--- registered by pointer and not walked or rebuilt again). The synthesizer alone: the kernel check
--- of a product-typed statement at n = 512 takes minutes.
+-- registered by pointer and not walked or rebuilt again). On the chain families the emission of a
+-- rule instance's output body is compiled once and instantiated by the later nodes: at least half
+-- of the nodes at n = 512 are cached, and the visits do not grow at all. The synthesizer alone:
+-- the kernel check of a product-typed statement at n = 512 takes minutes.
 #eval show MetaM Unit from do
   let rel := ``NumLeanAD.HasFwdFDeriv
   withOptions (synthInstance.maxSize.set · 4096) do
-  for name in ["let chain", "diamond", "left product", "balanced product"] do
+  for name in ["let chain", "diamond", "repeated squaring", "composition chain", "left product",
+      "balanced product"] do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"
-    let visits (n : Nat) : MetaM Nat := do
-      let r ← synthFwd (← Bench.mkPre rel (mkConst ``Real) (← fam.gen n))
-      return r.stats.emitVisits
-    let v64 ← visits 64
-    let v512 ← visits 512
-    unless 0 < v64 && v512 ≤ 9 * v64 do
-      throwError "{name}: {v64} emit visits at 64, {v512} at 512"
+    let stats (n : Nat) : MetaM Stats := do
+      return (← synthFwd (← Bench.mkPre rel (mkConst ``Real) (← fam.gen n))).stats
+    let (s64, s512) := (← stats 64, ← stats 512)
+    unless 0 < s64.emitVisits && s512.emitVisits ≤ 9 * s64.emitVisits do
+      throwError "{name}: {s64.emitVisits} emit visits at 64, {s512.emitVisits} at 512"
+    if !name.endsWith "product" then
+      unless 256 ≤ s512.emitCached && s512.emitVisits ≤ s64.emitVisits + 64 do
+        throwError "{name}: {s512.emitCached} cached nodes, {s512.emitVisits} visits at 512"
 
 def elabFn (stx : TSyntax `term) : MetaM Expr :=
   Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)

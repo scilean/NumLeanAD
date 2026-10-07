@@ -40,7 +40,11 @@ congruence over the raw output body, which the kernel identifies with `(y₁, y�
 zeta of `y₁`, `y₂` and projection reduction of the slots' pairs. `f'` is closed without its dead
 bindings; `A`, `B` and the proof may keep them (kernel-only: a dead let is harmless under zeta).
 With `normalize := false` the Phase 1 output `let p := <raw body>` is kept, for the oracle
-comparison. The time in the emitter is `Stats.emitNanos`, its visits `Stats.emitVisits`.
+comparison. The time in the emitter is `Stats.emitNanos`, its visits `Stats.emitVisits`. The
+emission of a rule instance's output body depends only on the instance and the shape of the slots'
+outputs (tuples of atoms), so the first node of a shape is emitted and abstracted over the
+variables of its slots' outputs, and the later ones instantiate that telescope (`emitNode`,
+`Stats.emitCached`): a node costs a few `instantiateRev` calls instead of a walk of the body.
 Nothing is checked
 here and no definitional equality is tested by `Meta` (`Stats.isDefEqFallbacks` stays 0, there is
 no helper for it yet): instances come from the match and from the rules' conclusions, and for the
@@ -98,6 +102,8 @@ structure Stats where
   /-- Nanoseconds spent in the emitter (`Emit.lean`), and its visited template nodes. -/
   emitNanos : Nat := 0
   emitVisits : Nat := 0
+  /-- The nodes whose output was the instantiation of a compiled emission (`emitNode`). -/
+  emitCached : Nat := 0
   deriving Inhabited, Repr
 
 structure Result where
@@ -146,6 +152,8 @@ structure InstTmpl where
 /-- A rule instance: the template at the values of the variables, and the prefix all nodes of
 its codomain use. -/
 structure RuleInst where
+  /-- The key in `State.insts`. -/
+  key : Name × Array Expr
   tmpl : InstTmpl
   vars : Array Expr
   pre : Pre
@@ -193,6 +201,9 @@ structure State where
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
   values are the same pointer). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
+  /-- The emission of a rule instance's output body for the shape of its slots' outputs, as the
+  telescope `fun leaves => let b₁ := …; …; tuple` (`emitNode`). -/
+  compiled : Std.HashMap ((Name × Array Expr) × Array Nat × Array Expr) Expr := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -241,6 +252,74 @@ def emitOut (P v : Expr) : FwdM (Expr × Array Binder) := do
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
     stats.emitVisits := s.stats.emitVisits + es.visits }
   return r
+
+/-- The leaves of a tuple of atoms (a leaf is an atom, a node a `Prod.mk`, at most 32 nodes): the
+distinct variables in `fvs` in order of first occurrence, the shape in preorder (`1` a pair, `2`
+another atom, which is in `others`, `3 + k` the variable `fvs[k]`). -/
+partial def tupleLeaves (p : Expr) (acc : Array Expr × Array Nat × Array Expr) :
+    Option (Array Expr × Array Nat × Array Expr) :=
+  let (fvs, shape, others) := acc
+  if 32 < shape.size then none
+  else if p.isFVar then
+    match fvs.findIdx? (· == p) with
+    | some k => some (fvs, shape.push (3 + k), others)
+    | none => some (fvs.push p, shape.push (3 + fvs.size), others)
+  else if isAtom p then some (fvs, shape.push 2, others.push p)
+  else if p.isAppOfArity ``Prod.mk 4 then
+    (tupleLeaves (p.getArg! 2) (fvs, shape.push 1, others)).bind (tupleLeaves (p.getArg! 3))
+  else none
+
+/-- Whether `p` is a tuple of atoms. -/
+partial def isAtomTuple (p : Expr) : Bool :=
+  isAtom p || (p.isAppOfArity ``Prod.mk 4 && isAtomTuple (p.getArg! 2) && isAtomTuple (p.getArg! 3))
+
+/-- The value of a tuple of atoms; the top pair knows its term. -/
+partial def tupleValue (p : Expr) (top := true) : Value :=
+  if p.isAppOfArity ``Prod.mk 4 then
+    .pair p.appFn!.appFn! (tupleValue (p.getArg! 2) false) (tupleValue (p.getArg! 3) false)
+      (if top then some p else none)
+  else .atom p
+
+/-- The output of a node of the rule instance `i` with the slots `ns`, for the raw body `v : P`
+(see `emitOut`). The emission of a body depends only on the instance and on the shape of the
+slots' outputs (each a tuple of atoms), and its bindings are the same for any atoms: the first
+node of a shape is emitted and abstracted over the distinct variables of the slots' outputs
+(`closeTelescope`); a later one instantiates that telescope (native `instantiateRev`) with its
+variables, one fresh variable per binding. Any other node is emitted. -/
+def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) : FwdM (Expr × Array Binder) := do
+  unless (← read).normalize do return ← emitOut P v
+  let some (fvs, shape, others) :=
+      ns.foldl (init := some (#[], #[], #[])) fun acc n => acc.bind (tupleLeaves n.p)
+    | emitOut P v
+  let key := (i.key, shape, others)
+  if let some c := (← get).compiled[key]? then
+    let t0 ← IO.monoNanosNow
+    let mut e := c
+    for _ in [0:fvs.size] do e := e.bindingBody!
+    let mut vals := fvs
+    let mut bs := #[]
+    while true do
+      let .letE n t val b nd := e | break
+      let x ← newVar
+      let type := t.instantiateRev vals
+      let value? := some (val.instantiateRev vals)
+      bs := bs.push { fvarId := x.fvarId!, name := n, type, value?, nondep := nd }
+      vals := vals.push x
+      e := b
+    let p := e.instantiateRev vals
+    let t1 ← IO.monoNanosNow
+    modify fun s => { s with
+      pairs := if p.isAppOfArity ``Prod.mk 4 then s.pairs.insert ⟨p⟩ (tupleValue p) else s.pairs
+      stats.emitNanos := s.stats.emitNanos + (t1 - t0)
+      stats.emitCached := s.stats.emitCached + 1 }
+    return (p, bs)
+  let (p, bs) ← emitOut P v
+  if isAtomTuple p then
+    let lams := fvs.map fun f =>
+      ({ fvarId := f.fvarId!, name := Name.mkSimple "_", type := mkSort Level.zero } : Binder)
+    let c ← closeTelescope (lams ++ bs) p
+    modify fun s => { s with compiled := s.compiled.insert key c }
+  return (p, bs)
 
 /-- The only place that synthesizes instances; `preOf` calls it once per type and class. It
 counts the instance problems that `Meta` solves for it: the growth of its instance cache, which
@@ -587,7 +666,7 @@ def instantiateInst (key : Name × Array Expr) (t : InstTmpl) (vars : Array Expr
     pre := ps[0]!, fT := ps[1]!, f'T := ps[2]!, Y := ps[3]!, P := ps[4]!, uY := t.uY, uP := t.uP
     eqY := ps[5]!, eqP := ps[6]!, preT := { e := ps[0]!, ty := ps[7]!, lvl := t.uβ }
     insts := ps[8]! }
-  let i : RuleInst := { tmpl := t, vars, pre }
+  let i : RuleInst := { key, tmpl := t, vars, pre }
   modify fun s => { s with insts := s.insts.insert key i }
   return i
 
@@ -617,7 +696,7 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
   let ps := (i.tmpl.nodePack.instantiateRev (inputs ++ #[F, F', h, y, e, e', S])).getAppArgs
   let (Fx, F'xdx) := (ps[3]!, ps[4]!)
   -- the output: the raw body `ps[7]` through the smart constructor
-  let (p, bs) ← emitOut pre.P ps[7]!
+  let (p, bs) ← emitNode i ns pre.P ps[7]!
   let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! p else ps[6]!
   let dF := bind F `F pre.fT ps[0]!
   let dF' := bind F' `F' pre.f'T ps[1]!
