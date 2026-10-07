@@ -45,7 +45,13 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 6. **Design choices that the plan leaves open are measured, then recorded here in one paragraph.**
    If no candidate meets the budget, stop for a decision instead of building a workaround.
 7. Lake configuration, toolchain and dependencies are fixed (Mathlib only). Do not edit them.
-8. Read-only references: `~/Documents/SciLean/SciLean/Tactic/DataSynth/` (current engine),
+8. **A deferred gate stays open.** Phase 1's budget gate was passed on the owner's word (2026-10-07 15:06: the
+   machine was too busy for a performance test; "we will get back to it later"), not on a measurement. The
+   quiet-machine re-measurement of the forward table (`### Record` of Phase 1, `Open`) is owed: do it with the first
+   benchmark run on a quiet machine (no other builds running, benchmark core not throttled, the load reported in the harness header; the owner may set a load threshold), report its verdict in that record,
+   and keep every later gate that builds on the forward engine conditional on it. Do not run it on a busy machine
+   and call it a verdict.
+9. Read-only references: `~/Documents/SciLean/SciLean/Tactic/DataSynth/` (current engine),
    `~/Documents/SciLean/SciLean/AD/HasFwdFDeriv.lean`, `HasRevFDeriv.lean`, `AD/Rules/`, and
    `ai/data-synth-symm-4.34.1-investigation.md` with its probes (what the stock Sym API does with
    lets, patterns and closing binders). The archive tag may be read for fixtures; do not copy its engine.
@@ -197,27 +203,31 @@ Harness (`Bench/Harness.lean`, `scripts/bench.sh`, sizes from `BENCH_SIZES`): sy
 median of three, 2,000,000 heartbeats per run, `skipped` after a timeout; output bindings = distinct `let` nodes of `f'`.
 The Phase 0 `naive` rows were timed with `mkAppM` of the statement inside the timed region; the harness now builds `pre` once outside it (at n = 512 that takes at most 0.2 s, `left product`, `wide projections`).
 
-## Phase 1: Forward-mode core on SymM
+## Phase 1: Forward-mode core on SymM [done]
 
 ### Work
 
-1. **Proof-term spike first.** The data side of forward mode is easy to make linear. The proof side
+1. **[done]** **Proof-term spike first.** The data side of forward mode is easy to make linear. The proof side
    is the question: every rule mentions closed functions. Implement the smallest version of each
    candidate on the let chain and the diamond, time them at n = 64…512, record the table and choose:
    - *packing*: SciLean's `let_rule` with the context as a product `Y×X` and projection chains;
    - *function variables*: each source binding adds `F_i`, `F_i'` and `h_i : HasFwdFDeriv K F_i F_i'`
      to the growing context as O(1) declarations, rules apply to variables, and the result is
      connected to the original statement either by kernel def-eq or by per-binding equalities.
-2. Implement the forward engine on the chosen strategy under the SymM contract: rule compilation,
+2. **[done]** Implement the forward engine on the chosen strategy under the SymM contract: rule compilation,
    body-head index, open-body traversal with environments, single closing pass. Output is emitted
    in A-normal form but **without** the normalization tiers (no splitting, no inlining yet).
-3. Minimal frontend: `@[data_synth]` on rules, and a term or tactic form sufficient for tests.
+3. **[done]** Minimal frontend: `@[data_synth]` on rules, and a term or tactic form sufficient for tests.
 
 ### Exit criterion
 
 All forward benchmarks meet the budget table, with zero `MetaM.isDefEq` fallbacks on the scalar
 benchmarks and instance syntheses independent of n. Results agree with the naive synthesizer on
 small inputs (defeq). The spike table and the choice are recorded in this note.
+
+Status: met except the budget table. Zero fallbacks, instance syntheses independent of n and defeq agreement
+on all seven families (n ≤ 8) hold; the spike table and choice are recorded; the budget table was not met on
+the one recorded run (loaded machine) and the phase passed on the owner's deferral (rule 8).
 
 ### Spike
 
@@ -256,11 +266,11 @@ are from separate runs outside `RESULTS.md`.
 
 ### Record
 
-Modules: `NumLeanAD/Tactic/DataSynth/{Rule,Attr,Close,Fwd,Elab}` (1,323 lines: the rule compiler, the attribute, the closer, the forward engine, the `data_synth` tactic); tests in `NumLeanADTests/DataSynth/`, the `fast` synthesizer in `Bench/Synthesizers.lean`; `scripts/bench.sh` defaults to `fast`, forward, n = 64…512.
+Modules: `NumLeanAD/Tactic/DataSynth/{Rule,Attr,Close,Fwd,Elab}` (1,323 lines: the rule compiler, the attribute, the closer, the forward engine, the `data_synth` tactic); tests in `NumLeanADTests/DataSynth/`, the `fast` synthesizer in `Bench/Synthesizers.lean`; `scripts/bench.sh` defaults to `fast`, forward, n = 64…512. API: attribute `@[data_synth (prio)? (out ident+)? (in ident)?]` (a relation has exactly one `out` and an `in` function argument; a rule is compiled at attribute time into a `Rule` of kind `id`/`const`/`comp`/`letE`/`fn`/`simple`/`other`); lookups `getRelDecl?`, `getRules rel head` (priority, then fewer slots, then declaration order), `getLambdaRule? rel kind`; `synthFwd (goal : Expr) : MetaM Result`, where `goal` is the relation applied to the function (`@R K _ X _ _ Y _ _ f`, the goal without its last argument), returning `f'` (field `«out»`) and a proof of `goal f'`; `closeTelescope bs body (start := 0) (share := true)`; tactic `data_synth` (forward only, other relations give `data_synth: relation not supported yet`; a given `f'` is checked by `isDefEq`; option `data_synth.check` runs `Meta.check`). Limits: slots are the trailing arguments in order, at most two; `compileRule` needs the relation's function and output as its last two arguments.
 Strategy: function variables connected by per-binding equalities (`### Spike`); rules compiled once to `Sym.Pattern` keys over the body, open-body traversal memoized by pointer, rule instances cached per theorem and parameter values (templates instantiated once per new type), one prefix per codomain type, the telescopes closed once at the end.
 Measured (`## fast`, one run of `scripts/bench.sh` on 2026-10-07, 94 min at load 3.9–14 with the benchmark's core throttled to 400–800 MHz, about 2× a moderately loaded run; exponent 64→512 and ms per source binding at n = 512 on the gated quantity): let chain 0.99 / 1.51 (net), left product 0.78 / 0.71 (synthesis), balanced product 0.93 / 0.27 (net), diamond 0.63 / 1.61 (net), repeated squaring 0.65 / 1.22 (net), wide projections 1.39 / 6.59 (synthesis), composition chain 0.81 / 0.51 (net); full time at n = 512 of left product 238.6 s against a statement check of 351.7 s, of wide projections 565.6 s against 519.2 s. Left product, balanced product and composition chain are within budget; let chain, diamond and repeated squaring are over on ms per binding and wide projections on both, on this loaded run; the gate verdict is deferred to a quiet re-run (Tomáš, 2026-10-07 15:06).
 Counters: 0 `MetaM.isDefEq` fallbacks and 0 instance syntheses on every row (`FwdTest` asserts the count is independent of n); output bindings about 5n on the let chain (2564 at n = 512: the rules' lets, not yet normalized).
-Open: the gate re-measurement on a quiet machine (wide projections was 3.26 ms per binding at load 4.6–7.5 in the s11.3.2 run, so it is probably over 1.5 even then); the kernel's check of a product-typed statement is superlinear (5–10× per doubling on this run: left product 0.7 / 6.6 / 36.0 / 351.7 s, wide projections 1.3 / 6.3 / 60.2 / 519.2 s), the proof repeats it, and it is reported, not charged; side conditions are discharged with `sorry`; the reverse rules are not tagged; rule proofs are `sorry`; the output is not normalized.
+Open: the gate re-measurement on a quiet machine (rule 8; also look at the theorem's own kernel time on left product at n = 64, `ms − statement check − synthesis`, about 400–500 ms with the template engine against 39 ms in the s11.2 baseline while the let chain's cell is unchanged: load noise or a regression; wide projections was 3.26 ms per binding at load 4.6–7.5 in the s11.3.2 run, so it is probably over 1.5 even then); the kernel's check of a product-typed statement is superlinear (5–10× per doubling on this run: left product 0.7 / 6.6 / 36.0 / 351.7 s, wide projections 1.3 / 6.3 / 60.2 / 519.2 s), the proof repeats it, and it is reported, not charged; side conditions are discharged with `sorry`; the reverse rules are not tagged; rule proofs are `sorry`; the output is not normalized. The `Θ(n²)` size of the wide-projections input (an unshared tree of projection chains) makes reading it quadratic, so the ≤ 1.2 exponent for that row may need the owner's adjustment or a shared-input generator.
 
 ## Phase 2: Definitional let normalization on emit
 
