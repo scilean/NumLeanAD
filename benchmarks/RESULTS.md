@@ -1,16 +1,30 @@
+## fast-raw
+
+Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 5.38, 5.16, 5.11, at the end 6.06, 6.77, 6.26 (other builds ran throughout: a loaded run, no gate verdict; the quiet-machine run is still owed). ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| forward | let chain | 78.5 | 132.5 | 259.4 | 693.2 | 6.2 / 7.7 / 16.0 / 18.1 | 40.4 / 70.0 / 132.2 / 344.8 | – / – / – / – | net | 1.07 | 1.32 | 0 | 0 | 2564 |
+| forward | left product | 645.0 | 3495.0 | 31042.1 | 235871.7 | 484.6 / 3279.5 / 26467.9 / 208125.2 | 37.1 / 61.9 / 235.3 / 330.2 | – / – / – / – | synthesis | 1.05 | 0.64 | 0 | 0 | 3595 |
+| forward | balanced product | 72.4 | 88.5 | 128.9 | 246.2 | 26.4 / 35.8 / 78.8 / 157.3 | 22.9 / 23.1 / 21.6 / 26.6 | – / – / – / – | net | 0.32 | 0.17 | 0 | 0 | 196 |
+| forward | diamond | 49.8 | 86.8 | 163.0 | 413.7 | 3.7 / 4.9 / 7.2 / 16.0 | 25.7 / 45.7 / 85.9 / 204.5 | – / – / – / – | net | 1.04 | 0.78 | 0 | 0 | 532 |
+| forward | repeated squaring | 59.1 | 103.4 | 165.4 | 453.1 | 4.7 / 5.9 / 7.5 / 26.2 | 28.6 / 52.0 / 85.3 / 218.0 | – / – / – / – | net | 0.99 | 0.83 | 0 | 0 | 522 |
+| forward | wide projections | 1327.8 | 5539.9 | 34569.2 | 234217.8 | 781.8 / 2259.4 / 31724.3 / 254585.1 | 155.4 / 241.1 / 470.9 / 940.7 | – / – / – / – | synthesis | 0.87 | 1.84 | 0 | 0 | 6640 |
+| forward | composition chain | 51.2 | 76.8 | 130.6 | 318.8 | 5.3 / 6.2 / 8.6 / 25.0 | 25.6 / 39.8 / 68.4 / 164.1 | – / – / – / – | net | 0.89 | 0.57 | 0 | 0 | 527 |
+
 ## fast
 
-Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 3.90, 4.37, 5.69. ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
+Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 5.38, 5.16, 5.11, at the end 6.06, 6.77, 6.26 (other builds ran throughout: a loaded run, no gate verdict; the quiet-machine run is still owed). ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
 
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| forward | let chain | 106.8 | 195.6 | 444.8 | 812.2 | 8.3 / 16.8 / 16.5 / 38.9 | 56.9 / 94.8 / 194.8 / 363.4 | net | 0.99 | 1.51 | 0 | 0 | 2564 |
-| forward | left product | 1238.8 | 4153.5 | 55801.9 | 238574.8 | 668.6 / 6561.2 / 35995.2 / 351697.0 | 71.2 / 76.1 / 357.8 / 363.5 | synthesis | 0.78 | 0.71 | 0 | 0 | 3595 |
-| forward | balanced product | 230.4 | 270.8 | 496.9 | 882.0 | 68.6 / 212.9 / 315.7 / 742.5 | 75.1 / 69.2 / 87.0 / 96.1 | net | 0.93 | 0.27 | 0 | 0 | 196 |
-| forward | diamond | 239.4 | 486.4 | 732.9 | 864.7 | 15.4 / 20.8 / 28.1 / 40.0 | 131.5 / 302.0 / 350.0 / 361.9 | net | 0.63 | 1.61 | 0 | 0 | 532 |
-| forward | repeated squaring | 175.2 | 262.3 | 331.6 | 655.3 | 13.5 / 11.9 / 13.7 / 29.1 | 88.2 / 130.0 / 168.7 / 321.6 | net | 0.65 | 1.22 | 0 | 0 | 522 |
-| forward | wide projections | 2043.3 | 8293.2 | 70130.2 | 565557.0 | 1330.5 / 6285.7 / 60217.7 / 519228.3 | 188.0 / 387.3 / 809.4 / 3374.3 | synthesis | 1.39 | 6.59 | 0 | 0 | 6640 |
-| forward | composition chain | 53.9 | 76.2 | 133.1 | 274.2 | 5.8 / 6.3 / 8.7 / 14.9 | 26.9 / 38.7 / 70.8 / 132.8 | net | 0.81 | 0.51 | 0 | 0 | 527 |
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| forward | let chain | 165.1 | 311.0 | 494.9 | 1017.4 | 6.9 / 7.4 / 8.2 / 10.6 | 108.8 / 212.9 / 353.8 / 558.3 | 43.1 / 88.0 / 155.9 / 224.3 | net | 0.89 | 1.97 | 0 | 0 | 1024 |
+| forward | left product | 1024.5 | 4506.9 | 28165.1 | 235081.8 | 720.1 / 3982.5 / 32049.2 / 189231.9 | 98.1 / 253.0 / 479.0 / 1418.1 | 40.0 / 140.0 / 318.4 / 991.1 | synthesis | 1.28 | 2.77 | 0 | 0 | 10 |
+| forward | balanced product | 117.6 | 129.1 | 269.5 | 713.7 | 28.9 / 51.7 / 164.9 / 350.9 | 41.9 / 43.2 / 73.4 / 159.1 | 7.6 / 12.5 / 28.2 / 76.7 | net | 0.68 | 0.71 | 0 | 0 | 10 |
+| forward | diamond | 157.7 | 361.2 | 509.7 | 746.7 | 7.1 / 10.1 / 6.5 / 8.2 | 103.5 / 240.0 / 365.5 / 490.9 | 40.3 / 92.5 / 151.3 / 206.1 | net | 0.76 | 1.44 | 0 | 0 | 1024 |
+| forward | repeated squaring | 95.9 | 175.6 | 339.0 | 718.0 | 3.7 / 4.3 / 5.2 / 5.3 | 65.2 / 122.4 / 230.5 / 497.4 | 32.3 / 62.2 / 118.2 / 257.4 | net | 0.98 | 1.39 | 0 | 0 | 1024 |
+| forward | wide projections | 669.7 | 3634.7 | 31836.7 | 280892.9 | 327.6 / 3780.7 / 23388.3 / 293826.9 | 95.9 / 202.4 / 547.2 / 1691.7 | 20.7 / 40.7 / 96.1 / 243.6 | synthesis | 1.38 | 3.30 | 0 | 0 | 3066 |
+| forward | composition chain | 67.9 | 123.5 | 254.4 | 524.2 | 4.5 / 5.4 / 6.5 / 7.7 | 40.5 / 74.0 / 161.6 / 318.1 | 9.7 / 19.3 / 42.8 / 85.8 | net | 1.01 | 1.01 | 0 | 0 | 1024 |
 
 ## spike-packing
 

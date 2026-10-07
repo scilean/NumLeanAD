@@ -16,8 +16,12 @@ The `data_synth` tactic proves `HasFwdFDeriv K f f'` for a first-order `f` over 
 `let`, `+ - * / •`, `Real.exp/sin/cos`, outer variables; rules tagged `@[data_synth]` in
 `NumLeanAD/AD/HasFwdFDeriv.lean`). If `f'` is a metavariable it is synthesized, else it must be
 definitionally equal to the synthesized one. The tactic checks nothing itself (the declaration's
-kernel check is the only one; `set_option data_synth.check true` also runs `Meta.check`). Not yet:
-reverse mode, local hypotheses and side-condition discharge, normalization of the output.
+kernel check is the only one; `set_option data_synth.check true` also runs `Meta.check`). The output
+is normalized on emit, not afterwards: every binding goes through one smart constructor, variables
+have value classes (atoms, which are never bound; virtual pairs, whose projections are free; closures,
+replayed where applied; computations, bound once), `ite` branches and lambda bodies are scopes, and
+bindings nothing reaches are dropped when the telescope is closed. Not yet: reverse mode, local
+hypotheses and side-condition discharge.
 
 ```lean
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
@@ -48,28 +52,30 @@ difference of the two medians is noise at n = 512). A run over the heartbeat bud
 in thousands, default 2000000) is a `timeout`. The section's header line records the load average at
 the start of the run.
 
-Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh` on 2026-10-07, forward,
-n = 64…512, median of three). The machine was shared with other builds for the whole run (load average 3.9 at
-the start, 4–14 during it, the benchmark's core throttled to 400–800 MHz against 2.2 GHz idle), so the absolute
-numbers are about twice those of a moderately loaded run, and the verdict against the budgets (exponent ≤ 1.2;
-≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5) is deferred to a quiet re-run. Per row, on the
-gated quantity:
+Measured scaling (`## fast` and `## fast-raw` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh` on
+2026-10-07, forward, n = 64…512, median of three, 112 minutes). **The machine was loaded** (load average 5.38
+at the start and 6.06 at the end, other builds running), so this run gives no verdict against the budgets
+(exponent ≤ 1.2; ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5): the quiet-machine run is still
+owed. Per row of `fast` (normalization on), on the gated quantity, with the output bindings of `fast-raw`
+(the same engine without normalization, about 5n bindings on the let chain) for comparison:
 
-| benchmark | gate | exponent 64→512 | ms/binding at 512 | full ms at 512 | statement check at 512 | budget on this run |
-|---|---|---:|---:|---:|---:|---|
-| let chain | net | 0.99 | 1.51 | 812.2 | 38.9 | over on ms/binding |
-| left product | synthesis | 0.78 | 0.71 | 238574.8 | 351697.0 | met |
-| balanced product | net | 0.93 | 0.27 | 882.0 | 742.5 | met |
-| diamond | net | 0.63 | 1.61 | 864.7 | 40.0 | over on ms/binding |
-| repeated squaring | net | 0.65 | 1.22 | 655.3 | 29.1 | over on ms/binding |
-| wide projections | synthesis | 1.39 | 6.59 | 565557.0 | 519228.3 | over on both |
-| composition chain | net | 0.81 | 0.51 | 274.2 | 14.9 | met |
+| benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms, exponent) | output bindings (`fast` / `fast-raw`) | statement check at 512 (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| let chain | net | 0.89 | 1.97 | 224.3, 0.79 | 1024 / 2564 | 10.6 |
+| left product | synthesis | 1.28 | 2.77 | 991.1, 1.54 | 10 / 3595 | 189231.9 |
+| balanced product | net | 0.68 | 0.71 | 76.7, 1.11 | 10 / 196 | 350.9 |
+| diamond | net | 0.76 | 1.44 | 206.1, 0.79 | 1024 / 532 | 8.2 |
+| repeated squaring | net | 0.98 | 1.39 | 257.4, 1.00 | 1024 / 522 | 5.3 |
+| wide projections | synthesis | 1.38 | 3.30 | 243.6, 1.19 | 3066 / 6640 | 293826.9 |
+| composition chain | net | 1.01 | 1.01 | 85.8, 1.05 | 1024 / 527 | 7.7 |
 
-The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod` instances,
-which the proof repeats; it is reported in `statement check` and not charged to the synthesizer (at n = 512
-the difference of the two medians is noise: left product's statement check exceeds its full time). Every row
-has 0 `isDefEq` fallbacks and 0 instance syntheses; the output has about 5n bindings on the let chain (2564 at
-n = 512: the rules' lets, not yet normalized).
+The `normalization` column is the time the emitter spent inside the synthesizer call. The full time of the
+two deep-product rows is the kernel's check of the statement's nested-`Prod` instances, which the proof
+repeats; it is reported in `statement check` and not charged to the synthesizer. The normalized output is
+linear, 2n bindings (the primal and the tangent of each source binding) on the chain-like families; on the
+diamond, repeated squaring and composition chain that is more than `fast-raw`'s distinct pair-valued `let`s
+(about n), because the pairs are split into components; the product families collapse to 10. Every row has 0 `isDefEq`
+fallbacks and 0 instance syntheses.
 
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
