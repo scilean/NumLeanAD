@@ -1,5 +1,6 @@
 module
 
+public import Lean
 import NumLeanAD
 
 /-!
@@ -12,7 +13,7 @@ the engine must agree with it on the fixtures, up to binder names (`agree`).
 
 open Lean Meta Elab
 
-meta section
+public meta section
 
 namespace NumLeanADTests.Oracle
 
