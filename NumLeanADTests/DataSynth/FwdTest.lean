@@ -77,12 +77,20 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) : MetaM Result := do
     let s := (← fwdCheck (← fam.gen n) false (oracle := n ≤ 8)).stats
     unless s.nodes ≤ 3 * n do throwError "wide projections {n}: {s.nodes} nodes"
 
--- the emitter's visits grow linearly: at n = 512 at most 9 times those at n = 64
+-- the emitter's visits grow linearly: at n = 512 at most 9 times those at n = 64 (on the product
+-- families the output of a node is a tuple that the next node's output body contains: it is
+-- registered by pointer and not walked or rebuilt again). The synthesizer alone: the kernel check
+-- of a product-typed statement at n = 512 takes minutes.
 #eval show MetaM Unit from do
-  for name in ["let chain", "diamond"] do
+  let rel := ``NumLeanAD.HasFwdFDeriv
+  withOptions (synthInstance.maxSize.set · 4096) do
+  for name in ["let chain", "diamond", "left product", "balanced product"] do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"
-    let v64 := (← fwdCheck (← fam.gen 64) false (oracle := false)).stats.emitVisits
-    let v512 := (← fwdCheck (← fam.gen 512) false (oracle := false)).stats.emitVisits
+    let visits (n : Nat) : MetaM Nat := do
+      let r ← synthFwd (← Bench.mkPre rel (mkConst ``Real) (← fam.gen n))
+      return r.stats.emitVisits
+    let v64 ← visits 64
+    let v512 ← visits 512
     unless 0 < v64 && v512 ≤ 9 * v64 do
       throwError "{name}: {v64} emit visits at 64, {v512} at 512"
 

@@ -14,7 +14,8 @@ variable of the template its *value class* (`Value`):
 * an **atom** (a variable, a literal, a numeral) is never bound: a use is the atom itself;
 * a **pair** (`Prod.mk`, nested pairs allowed) is virtual: its components are values of their own,
   a projection of it is the component, and the tuple is rebuilt from the components' terms only
-  where it escapes into an opaque position;
+  where it escapes into an opaque position (a tuple the caller has built as a term and registered
+  in `EmitState.pairs`, by pointer, is the known pair with its term: a use costs O(1));
 * a **closure** (a lambda) is never bound: it is its parameters, its body template and the
   environment it was created under. An application of a closure *replays* it: each argument is
   emitted as a value with the parameter's name and type (an atom, a pair or a closure passes
@@ -40,18 +41,18 @@ rebuilt with the plain constructors (hash-consed once when the outermost scope i
 outermost scope, every scope closed once without its dead bindings (`closeTelescope` with
 `dropUnused`).
 
-Cost contract. Every node of the template is visited once per emission (`EmitState.visits`
-counts the calls of `emitTerm`, `emitValue` and the application dispatch), plus O(1) per use of
-an environment entry: an atom is itself, a pair's tuple is one application node per level of its
-nesting over the components' terms (an atom each), and a projection of a pair reads the
-component; the template of a value is traversed once, when the value is created, and never again
-at its uses, except a closure's body, which is emitted once per application and once per
+Cost contract. Every node of the template is visited once per emission (`EmitState.visits` counts
+the calls of `emitTerm`, `emitValue` and the application dispatch), plus O(1) per use of an
+environment entry: an atom is itself, a pair's tuple is one application node per level of its
+nesting over the components' terms (an atom each; none for a registered pair), and a projection of a
+pair reads the component; the template of a value is traversed once, when the value is created, and
+never again at its uses, except a closure's body, which is emitted once per application and once per
 materialization (SciLean's behaviour). Nothing is substituted into or traversed in the remaining
-template per binding: the environment grows by one entry per let or parameter, and the bindings
-are appended in scope order. Instantiating a type, or another term that is not normalized (a
-sort, a constant, a forall), with the environment costs the size of the term, and only the
-entries it mentions are materialized; a term without loose bound variables costs nothing. Closing
-a scope traverses each of its binders once.
+template per binding: the environment grows by one entry per let or parameter, and the bindings are
+appended in scope order. Instantiating a type, or another term that is not normalized (a sort, a
+constant, a forall), with the environment costs the size of the term, and only the entries it
+mentions are materialized; a term without loose bound variables costs nothing. Closing a scope
+traverses each of its binders once.
 -/
 
 public meta section
@@ -60,13 +61,13 @@ namespace NumLeanAD.DataSynth
 
 open Lean Meta Sym Sym.Internal
 
-/-- The value class of a bound variable of a template. `mk` is the head `Prod.mk α β` of the
-pair, instantiated; a closure's parameters are name, binder info and type (a template under the
-environment and the previous parameters), its body a template under the environment and the
-parameters. -/
+/-- The value class of a bound variable of a template. `mk` is the head `Prod.mk α β` of the pair,
+instantiated, and `term?` the tuple's term if it is already built; a closure's parameters are name,
+binder info and type (a template under the environment and the previous parameters), its body a
+template under the environment and the parameters. -/
 inductive Value where
   | atom (e : Expr)
-  | pair (mk : Expr) (fst snd : Value)
+  | pair (mk : Expr) (fst snd : Value) (term? : Option Expr := none)
   | closure (params : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
   deriving Inhabited
 
@@ -80,6 +81,9 @@ structure EmitState where
   /-- The calls of `emitTerm`, `emitValue` and the application dispatch: one per visited node of
   the templates. -/
   visits : Nat := 0
+  /-- The pairs the caller has built as terms, by the pointer of the term: a template that is such
+  a term (a tuple in the next rule's output) is the pair itself, with its term, in O(1). -/
+  pairs : Std.HashMap ExprPtr Value := {}
 
 abbrev EmitM := StateRefT EmitState SymM
 
@@ -101,6 +105,16 @@ def isAtom (e : Expr) : Bool :=
 def lookup? (i : Nat) (env : Array Value) : Option Value :=
   if i < env.size then env[env.size - 1 - i]? else none
 
+/-- The `i`-th component of a pair; a component that is a pair inherits its term from the term of
+the whole (a subterm of it), so that registered tuples stay O(1) at every depth. -/
+def Value.proj? : Value → Nat → Option Value
+  | .pair _ a b t?, i =>
+    let c := if i == 0 then a else b
+    match c, t? with
+    | .pair mk a' b' none, some t => some (.pair mk a' b' (some (t.getArg! (2 + i))))
+    | c, _ => some c
+  | _, _ => none
+
 /-- The component and the pair of a projection of a `Prod`: `Prod.fst X Y p`, `Prod.snd X Y p`
 or `.proj Prod i p`. -/
 def projOf? (e : Expr) : Option (Nat × Expr) :=
@@ -119,9 +133,7 @@ partial def resolve? (e : Expr) (env : Array Value) : Option Value :=
   | e =>
     match projOf? e with
     | some (i, p) =>
-      match resolve? p env with
-      | some (.pair _ a b) => some (if i == 0 then a else b)
-      | _ => none
+      (resolve? p env).bind (·.proj? i)
     | none => none
 
 /-- The leading lambdas of `e` as closure parameters, and the body under them. -/
@@ -159,7 +171,8 @@ mutual
 components' terms (plain constructors), a closure is materialized. -/
 partial def Value.toExpr : Value → EmitM Expr
   | .atom e => pure e
-  | .pair mk a b => return mkApp2 mk (← a.toExpr) (← b.toExpr)
+  | .pair mk a b none => return mkApp2 mk (← a.toExpr) (← b.toExpr)
+  | .pair _ _ _ (some t) => pure t
   | .closure ps b env => materialize ps b env
 
 /-- `e` with its loose bound variables (those of index at least `d`, under `d` binders of `e`)
@@ -239,7 +252,7 @@ partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
 normalizes to a tuple, else `rebuild` applied to the normalized `p`. -/
 partial def projTerm (i : Nat) (p : Expr) (env : Array Value) (rebuild : Expr → EmitM Expr) :
     EmitM Expr := do
-  if let some (.pair _ a b) := resolve? p env then return ← (if i == 0 then a else b).toExpr
+  if let some c := (resolve? p env).bind (·.proj? i) then return ← c.toExpr
   let p' ← emitTerm p env
   if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i) else rebuild p'
 
@@ -335,12 +348,13 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
   | _ =>
     if isAtom v then return .atom (← inst v env)
     if v.isAppOfArity ``Prod.mk 4 then
+      if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
       return .pair (← inst v.appFn!.appFn! env)
         (← emitValue (n.appendAfter "₁") (v.getArg! 0) (v.getArg! 2) env)
         (← emitValue (n.appendAfter "₂") (v.getArg! 1) (v.getArg! 3) env)
     if v.isAppOfArity ``ite 5 then return ← ofTerm n (← inst t env) (← emitIte v env)
     if let some (i, p) := projOf? v then
-      if let some (.pair _ a b) := resolve? p env then return if i == 0 then a else b
+      if let some c := (resolve? p env).bind (·.proj? i) then return c
       return ← ofTerm n (← inst t env) (← emitTerm v env)
     if v.isApp then
       let (h, args) := splitApp v env
@@ -354,6 +368,7 @@ partial def ofTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
   if isAtom r then return .atom r
   if r.isLambda then let (ps, b) := lamTelescope r; return .closure ps b #[]
   if r.isAppOfArity ``Prod.mk 4 then
+    if let some v := (← get).pairs[(⟨r⟩ : ExprPtr)]? then return v
     return .pair r.appFn!.appFn! (← ofTerm (n.appendAfter "₁") (r.getArg! 0) (r.getArg! 2))
       (← ofTerm (n.appendAfter "₂") (r.getArg! 1) (r.getArg! 3))
   let x ← EmitM.newVar

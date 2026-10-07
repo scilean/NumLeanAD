@@ -172,6 +172,9 @@ structure State where
   stats : Stats := {}
   /-- The next variable serial. -/
   nextVar : Nat := 2
+  /-- The tuples that `emitOut` returned, by the pointer of their term, with their values: the
+  next node's output body contains them, and the emitter must not walk or rebuild them. -/
+  pairs : Std.HashMap ExprPtr Value := {}
   /-- The local context: the caller's, `x` and the atoms. -/
   lctx : LocalContext
   (decls outs eqA eqB : Array Binder := #[])
@@ -221,14 +224,20 @@ def emitOut (P v : Expr) : FwdM (Expr × Array Binder) := do
   unless c.normalize do
     let p ← newVar
     return (p, #[bind p `p P v])
-  let s ← get
+  let nextVar := (← get).nextVar
+  -- moved out of the state, so that the insertions below do not copy the map
+  let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow
   let (r, es) ← (show EmitM (Expr × Array Binder) from do
       let val ← emitValue `y P v #[]
-      return (← val.toExpr, (← get).binders)).run { varBase := c.varBase, nextVar := s.nextVar }
+      let r ← val.toExpr
+      if let .pair mk a b none := val then
+        modify fun s => { s with pairs := s.pairs.insert ⟨r⟩ (.pair mk a b (some r)) }
+      return (r, (← get).binders)).run { varBase := c.varBase, nextVar, pairs }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
     nextVar := es.nextVar
+    pairs := es.pairs
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
     stats.emitVisits := s.stats.emitVisits + es.visits }
   return r
