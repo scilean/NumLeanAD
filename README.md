@@ -32,12 +32,16 @@ BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_
 BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
 ```
 
+`BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast` and `fast-raw`
+(`fast` without let normalization, the Phase 1 output of about 5n bindings, for comparison).
 `BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`fast`: 64 128 256 512; `naive`: 8 16 32 64).
 The `ms` columns are the timed region: the synthesizer call, `mkApp pre f'` and the kernel check of the
 theorem, median of three; the statement prefix `pre` is built outside it. Two quantities are measured
 outside the timed region, per size, median of three: `statement check`, the kernel check of the statement
 `pre f'` alone, as a declaration without a proof (the cost of the statement's own instances, not charged to the synthesizer), and
-`synthesis`, the synthesizer call alone. The `gate` column names the quantity the `exponent` (64→512) and
+`synthesis`, the synthesizer call alone, and `normalization`, the part of it a synthesizer reports as
+spent in let normalization on emit (`–` for one that reports none; `fast` reports its emitter time).
+The `gate` column names the quantity the `exponent` (64→512) and
 `ms/binding` (at the largest completed size) are computed on: `net`, the time minus the statement check,
 or `synthesis` for left product and wide projections, whose statement is a product of depth n (there the
 difference of the two medians is noise at n = 512). A run over the heartbeat budget (`BENCH_HEARTBEATS`,

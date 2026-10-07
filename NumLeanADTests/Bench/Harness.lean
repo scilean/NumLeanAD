@@ -28,6 +28,8 @@ open Lean Meta
 structure SynthStats where
   isDefEqFallbacks : Option Nat := none
   instSyntheses : Option Nat := none
+  /-- Milliseconds the synthesizer spent normalizing (let normalization on emit), if it reports it. -/
+  normalizeMs : Option Float := none
 
 /-- A synthesizer. `run rel K f pre` returns `f'`, a proof of `pre f'` and its counters, where
 `pre` is the relation applied to all its arguments except the last one (the output), i.e.
@@ -125,10 +127,11 @@ def statementCheck (pre f' : Expr) : MetaM (Option Float) := do
   return r.map fun _ => (t1 - t0).toFloat / 1e6
 
 /-- The result of one table cell: the time of the timed region, the kernel check of the statement
-alone (`stmt`, `none` on a timeout), the synthesizer's own time (`synth`), output bindings and
-counters. -/
+alone (`stmt`, `none` on a timeout), the synthesizer's own time (`synth`), the median of its
+reported normalization time (`normalize`, `none` if it reports none), output bindings and counters. -/
 inductive Cell where
-  | ok (ms : Float) (stmt : Option Float) (synth : Float) (bindings : Nat) (stats : SynthStats)
+  | ok (ms : Float) (stmt : Option Float) (synth : Float) (normalize : Option Float) (bindings : Nat)
+    (stats : SynthStats)
   | timeout
   | skipped
 
@@ -143,11 +146,13 @@ def measure (synth : Synthesizer) (rel : Name) (fam : Family) (n : Nat) : MetaM 
     | return .timeout
   let mut times : Array Float := #[]
   let mut synthTimes : Array Float := #[]
+  let mut normTimes : Array Float := #[]
   let mut last := (mkConst `Real, 0, ({} : SynthStats))
   for _ in [0:3] do
     let some (ms, synthMs, f', b, st) ← runOnce synth rel K f pre | return .timeout
     times := times.push ms
     synthTimes := synthTimes.push synthMs
+    if let some t := st.normalizeMs then normTimes := normTimes.push t
     last := (f', b, st)
   let (f', b, st) := last
   let mut stmts : Array Float := #[]
@@ -156,7 +161,8 @@ def measure (synth : Synthesizer) (rel : Name) (fam : Family) (n : Nat) : MetaM 
     let some t ← statementCheck pre f' | break
     stmts := stmts.push t
     if i == 2 then stmt? := some (median stmts)
-  return .ok (median times) stmt? (median synthTimes) b st
+  return .ok (median times) stmt? (median synthTimes)
+    (if normTimes.size == 3 then some (median normTimes) else none) b st
 
 def fmt (x : Float) (digits : Nat := 1) : String :=
   let m := (10 : Float) ^ digits.toFloat
@@ -194,12 +200,12 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
     cells := cells.push c
   let bySynthesis := synthesisGated.contains fam.name
   -- the completed sizes: statement check, synthesis, gate quantity (if available), the rest
-  let done : Array (Nat × Option Float × Float × Option Float × Nat × SynthStats) :=
+  let done : Array (Nat × Option Float × Float × Option Float × Option Float × Nat × SynthStats) :=
     (sizes.zip cells).filterMap fun (n, c) =>
       match c with
-      | .ok ms stmt synth b st =>
+      | .ok ms stmt synth norm b st =>
         let gate := if bySynthesis then some synth else stmt.map (ms - ·)
-        some (n, stmt, synth, gate, b, st)
+        some (n, stmt, synth, norm, gate, b, st)
       | _ => none
   let cellStr := cells.map fun
     | .ok ms .. => fmt ms
@@ -208,14 +214,15 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
   let optF := fun (o : Option Float) => o.elim "–" fmt
   let stmtStr := " / ".intercalate (done.map fun (_, stmt, _) => optF stmt).toList
   let synthStr := " / ".intercalate (done.map fun (_, _, synth, _) => fmt synth).toList
-  let gated := done.filterMap fun (n, _, _, gate, b, st) => gate.map fun g => (n, g, b, st)
+  let normStr := " / ".intercalate (done.map fun (_, _, _, norm, _) => optF norm).toList
+  let gated := done.filterMap fun (n, _, _, _, gate, b, st) => gate.map fun g => (n, g, b, st)
   let exp := (exponent (gated.map fun (n, g, _) => (n, g))).elim "–" (fmt · 2)
   let opt := fun (o : Option Nat) => o.elim "–" toString
   let (perBinding, defEq, inst, bindings) := match gated.back? with
     | some (n, g, b, st) =>
       (fmt (g / n.toFloat) 2, opt st.isDefEqFallbacks, opt st.instSyntheses, toString b)
     | none => ("–", "–", "–", "–")
-  return s!"| {mode} | {fam.name} | {" | ".intercalate cellStr.toList} | {stmtStr} | {synthStr} | \
+  return s!"| {mode} | {fam.name} | {" | ".intercalate cellStr.toList} | {stmtStr} | {synthStr} | {normStr} | \
     {if bySynthesis then "synthesis" else "net"} | {exp} | {perBinding} | {defEq} | {inst} | \
     {bindings} |"
 
@@ -228,7 +235,7 @@ def columnsNote : String :=
   "ms: the timed region (synthesis plus the kernel check of the theorem), median of three; \
   statement check: the kernel check of the statement alone, without a proof, outside the timed region, \
   per completed size, median of three; synthesis: the synthesizer call alone, per completed size, \
-  median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed \
+  median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed \
   size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product \
   families (left product, wide projections), where that difference is noise"
 
@@ -238,10 +245,10 @@ families, reverse mode `reverseFamilies`. -/
 def runAll (synth : Synthesizer) (sizes : Array Nat) (modes : List String := ["forward", "reverse"])
     (famFilter : Option (List String) := none) : MetaM String := do
   let header := s!"| mode | benchmark | {" | ".intercalate (sizes.map fun n => s!"ms n={n}").toList} \
-    | statement check | synthesis | gate | exponent | ms/binding | isDefEq fallbacks | \
+    | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | \
     instance syntheses | output bindings |"
   let sep := "|" ++ "".pushn '-' 3 ++ "|---|" ++ "".intercalate (sizes.toList.map fun _ => "---:|")
-    ++ "---:|---:|---|---:|---:|---:|---:|---:|"
+    ++ "---:|---:|---:|---|---:|---:|---:|---:|---:|"
   let admitted (fam : Family) :=
     (synth.families.all (·.contains fam.name)) && (famFilter.all (·.contains fam.name))
   let mut rows := #[header, sep]

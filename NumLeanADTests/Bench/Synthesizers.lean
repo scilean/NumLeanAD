@@ -57,10 +57,23 @@ def fast : Synthesizer where
     unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast: forward mode only"
     let r ← NumLeanAD.DataSynth.synthFwd pre
     return (r.out, r.proof,
+      { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses,
+        normalizeMs := some (r.stats.emitNanos.toFloat / 1e6) })
+
+/-- The forward engine without let normalization (`synthFwd … (normalize := false)`): the raw
+output of Phase 1, about 5n bindings. -/
+def fastRaw : Synthesizer where
+  name := "fast-raw"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  run rel _ _ pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast-raw: forward mode only"
+    let r ← NumLeanAD.DataSynth.synthFwd pre (normalize := false)
+    return (r.out, r.proof,
       { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses })
 
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast]
+def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)
