@@ -65,6 +65,24 @@ partial def kinds : Expr → List String
     unless r == .letE `z N (mkApp f (add (.bvar 0) (.bvar 1))) (add (.bvar 0) (.bvar 1)) false do
       throwError "start:{indentExpr r}"
 
+-- (iii) serial names: the dense path; a variable of another base, with a serial that is also a
+-- binder's, and a `_uniq` one stay free
+#eval show MetaM Unit from do
+  let N := mkConst ``Nat
+  let add := fun a b => mkApp2 (mkConst ``Nat.add) a b
+  withLocalDeclD `c N fun c => do
+    let ids := (Array.range 3).map fun i => FVarId.mk (.num `y i)
+    let foreign : Expr := .fvar ⟨.num `z 1⟩
+    let ids := ids.set! 1 ⟨.num `y 3⟩  -- a serial equal to the number of binders
+    let bs : Array Binder := #[
+      { fvarId := ids[0]!, name := `y, type := N, value? := some (add c foreign) },
+      { fvarId := ids[1]!, name := `y, type := N },
+      { fvarId := ids[2]!, name := `y, type := N, value? := some (add (.fvar ids[1]!) (.fvar ids[0]!)) }]
+    let r ← Sym.SymM.run do closeTelescope bs (add (.fvar ids[2]!) foreign)
+    let expected : Expr := .letE `y N (add c foreign) (.lam `y N
+      (.letE `y N (add (.bvar 0) (.bvar 1)) (add (.bvar 0) foreign) false) .default) false
+    unless r == expected do throwError "serial names:{indentExpr r}\nis not{indentExpr expected}"
+
 -- (iv) a chain of lets, each value using the previous two, closes in linear time
 def closeChain (n : Nat) : MetaM Float := Sym.SymM.run do
   let N ← Sym.shareCommon (mkConst ``Nat)
