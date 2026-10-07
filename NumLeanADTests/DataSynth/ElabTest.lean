@@ -32,15 +32,9 @@ example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x * x) f' := ⟨_, b
 error: data_synth: the synthesized function is not definitionally equal to the given one
 synthesized:
   fun x x' =>
-    let p :=
-      have x_1 := (x, x');
-      have y := x_1.1;
-      have dy := x_1.2;
-      have x := (x, x');
-      have z := x.1;
-      have dz := x.2;
-      (y * z, y * dz + z * dy);
-    p
+    let y₁ := x * x;
+    let y₂ := x * x' + x * x';
+    (y₁, y₂)
 given:
   fun x dx => (x * x, dx)
 -/

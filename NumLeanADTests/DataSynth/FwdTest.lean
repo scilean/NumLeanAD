@@ -3,6 +3,7 @@ module
 import NumLeanAD
 meta import NumLeanADTests.Naive
 meta import NumLeanADTests.Bench.Harness
+meta import NumLeanADTests.DataSynth.Oracle
 
 /-!
 # The forward engine on first-order bodies
@@ -14,8 +15,10 @@ meta section
 
 /-- Runs `synthFwd` on `f : X → Y`: one kernel check of `goal f' := proof`, no `isDefEq` fallback,
 and the instance cache, emptied before the call, has exactly `stats.instSyntheses` entries after
-it. With `naive`, `f'` is `isDefEq` to the naive synthesizer's. -/
-def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
+it. With `naive`, `f'` is `isDefEq` to the naive synthesizer's. With `oracle`, `synthFwd` is run
+once more without normalization (the Phase 1 output, one `let p := …` per node) and the oracle
+on that output must agree with the normalized `f'` up to binder names. -/
+def fwdCheck (f : Expr) (naive : Bool) (oracle := true) : MetaM Result := do
   let rel := ``NumLeanAD.HasFwdFDeriv
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
@@ -33,19 +36,33 @@ def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
     let (g', _) ← Naive.synth rel K f
     unless ← isDefEq r.out g' do
       throwError "fast: f' differs from the naive one for{indentExpr f}{indentExpr r.out}"
-  return r.stats
+  if oracle then
+    let raw ← synthFwd goal (normalize := false)
+    let x := Oracle.normalizeCore raw.out
+    unless Oracle.agree x r.out do
+      throwError "fast: the oracle on the raw output{indentExpr raw.out}\ngives{indentExpr x}\n\
+        but the engine emits{indentExpr r.out}"
+  return r
 
--- the seven families: one kernel check each; on the scalar ones one node per binding and `x`,
--- and the number of instance syntheses is independent of the size; the number of rule templates
--- is independent of the size on every family (at 8 and 32: a small input may use fewer rules)
+-- the seven families: one kernel check each and the oracle agreement (n ≤ 8); on the scalar ones
+-- one node per binding and `x`, exactly `2n` output bindings on the let chain, the diamond and
+-- repeated squaring and at most `3n` on the composition chain, and the number of instance
+-- syntheses is independent of the size; the number of rule templates is independent of the size
+-- on every family (at 8 and 32: a small input may use fewer rules)
 #eval show MetaM Unit from do
   for fam in Bench.families do
     let mut insts := #[]
     let mut tmpls := #[]
     for n in [2, 4, 8, 32] do
-      let s ← fwdCheck (← fam.gen n) (n ≤ 8)
+      let r ← fwdCheck (← fam.gen n) (n ≤ 8) (oracle := n ≤ 8)
+      let s := r.stats
+      let lets := Bench.countLets r.out
       if ["let chain", "diamond", "repeated squaring", "composition chain"].contains fam.name then
         unless s.nodes == n + 1 do throwError "{fam.name} {n}: {s.nodes} nodes"
+      if ["let chain", "diamond", "repeated squaring"].contains fam.name then
+        unless lets == 2 * n do throwError "{fam.name} {n}: {lets} output bindings"
+      if fam.name == "composition chain" then
+        unless lets ≤ 3 * n do throwError "{fam.name} {n}: {lets} output bindings"
       insts := insts.push s.instSyntheses
       tmpls := tmpls.push s.templates
     if ["let chain", "diamond", "repeated squaring", "composition chain"].contains fam.name then
@@ -57,8 +74,17 @@ def fwdCheck (f : Expr) (naive : Bool) : MetaM Stats := do
 #eval show MetaM Unit from do
   let some fam := Bench.families.find? (·.name == "wide projections") | throwError "no family"
   for n in [8, 16, 32] do
-    let s ← fwdCheck (← fam.gen n) false
+    let s := (← fwdCheck (← fam.gen n) false (oracle := n ≤ 8)).stats
     unless s.nodes ≤ 3 * n do throwError "wide projections {n}: {s.nodes} nodes"
+
+-- the emitter's visits grow linearly: at n = 512 at most 9 times those at n = 64
+#eval show MetaM Unit from do
+  for name in ["let chain", "diamond"] do
+    let some fam := Bench.families.find? (·.name == name) | throwError "no family"
+    let v64 := (← fwdCheck (← fam.gen 64) false (oracle := false)).stats.emitVisits
+    let v512 := (← fwdCheck (← fam.gen 512) false (oracle := false)).stats.emitVisits
+    unless 0 < v64 && v512 ≤ 9 * v64 do
+      throwError "{name}: {v64} emit visits at 64, {v512} at 512"
 
 def elabFn (stx : TSyntax `term) : MetaM Expr :=
   Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
@@ -80,18 +106,27 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
 -- synthesis; of a new type: its instances are synthesized once), a rule parameter, a side
 -- condition and an eta-reduced function
 #eval show MetaM Unit from do
-  let s ← fwdCheck (← elabFn (← `(fun x : ℝ => let y := (let a := x * x; a + x); y • x))) true
+  let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let y := (let a := x * x; a + x); y • x)))
+    true).stats
   unless s.nodes == 4 do throwError "{s.nodes} nodes"
-  let s ← fwdCheck (← elabFn (← `(fun x : ℝ => let a := x * x; let b := x * x; a + b))) true
+  let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let a := x * x; let b := x * x; a + b)))
+    true).stats
   unless s.nodes == 3 do throwError "{s.nodes} nodes"
   discard <| fwdCheck (← elabFn (← `(fun x : ℝ => x))) true
-  let s ← fwdCheck (← elabFn (← `(fun x : ℝ => (x * 2 + 3) * (2 / x) + Real.exp 3 / 2))) true
+  let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => (x * 2 + 3) * (2 / x) + Real.exp 3 / 2)))
+    true).stats
   unless s.instSyntheses == 0 do throwError "{s.instSyntheses} instance syntheses"
-  let s ← fwdCheck (← elabFn (← `(fun x : ℝ => (x, ((3 : ℝ), (4 : ℝ)), ((3 : ℝ), (4 : ℝ)))))) true
+  let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => (x, ((3 : ℝ), (4 : ℝ)), ((3 : ℝ), (4 : ℝ))))))
+    true).stats
   unless 2 ≤ s.instSyntheses ∧ s.instSyntheses ≤ 4 do
     throwError "{s.instSyntheses} instance syntheses"
   discard <| fwdCheck (← elabFn (← `(fun _ : ℝ => (2 : ℝ)))) true
   discard <| fwdCheck (mkConst ``Real.sin) true
+
+-- an unused binding leaves no binding in `f'`: only the two of `x + x`
+#eval show MetaM Unit from do
+  let r ← fwdCheck (← elabFn (← `(fun x : ℝ => let a := x * x; x + x))) true
+  unless Bench.countLets r.out == 2 do throwError "unused: {Bench.countLets r.out} bindings"
 
 -- a missing rule is reported by the head of the subterm and the relation
 /-- error: data_synth: no rule for Real.sqrt among the rules of NumLeanAD.HasFwdFDeriv, in
