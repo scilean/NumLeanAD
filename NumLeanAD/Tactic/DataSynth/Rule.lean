@@ -104,6 +104,8 @@ structure Rule where
   pattern : Sym.Pattern := default
   /-- One entry per argument of the theorem. -/
   args : Array ArgSource := #[]
+  /-- The number of `var` sources: `var k` is pattern variable `k`, for `k < numVars`. -/
+  numVars : Nat := 0
   numSlots : Nat := 0
   /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`) and the
   position of its argument among the arguments of the body. -/
@@ -340,6 +342,7 @@ def compileHead (rel : RelDecl) (rule : Rule) (xs : Array Expr) (concl x body : 
   if pattern.checkTypeMask?.isSome || pattern.varTypes.size != vars.size then return none
   return some { rule with
     kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size,
+    numVars := (args.filter (· matches .var _)).size,
     entries := occ.map (·.2.getD 0), pos := occ.map (·.1) }
 
 /-- Compiles the theorem `thm : ∀ args, R K (fun x => body) out` of the relation `rel`. -/
