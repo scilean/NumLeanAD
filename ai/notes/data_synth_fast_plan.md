@@ -99,7 +99,8 @@ with `instantiateRevS` to about 1 µs, closing from 9.3 to 1.5 µs per binder wi
 wide projections' synthesis at n = 256 from 1280.5 ms (s11.2 baseline) to 337.0 ms with the same harness
 command, and at n = 512 it measured 1666.8 ms (3.26 ms per binding, exponent 1.47) in the one default-size
 run on 2026-10-07, started at load 3.8 but with the load at 4.6–7.5 during the 512 cell, so that figure is to
-be re-measured on a quiet machine before the gate verdict.
+be re-measured on a quiet machine before the gate verdict; the full table of the same day (`### Record`, load 4–14)
+is not that re-measurement.
 
 ## Let normalization
 
@@ -252,6 +253,14 @@ packing: under the harness default of 2,000,000 its n = 512 run passed 16 GB wit
 shared with other builds: absolute times moved by up to 2× between runs (the chosen candidate had 0.29 ms per
 binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share
 are from separate runs outside `RESULTS.md`.
+
+### Record
+
+Modules: `NumLeanAD/Tactic/DataSynth/{Rule,Attr,Close,Fwd,Elab}` (1,323 lines: the rule compiler, the attribute, the closer, the forward engine, the `data_synth` tactic); tests in `NumLeanADTests/DataSynth/`, the `fast` synthesizer in `Bench/Synthesizers.lean`; `scripts/bench.sh` defaults to `fast`, forward, n = 64…512.
+Strategy: function variables connected by per-binding equalities (`### Spike`); rules compiled once to `Sym.Pattern` keys over the body, open-body traversal memoized by pointer, rule instances cached per theorem and parameter values (templates instantiated once per new type), one prefix per codomain type, the telescopes closed once at the end.
+Measured (`## fast`, one run of `scripts/bench.sh` on 2026-10-07, 94 min at load 3.9–14 with the benchmark's core throttled to 400–800 MHz, about 2× a moderately loaded run; exponent 64→512 and ms per source binding at n = 512 on the gated quantity): let chain 0.99 / 1.51 (net), left product 0.78 / 0.71 (synthesis), balanced product 0.93 / 0.27 (net), diamond 0.63 / 1.61 (net), repeated squaring 0.65 / 1.22 (net), wide projections 1.39 / 6.59 (synthesis), composition chain 0.81 / 0.51 (net); full time at n = 512 of left product 238.6 s against a statement check of 351.7 s, of wide projections 565.6 s against 519.2 s. Left product, balanced product and composition chain are within budget; let chain, diamond and repeated squaring are over on ms per binding and wide projections on both, on this loaded run; the gate verdict is deferred to a quiet re-run (Tomáš, 2026-10-07 15:06).
+Counters: 0 `MetaM.isDefEq` fallbacks and 0 instance syntheses on every row (`FwdTest` asserts the count is independent of n); output bindings about 5n on the let chain (2564 at n = 512: the rules' lets, not yet normalized).
+Open: the gate re-measurement on a quiet machine (wide projections was 3.26 ms per binding at load 4.6–7.5 in the s11.3.2 run, so it is probably over 1.5 even then); the kernel's check of a product-typed statement is superlinear (5–10× per doubling on this run: left product 0.7 / 6.6 / 36.0 / 351.7 s, wide projections 1.3 / 6.3 / 60.2 / 519.2 s), the proof repeats it, and it is reported, not charged; side conditions are discharged with `sorry`; the reverse rules are not tagged; rule proofs are `sorry`; the output is not normalized.
 
 ## Phase 2: Definitional let normalization on emit
 

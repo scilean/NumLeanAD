@@ -1,3 +1,17 @@
+## fast
+
+Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 3.90, 4.37, 5.69. ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| forward | let chain | 106.8 | 195.6 | 444.8 | 812.2 | 8.3 / 16.8 / 16.5 / 38.9 | 56.9 / 94.8 / 194.8 / 363.4 | net | 0.99 | 1.51 | 0 | 0 | 2564 |
+| forward | left product | 1238.8 | 4153.5 | 55801.9 | 238574.8 | 668.6 / 6561.2 / 35995.2 / 351697.0 | 71.2 / 76.1 / 357.8 / 363.5 | synthesis | 0.78 | 0.71 | 0 | 0 | 3595 |
+| forward | balanced product | 230.4 | 270.8 | 496.9 | 882.0 | 68.6 / 212.9 / 315.7 / 742.5 | 75.1 / 69.2 / 87.0 / 96.1 | net | 0.93 | 0.27 | 0 | 0 | 196 |
+| forward | diamond | 239.4 | 486.4 | 732.9 | 864.7 | 15.4 / 20.8 / 28.1 / 40.0 | 131.5 / 302.0 / 350.0 / 361.9 | net | 0.63 | 1.61 | 0 | 0 | 532 |
+| forward | repeated squaring | 175.2 | 262.3 | 331.6 | 655.3 | 13.5 / 11.9 / 13.7 / 29.1 | 88.2 / 130.0 / 168.7 / 321.6 | net | 0.65 | 1.22 | 0 | 0 | 522 |
+| forward | wide projections | 2043.3 | 8293.2 | 70130.2 | 565557.0 | 1330.5 / 6285.7 / 60217.7 / 519228.3 | 188.0 / 387.3 / 809.4 / 3374.3 | synthesis | 1.39 | 6.59 | 0 | 0 | 6640 |
+| forward | composition chain | 53.9 | 76.2 | 133.1 | 274.2 | 5.8 / 6.3 / 8.7 / 14.9 | 26.9 / 38.7 / 70.8 / 132.8 | net | 0.81 | 0.51 | 0 | 0 | 527 |
+
 ## spike-packing
 
 Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families let chain, diamond, 200000,000 heartbeats per run
