@@ -107,12 +107,131 @@ def check (name : String) (stx : TSyntax `term) (bindings : Nat) : MetaM Expr :=
   discard <| check "hoisted out of a projection"
     (← `(fun x : ℝ => (let a := x * x; (a, a + x) : ℝ × ℝ).2)) 1
 
--- a lambda is not supported yet
-/-- error: data_synth: not supported yet
-  fun z => z + #0 -/
+-- closures: applied once (the output is alpha-equivalent to the closure's lambda in the input,
+-- and hash-consing up to alpha-equivalence gives it that lambda's binder name `y`); twice with a
+-- non-atomic argument (the argument bound once, the body's let replayed twice); escaping into an
+-- opaque argument and also applied (the materialized lambda keeps its let inside)
+/-- info: fun y =>
+  let a := y * y;
+  a + y -/
 #guard_msgs in
 #eval show MetaM Unit from do
-  discard <| check "lambda" (← `(fun x : ℝ => let g := fun z : ℝ => z + x; g x)) 0
+  logInfo m!"{← check "closure once"
+    (← `(fun x : ℝ => let f := fun y : ℝ => let a := y * y; a + y; f x)) 1}"
+
+/-- info: fun x =>
+  let a := x * x;
+  let y := x * x;
+  let a_1 := y * y;
+  a + x + (a_1 + y) -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← check "closure twice"
+    (← `(fun x : ℝ => let f := fun y : ℝ => let a := y * y; a + y; f x + f (x * x))) 3}"
+
+/-- info: fun g x =>
+  let a := x * x;
+  (g fun y =>
+      let a := y * y;
+      a + y) +
+    (a + x) -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← check "closure escapes and is applied"
+    (← `(fun (g : (ℝ → ℝ) → ℝ) (x : ℝ) => let f := fun y : ℝ => let a := y * y; a + y; g f + f x)) 1}"
+
+-- nested closures (a closure returning a closure, applied to two arguments), two parameters,
+-- partial applications as a value and escaping, a closure argument, a lambda in head position,
+-- a pair returned by a closure
+#eval show MetaM Unit from do
+  discard <| check "closure returning a closure"
+    (← `(fun x : ℝ => let f := fun y : ℝ => let a := y * y; fun z : ℝ => a + z; f x (x + 1))) 2
+  discard <| check "two parameters"
+    (← `(fun x : ℝ => let f := fun y z : ℝ => y * z; f x (x + 1))) 1
+  discard <| check "partial application as a value"
+    (← `(fun x : ℝ => let f := fun y z : ℝ => y * z; let g := f x; g 1 + g 2)) 0
+  discard <| check "partial application escapes"
+    (← `(fun (h : (ℝ → ℝ) → ℝ) (x : ℝ) => let f := fun y z : ℝ => y * z; h (f (x * x)))) 1
+  discard <| check "closure argument"
+    (← `(fun x : ℝ => let f := fun (k : ℝ → ℝ) (y : ℝ) => k (k y); f (fun z : ℝ => z * x) x)) 1
+  discard <| check "lambda in head position"
+    (← `(fun x : ℝ => (fun y : ℝ => let a := y + y; a * a) (x * x))) 2
+  discard <| check "pair returned by a closure"
+    (← `(fun x : ℝ => let f := fun y : ℝ => (y * y, y + y); let p := f x; p.1 * p.2)) 2
+  discard <| check "closure in a pair, applied"
+    (← `(fun x : ℝ => let q := x * x; let p := (q, fun y : ℝ => let a := y + y; a * q);
+      p.2 x + p.2 (x + 1))) 4
+
+-- lets under `ite` stay in their branch (also as a value, also a closure replayed in a branch);
+-- a let in the condition is hoisted
+/-- info: fun c [Decidable c] x =>
+  if c then
+    let a := x * x;
+    a + a
+  else x -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← check "ite"
+    (← `(fun (c : Prop) [Decidable c] (x : ℝ) => if c then (let a := x * x; a + a) else x)) 0}"
+
+#eval show MetaM Unit from do
+  discard <| check "ite, condition hoisted"
+    (← `(fun x : ℝ => @ite ℝ (let t := x * x; t < 1) (Classical.propDecidable (x * x < 1))
+      (let u := x + 1; u * u) x)) 1
+  discard <| check "ite as a value"
+    (← `(fun (c : Prop) [Decidable c] (x : ℝ) =>
+      let r := if c then (let a := x * x; a + a) else x; r * r)) 1
+  discard <| check "ite, closure replayed in the branches"
+    (← `(fun (c : Prop) [Decidable c] (x : ℝ) =>
+      let f := fun y : ℝ => let a := y * y; a; if c then f x else f (x + 1))) 0
+
+-- the canonical reverse-mode shape: a primal `let`, the closure's let inside `fun dz`; and a
+-- composition of two, where the inner pullback is replayed inside the outer one
+/-- info: fun f x =>
+  let ydf₁ := f x;
+  (ydf₁, fun dz =>
+    let a := dz * x;
+    a) -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← check "reverse-mode shape"
+    (← `(fun (f : ℝ → ℝ) (x : ℝ) => let ydf := (f x, fun dy : ℝ => let a := dy * x; a);
+      (ydf.1, fun dz : ℝ => ydf.2 dz))) 1}"
+
+/-- info: fun f g x =>
+  let ydf₁ := f x;
+  let zdg₁ := g ydf₁;
+  (zdg₁, fun dw =>
+    let b := dw * ydf₁;
+    let a := b * x;
+    a) -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← check "composition of pullbacks"
+    (← `(fun (f g : ℝ → ℝ) (x : ℝ) =>
+      let ydf := (f x, fun dy : ℝ => let a := dy * x; a);
+      let zdg := (g ydf.1, fun dz : ℝ => let b := dz * ydf.1; ydf.2 b);
+      (zdg.1, fun dw : ℝ => zdg.2 dw))) 2}"
+
+-- a dependent type with a nested let in the value: the type is instantiated before the
+-- environment grows (`Meta.check` in `emitCheck` catches a shifted bound variable); the same with
+-- a closure application, an `ite` and a closure parameter of a dependent type
+#eval show MetaM Unit from do
+  discard <| check "dependent type, nested let"
+    (← `(fun (n : Nat) (i j : Fin (n+1)) => let w : Fin (n+1) := (let a := i + j; a * j); w * w)) 2
+  discard <| check "dependent type, nested lets twice"
+    (← `(fun (n : Nat) (i j : Fin (n+1)) =>
+      let w : Fin (n+1) := (let a := (let b := i * i; b + j); a * j); w * w)) 3
+  discard <| check "dependent type, closure application"
+    (← `(fun (n : Nat) (i j : Fin (n+1)) =>
+      let f := fun k : Fin (n+1) => let a := k + j; a * j
+      let w : Fin (n+1) := f (i * i); w * w)) 3
+  discard <| check "dependent type, ite"
+    (← `(fun (n : Nat) (c : Prop) [Decidable c] (i j : Fin (n+1)) =>
+      let w : Fin (n+1) := (let a := i + j; if c then a * j else a); w * w)) 2
+  discard <| check "dependent type, closure parameter, escaping and applied"
+    (← `(fun (n : Nat) (g : (Fin (n+1) → Fin (n+1)) → Fin (n+1)) (j : Fin (n+1)) =>
+      let f := fun k : Fin (n+1) => let a := k + j; a * j; g f + f j)) 1
 
 /-- `fun x : ℝ => let y₁ := x * x; let y₂ := y₁ * x; …; yₙ`, built as a template. -/
 def chain (n : Nat) : MetaM Expr := do
