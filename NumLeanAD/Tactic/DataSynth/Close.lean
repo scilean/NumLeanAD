@@ -15,7 +15,11 @@ term) and the body is traversed once: the binders that occur in a term `e` under
 binders are collected (`collectFVars`), abstracted (`Expr.abstract` over these few) and
 instantiated with the bound variables `i - 1 - j`. The passes are the compiled ones of Lean, so the cost per term does not
 depend on the interpreter; a term has to be free of loose bound variables unless it has no free
-variables. The telescope is built with the plain constructors and hash-consed once at the end
+variables. With `dropUnused`, one backward pass over the binders first computes liveness (the
+variables of the body are marked; a let binder at or after `start` that is not marked is dead, any
+other binder is live and marks the variables of its type and value), keeping each binder's
+collected variables for the forward pass, so that every term is still traversed once; the bound
+variables of the kept binders are numbered by rank among the kept ones. The telescope is built with the plain constructors and hash-consed once at the end
 (`shareCommonWithoutChecks`, one pass over the new nodes), so the result is maximally shared.
 -/
 
@@ -39,9 +43,10 @@ structure Binder where
 /-- The `fun`/`let` telescope of `body` over `bs[start:]`, in order; the binders before `start`
 are only abstracted (the result is a term under them). One traversal of every binder and the
 body, one hash-consing pass at the end unless `share` is off (a term that only the kernel
-consumes). -/
-def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share := true) :
-    SymM Expr := do
+consumes). With `dropUnused`, the let binders at or after `start` that `body` does not reach
+through the values and types of the kept binders are omitted. -/
+def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share := true)
+    (dropUnused := false) : SymM Expr := do
   let n := bs.size
   -- the position of a binder by its variable: an array indexed by the serial if the variables
   -- are all named `base.k` with dense `k` (the engine's), else a hash map; `n` means not a binder
@@ -59,29 +64,51 @@ def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share :
     Std.HashMap.insertMany {} (bs.map (·.fvarId) |>.zipIdx)
   let posOf (x : FVarId) : Nat :=
     if dense then (serial? x).elim n (byIdx.getD · n) else byMap.getD x n
-  -- `e` as it appears under the first `i` binders
-  let close (e : Expr) (i : Nat) : Expr := Id.run do
-    if !e.hasFVar then return e
+  let fvarsOf (e : Expr) : Array FVarId := if e.hasFVar then (collectFVars {} e).fvarIds else #[]
+  -- a binder's type and value as one term
+  let termOf (b : Binder) : Expr := match b.value? with | none => b.type | some v => .app b.type v
+  let terms := if dropUnused then bs.map termOf else #[]
+  let fvs := if dropUnused then terms.map fvarsOf else #[]
+  let bodyFvs := fvarsOf body
+  let live : Array Bool := if !dropUnused then #[] else Id.run do
+    let mut marked := Array.replicate n false
+    for x in bodyFvs do
+      if posOf x < n then marked := marked.set! (posOf x) true
+    let mut live := Array.replicate n true
+    for k in [0:n] do
+      let i := n - 1 - k
+      if i < start || bs[i]!.value?.isNone || marked[i]! then
+        for x in fvs[i]! do
+          if posOf x < i then marked := marked.set! (posOf x) true
+      else live := live.set! i false
+    return live
+  -- the number of kept binders before position `j`
+  let rank : Array Nat :=
+    live.foldl (init := #[0]) fun a l => a.push (a.back! + if l then 1 else 0)
+  let rk (j : Nat) : Nat := if dropUnused then rank[j]! else j
+  -- `e`, with the variables `fvs`, as it appears under the first `i` binders
+  let close (e : Expr) (fvs : Array FVarId) (i : Nat) : Expr := Id.run do
     let mut xs := #[]
     let mut vs := #[]
-    for x in (collectFVars {} e).fvarIds do
+    for x in fvs do
       let j := posOf x
       if j < i then
         xs := xs.push (.fvar x)
-        vs := vs.push (.bvar (i - 1 - j))
+        vs := vs.push (.bvar (rk i - 1 - rk j))
     if xs.isEmpty then return e
     (e.abstract xs).instantiateRev vs
-  let mut r := close body bs.size
-  for k in [0:bs.size - start] do
-    let i := bs.size - 1 - k
+  let mut r := close body bodyFvs n
+  for k in [0:n - start] do
+    let i := n - 1 - k
+    if dropUnused && !live[i]! then continue
     let b := bs[i]!
-    r := match b.value? with
-      | none => .lam b.name (close b.type i) r b.bi
-      | some v =>
-        -- the type and the value in one traversal
-        match close (.app b.type v) i with
-        | .app type v => .letE b.name type v r b.nondep
-        | _ => unreachable!
+    let t := if dropUnused then terms[i]! else termOf b
+    let c := close t (if dropUnused then fvs[i]! else fvarsOf t) i
+    r := match b.value?, c with
+      | none, _ => .lam b.name c r b.bi
+      -- the type and the value in one traversal
+      | some _, .app type v => .letE b.name type v r b.nondep
+      | some _, _ => unreachable!
   if share then shareCommonWithoutChecks r else return r
 
 end NumLeanAD.DataSynth

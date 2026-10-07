@@ -12,16 +12,17 @@ open Lean Meta NumLeanAD.DataSynth
 meta section
 
 /-- Closes the local declarations `xs` over `body`, checks that the result is maximally shared and
-`==` to `Meta.mkLambdaFVars` that keeps the lets, and returns it. -/
-def closeCheck (xs : Array Expr) (body : Expr) : MetaM Expr := Sym.SymM.run do
+`==` to `Meta.mkLambdaFVars` (that keeps the unused lets unless `dropUnused`), and returns it. -/
+def closeCheck (xs : Array Expr) (body : Expr) (dropUnused := false) : MetaM Expr :=
+    Sym.SymM.run do
   let bs ← xs.mapM fun x => do
     let d ← x.fvarId!.getDecl
     let type ← Sym.shareCommon d.type
     let value? ← d.value?.mapM Sym.shareCommon
     return { fvarId := d.fvarId, name := d.userName, type, value?, bi := d.binderInfo : Binder }
-  let r ← closeTelescope bs (← Sym.shareCommon body)
+  let r ← closeTelescope bs (← Sym.shareCommon body) (dropUnused := dropUnused)
   r.checkMaxShared "closeTelescope"
-  let expected ← mkLambdaFVars xs body (usedLetOnly := false) (generalizeNondepLet := false)
+  let expected ← mkLambdaFVars xs body (usedLetOnly := dropUnused) (generalizeNondepLet := false)
   unless r == expected do throwError "closeTelescope:{indentExpr r}\nis not{indentExpr expected}"
   return r
 
@@ -65,6 +66,39 @@ partial def kinds : Expr → List String
     unless r == .letE `z N (mkApp f (add (.bvar 0) (.bvar 1))) (add (.bvar 0) (.bvar 1)) false do
       throwError "start:{indentExpr r}"
 
+-- (ii') `dropUnused`
+#eval show MetaM Unit from do
+  let N := mkConst ``Nat
+  let add := fun a b => mkApp2 (mkConst ``Nat.add) a b
+  withLocalDeclD `x N fun x => do
+  withLetDecl `y N (add x x) fun y => do
+  let fv := Expr.lam `w N (add (.bvar 0) y) .default
+  withLetDecl `f (← mkArrow N N) fv fun f => do
+  withLetDecl `u N (mkConst ``Nat.zero) fun u => do
+  withLocalDeclD `h (← mkEq x y) fun h => do
+  withLetDecl `z N (mkApp f (add y x)) fun z => do
+    -- the unused `u` disappears
+    let r ← closeCheck #[x, y, f, u, h, z] (add z (mkApp f z)) (dropUnused := true)
+    unless kinds r == ["lam", "let", "let", "lam", "let"] do throwError "{kinds r}"
+    -- `y` is used only in the type of the kept `h` and the value of `f`
+    let r ← closeCheck #[x, y, h] h (dropUnused := true)
+    unless kinds r == ["lam", "let", "lam"] do throwError "{kinds r}"
+    -- a let used only by a dead let disappears with it
+    let r ← closeCheck #[x, y, u, z] x (dropUnused := true)
+    unless kinds r == ["lam"] do throwError "{kinds r}"
+    -- an unused lambda binder stays, an unused let does not
+    let r ← closeCheck #[x, h, y, u] x (dropUnused := true)
+    unless kinds r == ["lam", "lam"] do throwError "{kinds r}"
+    -- `start`: a dead binder before it stays, one after it goes
+    let r ← Sym.SymM.run do
+      let bs ← #[x, u, y, f, z].mapM fun x => do
+        let d ← x.fvarId!.getDecl
+        return { fvarId := d.fvarId, name := d.userName, type := ← Sym.shareCommon d.type,
+                 value? := ← d.value?.mapM Sym.shareCommon : Binder }
+      closeTelescope bs (← Sym.shareCommon (add y y)) 2 (dropUnused := true)
+    unless r == .letE `y N (add (.bvar 1) (.bvar 1)) (add (.bvar 0) (.bvar 0)) false do
+      throwError "start, dropUnused:{indentExpr r}"
+
 -- (iii) serial names: the dense path; a variable of another base, with a serial that is also a
 -- binder's, and a `_uniq` one stay free
 #eval show MetaM Unit from do
@@ -83,8 +117,9 @@ partial def kinds : Expr → List String
       (.letE `y N (add (.bvar 0) (.bvar 1)) (add (.bvar 0) foreign) false) .default) false
     unless r == expected do throwError "serial names:{indentExpr r}\nis not{indentExpr expected}"
 
--- (iv) a chain of lets, each value using the previous two, closes in linear time
-def closeChain (n : Nat) : MetaM Float := Sym.SymM.run do
+-- (iv) a chain of lets, each value using the previous two, closes in linear time; with
+-- `dropUnused` the same if all are live, and if the body is the first variable (one let survives)
+def closeChain (n : Nat) (dropUnused := false) (first := false) : MetaM Float := Sym.SymM.run do
   let N ← Sym.shareCommon (mkConst ``Nat)
   let ids := (Array.range n).map fun i => FVarId.mk (.num `y i)
   let bs ← (Array.range n).mapM fun i => do
@@ -94,20 +129,22 @@ def closeChain (n : Nat) : MetaM Float := Sym.SymM.run do
       | _ => mkApp2 (mkConst ``Nat.add) (.fvar ids[i-1]!) (.fvar ids[i-2]!)
     return ({ fvarId := ids[i]!, name := `y, type := N, value? := some (← Sym.shareCommon v) } :
       Binder)
-  let body ← Sym.shareCommon (.fvar ids[n-1]!)
+  let body ← Sym.shareCommon (.fvar ids[if first then 0 else n-1]!)
   let t0 ← IO.monoNanosNow
-  let r ← closeTelescope bs body
+  let r ← closeTelescope bs body (dropUnused := dropUnused)
   let t1 ← IO.monoNanosNow
   let mut e := r
   let mut lets := 0
   while e.isLet do lets := lets + 1; e := e.letBody!
-  unless lets == n && e == .bvar 0 do throwError "chain of {n}: {lets} lets, body {e}"
+  unless lets == (if first then 1 else n) && e == .bvar 0 do
+    throwError "chain of {n}: {lets} lets, body {e}"
   return (t1 - t0).toFloat / 1e6
 
 #eval show MetaM Unit from do
-  let t8 ← closeChain 8000
-  let t16 ← closeChain 16000
-  unless t8 < 1000 do throwError "8000 lets took {t8} ms"
-  unless t16 < 4 * max t8 20 do throwError "16000 lets took {t16} ms, 8000 took {t8} ms"
+  for (drop, first) in [(false, false), (true, false), (true, true)] do
+    let t8 ← closeChain 8000 drop first
+    let t16 ← closeChain 16000 drop first
+    unless t8 < 1000 do throwError "8000 lets took {t8} ms"
+    unless t16 < 4 * max t8 20 do throwError "16000 lets took {t16} ms, 8000 took {t8} ms"
 
 end
