@@ -89,6 +89,18 @@ its build is available. It is context only, not a gate.
   At most one synthesis per distinct type and class, not one per node.
 - Scope questions ("does this binding depend on the lambda's variable?") use `getMaxFVar?`.
 
+Recorded choice (Phase 1, 2026-10-07): rules are instantiated as templates built once per rule and universe
+levels (`InstTmpl`: one `Expr.instantiateRev` per new type and one per node); terms that only the kernel
+consumes (declaration values, the equation telescopes `A` and `B`, the proof) are built with plain
+`instantiateRev` and are not hash-consed, while everything the engine matches or memoizes (open bodies,
+atoms, keys, prefixes, types, `f'`) stays maximally shared; the engine's variables carry dense serials so the
+closer finds positions through an array. Measured basis: per node the pack instantiation fell from 111 µs
+with `instantiateRevS` to about 1 µs, closing from 9.3 to 1.5 µs per binder without the hash-consing pass,
+wide projections' synthesis at n = 256 from 1280.5 ms (s11.2 baseline) to 337.0 ms with the same harness
+command, and at n = 512 it measured 1666.8 ms (3.26 ms per binding, exponent 1.47) in the one default-size
+run on 2026-10-07, started at load 3.8 but with the load at 4.6–7.5 during the 512 cell, so that figure is to
+be re-measured on a quiet machine before the gate verdict.
+
 ## Let normalization
 
 Reference semantics is SciLean's `normalizeCore` (`Tactic/DataSynth/Main.lean`), which is defeq-only:
