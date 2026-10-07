@@ -59,11 +59,6 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 | reverse, composition chain / let chain / diamond / repeated squaring | ≤ 1.3 | ≤ 3 ms per binding |
 | output size (bindings in the normalized result) | linear | ≤ c·n, c reported |
 
-The budgets exclude the kernel check of the statement itself (decision of 2026-10-07): the harness checks
-`R K f f'` once as an axiom outside the timed region and reports it in the `statement check` column of
-`RESULTS.md`, and the exponent and ms per binding are of the time minus that column, because checking the
-nested-`Prod` instances of a product-typed statement grows about 4.5× per doubling, independent of the engine.
-
 Reference: the same inputs through SciLean's `data_synth` in the SciLean checkout (Lean 4.28), if
 its build is available. It is context only, not a gate.
 
@@ -234,14 +229,6 @@ packing: under the harness default of 2,000,000 its n = 512 run passed 16 GB wit
 shared with other builds: absolute times moved by up to 2× between runs (the chosen candidate had 0.29 ms per
 binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share
 are from separate runs outside `RESULTS.md`.
-
-### Record
-
-Modules: `NumLeanAD/Tactic/DataSynth/{Rule,Attr,Close,Fwd,Elab}` (<<LINES>> lines: the rule compiler, the attribute, the closer, the forward engine, the `data_synth` tactic), tests in `NumLeanADTests/DataSynth/`, the `fast` synthesizer in `Bench/Synthesizers.lean`; `scripts/bench.sh` defaults to `fast`, forward, n = 64…512.
-Strategy: function variables connected by per-binding equalities (`### Spike`); rules compiled once to `Sym.Pattern` keys over the body, open-body traversal memoized by pointer, rule instances cached per theorem and parameter values, one prefix per codomain type, four telescopes closed once each at the end (plain constructors, one hash-consing pass).
-Measured (`## fast`, 2026-10-07, net of the statement check, median of three): <<MEASURED>>
-Counters: 0 `MetaM.isDefEq` fallbacks and 0 instance syntheses on every row (`FwdTest` asserts that the count is independent of n); output bindings are 5n on the let chain (the rules' lets, not yet normalized).
-Open: <<OPEN>> Side conditions are discharged with `sorry`, the reverse rules are not tagged, rule proofs are `sorry`.
 
 ## Phase 2: Definitional let normalization on emit
 

@@ -27,24 +27,13 @@ Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/R
 updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
 
 ```bash
-scripts/bench.sh                        # builds, runs `fast` (forward, seven families, n = 64…512), updates its section (about 45 min)
+scripts/bench.sh                        # builds, runs `naive`, updates its section of benchmarks/RESULTS.md (about 35 min)
 BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
 BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
 ```
 
-`BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`fast`: 64 128 256 512; `naive`: 8 16 32 64).
-The timed region (`ms`) is the synthesizer call, `mkApp pre f'` and the kernel check of the theorem, median
-of three; the statement prefix `pre` is built outside it. Two more columns are measured outside the timed
-region, per size: `statement check`, the kernel check of the statement `pre f'` alone as an axiom (the cost
-of the statement's own instances, not charged to the synthesizer: the `exponent` and `ms/binding` columns
-are of `ms` minus it), and `synthesis`, the synthesizer call alone. A run over the heartbeat budget
-(`BENCH_HEARTBEATS`, in thousands, default 2000000) is a `timeout`.
-
-<<MEASURED>>
-
-What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
-`HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
-are discharged with `sorry` by the engine until there is a discharger. The engine itself and the
-closing pass contain no `sorry`. The reverse-mode rules are not yet tagged `@[data_synth]`.
+`BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`naive`: 8 16 32 64). The timed region is the
+synthesizer call, `mkApp pre f'` and the kernel check; the statement prefix `pre` is built outside it.
+A run over the heartbeat budget (`BENCH_HEARTBEATS`, in thousands, default 2000000) is a `timeout`.
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md).
