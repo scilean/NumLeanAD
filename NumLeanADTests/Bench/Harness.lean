@@ -8,9 +8,14 @@ public import NumLeanADTests.Bench.Generators
 # Timing harness
 
 Times a synthesizer on the generated inputs. One measurement is the synthesis plus one synchronous
-kernel check of `rel ℝ f f' := proof`, in wall-clock time, median of three runs. Every run has its
-own finite heartbeat budget; a run that exhausts it is a `timeout`, and larger sizes of that row are
-skipped.
+kernel check of `rel ℝ f f' := proof`, in wall-clock time, median of three runs. Two quantities are
+measured outside the timed region, per size, median of three: the kernel check of the statement
+`rel ℝ f f'` alone, as a declaration without a proof (`statement check`: the cost of the statement's own instances, which
+for a product of depth n grows about 4.5× per doubling independent of the synthesizer), and the
+synthesizer call alone (`synthesis`). The gate quantity of a row, on which the fitted exponent and
+the time per binding are computed, is the time minus the statement check, except for the families
+in `synthesisGated`, where it is the synthesis time. Every run has its own finite heartbeat budget;
+a run that exhausts it is a `timeout`, and larger sizes of that row are skipped.
 -/
 
 @[expose] public section
@@ -92,39 +97,66 @@ def mkPre (rel : Name) (K f : Expr) : MetaM Expr := do
     |>.set! (n - 2) (some f)
   mkAppOptM rel args
 
-/-- One run: milliseconds, output bindings and counters, or `none` if the heartbeat budget ran
-out. The timed region is the synthesizer call, `mkApp pre f'` and the kernel check. -/
+/-- One run: milliseconds of the timed region and of the synthesizer call alone, `f'`, output
+bindings and counters, or `none` if the heartbeat budget ran out. The timed region is the
+synthesizer call, `mkApp pre f'` and the kernel check of the theorem. -/
 def runOnce (synth : Synthesizer) (rel : Name) (K f pre : Expr) :
-    MetaM (Option (Float × Nat × SynthStats)) := do
+    MetaM (Option (Float × Float × Expr × Nat × SynthStats)) := do
   let t0 ← IO.monoNanosNow
   let r ← catchBudget do
     let (f', proof, stats) ← synth.run rel K f pre
+    let t1 ← IO.monoNanosNow
     let type := mkApp pre f'
     withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
       { name := `NumLeanADTests.Bench.thm, levelParams := [], type, value := proof }
-    return (f', stats)
-  let t1 ← IO.monoNanosNow
-  return r.map fun (f', st) => ((t1 - t0).toFloat / 1e6, countLets f', st)
+    return (t1, f', stats)
+  let t2 ← IO.monoNanosNow
+  return r.map fun (t1, f', st) =>
+    ((t2 - t0).toFloat / 1e6, (t1 - t0).toFloat / 1e6, f', countLets f', st)
 
-/-- The result of one table cell. -/
+/-- Milliseconds of the kernel check of the statement `pre f'` alone, as a declaration without a proof; `none` if it
+exhausts the heartbeat budget. -/
+def statementCheck (pre f' : Expr) : MetaM (Option Float) := do
+  let t0 ← IO.monoNanosNow
+  let r ← catchBudget <| withoutModifyingEnv <| withOptions (Elab.async.set · false) <|
+    addDecl <| .axiomDecl
+      { name := `NumLeanADTests.Bench.stmt, levelParams := [], type := mkApp pre f', isUnsafe := false }
+  let t1 ← IO.monoNanosNow
+  return r.map fun _ => (t1 - t0).toFloat / 1e6
+
+/-- The result of one table cell: the time of the timed region, the kernel check of the statement
+alone (`stmt`, `none` on a timeout), the synthesizer's own time (`synth`), output bindings and
+counters. -/
 inductive Cell where
-  | ok (ms : Float) (bindings : Nat) (stats : SynthStats)
+  | ok (ms : Float) (stmt : Option Float) (synth : Float) (bindings : Nat) (stats : SynthStats)
   | timeout
   | skipped
 
+def median (xs : Array Float) : Float := (xs.qsort (· < ·))[xs.size / 2]!
+
 /-- Median over three runs of one (family, size); `timeout` as soon as a run times out. The input
-and the statement prefix `pre` are built once, outside the timed region. -/
+and the statement prefix `pre` are built once, outside the timed region; afterwards the statement
+check is timed three times on the `f'` of the last run. -/
 def measure (synth : Synthesizer) (rel : Name) (fam : Family) (n : Nat) : MetaM Cell := do
   let K := mkConst `Real
   let some (f, pre) ← catchBudget (do let f ← fam.gen n; return (f, ← mkPre rel K f))
     | return .timeout
   let mut times : Array Float := #[]
-  let mut last := (0, ({} : SynthStats))
+  let mut synthTimes : Array Float := #[]
+  let mut last := (mkConst `Real, 0, ({} : SynthStats))
   for _ in [0:3] do
-    let some (ms, b, st) ← runOnce synth rel K f pre | return .timeout
+    let some (ms, synthMs, f', b, st) ← runOnce synth rel K f pre | return .timeout
     times := times.push ms
-    last := (b, st)
-  return .ok (times.qsort (· < ·))[1]! last.1 last.2
+    synthTimes := synthTimes.push synthMs
+    last := (f', b, st)
+  let (f', b, st) := last
+  let mut stmts : Array Float := #[]
+  let mut stmt? : Option Float := none
+  for i in [0:3] do
+    let some t ← statementCheck pre f' | break
+    stmts := stmts.push t
+    if i == 2 then stmt? := some (median stmts)
+  return .ok (median times) stmt? (median synthTimes) b st
 
 def fmt (x : Float) (digits : Nat := 1) : String :=
   let m := (10 : Float) ^ digits.toFloat
@@ -144,6 +176,13 @@ def exponent (cells : Array (Nat × Float)) : Option Float :=
     else none
   pair?.map fun ((n₁, t₁), (n₂, t₂)) => Float.log (t₂ / t₁) / Float.log (n₂.toFloat / n₁.toFloat)
 
+/-- The families gated on the synthesizer's own time rather than on the time minus the statement
+check: their statement is a product of depth n, whose nested `Prod` instances the kernel compares
+again at every rule application of the proof (nearly free only through its caches within the same
+declaration), so at n = 512 the difference of the two medians of about 140 s is noise against a
+budget under one second. -/
+def synthesisGated : List String := ["left product", "wide projections"]
+
 def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes : Array Nat) :
     MetaM String := do
   let mut cells : Array Cell := #[]
@@ -153,24 +192,45 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
     let c ← measure synth rel fam n
     dead := match c with | .timeout => true | _ => false
     cells := cells.push c
-  let done : Array (Nat × Float × Nat × SynthStats) := (sizes.zip cells).filterMap fun (n, c) =>
-    match c with | .ok ms b st => some (n, ms, b, st) | _ => none
+  let bySynthesis := synthesisGated.contains fam.name
+  -- the completed sizes: statement check, synthesis, gate quantity (if available), the rest
+  let done : Array (Nat × Option Float × Float × Option Float × Nat × SynthStats) :=
+    (sizes.zip cells).filterMap fun (n, c) =>
+      match c with
+      | .ok ms stmt synth b st =>
+        let gate := if bySynthesis then some synth else stmt.map (ms - ·)
+        some (n, stmt, synth, gate, b, st)
+      | _ => none
   let cellStr := cells.map fun
     | .ok ms .. => fmt ms
     | .timeout => "timeout"
     | .skipped => "skipped"
-  let exp := (exponent (done.map fun (n, ms, _) => (n, ms))).elim "–" (fmt · 2)
+  let optF := fun (o : Option Float) => o.elim "–" fmt
+  let stmtStr := " / ".intercalate (done.map fun (_, stmt, _) => optF stmt).toList
+  let synthStr := " / ".intercalate (done.map fun (_, _, synth, _) => fmt synth).toList
+  let gated := done.filterMap fun (n, _, _, gate, b, st) => gate.map fun g => (n, g, b, st)
+  let exp := (exponent (gated.map fun (n, g, _) => (n, g))).elim "–" (fmt · 2)
   let opt := fun (o : Option Nat) => o.elim "–" toString
-  let (perBinding, defEq, inst, bindings) := match done.back? with
-    | some (n, ms, b, st) =>
-      (fmt (ms / n.toFloat) 2, opt st.isDefEqFallbacks, opt st.instSyntheses, toString b)
+  let (perBinding, defEq, inst, bindings) := match gated.back? with
+    | some (n, g, b, st) =>
+      (fmt (g / n.toFloat) 2, opt st.isDefEqFallbacks, opt st.instSyntheses, toString b)
     | none => ("–", "–", "–", "–")
-  return s!"| {mode} | {fam.name} | {" | ".intercalate cellStr.toList} | {exp} | {perBinding} | \
-    {defEq} | {inst} | {bindings} |"
+  return s!"| {mode} | {fam.name} | {" | ".intercalate cellStr.toList} | {stmtStr} | {synthStr} | \
+    {if bySynthesis then "synthesis" else "net"} | {exp} | {perBinding} | {defEq} | {inst} | \
+    {bindings} |"
 
 /-- The families of the reverse-mode table. -/
 def reverseFamilies : List String :=
   ["composition chain", "let chain", "diamond", "repeated squaring"]
+
+/-- What the columns of the table mean, for the section's header line. -/
+def columnsNote : String :=
+  "ms: the timed region (synthesis plus the kernel check of the theorem), median of three; \
+  statement check: the kernel check of the statement alone, without a proof, outside the timed region, \
+  per completed size, median of three; synthesis: the synthesizer call alone, per completed size, \
+  median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed \
+  size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product \
+  families (left product, wide projections), where that difference is noise"
 
 /-- A Markdown table: for each mode in `modes` (`forward`, `reverse`) the families that the
 synthesizer supports and `famFilter` admits (`none` is all). Forward mode covers all seven
@@ -178,9 +238,10 @@ families, reverse mode `reverseFamilies`. -/
 def runAll (synth : Synthesizer) (sizes : Array Nat) (modes : List String := ["forward", "reverse"])
     (famFilter : Option (List String) := none) : MetaM String := do
   let header := s!"| mode | benchmark | {" | ".intercalate (sizes.map fun n => s!"ms n={n}").toList} \
-    | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |"
+    | statement check | synthesis | gate | exponent | ms/binding | isDefEq fallbacks | \
+    instance syntheses | output bindings |"
   let sep := "|" ++ "".pushn '-' 3 ++ "|---|" ++ "".intercalate (sizes.toList.map fun _ => "---:|")
-    ++ "---:|---:|---:|---:|---:|"
+    ++ "---:|---:|---|---:|---:|---:|---:|---:|"
   let admitted (fam : Family) :=
     (synth.families.all (·.contains fam.name)) && (famFilter.all (·.contains fam.name))
   let mut rows := #[header, sep]

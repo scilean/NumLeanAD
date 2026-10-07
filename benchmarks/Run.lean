@@ -15,7 +15,7 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
   return if ws.isEmpty then none else some ws
 
 #eval show MetaM Unit from do
-  let names := (← envWords "BENCH_SYNTH" " ").getD ["naive"]
+  let names := (← envWords "BENCH_SYNTH" " ").getD ["fast"]
   let sizesEnv := (← envWords "BENCH_SIZES" " ").map fun ws => (ws.filterMap String.toNat?).toArray
   let modes := (← envWords "BENCH_MODES" " ").getD ["forward", "reverse"]
   let fams ← envWords "BENCH_FAMILIES" ","
@@ -25,15 +25,22 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
   let runBudget ← getRunBudget
   let budget := if (← IO.getEnv "BENCH_HEARTBEATS").isSome then
     s!", {runBudget},000 heartbeats per run" else ""
+  -- the load average at the start, so a reader can judge the absolute numbers
+  let load ← (do
+    let s ← IO.FS.readFile "/proc/loadavg"
+    let ws := s.splitOn " " |>.take 3
+    return if ws.length == 3 then ", ".intercalate ws else "–") <|> pure "–"
   let mut sections := #[]
   for name in names do
     let some synth := findSynthesizer? name
       | throwError "BENCH_SYNTH: unknown synthesizer {name} ({synthesizers.map (·.name)})"
     let sizes := sizesEnv.getD synth.defaultSizes
     let table ← runAll synth sizes modes fams
+    -- the modes the synthesizer supports among the requested ones
+    let ran := modes.filter fun m => (m == "forward" && synth.forward) || (m == "reverse" && synth.reverse)
     sections := sections.push s!"## {name}\n\nLean {Lean.versionString}, sizes {sizes}, \
-      modes {", ".intercalate modes}, families {", ".intercalate (fams.getD ["all"])}{budget}\
-      \n\n{table}"
+      modes {", ".intercalate ran}, families {", ".intercalate (fams.getD ["all"])}{budget}, \
+      load average at start {load}. {columnsNote}.\n\n{table}"
   IO.println ("\n\n".intercalate sections.toList)
 
 end

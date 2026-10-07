@@ -59,6 +59,17 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 | reverse, composition chain / let chain / diamond / repeated squaring | ≤ 1.3 | ≤ 3 ms per binding |
 | output size (bindings in the normalized result) | linear | ≤ c·n, c reported |
 
+The budgets exclude the statement's own kernel check (decision 2026-10-07): the harness checks `R K f f'` once, without
+a proof, outside the timed region, median of three, and reports it in the `statement check` column of `RESULTS.md`,
+because checking the nested-`Prod` instances of a product-typed statement grows about 4.5× per doubling, independent
+of the engine. A probe (left product, n = 64 / 128 / 256, machine under load) found the proof repeating those
+comparisons at every rule application at a product type, nearly free only through the kernel's caches within the
+same declaration: the theorem took 1.1 / 4.7–8.1 / 73 s, the statement alone without a proof 1.2 / 8.1 / 78 s, the theorem
+against a pre-checked statement definition 1.1 / 9.5 / 35 s; `Sym.shareCommon` leaves the statement unchanged and a
+rule-shaped instance tower checks no faster. At n = 512 the difference of the two medians of about 140 s is noise
+against a budget under 1 s, so left product and wide projections are gated on the `synthesis` column (the synthesizer
+call alone) and the other rows on `ms − statement check`; the full user-facing time stays in the `ms` columns.
+
 Reference: the same inputs through SciLean's `data_synth` in the SciLean checkout (Lean 4.28), if
 its build is available. It is context only, not a gate.
 
