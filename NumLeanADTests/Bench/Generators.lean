@@ -31,15 +31,23 @@ structure Ops where
   sin : Expr := mkConst `Real.sin
   cos : Expr := mkConst `Real.cos
   exp : Expr := mkConst `Real.exp
+  /-- The numerals `(2 : ℝ)` and `(3 : ℝ)`, shared by all uses. -/
+  two : Expr := default
+  three : Expr := default
 
 def Ops.make : MetaM Ops := do
   let r := realTy
+  let num := fun (k : Nat) => mkAppOptM ``OfNat.ofNat #[r, mkRawNatLit k, none]
   return { mul := ← mkAppOptM ``HMul.hMul #[r, r, r, none]
-           add := ← mkAppOptM ``HAdd.hAdd #[r, r, r, none] }
+           add := ← mkAppOptM ``HAdd.hAdd #[r, r, r, none]
+           two := ← num 2, three := ← num 3 }
 
 /-- Alternating operator: `*` for odd `i`, `+` for even `i`. -/
 def Ops.alt (o : Ops) (i : Nat) (a b : Expr) : Expr :=
   if i % 2 == 1 then mkApp2 o.mul a b else mkApp2 o.add a b
+
+/-- The numeral used with the operator of step `i`: `2` for `*`, `3` for `+`. -/
+def Ops.numeral (o : Ops) (i : Nat) : Expr := if i % 2 == 1 then o.two else o.three
 
 /-- Wrap `body` into `let y₁ := vals[0]; …; let yₙ := vals[n-1]; body`. -/
 def wrapLets (vals : Array Expr) (body : Expr) : Expr := Id.run do
@@ -70,6 +78,38 @@ def diamond (n : Nat) : MetaM Expr := do
     else o.alt i (.bvar 0) (.bvar 1)
   return lamX realTy (wrapLets vals (.bvar 0))
 
+/-- As `letChain`, but every third binding (`i % 3 == 0`) uses a numeral instead of `x`. -/
+def letChainConst (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  let vals := (Array.range n).map fun k =>
+    let i := k + 1
+    o.alt i (.bvar 0) (if i % 3 == 0 then o.numeral i else .bvar (i - 1))
+  return lamX realTy (wrapLets vals (.bvar 0))
+
+/-- As `diamond`, but every third binding uses a numeral instead of `yᵢ₋₂`. -/
+def diamondConst (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  let vals := (Array.range n).map fun k =>
+    let i := k + 1
+    if i == 1 then mkApp2 o.mul (.bvar 0) (.bvar 0)
+    else o.alt i (.bvar 0) (if i % 3 == 0 then o.numeral i else .bvar 1)
+  return lamX realTy (wrapLets vals (.bvar 0))
+
+/-- As `repeatedSquaring`, but every third binding is `yᵢ₋₁ * 2` (`y₂ * 2` etc.). -/
+def repeatedSquaringConst (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  let vals := (Array.range n).map fun k =>
+    if (k + 1) % 3 == 0 then mkApp2 o.mul (.bvar 0) o.two else mkApp2 o.mul (.bvar 0) (.bvar 0)
+  return lamX realTy (wrapLets vals (.bvar 0))
+
+/-- `fun x => let y₁ := x * 0; let y₂ := y₁ * x; …; yₙ := yₙ₋₁ * x; yₙ`: everything is zero. -/
+def zeroChain (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  let zero ← mkAppOptM ``OfNat.ofNat #[realTy, mkRawNatLit 0, none]
+  let vals := (Array.range n).map fun k =>
+    if k == 0 then mkApp2 o.mul (.bvar 0) zero else mkApp2 o.mul (.bvar 0) (.bvar k)
+  return lamX realTy (wrapLets vals (.bvar 0))
+
 /-- `fun x => let y₁ := x * x; let yᵢ₊₁ := yᵢ * yᵢ; …; yₙ`. -/
 def repeatedSquaring (n : Nat) : MetaM Expr := do
   let o ← Ops.make
@@ -95,6 +135,13 @@ def leaf (o : Ops) (k : Nat) : Expr :=
   | 3 => mkApp o.cos x
   | _ => mkApp o.exp x
 
+/-- The leaf cycle of `leaf` extended with `x * 2` and `x + 3`. -/
+def leafConst (o : Ops) (k : Nat) : Expr :=
+  match k % 7 with
+  | 5 => mkApp2 o.mul (.bvar 0) o.two
+  | 6 => mkApp2 o.add (.bvar 0) o.three
+  | _ => leaf o k
+
 def prodTy (α β : Expr) : Expr := mkApp2 (mkConst `Prod [0, 0]) α β
 def prodMk (α β a b : Expr) : Expr := mkApp4 (mkConst `Prod.mk [0, 0]) α β a b
 
@@ -108,18 +155,23 @@ def leftProduct (n : Nat) : MetaM Expr := do
     ty := prodTy ty realTy
   return lamX realTy e
 
-partial def balanced (o : Ops) (lo n : Nat) : Expr × Expr :=
-  if n ≤ 1 then (leaf o lo, realTy)
+partial def balanced (o : Ops) (lo n : Nat) (lf : Ops → Nat → Expr := leaf) : Expr × Expr :=
+  if n ≤ 1 then (lf o lo, realTy)
   else
     let l := (n + 1) / 2
-    let (a, α) := balanced o lo l
-    let (b, β) := balanced o (lo + l) (n - l)
+    let (a, α) := balanced o lo l lf
+    let (b, β) := balanced o (lo + l) (n - l) lf
     (prodMk α β a b, prodTy α β)
 
 /-- The same leaves as `leftProduct` in a balanced `Prod.mk` tree (split `⌈n/2⌉ / ⌊n/2⌋`). -/
 def balancedProduct (n : Nat) : MetaM Expr := do
   let o ← Ops.make
   return lamX realTy (balanced o 0 n).1
+
+/-- `balancedProduct` with the leaves of `leafConst`. -/
+def balancedProductConst (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  return lamX realTy (balanced o 0 n leafConst).1
 
 /-- `fun x : ℝ × ℝ × … × ℝ => let s₁ := π₁ x; let sᵢ := sᵢ₋₁ + πᵢ x; …; sₙ` (`n` components,
 right-nested). The tree size is quadratic in `n` since `πᵢ x` is a chain of `i` projections. -/
@@ -141,7 +193,7 @@ def wideProjections (n : Nat) : MetaM Expr := do
     return if i == 1 then c else mkApp2 o.add (.bvar 0) c
   return lamX tys[0]! (wrapLets vals (.bvar 0))
 
-/-- The seven input families, in the order of the plan. -/
+/-- The twelve input families: the seven of the plan, then those with constants mixed in. -/
 def families : Array Family := #[
   ⟨"let chain", letChain⟩,
   ⟨"left product", leftProduct⟩,
@@ -149,6 +201,11 @@ def families : Array Family := #[
   ⟨"diamond", diamond⟩,
   ⟨"repeated squaring", repeatedSquaring⟩,
   ⟨"wide projections", wideProjections⟩,
-  ⟨"composition chain", compChain⟩]
+  ⟨"composition chain", compChain⟩,
+  ⟨"let chain const", letChainConst⟩,
+  ⟨"diamond const", diamondConst⟩,
+  ⟨"repeated squaring const", repeatedSquaringConst⟩,
+  ⟨"balanced product const", balancedProductConst⟩,
+  ⟨"zero chain", zeroChain⟩]
 
 end NumLeanADTests.Bench

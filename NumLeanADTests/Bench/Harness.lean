@@ -1,6 +1,7 @@
 module
 
 public import Lean
+public meta import NumLeanAD
 public import NumLeanADTests.Naive
 public import NumLeanADTests.Bench.Generators
 
@@ -67,6 +68,24 @@ where
   go (e : Expr) : StateM (Std.HashSet Expr × Nat) Unit := do
     if (← get).1.contains e then return
     modify fun (s, n) => (s.insert e, if e.isLet then n + 1 else n)
+    match e with
+    | .letE _ t v b _ => go t; go v; go b
+    | .app f a => go f; go a
+    | .lam _ t b _ | .forallE _ t b _ => go t; go b
+    | .mdata _ e | .proj _ _ e => go e
+    | _ => pure ()
+
+/-- Number of distinct `let` nodes of `e` whose value is an atom (`NumLeanAD.DataSynth.isAtom`): a
+variable, a literal or a numeral, so a zero counts. -/
+meta partial def countTrivialLets (e : Expr) : Nat :=
+  (go e |>.run ({}, 0)).2.2
+where
+  go (e : Expr) : StateM (Std.HashSet Expr × Nat) Unit := do
+    if (← get).1.contains e then return
+    modify fun (s, n) =>
+      (s.insert e, match e with
+        | .letE _ _ v _ _ => if NumLeanAD.DataSynth.isAtom v then n + 1 else n
+        | _ => n)
     match e with
     | .letE _ t v b _ => go t; go v; go b
     | .app f a => go f; go a

@@ -41,19 +41,22 @@ def checkFamily (f : Family) (n : Nat) : MetaM Unit := do
   let (dom, cod, lets) : Expr × Expr × Nat :=
     match f.name with
     | "left product" => (r, productType true n, 0)
-    | "balanced product" => (r, productType false n, 0)
+    | "balanced product" | "balanced product const" => (r, productType false n, 0)
     | "wide projections" => (wideType n, r, n)
     | "composition chain" => (r, r, 0)
     | _ => (r, r, n)
   let ty ← inferType e
   unless ← isDefEq ty (mkForall `x .default dom cod) do
     throwError "{ctx}: type {ty} is not {dom} → {cod}"
+  if n ≥ 6 && (f.name.endsWith "const" || f.name == "zero chain") then
+    unless (e.find? fun s => s.isAppOfArity ``OfNat.ofNat 3).isSome do
+      throwError "{ctx}: no numeral"
   let c := countLets e
   unless c == lets do
     throwError "{ctx}: expected {lets} let nodes, found {c}"
 
 #eval show MetaM Unit from do
-  unless families.size == 7 do throwError "expected seven families"
+  unless families.size == 12 do throwError "expected twelve families"
   for f in families do
     for n in [2, 3, 8] do
       checkFamily f n
