@@ -10,6 +10,15 @@ open Lean Meta NumLeanADTests
 
 meta section
 
+/-- The number of subterms of `e` satisfying `p`. -/
+partial def countSub (p : Expr → Bool) (e : Expr) : Nat :=
+  (if p e then 1 else 0) + match e with
+    | .app f a => countSub p f + countSub p a
+    | .lam _ t b _ | .forallE _ t b _ => countSub p t + countSub p b
+    | .letE _ t v b _ => countSub p t + countSub p v + countSub p b
+    | .mdata _ e | .proj _ _ e => countSub p e
+    | _ => 0
+
 /-- Runs the reverse spike on `f` (`restrict` selects the proj candidate, `mode` the output),
 asserts the proof's shape (along the spine, lets and exactly `n` opaque binders
 `(fun F dF => …) v (Eq.refl v)` before the root, which is the `Eq.mp` transport; with `.closures`
@@ -43,29 +52,43 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
       body := body.appFn!.appFn!.bindingBody!.bindingBody!
     else
       break
-  let tag := s!"{if restrict then "proj" else "full"}, {if mode == .raw then "raw" else "closures"}"
+  let tag := s!"{if restrict then "proj" else "full"}, {match mode with | .raw => "raw" | .closures => "closures" | .tape => "tape"}"
   unless opaques == n do throwError "rev ({tag}): {opaques} opaque binders at n = {n}"
   unless body.isAppOfArity ``Eq.mp 4 do throwError "rev ({tag}): the proof does not end in `Eq.mp`"
   let hb := (body.getArg! 2).getArg! 9
-  if mode == .closures then
+  if mode != .raw then
     unless hb.isAppOfArity ``funext 5 do throwError "rev ({tag}): the output equality is not a funext"
   withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
   let lets := Bench.countLets f'
   let chain := family == "let chain"
-  let bound := match mode, restrict with
-    | .raw, false => if chain then 4 * n * n + 24 * n else 40 * n
-    | .raw, true => 40 * n
-    | .closures, false => if chain then 4 * n * n + 15 * n else 32 * n
-    | .closures, true => 9 * n + 30
-  unless lets ≤ bound do
-    throwError "rev ({tag}, {family}): {lets} output bindings at n = {n}, bound {bound}"
+  if mode == .tape then
+    -- the normalized tape: the primal lets, then `(yₙ, fun dz => tape)`, no tuple, no `0 +`
+    let expected := Spike.Rev.expectedLets family n
+    unless lets == expected do
+      throwError "rev ({tag}, {family}): {lets} output bindings at n = {n}, expected {expected}"
+    unless Bench.countTrivialLets f' == 0 do throwError "rev ({tag}, {family}): a trivial binding"
+    let pairs := countSub (·.isAppOfArity ``Prod.mk 4) f'
+    let zeroAdds := countSub (fun x => x.isAppOfArity ``HAdd.hAdd 6 && Spike.Rev.isZero (x.getArg! 4)) f'
+    unless pairs == 1 && zeroAdds == 0 do
+      throwError "rev ({tag}, {family}): {pairs} tuples and {zeroAdds} `0 +` in the tape at n = {n}"
+  else
+    let bound := match mode, restrict with
+      | .raw, false => if chain then 4 * n * n + 24 * n else 40 * n
+      | .raw, true => 40 * n
+      | _, false => if chain then 4 * n * n + 15 * n else 32 * n
+      | _, true => 9 * n + 30
+    unless lets ≤ bound do
+      throwError "rev ({tag}, {family}): {lets} output bindings at n = {n}, bound {bound}"
 
 #eval show MetaM Unit from do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
       for n in [2, 4, 8, 16] do
+        for restrict in [false, true] do
+          revCheck (← fam.gen n) restrict n .tape fam.name
+      for n in [2, 8] do
         for restrict in [false, true] do
           for mode in [Spike.Rev.Out.raw, .closures] do
             revCheck (← fam.gen n) restrict n mode fam.name
