@@ -14,7 +14,6 @@ import NumLeanADTests.DataSynth.FwdTest
 import NumLeanADTests.DataSynth.Oracle
 import NumLeanADTests.DataSynth.EmitTest
 import NumLeanADTests.DataSynth.SimpTest
-import NumLeanADTests.Spike.FinalPassTest
 
 -- Minimal kernel-checked smoke test for the cached Mathlib baseline.
 example (x : ℕ) : x + 0 = x := Nat.add_zero x
