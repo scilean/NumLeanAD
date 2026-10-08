@@ -26,8 +26,13 @@ shapes: full (`restrict := false`, every variable in scope, `ctx k = #[k, …, 0
 let rule's continuation premise directly, the kernel identifying `fun yc => f yc.1 yc.2` with the
 opaque `F_{k+1}` by eta) and proj (`restrict := true`, only the variables the rest of the program uses;
 where the shapes differ, `F_{k+1}` is lifted to `ℝ × T (ctx k)` by `HasRevFDerivUpdate.proj_rule`,
-one more declaration `F''_{k+1}` with its `h''`). The root is `HasRevFDerivUpdate.toHasRevFDeriv h₀`,
-connected to the statement by kernel def-eq as `Packing.synth` is; `rawOut` is the un-normalized
+one more declaration `F''_{k+1}` with its `h''`). The root is `HasRevFDerivUpdate.toHasRevFDeriv h₀ : HasRevFDeriv ℝ F₀ out₀`, transported to
+the statement by `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀))` with `hf : F₀ = f` proved
+under `funext fun x =>` by a telescope of the source lets, the context tuples `lₖ` and
+`eₖ : Fₖ lₖ = yₚ`, each `eₖ` derived from `congrFun dFₖ lₖ` (one beta, zeta and two betas), the
+operator's `Eq.refl y_{k+1} : Gₖ lₖ = y_{k+1}` (one unfolding of `Gₖ`, projections of the explicit
+tuple) and `e_{k+1}`, so no continuation is ever unfolded; the output side, `out₀` against
+`rawOut`, is left to the kernel; `rawOut` is the un-normalized
 output with every rule output substituted in place, the emitter's input in the next steps. All
 terms are built with explicit de Bruijn indices and `mkAppN`: no unification and no instance
 synthesis per binding. The full candidate's raw output is quadratic on the let chain (`x` is at
@@ -232,6 +237,9 @@ public def Env.path (E : Env) (ctx : Ctx) (j : Nat) : Expr × Expr × Expr := Id
 /-- Declaration `d` seen from the type or value of declaration `j` under `off` binders. -/
 public def ref (j d off : Nat) : Expr := .bvar (j - 1 - d + off)
 
+/-- `#L` at depth `D` for the variable of level `L`. -/
+def lv (D L : Nat) : Expr := .bvar (D - 1 - L)
+
 /-- A declaration of the telescope: a let (`have` when non-dependent), one level; or an opaque
 binder `(fun (F : ty) (dF : F = value) => rest) value (Eq.refl value)`, two consecutive levels
 (`F`, then `dF`), with `value` at the depth of `F` (the depth of the two arguments; the type of
@@ -254,8 +262,11 @@ def binderTy (ty : Expr) (i : Nat) (args : Array Expr) : Expr :=
   let d := (ty.getForallBodyMaxDepth i).bindingDomain!.instantiateRev args
   if d.isAppOfArity ``autoParam 2 then d.appFn!.appArg! else d
 
-/-- The telescope by level, its root `toHasRevFDeriv h₀` under it, and the closed output `out₀`
-with every `F'`, `F''` and `G'` value substituted in place. -/
+/-- The telescope by level; its root under it, `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀))
+(toHasRevFDeriv h₀)` with `hf : F₀ = f` by the primal telescope `A` of per-binding equalities
+derived from the definitional hypotheses `dFₖ` (the output side `out₀` against `rawOut` is left to
+the kernel); and the closed output `rawOut`, `out₀` with every `F'`, `F''` and `G'` value
+substituted in place. -/
 public structure Result where
   decls : Array Decl
   root : Expr
@@ -296,6 +307,12 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
   decls := decls.push (.letB `h (hasU sTop (ref lh lF 0) (ref lh lF' 0)) hN true)
   L := L + 1
   closed := closed.insert lF' outN
+  -- for the primal telescope: the levels of `Fₖ` (`k = n … 0`) and `Gₖ`, the proj candidate's
+  -- `p₁` of level `k`, and `valueₖ` as a function of the depth
+  let mut lFs : Array Nat := Array.replicate (n + 1) lF
+  let mut lGs : Array Nat := Array.replicate n 0
+  let mut p1s : Array (Option Expr) := Array.replicate n none
+  let mut vals : Array (Nat → Expr) := Array.replicate n fun _ => dummy
   for i in [0:n] do
     let k := n - 1 - i
     let b := bs[k]!
@@ -323,6 +340,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     decls := decls.push (.letB `hG (hasU s (ref lhG lG 0) (ref lhG lG' 0)) hG true)
     L := L + 1
     closed := closed.insert lG' G'
+    lGs := lGs.set! k lG
     -- the continuation: `h_{k+1}` directly, or lifted to `ℝ × T (ctx k)` by the proj rule
     let direct := ctxN == ctxE
     let mut lF'c := lF'
@@ -354,6 +372,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
       closed := closed.insert lF'' (E.projR.concl.appArg!.instantiateRev (projArgs (refO closed)))
       lF'c := lF''
       lhc := lh''
+      p1s := p1s.set! k (some p₁)
     -- the let rule: `g := Gₖ`, `f := fun y c => F_{k+1} (y, c)` (through `p₁` when lifted)
     let letArgs := fun (r : Nat → Nat → Expr) =>
       let yc := mkApp4 (prodConst ``Prod.mk) R E.T[s-1]! (.bvar 1) (.bvar 0)
@@ -384,13 +403,75 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     lF := lFk
     lF' := lF'k
     lh := lhk
+    lFs := lFs.set! k lFk
+    vals := vals.set! k value
   -- the root: `toHasRevFDeriv h₀ : HasRevFDeriv ℝ F₀ out₀`
   let convArgs := fun (r : Nat → Nat → Expr) =>
     #[R, E.rc] ++ E.XR ++ E.XR ++ #[r lF 0, r lF' 0, r lh 0]
+  let N := L
+  let hRoot := mkAppN E.convR.const (convArgs (ref N))
+  let out₀ := E.convR.concl.appArg!.instantiateRev (convArgs (ref N))
+  let rawOut := E.convR.concl.appArg!.instantiateRev (convArgs (refO closed))
+  /- The primal telescope `A` under `funext fun x =>`, by levels: `x = N`, `l₀ = N + 1`,
+  `yᵢ = N + 2i`, `lᵢ = N + 2i + 1` (the context tuple of level `i` over the let variables),
+  `eₖ = N + 2n + 2 + (n - k)` with `eₖ : Fₖ lₖ = yₚ`. -/
+  let eq := fun (a b : Expr) => mkApp3 (mkConst ``Eq [1]) R a b
+  let refl := fun (a : Expr) => mkApp2 (mkConst ``Eq.refl [1]) R a
+  let lvY := fun (i : Nat) => N + 2 * i
+  let lvL := fun (i : Nat) => N + 2 * i + 1
+  let lvE := fun (k : Nat) => N + 2 * n + 2 + (n - k)
+  -- position `j`'s variable (`x` or `yⱼ`) at depth `D`
+  let pos := fun (D j : Nat) => lv D (if j == 0 then N else lvY j)
+  let mut ea : Array Decl := #[.letB `l E.T[0]! (lv (lvL 0) N) false]
+  for i in [1:n+1] do
+    let b := bs[i-1]!
+    let D := lvY i
+    ea := ea.push (.letB `y R (mkApp2 b.head (pos D b.a) (pos D b.b)) false)
+    let D := lvL i
+    let s := ctxs[i]!.size
+    let value := if restrict then E.tuple (ctxs[i]!.map (pos D))
+      else mkApp4 (prodConst ``Prod.mk) R E.T[i-1]! (pos D i) (lv D (lvL (i - 1)))
+    ea := ea.push (.letB `l E.T[s-1]! value false)
+  let Fl := fun (D k : Nat) => Expr.app (lv D lFs[k]!) (lv D (lvL k))
+  let D := lvE n
+  ea := ea.push (.letB `e (eq (Fl D n) (pos D p)) (refl (pos D p)) true)
+  for i in [0:n] do
+    let k := n - 1 - i
+    let D := lvE k
+    let s := ctxs[k]!.size
+    -- `argₖ y`: `(y, lₖ)`, through `p₁` when the level was lifted; at depth `D`
+    let arg := fun (D : Nat) (y : Expr) =>
+      let t := mkApp4 (prodConst ``Prod.mk) R E.T[s-1]! y (lv D (lvL k))
+      match p1s[k]! with
+      | some p₁ => Expr.app p₁ t
+      | none => t
+    let F₁ := fun (D : Nat) => lv D lFs[k+1]!
+    let Gl := Expr.app (lv D lGs[k]!) (lv D (lvL k))
+    let y := pos D (k + 1)
+    let yp := pos D p
+    -- `eₖ := Eq.trans (congrFun dFₖ lₖ : Fₖ lₖ = valueₖ lₖ)
+    --   (Eq.trans (congrArg (fun y => F_{k+1} (argₖ y)) (Eq.refl y_{k+1})) e_{k+1})`
+    let step := mkAppN (mkConst ``congrFun [1, 1]) #[E.T[s-1]!, .lam `_ E.T[s-1]! R .default,
+      lv D lFs[k]!, vals[k]! D, lv D (lFs[k]! + 1), lv D (lvL k)]
+    let mid := Expr.app (F₁ D) (arg D Gl)
+    let cong := mkAppN (mkConst ``congrArg [1, 1]) #[R, R, Gl, y,
+      .lam `y R (.app (F₁ (D + 1)) (arg (D + 1) (.bvar 0))) .default, refl y]
+    let inner := mkAppN (mkConst ``Eq.trans [1]) #[R, mid, Fl D (k + 1), yp, cong, lv D (lvE (k + 1))]
+    let v := mkAppN (mkConst ``Eq.trans [1]) #[R, Fl D k, mid, yp, step, inner]
+    ea := ea.push (.letB `e (eq (Fl D k) yp) v true)
+  -- `hf : F₀ = f`, then `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀)) hRoot`
+  let fT := Expr.forallE `x R R .default
+  let f'T := Expr.forallE `x R (mkApp2 (prodConst ``Prod) R (.forallE `dy R R .default)) .default
+  let F₀ := lv N lFs[0]!
+  let hf := mkAppN (mkConst ``funext [1, 1]) #[R, .lam `x R R .default, F₀, f,
+    .lam `x R (tele ea (lv (lvE 0 + 1) (lvE 0))) .default]
+  let rel := pre.appFn!
+  let relEq := mkAppN (mkConst ``congrArg₂ [1, 1, 1])
+    #[fT, f'T, mkSort 0, rel, F₀, f, out₀, rawOut, hf, mkApp2 (mkConst ``Eq.refl [1]) f'T out₀]
   return {
     decls := decls,
-    root := mkAppN E.convR.const (convArgs (ref L)),
-    rawOut := E.convR.concl.appArg!.instantiateRev (convArgs (refO closed)) }
+    root := mkAppN (mkConst ``Eq.mp [0]) #[mkApp2 rel F₀ out₀, mkApp pre rawOut, relEq, hRoot],
+    rawOut := rawOut }
 
 /-- The closed un-normalized output for `f` alone (`pre` is built here): the emitter's input. -/
 public def rawOut (f : Expr) (restrict : Bool) : MetaM Expr := do
@@ -479,9 +560,6 @@ where
       | .inr (nm, v) => withLetDecl nm (← inferType v) v fun x => do
         mkLetFVars #[x] (← bindPending es (acc.push x) k) (usedLetOnly := false)
     else k acc
-
-/-- `#L` at depth `D` for the variable of level `L`. -/
-def lv (D L : Nat) : Expr := .bvar (D - 1 - L)
 
 /-- A cotangent accumulator: the atom `0`, or the variable of a level. -/
 inductive Acc where

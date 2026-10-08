@@ -353,6 +353,10 @@ Open: rule 8 (the quiet-machine table, wide projections 1.28 / 6.19 is over the 
    and how the closed functions in the proof stay shared. Record the table and the choice. If no
    candidate reaches the budget, stop for a decision. The Phase 3 tier is off in child scopes and does
    not enter lambdas: the spike must include lifting both, since the cotangent lambdas are where the zeros are.
+   Finding (2026-10-08, s2.3): the kernel substitutes let values, so a let-bound continuation `Fₖ` is unfolded through the
+   whole chain at every level (26 / 139 / 980 / 7367 ms at n = 16…128, timeout at 256; the s2.3 attempt's let chain grew 7.3× from n = 32 to 64). The spike
+   binds each `Fₖ` by `(fun F dF => …) v (Eq.refl v)`, transports the let rule's instance along `dF` and derives the per-binding
+   equalities from `congrFun dF lₖ` (9 / 16 / 37 / 86 ms, then 624 / 1381 / 4699 ms at n = 256…1024); the engine must do the same (an auxiliary constant per level would be n kernel checks, against rule 2).
 2. Implement `HasRevFDeriv` / `HasRevFDerivUpdate` synthesis: primal bindings in the outer scope,
    pullbacks as lazy closures forced once under the cotangent binder, accumulation for variables
    used more than once.
