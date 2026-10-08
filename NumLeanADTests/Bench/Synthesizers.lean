@@ -3,6 +3,7 @@ module
 public meta import NumLeanADTests.Bench.Harness
 public meta import NumLeanADTests.Spike.Packing
 public meta import NumLeanADTests.Spike.FunVars
+public meta import NumLeanADTests.Spike.FinalPass
 public import NumLeanAD
 
 /-!
@@ -72,8 +73,21 @@ def fastRaw : Synthesizer where
     return (r.out, r.proof,
       { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses })
 
+/-- Phase 3 spike: the forward engine, then rounds of one final `Sym.simp` pass with
+re-normalization (`Spike.FinalPass.synth`). -/
+def spikeFinal : Synthesizer where
+  name := "spike-final"
+  defaultSizes := #[64, 128, 256, 512]
+  reverse := false
+  families := some ["let chain", "let chain const", "diamond const", "zero chain"]
+  run rel _ _ pre := do
+    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "spike-final: forward mode only"
+    let (f', proof, _) ← Spike.FinalPass.synth pre
+    return (f', proof, {})
+
 /-- All synthesizers the harness can time. -/
-def synthesizers : Array Synthesizer := #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw]
+def synthesizers : Array Synthesizer :=
+  #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw, spikeFinal]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)
