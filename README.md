@@ -84,4 +84,4 @@ What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lea
 are discharged with `sorry` by the engine until there is a discharger. The engine itself and the
 closing pass contain no `sorry`. The reverse-mode rules are not yet tagged `@[data_synth]`.
 
-The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md).
+The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).

@@ -1,5 +1,7 @@
 # NumLeanAD: clean-slate data synthesis with Lean 4.34.1 SymM
 
+Workflow-archived: 2026-10-08, replaced by `data_synth_fast_plan.md`; its run (phases 1–5 done, phase 6 in progress) is tagged `archive/data-synth-arena-v1`. Kept as a record.
+
 Created: 2026-10-02. Status: Phase 1 completed directly at Tomáš's request; Phase 2 is next. Bump commit: `2af0fe7cec443476d0892f8ebead7a5d54967deb` (`Bump to v4.34.1`). This note and the investigation/probes checkpoint the workflow inputs separately; no workflow gate or toolchain tag is claimed.
 
 Workflow-allowed-paths: lean-toolchain, lakefile.lean, lake-manifest.json, NumLeanAD/, NumLeanAD.lean, Tests/, Tests.lean, Main.lean, README.md, .gitignore, .github/, ai/notes/, benchmarks/, scripts/
@@ -23,7 +25,7 @@ The reference investigation is `ai/data-synth-symm-4.34.1-investigation.md`; the
 Manager registration: `~/Documents/PersonalManager/workflows/projects/NumLeanAD.json`.
 Manager project/launch note: `~/Documents/PersonalManager/projects/NumLeanAD.md`.
 
-The existing runner reads `## Phase N:` sections from a note **inside the target repository** and marks a phase complete only after its gate. This file is the authoritative phase list.
+The existing runner reads `## Phase N:` sections from a note **inside the target repository** and marks a phase complete only after its gate. **Run this plan only: Phase 1 is done, so the next step is Phase 2, including the retention review and cleanup. There is no separate retention workflow or prerequisite plan.**
 
 - Unit of work: a small compiling step within the next phase.
 - Roles: existing planner, implementer, step reviewer, and independent gate reviewer.
@@ -34,7 +36,7 @@ The existing runner reads `## Phase N:` sections from a note **inside the target
 
 ### Setup status before a real run
 
-The toolchain upgrade was completed directly, so the runner no longer needs an upgrade mode to execute Phase 1. The active build is now green on 4.34.1 with cached Mathlib. Commit the accepted baseline and this phase note before launching Phase 2.
+The toolchain upgrade was completed directly, so the runner no longer needs an upgrade mode to execute Phase 1. The active build is now green on 4.34.1 with cached Mathlib. The baseline is committed as `2af0fe7`, and the investigation/probes and initial plan as `545d0e2`. Commit subsequent plan edits before launching Phase 2 so its worktree sees them.
 
 Normal runner restrictions still forbid lakefile/manifest/toolchain edits. Phase 2 can retain the established `NumLeanAD`/`NumLeanADTests` targets and extend their imports. If a later step actually needs a Lake configuration change or the eventual NumLean dependency pin, use a narrowly scoped setup step rather than contradicting the global prompt.
 
@@ -70,7 +72,7 @@ Suggested new home: `NumLeanAD/Tactic/DataSynth/`, with tests under `Tests/DataS
 
 Tomáš explicitly permits removing most failed implementation attempts. There is no requirement to port or preserve the old `fwd_deriv`, `fwd_deriv_sym`, or `FwdDeriv2` interfaces.
 
-Before deleting a tracked subtree, record its original revision and any extracted assets in `ai/notes/data_synth_retention.md`. Git history is the archive; do not copy entire old Lean trees into an `Archive/` directory that future builds then discover.
+During Phase 2, record a brief retain/extract/delete decision for each retired family in that phase's **Cleanup decisions** section below. Git history is the archive; do not copy entire old Lean trees into an `Archive/` directory that future builds then discover. This review is part of cleanup, not work to complete before running the plan.
 
 Likely retirement candidates: `NumLeanAD/Tactic/FwdDeriv/`, `FwdDeriv2/`, `FwdDerivNew/`, `FwdDerivSym/`, their umbrella modules, implementation-specific tests, and obsolete benchmark runners. These are candidates, not an instruction to delete unread material blindly.
 
@@ -88,7 +90,20 @@ Keep personal edits/autosave files and untracked benchmark results out of bulk c
 
 ## Phase 1: Bump NumLeanAD to Lean 4.34.1 [done]
 
-Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow gate. He explicitly reduced the exit requirement to a cached Mathlib/module-system smoke build. Evidence and disconnected old roots are recorded in `ai/notes/data_synth_retention.md`.
+Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow gate. He explicitly reduced the exit requirement to a cached Mathlib/module-system smoke build. The baseline record and verification evidence are included here.
+
+### Baseline record
+
+- Original HEAD: `156457c5df5b74300d760b5dd4968ca4651a399a`, Lean 4.30.0.
+- Old direct dependency: NumLean `89d65bfb3e43ee290ba88ff915c961c798f440af` from `https://github.com/lecopivo/NumLean`; inherited Mathlib `v4.30.0`, revision `c5ea00351c28e24afc9f0f84379aa41082b1188f`.
+- Old root imported `NumLeanAD.Basic`, `NumLeanAD.Tactic.FwdDeriv`, and NumLean, with unrestricted library globs. The default test root was `NumLeanAD.Tactic.FwdDerivSym.Test`; the `numleanad` executable used the NumLean array greeting in `Main.lean`.
+- The old-toolchain baseline was deliberately not rebuilt: Tomáš requested the minimal upgrade instead of recovering those attempts.
+- The new `NumLeanAD`/`NumLeanADTests` targets use explicit root-only globs. `Main.lean` is now a standalone smoke import, with no executable target.
+- The old `Basic`, `AD`, `Mathlib`, and tactic subtrees, old tests, and benchmark runners remain on disk but disconnected from the active build. They have not been migrated or certified on 4.34.1; Phase 2 reviews and retires them selectively.
+- Pre-existing normalization edits, the deleted benchmark autosave, other autosaves, and untracked benchmark directories remain as observed. They were not included in the bump/plan commits and have not been reviewed for bulk deletion.
+- Initial non-module-system import attempts timed out; the subsequent module-system smoke build passed. Mathlib was not compiled during these attempts.
+
+### Verification evidence
 
 - Toolchain: `leanprover/lean4:v4.34.1`.
 - Direct dependency: Mathlib `v4.34.1`, `d13f23b723b8a846827a245b89c10fc7d3f11612`; manifest regenerated with `lake update`.
@@ -103,7 +118,7 @@ Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow
 
 ### Work
 
-1. Record the old toolchain/dependency pins, current active targets, baseline build result, and the uncommitted-work checkpoint in the retention note.
+1. Record the old toolchain/dependency pins, current active targets, baseline build result, and remaining uncommitted work in this phase's baseline record.
 2. Set `lean-toolchain` to `leanprover/lean4:v4.34.1`, pin Mathlib `v4.34.1` directly for the smoke baseline, and regenerate the dependency manifest through Lake. Defer the compatible NumLean pin until the new mathematics requires it.
 3. Establish a minimal honest active library/test surface on 4.34.1. It is permitted to disconnect obsolete tactic roots/tests in this step rather than port every failed attempt. Configure explicit Lake roots/globs as needed: dropping umbrella imports is insufficient if the library still builds every old submodule. Identify every disconnected family; full source retirement belongs to Phase 2.
 4. Keep the Lake target names `NumLeanAD` and `NumLeanADTests` available. For this phase, Tomáš explicitly accepts a Mathlib import root and a small smoke theorem; a retained AD seed is not required.
@@ -118,7 +133,7 @@ Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow
 
 ### Work
 
-1. Finish the retain/extract/delete inventory and remove obsolete tactic implementations, their dead imports, implementation-only tests, and redundant executable scaffolding.
+1. Review the disconnected families listed in Phase 1, record retain/extract/delete decisions below, and remove obsolete tactic implementations, their dead imports, implementation-only tests, and redundant executable scaffolding.
 2. Extract a small set of useful semantic fixtures and benchmark inputs before deleting their old runners. Preserve their mathematical expectations rather than obsolete internal APIs or exact generated variable names.
 3. Establish the `NumLeanAD/Tactic/DataSynth/` core and `Tests/DataSynth/` test layout, a maintained test aggregation root, and a README naming the new scope and current capabilities.
 4. Keep reusable mathematical definitions minimal; avoid retaining every experimental relation variant just because it exists. Document any deliberate retained-API redesign for gate review.
@@ -127,6 +142,10 @@ Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow
 ### Exit criterion
 
 The active repository has one new synthesis architecture, not competing tactic generations. Every deletion has a retention/history entry; meaningful fixtures survive; old retired Lean trees are not relocated into the active build. Both standard targets build and the test root is nonempty. A user can identify the active implementation and its proof status from README and the inventory.
+
+### Cleanup decisions
+
+Pending Phase 2. Record short entries here as the cleanup runs: source family and original revision; useful mathematics/fixtures extracted and their new locations; retained or deleted code and the reason. No separate inventory file or preliminary workflow is required.
 
 ## Phase 3: Shared arena, lexical scopes, and mixed closure
 
