@@ -13,3 +13,5 @@ public import NumLeanAD.Tactic.DataSynth.Close
 public import NumLeanAD.Tactic.DataSynth.Fwd
 public import NumLeanAD.Tactic.DataSynth.Emit
 public import NumLeanAD.Tactic.DataSynth.Elab
+public import NumLeanAD.Tactic.DataSynth.SimpAttr
+public import NumLeanAD.Tactic.DataSynth.Simp
