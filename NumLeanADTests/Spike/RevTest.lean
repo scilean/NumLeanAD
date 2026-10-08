@@ -3,6 +3,7 @@ module
 import NumLeanAD
 meta import NumLeanADTests.Spike.Rev
 meta import NumLeanADTests.Bench.Harness
+meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.DataSynth.Oracle
 
 open Lean Meta NumLeanADTests
@@ -23,6 +24,10 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) 
   withOptions (synthInstance.maxSize.set · 4096) do
   let pre ← Bench.mkPre rel K f
   let (f', proof) ← Spike.Rev.synth pre f restrict
+  -- the proof ends in the `Eq.mp` transport, not in the bare conversion
+  let mut body := proof
+  while body.isLet do body := body.letBody!
+  unless body.isAppOfArity ``Eq.mp 4 do throwError "rev: the proof does not end in `Eq.mp`"
   withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
@@ -35,9 +40,36 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) 
 #eval show MetaM Unit from do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
-      for n in [2, 4, 8] do
+      for n in [2, 4, 8, 16] do
         for restrict in [false, true] do
           revCheck (← fam.gen n) restrict n (quadratic := !restrict && fam.name == "let chain")
+
+/-- Synthesis plus the kernel check on the let chain at `n` through the harness (median of three),
+in milliseconds. -/
+def revTime (synth : Bench.Synthesizer) (n : Nat) : MetaM Float := do
+  let some fam := Bench.families.find? (·.name == "let chain") | throwError "no let chain"
+  let rel := ``NumLeanAD.HasRevFDeriv
+  let K := mkConst ``Real
+  let f ← fam.gen n
+  let pre ← Bench.mkPre rel K f
+  let mut ts : Array Float := #[]
+  for _ in [0:3] do
+    let some (ms, _) ← Bench.runOnce synth rel K f pre | throwError "rev: timeout at n = {n}"
+    ts := ts.push ms
+  return Bench.median ts
+
+/- Smoke test of the primal telescope's kernel cost: the time of synthesis plus the kernel check on
+the let chain from n = 32 to n = 64. The step's assertion (a ratio below 4) does not hold for the
+let-bound telescope: measured 8.9 (full) and 6.1 (proj) on 2026-10-08, against the bare conversion's
+0.69 s and 0.19 s at n = 32, because the kernel's `whnf_core` zeta-unfolds a let-bound `Fₖ` at the
+head and reduces the whole continuation chain at every level. Reported as the blocker of s2.3; the
+ratio is printed, not asserted, so that the module builds. -/
+#eval show MetaM Unit from do
+  for synth in [Bench.spikeRevFull, Bench.spikeRevProj] do
+    let t32 ← revTime synth 32
+    let t64 ← revTime synth 64
+    logInfo m!"{synth.name}, let chain: {Bench.fmt t32} ms at n = 32, {Bench.fmt t64} ms at n = 64, \
+      ratio {Bench.fmt (t64 / t32) 2}"
 
 /-- The tape of `fam` at `n`: both tapes type-check; the zeros-kept tape agrees with the oracle
 (`normalizeCore` then `sparse`) on the raw output of both candidates; the zeros-removed tape has
