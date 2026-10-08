@@ -19,7 +19,7 @@ lake env lean Main.lean
 
 If the no-build check fails, repair/fetch the matching cache rather than compiling Mathlib.
 
-The implementation plan is [ai/notes/data_synth_symm_plan.md](ai/notes/data_synth_symm_plan.md).
+The implementation plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).
 
 ## Historical symbolic forward derivatives (Lean 4.30)
 
