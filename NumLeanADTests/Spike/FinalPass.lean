@@ -135,7 +135,7 @@ partial def toHaves (e : Expr) : Expr :=
 def synth (goal : Expr) : MetaM (Expr × Expr × Nat) :=
   -- `Sym.simp` recurses through the pair chain of the body, one nesting level per binding
   withTheReader Core.Context ({ · with maxRecDepth := 1000000 }) do
-  let r ← synthFwd goal
+  let r ← synthFwd goal (simp := false)
   let .forallE _ ty _ _ ← whnf (← inferType goal) | throwError "not a goal{indentExpr goal}"
   let u ← getLevel ty
   let thms ← DataSynth.getSimpTheorems

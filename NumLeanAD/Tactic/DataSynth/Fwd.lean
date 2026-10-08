@@ -37,21 +37,29 @@ pairs is emitted through `emitValue` into the engine's scope, with the engine's 
 so its lets are hoisted, its projections of the slots' pairs reduce, its aliases vanish and its
 pair is virtual: only the components are bound. `f'` returns the tuple `(y₁, y₂)` (`Node.p`), but
 the proof side never contains it, since it grows with the node's depth on a product family and
-closing it would be O(depth) per binder: `B` binds a variable `pv := <raw output body over the
-slots' variables>` (kernel-only, as Phase 1's `let p`) and `e' : F' x dx = pv` is the congruence
-over that body. The final equation of `B` is identified with `f'` by the kernel, by zeta of the
-lets of both sides and projection reduction. `f'` is closed without its dead bindings; `A`, `B`
-and the proof may keep them (kernel-only: a dead let is harmless under zeta).
+closing it would be O(depth) per binder: `B` binds a kernel-only variable `qv := T`, where `T`
+is `p` with the slots' outputs and their sub-tuples replaced by their `qv` and its projections
+(`nameOut`), and `e' : F' x dx = qv` is the congruence over the raw body at the slots' `qv`
+(the kernel identifies it with `T` by zeta of `qv` and the bindings and projection reduction:
+local). The final equation of `B` is identified with `f'` by the kernel, by zeta of the lets of
+both sides and projection reduction. `f'` is closed without its dead bindings; `A`, `B` and the
+proof may keep them (kernel-only: a dead let is harmless under zeta).
 With `normalize := false` the Phase 1 output `let p := <raw body>` is kept, for the oracle
 comparison. The time in the emitter is `Stats.emitNanos`, its visits `Stats.emitVisits`. The
 emission of a rule instance's output body depends only on the instance and the shape of the slots'
-outputs (tuples of atoms), so the first node of a shape is emitted and abstracted over the
-variables of its slots' outputs, and the later ones instantiate that telescope (`emitNode`,
-`Stats.emitCached`): a node costs a few `instantiateRev` calls instead of a walk of the body.
-Nothing is checked
-here and no definitional equality is tested by `Meta` (`Stats.isDefEqFallbacks` stays 0, there is
-no helper for it yet): instances come from the match and from the rules' conclusions, and for the
-type of a constant from `synthInst`, once per type and class.
+outputs (tuples of atoms, numerals included), so the first node of a shape is emitted and the
+package (bindings, twins, equalities, `p`, `praw`, proof) abstracted over the variables of its
+slots' outputs, and the later ones instantiate that telescope (`emitNode`, `Stats.emitCached`): a
+node costs a few `instantiateRev` calls instead of a walk of the body.
+With `simp` (and `normalize`), the emitter runs its propositional tier (`Emit.lean`) under the
+engine's context: a node's emission adds its twins, `Hₖ` and `qv` to `B` before `e'`, which then
+goes through the node proof `s : praw = p` by `Eq.trans` (the kernel identifies the congruence's
+raw output with `praw` by zeta of the twins). Nothing is checked here. Counters:
+`Stats.isDefEqFallbacks` is the number of `Meta.isDefEq` results the matcher cached for instance
+arguments (`Sym.State.defEqI`, by pointer pair) and `Stats.instSyntheses` the growth of `Meta`'s
+instance cache over the run, both read once at the end; instances come from the match and from
+the rules' conclusions, for the type of a constant from `synthInst` (once per type and class),
+and for a firing rewrite from the simp theorem's instance arguments.
 
 Cost model (the engine is interpreted; see the plan note). A rule at given universe levels is
 compiled once per run into an `InstTmpl` by running the construction on placeholder variables and
@@ -107,6 +115,8 @@ structure Stats where
   emitVisits : Nat := 0
   /-- The nodes whose output was the instantiation of a compiled emission (`emitNode`). -/
   emitCached : Nat := 0
+  /-- The rewrites of the propositional tier that fired (a cached emission counts its own). -/
+  rewrites : Nat := 0
   deriving Inhabited, Repr
 
 structure Result where
@@ -123,14 +133,13 @@ structure Pre where
   preT : Typed
   deriving Inhabited
 
-/-- A node: `Fx = F x`, `e : F x = atom`, `F'xdx = F' x dx`, `e' : F' x dx = pv`; `slot` is the key
+/-- A node: `Fx = F x`, `e : F x = atom`, `F'xdx = F' x dx`, `e' : F' x dx = qv`; `slot` is the key
 entry of `atom`. `p` is the output as a tuple of atoms (what `f'` returns and the emitter
-registers), `pv` the output as the proof side names it: a variable `pv`, bound to the raw output
-body over the slots' variables in the telescope of `B` (`p` itself if that is not a term of
-size 1, as for the leaves), so that no term of the proof side contains a tuple that grows with
+registers), `qv` the output as the proof side names it: a variable bound in `B` to `nameOut p`
+(`p` itself for the leaves), so that no term of the proof side contains a tuple that grows with
 the node's depth. -/
 structure Node where
-  (atom p pv F F' h Fx e F'xdx e' slot : Expr)
+  (atom p qv F F' h Fx e F'xdx e' slot : Expr)
   pre : Pre
   deriving Inhabited
 
@@ -174,6 +183,8 @@ structure Ctx where
   varBase : Name
   /-- Normalize the output on emit; `false` binds the raw output of each node as `let p := …`. -/
   normalize : Bool
+  /-- The simp set of the emitter's propositional tier, if it is on. -/
+  simp? : Option Sym.Simp.Theorems
 
 /-- The `comp` rule `fun x => f (g x)` of the relation, read once: the rule, the premise of `f` and
 of `g` as (function, output, proof) positions, and the prefixes of the two premises over the
@@ -182,6 +193,11 @@ structure CompRule where
   rule : Rule
   (f g : Nat × Nat × Nat)
   (pf pg : Expr)
+
+/-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
+of `f'`, then `nt` twins, then the `Hₖ`; `rewrites` fired in it. -/
+structure Compiled where
+  (tele : Expr) (nb nt rewrites : Nat)
 
 structure State where
   stats : Stats := {}
@@ -208,9 +224,9 @@ structure State where
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
   values are the same pointer). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
-  /-- The emission of a rule instance's output body for the shape of its slots' outputs, as the
-  telescope `fun leaves => let b₁ := …; …; tuple` (`emitNode`). -/
-  compiled : Std.HashMap ((Name × Array Expr) × Array Nat × Array Expr) Expr := {}
+  /-- The emission of a rule instance's output body for the shape of its slots' outputs
+  (`emitNode`). -/
+  compiled : Std.HashMap ((Name × Array Expr) × Array Nat × Array Expr) Compiled := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -234,30 +250,32 @@ def bind (x : Expr) (name : Name) (type : Expr) (value : Expr) (nondep := false)
 
 /-- The node's output `p` for the raw output body `v : P` (closed, in the engine's context): with
 normalization, `v` goes through the smart constructor as the value `let y : P := v` under an
-emitter state on the engine's variable supply, and the result is its materialized term (a pair
-of atoms) with the binders it emitted; without, `let p := v`. The emitter's time and visits go
-to `Stats`. -/
-def emitOut (P v : Expr) : FwdM (Expr × Array Binder) := do
+emitter state on the engine's variable supply, with the tier on if `simp?` is set (under the
+engine's context, which keeps the emitter's declarations), and the result is its materialized
+term (a pair of atoms) with the binders it emitted and its equalities; without, `let p := v`.
+The emitter's time, visits and rewrites go to `Stats`. -/
+def emitOut (P v : Expr) : FwdM (Expr × Array Binder × Option NodeEqs) := do
   let c ← read
   unless c.normalize do
     let p ← newVar
-    return (p, #[bind p `p P v])
-  let nextVar := (← get).nextVar
+    return (p, #[bind p `p P v], none)
+  let s ← get
   -- moved out of the state, so that the insertions below do not copy the map
   let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow
-  let (r, es) ← (show EmitM (Expr × Array Binder) from do
-      let val ← emitValue `y P v #[]
-      let r ← val.toExpr
+  let (r, es) ← (show EmitM (Expr × Array Binder × Option NodeEqs) from do
+      let (val, r, bs, eqs?) ← emitWithProof `y P v
       if let .pair mk a b none := val then
         modify fun s => { s with pairs := s.pairs.insert ⟨r⟩ (.pair mk a b (some r)) }
-      return (r, (← get).binders)).run { varBase := c.varBase, nextVar, pairs }
+      return (r, bs, eqs?)).run {
+        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
+        lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
-    nextVar := es.nextVar
-    pairs := es.pairs
+    nextVar := es.nextVar, pairs := es.pairs, lctx := es.lctx?.getD s.lctx
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
-    stats.emitVisits := s.stats.emitVisits + es.visits }
+    stats.emitVisits := s.stats.emitVisits + es.visits
+    stats.rewrites := s.stats.rewrites + es.rewrites }
   return r
 
 /-- The leaves of a tuple of atoms (a leaf is an atom, a node a `Prod.mk`, at most 32 nodes): the
@@ -289,11 +307,13 @@ partial def tupleValue (p : Expr) (top := true) : Value :=
 
 /-- The output of a node of the rule instance `i` with the slots `ns`, for the raw body `v : P`
 (see `emitOut`). The emission of a body depends only on the instance and on the shape of the
-slots' outputs (each a tuple of atoms), and its bindings are the same for any atoms: the first
-node of a shape is emitted and abstracted over the distinct variables of the slots' outputs
+slots' outputs (each a tuple of atoms; a numeral leaf is part of the shape, so the rewrites it
+causes are too), and its package is the same for any variables: the first node of a shape is
+emitted and its package abstracted over the distinct variables of the slots' outputs
 (`closeTelescope`); a later one instantiates that telescope (native `instantiateRev`) with its
-variables, one fresh variable per binding. Any other node is emitted. -/
-def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) : FwdM (Expr × Array Binder) := do
+variables, one fresh variable per binder. Any other node is emitted. -/
+def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
+    FwdM (Expr × Array Binder × Option NodeEqs) := do
   unless (← read).normalize do return ← emitOut P v
   let some (fvs, shape, others) :=
       ns.foldl (init := some (#[], #[], #[])) fun acc n => acc.bind (tupleLeaves n.p)
@@ -301,44 +321,85 @@ def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) : FwdM (Expr × Array
   let key := (i.key, shape, others)
   if let some c := (← get).compiled[key]? then
     let t0 ← IO.monoNanosNow
-    let mut e := c
+    let mut e := c.tele
     for _ in [0:fvs.size] do e := e.bindingBody!
     let mut vals := fvs
-    let mut bs := #[]
+    let mut all : Array Binder := #[]
     while true do
       let .letE n t val b nd := e | break
       let x ← newVar
       let type := t.instantiateRev vals
       let value? := some (val.instantiateRev vals)
-      bs := bs.push { fvarId := x.fvarId!, name := n, type, value?, nondep := nd }
+      all := all.push { fvarId := x.fvarId!, name := n, type, value?, nondep := nd }
       vals := vals.push x
       e := b
-    let p := e.instantiateRev vals
+    let args := (e.instantiateRev vals).getAppArgs
+    let p := args[0]!
+    let eqs? : Option NodeEqs := if args.size == 3 then some {
+        twins := all.extract c.nb (c.nb + c.nt), eqs := all.extract (c.nb + c.nt)
+        praw := args[1]!, proof := args[2]! } else none
+    let bs := all.extract 0 c.nb
     let t1 ← IO.monoNanosNow
+    -- the emitter's contract: its atoms are declared while the tier is on
+    let declare := (← read).simp?.isSome
     modify fun s => { s with
       pairs := if p.isAppOfArity ``Prod.mk 4 then s.pairs.insert ⟨p⟩ (tupleValue p) else s.pairs
+      lctx := if declare then bs.foldl (fun l b => l.mkLocalDecl b.fvarId b.name b.type) s.lctx
+        else s.lctx
       stats.emitNanos := s.stats.emitNanos + (t1 - t0)
-      stats.emitCached := s.stats.emitCached + 1 }
-    return (p, bs)
-  let (p, bs) ← emitOut P v
+      stats.emitCached := s.stats.emitCached + 1
+      stats.rewrites := s.stats.rewrites + c.rewrites }
+    return (p, bs, eqs?)
+  let rewrites := (← get).stats.rewrites
+  let (p, bs, eqs?) ← emitOut P v
   if isAtomTuple p then
     let lams := fvs.map fun f =>
       ({ fvarId := f.fvarId!, name := Name.mkSimple "_", type := mkSort Level.zero } : Binder)
-    let c ← closeTelescope (lams ++ bs) p
+    let (es, pack) := match eqs? with
+      | some e => (e.twins ++ e.eqs, #[p, e.praw, e.proof])
+      | none => (#[], #[p])
+    let tele ← closeTelescope (lams ++ bs ++ es) (mkAppN (.sort .zero) pack)
+    let c : Compiled := {
+      tele, nb := bs.size, nt := eqs?.elim 0 (·.twins.size)
+      rewrites := (← get).stats.rewrites - rewrites }
     modify fun s => { s with compiled := s.compiled.insert key c }
-  return (p, bs)
+  return (p, bs, eqs?)
 
-/-- The only place that synthesizes instances; `preOf` calls it once per type and class. It
-counts the instance problems that `Meta` solves for it: the growth of its instance cache, which
-includes the nested ones and is 0 if the instance is already there. -/
+/-- `p` as the proof side names it: a slot's output tuple and its sub-tuples to depth 2 (what a
+rule's output projects: `y`, `dy` and their components) replaced, by pointer, by the slot's `qv`
+and its projections; the rest is the rule's own tuple, so the term has the size of the rule's
+output. -/
+partial def nameOut (p : Expr) (ns : Array Node) : Expr :=
+  let rec names (t q : Expr) (d : Nat) (acc : Array (Expr × Expr)) : Array (Expr × Expr) :=
+    if t.isAppOfArity ``Prod.mk 4 && d > 0 then
+      names (t.getArg! 3) (.proj ``Prod 1 q) (d - 1)
+        (names (t.getArg! 2) (.proj ``Prod 0 q) (d - 1) (acc.push (t, q)))
+    else acc
+  let nm := ns.foldl (init := #[]) fun acc n => if n.qv.isFVar then names n.p n.qv 3 acc else acc
+  let rec go (t : Expr) : Expr :=
+    if let some (_, q) := nm.find? fun (s, _) => (⟨s⟩ : ExprPtr) == ⟨t⟩ then q
+    else if t.isAppOfArity ``Prod.mk 4 then
+      mkApp2 t.appFn!.appFn! (go (t.getArg! 2)) (go (t.getArg! 3))
+    else t
+  go p
+
+/-- `e' : F' x dx = rhs` from `base : F' x dx = mid`: `base` itself, or through the emission's
+`s : praw = p` by `Eq.trans` (the kernel identifies `mid` with `praw` by zeta of the twins and
+`p` with `rhs` by zeta of `qv`). -/
+def eqOut (pre : Pre) (F'xdx mid rhs base : Expr) : Option NodeEqs → Expr
+  | none => base
+  | some eqs => mkApp6 (mkConst ``Eq.trans [pre.uP]) pre.P F'xdx mid rhs base eqs.proof
+
+/-- The only place the engine synthesizes instances; `preOf` calls it once per type and class
+(the tier's rewrites synthesize their lemmas' instances through `Meta`'s cache as well: all are
+counted by `Stats.instSyntheses` at the end of the run). -/
 def synthInst (type : Expr) : FwdM Expr := do
-  let size : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
-  let before ← size
   let some i ← Sym.synthInstance? type
     | throwError "data_synth: failed to synthesize{indentExpr type}"
-  let n := (← size) - before
-  modify fun s => { s with stats.instSyntheses := s.stats.instSyntheses + n }
   shareCommon i
+
+/-- The number of entries of `Meta`'s instance cache. -/
+def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
 
 /-- A hypothesis that is neither a premise nor an instance: closed with `sorry` (what `mkSorry`
 gives for a proposition), as the naive synthesizer does, until there is a discharger. -/
@@ -476,20 +537,24 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
   let t ← getTmpl r us
   let pre ← canon (← getPre (← instantiateRevS t.pre args))
   let (F, F', h, e, e') := (← newVar, ← newVar, ← newVar, ← newVar, ← newVar)
-  let pv ← instantiateRevBetaS t.out.bindingBody!.bindingBody! (args ++ #[c.x, c.dx])
+  let raw ← instantiateRevBetaS t.out.bindingBody!.bindingBody! (args ++ #[c.x, c.dx])
   -- without normalization the leaf's output is the term itself, unbound
-  let (p, bs) ← if c.normalize then emitOut pre.P pv else pure (pv, #[])
+  let (p, bs, eqs?) ← if c.normalize then emitOut pre.P raw else pure (raw, #[], none)
   let (Fx, F'xdx) := (← mkAppS F c.x, ← mkAppS₂ F' c.x c.dx)
   let refl (u : Level) (α a : Expr) := do mkAppS₂ (← mkConstS ``Eq.refl [u]) α a
   let dF := bind F `F pre.fT (← instantiateRevS t.fn args)
   let dF' := bind F' `F' pre.f'T (← instantiateRevS t.out args)
   let dh := bind h `h (← mkAppS₂ pre.pre F F') (← mkAppNS t.thm args) true
   let de := bind e `e (← mkAppS₂ pre.eqY Fx atom) (← refl pre.uY pre.Y atom) true
-  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx p) (← refl pre.uP pre.P p) true
+  -- `F' x dx` is `praw` (or `p`) by beta and zeta: `rfl`, then the node proof if there is one
+  let mid := eqs?.elim p (·.praw)
+  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx p)
+    (eqOut pre F'xdx mid p (← refl pre.uP pre.P mid) eqs?) true
+  let es := eqs?.elim #[] fun e => e.twins ++ e.eqs
   modify fun s => { s with
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
-    eqA := s.eqA.push de, eqB := s.eqB ++ bs |>.push de' }
-  addNode { atom, p, pv := p, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
+    eqA := s.eqA.push de, eqB := s.eqB ++ bs ++ es |>.push de' }
+  addNode { atom, p, qv := p, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
 
 /-- `args` with the side conditions discharged. -/
 def withSides (sides : Array (Nat × Expr)) (args : Array Expr) : FwdM (Array Expr) := do
@@ -697,33 +762,35 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
   let pre := i.pre
   let (F, F', h, y, e, e') := (← newVar, ← newVar, ← newVar, ← newVar, ← newVar, ← newVar)
   let inputs := ns.foldl (init := i.vars) fun as n =>
-    as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.pv, n.e']
+    as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.qv, n.e']
   -- plain instantiation: these terms are only closed, never matched or memoized, and the closing
   -- pass hash-conses them once
   let ps := (i.tmpl.nodePack.instantiateRev (inputs ++ #[F, F', h, y, e, e', S])).getAppArgs
   let (Fx, F'xdx) := (ps[3]!, ps[4]!)
-  -- the output: the raw body `ps[7]`, over the slots' variables, with their tuples in place of
-  -- these (the emitter knows them), through the smart constructor; the proof side names it
+  -- the output: the raw body `ps[7]`, over the slots' `qv`, with their tuples in place of these
+  -- (the emitter knows them), through the smart constructor; the proof side names it `qv`
   let normalize := (← read).normalize
-  let olds := ns.filter fun n => n.pv.isFVar && n.pv != n.p
+  let olds := ns.filter (·.qv.isFVar)
   let raw := ps[7]!
-  let body := if normalize && !olds.isEmpty then raw.replaceFVars (olds.map (·.pv)) (olds.map (·.p))
-    else raw
-  let (p, bs) ← emitNode i ns pre.P body
-  let (pv, bsB) ← if normalize then do pure ((← newVar), #[]) else pure (p, bs)
-  let bsB := if normalize then #[bind pv `p pre.P raw] else bsB
-  let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! pv else ps[6]!
+  let body := if normalize && !olds.isEmpty then
+    raw.replaceFVars (olds.map (·.qv)) (olds.map (·.p)) else raw
+  let (p, bs, eqs?) ← emitNode i ns pre.P body
+  let qv ← if normalize then newVar else pure p
+  let bsB := if normalize then
+      bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P (nameOut p ns))
+    else bs
+  let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! raw else ps[6]!
   let dF := bind F `F pre.fT ps[0]!
   let dF' := bind F' `F' pre.f'T ps[1]!
   let dh := bind h `h (← mkAppS₂ pre.pre F F') ps[2]! true
   let dy := bind y `y pre.Y v
   let de := bind e `e (← mkAppS₂ pre.eqY Fx y) ps[5]! true
-  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx pv) eB true
+  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx qv) (eqOut pre F'xdx raw qv eB eqs?) true
   modify fun s => { s with
     lctx := s.lctx.mkLocalDecl y.fvarId! `y pre.Y
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
     eqA := s.eqA.push dy |>.push de, eqB := s.eqB ++ bsB |>.push de' }
-  addNode { atom := y, p, pv, F, F', h, Fx, e, F'xdx, e', pre, slot := y } v
+  addNode { atom := y, p, qv, F, F', h, Fx, e, F'xdx, e', pre, slot := y } v
 
 /-- Whether the open term `e` does not depend on `x`: its maximal free variable is the caller's. -/
 def isConst (e : Expr) : FwdM Bool := do
@@ -798,9 +865,10 @@ end
 
 /-- `f'` and a proof of `goal f'` for `goal = @R K _ X _ _ Y _ _ f`, the relation applied to
 everything but the output, `f'` normalized on emit unless `normalize := false` (the Phase 1
-output, each node's raw output bound as `let p := …`). Nothing is checked: the consumer's kernel
-check is the only check. -/
-def synthFwd (goal : Expr) (normalize := true) : MetaM Result := SymM.run do
+output, each node's raw output bound as `let p := …`), with the propositional tier unless
+`simp := false`. Nothing is checked: the consumer's kernel check is the only check. -/
+def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := SymM.run do
+  let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
   let some rel ← getRelDecl? goalPre.getAppFn.constName
@@ -815,7 +883,10 @@ def synthFwd (goal : Expr) (normalize := true) : MetaM Result := SymM.run do
   let varBase ← mkFreshId
   let (x, dx) := (← mkFVarS ⟨.num varBase 0⟩, ← mkFVarS ⟨.num varBase 1⟩)
   let lctx := (← getLCtx).mkLocalDecl x.fvarId! xn X
-  let ctx : Ctx := { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx, varBase, normalize }
+    |>.mkLocalDecl dx.fvarId! (xn.appendAfter "'") X
+  let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
+  let ctx : Ctx :=
+    { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx, varBase, normalize, simp? }
   let run : FwdM Result := do
     let g ← canon (← getPre goalPre)
     discard <| leafNode .id goalPre x
@@ -834,7 +905,10 @@ def synthFwd (goal : Expr) (normalize := true) : MetaM Result := SymM.run do
       #[X, g.Y, g.P, goalPre, n.F, f, n.F', f', n.h]
     let proof ← closeTelescope s.decls
       (mkApp2 (← closeTelescope s.decls head N (share := false)) A B) (share := false)
-    return { «out» := f', proof, stats := { s.stats with templates := s.instTmpls.size } }
+    let stats := { s.stats with
+      templates := s.instTmpls.size, isDefEqFallbacks := (← getThe Sym.State).defEqI.toList.length
+      instSyntheses := (← instCacheSize) - insts }
+    return { «out» := f', proof, stats }
   (run ctx).run' { lctx }
 
 end NumLeanAD.DataSynth
