@@ -312,6 +312,21 @@ disappears together with its dependents.
 On the forward benchmarks with constants mixed in, the output contains no binding whose value is
 zero or an atom. Budgets hold. The transport proof checks in linear kernel time on the let chain.
 
+### Spike
+
+Forward, n = 64…512, median of three, `BENCH_SYNTH="fast spike-final"`, load average 5.4 at the start (a loaded machine: the comparison is relative). `fast` is per-value rewriting with collected equalities, `final` the final pass (`spike-final`, rounds = n on the zero chain, measured n = 8…128). Exponent and ms per binding on the net time; fallbacks and syntheses are counted for `fast` only.
+
+| family | cand. | ms 64 / 128 / 256 / 512 | exp. | ms/bind | out bindings | `isDefEq` fallbacks | inst. syntheses |
+|---|---|---|---:|---:|---:|---:|---:|
+| let chain const | fast | 177 / 324 / 425 / 835 | 0.76 | 1.60 | 939 | 6 | 2 |
+| let chain const | final | 239 / 421 / 1396 / 4091 | 1.38 | 7.95 | 939 | – | – |
+| diamond const | fast | 141 / 269 / 444 / 917 | 0.91 | 1.77 | 939 | 6 | 2 |
+| diamond const | final | 334 / 661 / 1105 / 1913 | 0.85 | 3.72 | 939 | – | – |
+| zero chain | fast | 135 / 277 / 601 / 1350 | 1.13 | 2.62 | 0 | 6 | 2 |
+| zero chain | final | 3063 / 13415 / 101214 / 411953 | 2.36 | 804.6 | 0 | – | – |
+
+Choice: per-value rewriting with collected equalities. A final pass simplifies each binding in isolation, so a zero reaches its dependents only through a definitional re-normalization round per propagation step: the zero chain needs n rounds, each linear (exponent 2.4, 412 s at n = 512 against 1.4 s), and the other two families are 2–5 times slower at n = 512 as well. Per-value rewriting costs the whole `fast` synthesis at most 0.95 ms per source binding (484 ms for the zero chain at n = 512) and the rewrite is paid once per rule instance and shape through the cached emission. The `isDefEqI` comparisons (6) and instance syntheses (2) are constant in n (same at 64…512): they come from the instance arguments of the simp lemmas, not from the term. `RESULTS.md` has both sections; its `fast` section is from this partial run (three families), the full `fast` run is owed to s8.
+
 ## Phase 4: Reverse mode
 
 ### Work
