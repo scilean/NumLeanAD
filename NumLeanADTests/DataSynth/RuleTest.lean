@@ -28,7 +28,7 @@ def fwdRules : List (Name × RuleKind × Name) := [
   (``NumLeanAD.HasFwdFDeriv.const_rule, .const, .anonymous),
   (``NumLeanAD.HasFwdFDeriv.comp_rule, .comp, .anonymous),
   (``NumLeanAD.HasFwdFDeriv.let_rule, .letE, .anonymous),
-  (``NumLeanAD.HasFwdFDeriv.proj_rule, .other, .anonymous),
+  (``NumLeanAD.HasFwdFDeriv.proj_rule, .proj, .anonymous),
   (``Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule, .fn, ``Prod.mk),
   (``Prod.fst.arg_self.HasFwdFDeriv_proj_rule, .simple, ``Prod.fst),
   (``Prod.snd.arg_self.HasFwdFDeriv_proj_rule, .simple, ``Prod.snd),
@@ -191,6 +191,124 @@ def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr �
     unless r.thmName == thm && r.kind == kind do throwError "{repr kind}: {r.thmName}"
   unless (← getLambdaRule? rel .fn).isNone && (← getLambdaRule? `Nat .id).isNone do
     throwError "a lambda rule where there is none"
+
+/-! ## Reverse rules: premises in sibling relations, `proj` and `conv` -/
+
+def getRev (n : Name) : MetaM RelDecl := do
+  let some d ← getRelDecl? n | throwError "{n} is not registered"
+  return d
+
+open NumLeanAD in
+/-- The reverse rules with the expected kind, head and the relations of the slots. -/
+def revRules : List (Name × Name × RuleKind × Name × Array Name) :=
+  let U := ``HasRevFDerivUpdate
+  let R := ``HasRevFDeriv
+  [(R, ``HasRevFDeriv.id_rule, .id, .anonymous, #[]),
+   (R, ``HasRevFDeriv.const_rule, .const, .anonymous, #[]),
+   (R, ``HasRevFDeriv.comp_rule, .comp, .anonymous, #[]),
+   (R, ``HasRevFDeriv.let_rule, .letE, .anonymous, #[]),
+   (R, ``HasRevFDeriv.proj_rule, .proj, .anonymous, #[]),
+   (U, ``HasRevFDerivUpdate.id_rule, .id, .anonymous, #[]),
+   (U, ``HasRevFDerivUpdate.const_rule, .const, .anonymous, #[]),
+   (U, ``HasRevFDerivUpdate.comp_rule, .comp, .anonymous, #[]),
+   (U, ``HasRevFDerivUpdate.let_rule, .letE, .anonymous, #[]),
+   (U, ``HasRevFDerivUpdate.proj_rule, .proj, .anonymous, #[]),
+   (R, ``HasRevFDerivUpdate.toHasRevFDeriv, .conv, .anonymous, #[U]),
+   (U, ``HasRevFDeriv.toHasRevFDerivUpdate, .conv, .anonymous, #[R]),
+   (R, ``Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule, .fn, ``Prod.mk, #[R, U]),
+   (U, ``Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule, .fn, ``Prod.mk, #[U, U]),
+   (R, ``Prod.fst.arg_self.HasRevFDeriv_simple_rule, .simple, ``Prod.fst, #[]),
+   (U, ``Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule, .simple, ``Prod.fst, #[]),
+   (R, ``Prod.snd.arg_self.HasRevFDeriv_simple_rule, .simple, ``Prod.snd, #[]),
+   (U, ``Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule, .simple, ``Prod.snd, #[]),
+   (R, ``HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule, .fn, ``HAdd.hAdd, #[R, U]),
+   (U, ``HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule, .fn, ``HAdd.hAdd, #[U, U]),
+   (R, ``HSub.hSub.arg_a0a1.HasRevFDeriv_rule, .fn, ``HSub.hSub, #[R, U]),
+   (U, ``HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule, .fn, ``HSub.hSub, #[U, U]),
+   (R, ``Neg.neg.arg_a0.HasRevFDeriv_rule, .fn, ``Neg.neg, #[R]),
+   (U, ``Neg.neg.arg_a0.HasRevFDerivUpdate_rule, .fn, ``Neg.neg, #[U]),
+   (R, ``Neg.neg.arg_a0.HasRevFDeriv_simple_rule, .simple, ``Neg.neg, #[]),
+   (U, ``Neg.neg.arg_a0.HasRevFDerivUpdate_simple_rule, .simple, ``Neg.neg, #[]),
+   (R, ``HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule, .fn, ``HSMul.hSMul, #[U, R]),
+   (U, ``HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule, .fn, ``HSMul.hSMul, #[U, U]),
+   (R, ``HMul.hMul.arg_a0a1.HasRevFDeriv_rule, .fn, ``HMul.hMul, #[U, R]),
+   (U, ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule, .fn, ``HMul.hMul, #[U, U]),
+   (R, ``HDiv.hDiv.arg_a0a1.HasRevFDeriv_rule, .fn, ``HDiv.hDiv, #[U, R]),
+   (U, ``HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule, .fn, ``HDiv.hDiv, #[U, U]),
+   (R, ``Real.exp.arg_x.HasRevFDeriv_simple_rule, .simple, ``Real.exp, #[]),
+   (U, ``Real.exp.arg_x.HasRevFDerivUpdate_simple_rule, .simple, ``Real.exp, #[]),
+   (R, ``Real.sin.arg_x.HasRevFDeriv_simple_rule, .simple, ``Real.sin, #[]),
+   (U, ``Real.sin.arg_x.HasRevFDerivUpdate_simple_rule, .simple, ``Real.sin, #[]),
+   (R, ``Real.cos.arg_x.HasRevFDeriv_simple_rule, .simple, ``Real.cos, #[]),
+   (U, ``Real.cos.arg_x.HasRevFDerivUpdate_simple_rule, .simple, ``Real.cos, #[])]
+
+-- Kinds, heads and slot relations, compiled with the registered relations as in `@[data_synth]`;
+-- the forward rules above are compiled without them and agree.
+#eval show MetaM Unit from do
+  let decls := (dataSynthExt.getState (← getEnv)).decls
+  for (rel, thm, kind, head, slotRels) in revRules do
+    let r ← compileRule (← getRev rel) thm 1000 decls.find?
+    unless r.kind == kind && r.head == head && r.slotRels == slotRels && r.relName == rel do
+      throwError "{thm}: kind {repr r.kind}, head {r.head}, slots {r.slotRels}"
+    if kind == .fn || kind == .simple then
+      unless r.pattern.checkTypeMask?.isNone do throwError "{thm}: the pattern checks types"
+      unless r.numSlots == slotRels.size do throwError "{thm}: {r.numSlots} slots"
+  for (thm, kind, head, slotRels) in [(``HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule, RuleKind.fn,
+      ``HAdd.hAdd, #[``NumLeanAD.HasFwdFDeriv, ``NumLeanAD.HasFwdFDeriv]),
+      (``Real.sin.arg_x.HasFwdFDeriv_simple_rule, .simple, ``Real.sin, #[])] do
+    let r ← compileRule (← getFwd) thm 1000 decls.find?
+    unless r.kind == kind && r.head == head && r.slotRels == slotRels do throwError "{thm}"
+  -- the registered rules and the lookups of the engine
+  unless !(← getRules ``NumLeanAD.HasRevFDerivUpdate ``HMul.hMul).isEmpty do
+    throwError "no HMul rule"
+  for k in [RuleKind.letE, .proj, .comp] do
+    unless (← getLambdaRule? ``NumLeanAD.HasRevFDerivUpdate k).isSome do throwError "no {repr k}"
+  let some c ← getConvRule? ``NumLeanAD.HasRevFDerivUpdate ``NumLeanAD.HasRevFDeriv
+    | throwError "no conversion"
+  unless c.thmName == ``NumLeanAD.HasRevFDerivUpdate.toHasRevFDeriv do throwError "{c.thmName}"
+  unless (← getConvRule? ``NumLeanAD.HasRevFDeriv ``NumLeanAD.HasRevFDeriv).isNone
+      && (← getConvRule? ``NumLeanAD.HasFwdFDeriv ``NumLeanAD.HasRevFDeriv).isNone do
+    throwError "a conversion where there is none"
+
+/-- A variable `a : Y` of an open body under `x : X` with `F`, `F'` and `h : HasRevFDerivUpdate ℝ F F'`
+for `fun x => a`. -/
+def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : MetaM α := do
+  let YY ← mkAppM ``Prod #[Y, ← mkArrow Y (← mkArrow X X)]
+  withLocalDeclD `F (← mkArrow X Y) fun F => do
+  withLocalDeclD `F' (← mkArrow X YY) fun F' => do
+  withLocalDeclD `h (← mkAppM ``NumLeanAD.HasRevFDerivUpdate #[mkConst ``Real, F, F']) fun h => do
+  withLocalDeclD `a Y fun a => k (a, F, F', h)
+
+-- The sample match of the `HMul` rule: the key of `a₁ * a₂`, every variable assigned by the match.
+#eval show MetaM Unit from do
+  let thm := ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
+  let R := mkConst ``Real
+  let upd ← getRev ``NumLeanAD.HasRevFDerivUpdate
+  let r ← compileRule upd thm
+  withRevSlot R R fun s₁ => withRevSlot R R fun s₂ => do
+    let instArgs ← upd.instArgs
+    let entries ← #[s₁, s₂].mapM fun (a, _, _, h) => do mkSlot instArgs a (← inferType h).appFn!.appFn!
+    let key := mkKey (← Typed.infer (← mkAppM ``HMul.hMul #[s₁.1, s₂.1])) entries
+    check key
+    let res ← Sym.SymM.run do
+      let key ← Sym.shareCommon key
+      modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
+      let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
+      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+        throwError "{thm}: the match synthesized an instance"
+      unless (← getThe Sym.State).defEqI.isEmpty do
+        throwError "{thm}: the match compared instances with `isDefEq`"
+      return res
+    unless res.unresolvedInsts.isEmpty && res.args.size == r.pattern.varTypes.size
+        && res.args.all (!·.hasMVar) && res.us.all (!·.hasMVar) do
+      throwError "{thm}: the match left something open: {res.args} {res.us}"
+    let args ← r.args.mapM fun
+      | .var k => pure res.args[k]!
+      | .slotFn i => pure (#[s₁, s₂][i]!).2.1
+      | .slotOut i => pure (#[s₁, s₂][i]!).2.2.1
+      | .slotProof i => pure (#[s₁, s₂][i]!).2.2.2
+      | .side => throwError "{thm}: side condition"
+    check (mkAppN (mkConst thm (res.us.take r.levelParams.length)) args)
 
 /-- error: data_synth: notARule is neither a relation (its type does not end in a sort) nor a theorem whose conclusion is a registered relation -/
 #guard_msgs in

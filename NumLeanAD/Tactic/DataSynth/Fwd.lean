@@ -192,6 +192,8 @@ arguments as loose bvars. -/
 structure CompRule where
   rule : Rule
   (f g : Nat × Nat × Nat)
+  /-- The relations of the two premises (`HasRevFDerivUpdate.comp_rule` has a `HasRevFDeriv` one). -/
+  (fRel gRel : Name)
   (pf pg : Expr)
 
 /-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
@@ -644,12 +646,17 @@ def compRule : FwdM CompRule := do
   let .lam _ _ (.app (.bvar kf) (.app (.bvar kg) _)) _ := c.fn | unsupported c.fn
   -- the premise of the function at the position `j`: (function, output, proof) and prefix
   let types ← argTypes c
-  let prem (j : Nat) : Option ((Nat × Nat × Nat) × Expr) := (Array.range n).findSome? fun h =>
-    let ty := types[h]!
-    if ty.isAppOfArity rel.name rel.nargs && ty.appFn!.appArg! == .bvar (n - 1 - j) then
-      some ((j, n - 1 - ty.appArg!.bvarIdx!, h), ty.appFn!.appFn!) else none
-  let (some (f, pf), some (g, pg)) := (prem (n - kf), prem (n - kg)) | unsupported c.fn
-  let r : CompRule := { rule := c, f, g, pf, pg }
+  let prem (j : Nat) : FwdM (Option ((Nat × Nat × Nat) × Expr × Name)) :=
+    (Array.range n).findSomeM? fun h => do
+      let ty := types[h]!
+      let some S := ty.getAppFn.constName? | return none
+      let some d ← getRelDecl? S | return none
+      if ty.isAppOfArity S d.nargs && ty.appFn!.appArg! == .bvar (n - 1 - j) then
+        return some ((j, n - 1 - ty.appArg!.bvarIdx!, h), ty.appFn!.appFn!, S)
+      else return none
+  let (some (f, pf, fRel), some (g, pg, gRel)) := (← prem (n - kf), ← prem (n - kg))
+    | unsupported c.fn
+  let r : CompRule := { rule := c, f, g, fRel, gRel, pf, pg }
   modify fun s => { s with comp? := some r }
   return r
 

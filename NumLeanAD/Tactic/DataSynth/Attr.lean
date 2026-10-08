@@ -9,7 +9,7 @@ public meta import NumLeanAD.Tactic.DataSynth.Rule
 `@[data_synth out f' in f] structure R …` registers the relation `R` (one output argument, the
 function argument, both last). `@[data_synth (prio)?] theorem …` on a theorem whose conclusion is a
 registered relation compiles the rule once, here (`compileRule`), and stores it. A relation keeps
-its lambda rules (`id`, `const`, `comp`, `letE`) and its `fn`/`simple` rules by head constant, each
+its lambda rules (`id`, `const`, `comp`, `letE`, `proj`, `conv`) and its `fn`/`simple` rules by head constant, each
 list ordered by priority (higher first), then by the number of function arguments (fewer first),
 then by declaration order. Rules of kind `other` are kept apart and never selected.
 -/
@@ -22,7 +22,7 @@ open Lean Meta
 
 /-- The rules of one relation. -/
 structure RelRules where
-  /-- `id`, `const`, `comp` and `letE` rules. -/
+  /-- `id`, `const`, `comp`, `letE`, `proj` and `conv` rules. -/
   lambda : Array Rule := #[]
   /-- `fn` and `simple` rules by head constant. -/
   fn : NameMap (Array Rule) := {}
@@ -72,10 +72,16 @@ def getRelDecl? (n : Name) : CoreM (Option RelDecl) :=
 def getRules (rel head : Name) : CoreM (Array Rule) :=
   return ((dataSynthExt.getState (← getEnv)).rules.find? rel >>= (·.fn.find? head)).getD #[]
 
-/-- The first rule of the lambda kind `kind` (`id`, `const`, `comp` or `letE`) of `rel`. -/
+/-- The first rule of the lambda kind `kind` (`id`, `const`, `comp`, `letE` or `proj`) of `rel`. -/
 def getLambdaRule? (rel : Name) (kind : RuleKind) : CoreM (Option Rule) :=
   return ((dataSynthExt.getState (← getEnv)).rules.find? rel).bind
     (·.lambda.find? (·.kind == kind))
+
+/-- The conversion rule of the relation `to` whose premise is of the relation `from`
+(`HasRevFDerivUpdate.toHasRevFDeriv` for `to = HasRevFDeriv`). -/
+def getConvRule? («from» to : Name) : CoreM (Option Rule) :=
+  return ((dataSynthExt.getState (← getEnv)).rules.find? to).bind
+    (·.lambda.find? fun r => r.kind == .conv && r.slotRels == #[«from»])
 
 /-- Registers the relation `declName` with the output argument `outs` and the function `fn`. -/
 def addRelDecl (declName : Name) (outs : Array Name) (fn : Option Name)
@@ -106,7 +112,8 @@ def addRule (declName : Name) (prio : Nat) (attrKind : AttributeKind) : MetaM Un
   let some rel := rel?
     | throwError "data_synth: {.ofConstName declName} is neither a relation (its type does not \
         end in a sort) nor a theorem whose conclusion is a registered relation"
-  dataSynthExt.add (.rule (← compileRule rel declName prio)) attrKind
+  let decls := (dataSynthExt.getState (← getEnv)).decls
+  dataSynthExt.add (.rule (← compileRule rel declName prio decls.find?)) attrKind
 
 /-- `data_synth (prio)? ("out" ident+)? ("in" ident)?` -/
 syntax (name := data_synth) "data_synth" (ppSpace prio)? (" out " ident+)? (" in " ident)? : attr

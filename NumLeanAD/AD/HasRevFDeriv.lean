@@ -5,6 +5,8 @@ public import Mathlib.Analysis.Calculus.FDeriv.Prod
 public import NumLeanAD.Mathlib.AdjointSpace.Adjoint
 public import NumLeanAD.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
+meta import NumLeanAD.Tactic.DataSynth.Attr
+public import NumLeanAD.Tactic.DataSynth.Rule
 
 @[expose] public section
 
@@ -17,6 +19,7 @@ variable
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
 
 variable (K)
+@[data_synth out f' in f]
 structure HasRevFDeriv (f : X → Y) (f' : X → Y×(Y→X)) where
   val : ∀ x, (f' x).1 = f x
   deriv : ∃ df : X → X →L[K] Y,
@@ -24,6 +27,7 @@ structure HasRevFDeriv (f : X → Y) (f' : X → Y×(Y→X)) where
       ∧
       (∀ x, HasAdjoint K (df x) (f' x).2)
 
+@[data_synth out f' in f]
 structure HasRevFDerivUpdate (f : X → Y) (f' : X → Y×(Y→X→X)) where
   val : ∀ x, (f' x).1 = f x
   deriv : ∃ df : X → X →L[K] Y,
@@ -51,6 +55,7 @@ theorem hasRevFDerivUpdate_from_hasRevFDerivUpdate {f : X → Y}
     HasRevFDerivUpdate K f f'' := by rw[simp]; exact deriv
 
 set_option linter.unusedVariables false in
+@[data_synth]
 theorem HasRevFDeriv.toHasRevFDerivUpdate {f : X → Y} {f' : X → Y×(Y→X)}
     (h : HasRevFDeriv K f f') :
     HasRevFDerivUpdate K f
@@ -59,6 +64,7 @@ theorem HasRevFDeriv.toHasRevFDerivUpdate {f : X → Y} {f' : X → Y×(Y→X)}
         (y, fun dy dx => dx + df' dy)) := sorry
 
 set_option linter.unusedVariables false in
+@[data_synth]
 theorem HasRevFDerivUpdate.toHasRevFDeriv {f : X → Y} {f' : X → Y×(Y→X→X)}
     (h : HasRevFDerivUpdate K f f') :
     HasRevFDeriv K f
@@ -73,10 +79,13 @@ theorem HasRevFDerivUpdate.toHasRevFDeriv {f : X → Y} {f' : X → Y×(Y→X→
 
 namespace HasRevFDeriv
 
+@[data_synth]
 theorem id_rule : HasRevFDeriv K (fun x : X => x) (fun x => (x,fun dy => dy)) := sorry
 
+@[data_synth]
 theorem const_rule (y : Y) : HasRevFDeriv K (fun _ : X => y) (fun _ => (y, fun _ => 0)) := sorry
 
+@[data_synth]
 theorem comp_rule (g : X → Y) (f : Y → Z) {g' f'}
     (hg : HasRevFDeriv K g g') (hf : HasRevFDeriv K f f') :
     HasRevFDeriv K
@@ -89,6 +98,7 @@ theorem comp_rule (g : X → Y) (f : Y → Z) {g' f'}
           let dx := dg' dy
           dx)) := sorry
 
+@[data_synth]
 theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
     (hg : HasRevFDerivUpdate K g g') (hf : HasRevFDeriv K (fun yx : Y×X => f yx.1 yx.2) f') :
     HasRevFDeriv K
@@ -104,6 +114,7 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
           dx)) := sorry
 
 set_option linter.unusedVariables false in
+@[data_synth]
 theorem proj_rule
     {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
@@ -126,12 +137,15 @@ end HasRevFDeriv
 
 namespace HasRevFDerivUpdate
 
+@[data_synth]
 theorem id_rule : HasRevFDerivUpdate K (fun x : X => x) (fun x => (x, fun dx dx' => dx' + dx)) :=
   sorry
 
+@[data_synth]
 theorem const_rule {y : Y} :
     HasRevFDerivUpdate K (fun _ : X => (y : Y)) (fun _ => (y, fun _ dx => dx)) := sorry
 
+@[data_synth]
 theorem comp_rule (g : X → Y) (f : Y → Z) {g' f'}
     (hg : HasRevFDerivUpdate K g g') (hf : HasRevFDeriv K f f') :
     HasRevFDerivUpdate K
@@ -144,6 +158,7 @@ theorem comp_rule (g : X → Y) (f : Y → Z) {g' f'}
           let dx := dg' dy dx
           dx)) := sorry
 
+@[data_synth]
 theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
     (hg : HasRevFDerivUpdate K g g') (hf : HasRevFDerivUpdate K (fun yx : Y×X => f yx.1 yx.2) f') :
     HasRevFDerivUpdate K
@@ -159,6 +174,7 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
           dx)) := sorry
 
 set_option linter.unusedVariables false in
+@[data_synth]
 theorem proj_rule
     {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
@@ -193,6 +209,7 @@ variable
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
   {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
 
+@[data_synth]
 theorem Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule (f : X → Y) (g : X → Z) {f' g'}
   (hf : HasRevFDeriv K f f') (hg : HasRevFDerivUpdate K g g') :
   HasRevFDeriv K
@@ -207,6 +224,7 @@ theorem Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule (f : X → Y) (g : X → Z) {f' 
         dx)) := by
   sorry
 
+@[data_synth]
 theorem Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule (f : X → Y) (g : X → Z) {f' g'}
   (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') :
   HasRevFDerivUpdate K
@@ -221,26 +239,31 @@ theorem Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule (f : X → Y) (g : X → Z
         dx)) := by
   sorry
 
+@[data_synth]
 theorem Prod.fst.arg_self.HasRevFDeriv_simple_rule :
     HasRevFDeriv K (fun xy : X×Y => xy.1) (fun xy => (xy.1, fun dx => (dx,0))) := by
   sorry
 
+@[data_synth]
 theorem Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate K
       (fun xy : X×Y => xy.1)
       (fun xy => (xy.1, fun dx dxy => let' (dx',dy') := dxy; (dx'+dx,dy'))) := by
   sorry
 
+@[data_synth]
 theorem Prod.snd.arg_self.HasRevFDeriv_simple_rule :
     HasRevFDeriv K (fun xy : X×Y => xy.2) (fun xy => (xy.2, fun dy => (0,dy))) := by
   sorry
 
+@[data_synth]
 theorem Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate K
       (fun xy : X×Y => xy.2)
       (fun xy => (xy.2, fun dy dxy => let' (dx',dy') := dxy; (dx',dy'+dy))) := by
   sorry
 
+@[data_synth]
 theorem HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule
     (f g : X → Y) (f' g')
     (hf : HasRevFDeriv K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -254,6 +277,7 @@ theorem HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule
                   dx)) := by
   sorry
 
+@[data_synth]
 theorem HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule
     (f g : X → Y) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -267,6 +291,7 @@ theorem HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule
                   dx)) := by
   sorry
 
+@[data_synth]
 theorem HSub.hSub.arg_a0a1.HasRevFDeriv_rule
     (f g : X → Y) (f' g')
     (hf : HasRevFDeriv K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -280,6 +305,7 @@ theorem HSub.hSub.arg_a0a1.HasRevFDeriv_rule
                   dx)) := by
   sorry
 
+@[data_synth]
 theorem HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule
     (f g : X → Y) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -293,6 +319,7 @@ theorem HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule
                   dx)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasRevFDeriv_rule
     (f : X → Y) (f')
     (hf : HasRevFDeriv K f f') :
@@ -304,6 +331,7 @@ theorem Neg.neg.arg_a0.HasRevFDeriv_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasRevFDerivUpdate_rule
     (f : X → Y) (f')
     (hf : HasRevFDerivUpdate K f f') :
@@ -315,6 +343,7 @@ theorem Neg.neg.arg_a0.HasRevFDerivUpdate_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasRevFDeriv_simple_rule :
     HasRevFDeriv K (fun x : X => -x)
       (fun x =>
@@ -322,6 +351,7 @@ theorem Neg.neg.arg_a0.HasRevFDeriv_simple_rule :
         (x, fun dy => let dy := -dy; dy)) := by
   sorry
 
+@[data_synth]
 theorem Neg.neg.arg_a0.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate K (fun x : X => -x)
       (fun x =>
@@ -329,6 +359,7 @@ theorem Neg.neg.arg_a0.HasRevFDerivUpdate_simple_rule :
         (x, fun dy dx => let dx := dx - dy; dx)) := by
   sorry
 
+@[data_synth]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule
     (f : X → K) (g : X → Y) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDeriv K g g') :
@@ -343,6 +374,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule
     (f : X → K) (g : X → Y) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -357,6 +389,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem HMul.hMul.arg_a0a1.HasRevFDeriv_rule
     (f g : X → K) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDeriv K g g') :
@@ -372,6 +405,7 @@ theorem HMul.hMul.arg_a0a1.HasRevFDeriv_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
     (f g : X → K) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') :
@@ -387,6 +421,7 @@ theorem HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem HDiv.hDiv.arg_a0a1.HasRevFDeriv_rule
     (f g : X → K) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDeriv K g g') (hg' : ∀ x, g x ≠ 0) :
@@ -403,6 +438,7 @@ theorem HDiv.hDiv.arg_a0a1.HasRevFDeriv_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule
     (f g : X → K) (f' g')
     (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g') (hg' : ∀ x, g x ≠ 0) :
@@ -419,31 +455,37 @@ theorem HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule
           dx)) := by
   sorry
 
+@[data_synth]
 theorem Real.exp.arg_x.HasRevFDeriv_simple_rule :
     HasRevFDeriv ℝ (fun x : ℝ => Real.exp x)
       (fun x => let y := Real.exp x; (y, fun dy => dy * y)) := by
   sorry
 
+@[data_synth]
 theorem Real.exp.arg_x.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate ℝ (fun x : ℝ => Real.exp x)
       (fun x => let y := Real.exp x; (y, fun dy dx => dx + dy * y)) := by
   sorry
 
+@[data_synth]
 theorem Real.sin.arg_x.HasRevFDeriv_simple_rule :
     HasRevFDeriv ℝ (fun x : ℝ => Real.sin x)
       (fun x => (Real.sin x, fun dy => dy * Real.cos x)) := by
   sorry
 
+@[data_synth]
 theorem Real.sin.arg_x.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate ℝ (fun x : ℝ => Real.sin x)
       (fun x => (Real.sin x, fun dy dx => dx + dy * Real.cos x)) := by
   sorry
 
+@[data_synth]
 theorem Real.cos.arg_x.HasRevFDeriv_simple_rule :
     HasRevFDeriv ℝ (fun x : ℝ => Real.cos x)
       (fun x => (Real.cos x, fun dy => -(dy * Real.sin x))) := by
   sorry
 
+@[data_synth]
 theorem Real.cos.arg_x.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate ℝ (fun x : ℝ => Real.cos x)
       (fun x => (Real.cos x, fun dy dx => dx - dy * Real.sin x)) := by
