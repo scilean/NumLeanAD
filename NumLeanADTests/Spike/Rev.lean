@@ -70,7 +70,51 @@ public structure Env where
   (R rc nagR nsR adjR : Expr)
   (T nag ns adj : Array Expr)
   (idR compR letR projR convR fstR sndR mulR addR : Rule)
-  (projTy zero : Expr)
+  (projTy : Expr)
+  /-- The scalar `0`, `+` and `conj y • dy` exactly as the rules state them at `ℝ`: the let rule's
+  `(0, dx)`, the id rule's `dx' + dx` (its head `@HAdd.hAdd ℝ ℝ ℝ _`), and the `HMul` rule's
+  `dy₁ := conj y • dy`, `dy₂ := conj z • dy` as templates with `#1` the operand and `#0` `dy`;
+  `mulOp`, `addOp` are the heads of the `HMul`/`HAdd` rules' primal `y * z`, `y + z`. -/
+  (zero addH smul₁ smul₂ mulOp addOp : Expr)
+
+/-- `@OfNat.ofNat _ 0 _`. -/
+public def isZero (e : Expr) : Bool :=
+  e.isAppOfArity ``OfNat.ofNat 3 && (e.getArg! 1).rawNatLit? == some 0
+
+/-- A variable, a literal or a numeral, as `Oracle.isAtom`. -/
+public def isAtom (e : Expr) : Bool :=
+  match e with
+  | .fvar _ | .bvar _ | .lit _ => true
+  | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit _)) _ => true
+  | _ => false
+
+/-- The value of the first `let` named `nm` in `e` with the names of its enclosing binders,
+outermost first. -/
+partial def findLet (e : Expr) (nm : Name) (stack : Array Name := #[]) :
+    Option (Expr × Array Name) :=
+  match e with
+  | .letE n t v b _ => if n == nm then some (v, stack) else
+      findLet t nm stack <|> findLet v nm stack <|> findLet b nm (stack.push n)
+  | .lam n t b _ | .forallE n t b _ => findLet t nm stack <|> findLet b nm (stack.push n)
+  | .app f a => findLet f nm stack <|> findLet a nm stack
+  | .mdata _ e | .proj _ _ e => findLet e nm stack
+  | _ => none
+
+/-- The value of the `let` named `nm` in a rule output as a template over the binders `y` (`#1`)
+and `dy` (`#0`); it must mention no other binder. -/
+def template (o : Expr) (nm y : Name) : MetaM Expr := do
+  let some (v, stack) := findLet o nm | throwError "rev: no `let {nm}` in{indentExpr o}"
+  let ms := (Array.range stack.size).map fun i => mkFVar ⟨.num `revTmpl i⟩
+  let some iy := stack.findIdx? (· == y) | throwError "rev: no binder {y}"
+  let some idy := stack.findIdx? (· == `dy) | throwError "rev: no binder dy"
+  let t := (v.instantiateRev ms).abstract #[ms[iy]!, ms[idy]!]
+  if t.hasFVar then throwError "rev: `let {nm}` mentions other binders:{indentExpr v}"
+  return t
+
+/-- `@HasRevFDeriv ℝ _ ℝ _ _ _ ℝ _ _ _ f` with its instances synthesized, as `Bench.mkPre`. -/
+public def realPre (f : Expr) : MetaM Expr := do
+  let R := mkConst ``Real
+  mkAppOptM ``NumLeanAD.HasRevFDeriv #[R, none, R, none, none, none, R, none, none, none, f]
 
 /-- The environment for contexts of up to `n + 1` components; the level-1 instances are taken
 from `pre` (`K`, `RCLike K` and the three instances of `X`; reverse `pre` has eleven arguments). -/
@@ -88,20 +132,39 @@ public def mkEnv (pre : Expr) (n : Nat) : MetaM Env := do
     ns := ns.push (nsB.beta vs)
     adj := adj.push (adjB.beta vs)
   let ci ← getConstInfo ``NumLeanAD.HasRevFDerivUpdate.proj_rule
+  let rc := pre.getArg! 1
+  let XR := #[R, nag[0]!, ns[0]!, adj[0]!]
+  let idR ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.id_rule
+  let letR ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.let_rule
+  let mulR ← Rule.mk' ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
+  let dummy := mkConst `NumLeanADTests.Spike.Rev.unused
+  let letOut := letR.concl.appArg!.instantiateRev
+    (#[R, rc] ++ XR ++ XR ++ XR ++ Array.replicate 6 dummy)
+  let some zero := letOut.find? isZero | throwError "rev: no zero in the let rule's output"
+  let idOut := (idR.app (#[R, rc] ++ XR)).2
+  let addH := idOut.bindingBody!.getArg! 3 |>.bindingBody!.bindingBody!.appFn!.appFn!
+  let mulOut := (mulR.app (#[R, rc] ++ XR ++ Array.replicate 6 dummy)).2
+  let addR ← Rule.mk' ``HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule
+  let addOut := (addR.app (#[R, rc] ++ XR ++ XR ++ Array.replicate 6 dummy)).2
+  -- the primal `y * z` / `y + z`: the first component of the output pair, under the lets
+  let primal := fun (o : Expr) => Id.run do
+    let mut e := o.bindingBody!
+    while e.isLet do e := e.letBody!
+    return (e.getArg! 2).appFn!.appFn!
   return {
-    R := R, rc := pre.getArg! 1, nagR := nag[0]!, nsR := ns[0]!, adjR := adj[0]!,
+    R := R, rc := rc, nagR := nag[0]!, nsR := ns[0]!, adjR := adj[0]!,
     T := T, nag := nag, ns := ns, adj := adj,
-    idR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.id_rule,
+    idR := idR, letR := letR, mulR := mulR,
     compR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.comp_rule,
-    letR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.let_rule,
     projR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.proj_rule,
     convR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.toHasRevFDeriv,
     fstR := ← Rule.mk' ``Prod.fst.arg_self.HasRevFDeriv_simple_rule,
     sndR := ← Rule.mk' ``Prod.snd.arg_self.HasRevFDeriv_simple_rule,
-    mulR := ← Rule.mk' ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule,
-    addR := ← Rule.mk' ``HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule,
+    addR := addR,
     projTy := ci.type.instantiateLevelParams ci.levelParams (ci.levelParams.map fun _ => .zero),
-    zero := ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit 0, none] }
+    zero := zero, addH := addH,
+    smul₁ := ← template mulOut `dy₁ `y, smul₂ := ← template mulOut `dy₂ `z,
+    mulOp := primal mulOut, addOp := primal addOut }
 
 /-- `T[s-1]` with its three instances: the type of a context of `s` entries. -/
 public def Env.X (E : Env) (s : Nat) : Array Expr := #[E.T[s-1]!, E.nag[s-1]!, E.ns[s-1]!, E.adj[s-1]!]
@@ -288,15 +351,173 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
 
 /-- The closed un-normalized output for `f` alone (`pre` is built here): the emitter's input. -/
 public def rawOut (f : Expr) (restrict : Bool) : MetaM Expr := do
-  let R := mkConst ``Real
-  let pre ← mkAppOptM ``NumLeanAD.HasRevFDeriv
-    #[R, none, R, none, none, none, R, none, none, none, f]
-  return (← build pre f restrict).rawOut
+  return (← build (← realPre f) f restrict).rawOut
 
 /-- `(rawOut, proof)` with `proof : pre rawOut`: the telescope ending in the root; the kernel
 identifies `F₀` with `f` and `out₀` with `rawOut` by unfolding it. -/
 public def synth (pre f : Expr) (restrict : Bool) : MetaM (Expr × Expr) := do
   let r ← build pre f restrict
   return (r.rawOut, tele r.decls r.root)
+
+/-!
+## The tape
+
+The expected normalized output of the Phase 4 engine on this fragment, as a pure term with no
+proof: `fun x => let y₁ := …; …; let yₙ := …; (yₚ, fun dz => <tape>)`. It is pinned to the oracle:
+`Oracle.normalizeCore` on `rawOut` keeps the tuple-valued sums of the context cotangents and their
+projections (`dx := (0, 0, 0) + (dz, 0); dy := dx.1; dx := dx.2`), so the pin is `normalizeCore`
+followed by `sparse`, the plan's "context cotangents as virtual tuples with sparse updates":
+a let-bound value of a product type is a virtual tuple of scalars, a sum of two of them is
+component-wise and binds `aᵢ + bᵢ` only where `bᵢ` is not the atom `0`, and a projection of a
+virtual tuple is its entry. Under it the full and the proj raw outputs normalize to the same
+tape, `tape (keepZeros := true)` (`RevTest`).
+-/
+
+/-- `Oracle.normalizeCore`'s output with the virtual-tuple rules applied (see `## The tape`):
+`(a, b)`, `(0 : α × β)` (as `(0, 0)`), the `Prod.snd` of a virtual tuple and a sum of two virtual
+tuples (component-wise with the scalar `+` `addH`, a new `let` for every entry whose summand is
+not the atom `0`) are virtual tuples; a let whose value is a projection of a virtual tuple is
+inlined; a virtual tuple used anywhere else is an error. `views` maps the eliminated let
+variables to their entries. -/
+public partial def sparse (addH zero : Expr) (views : Std.HashMap FVarId (Array Expr))
+    (e : Expr) : MetaM Expr := do
+  match e with
+  | .lam n t b bi => withLocalDecl n bi t fun x => do
+      mkLambdaFVars #[x] (← sparse addH zero views (b.instantiate1 x))
+  | .letE n t v b _ =>
+    if t.isAppOfArity ``Prod 2 then
+      bindPending (← tupleOf views v (arity t)) #[] fun vw => withLocalDeclD n t fun x => do
+        let r ← sparse addH zero (views.insert x.fvarId! vw) (b.instantiate1 x)
+        if r.containsFVar x.fvarId! then throwError "sparse: the tuple {n} is used opaquely"
+        return r
+    else
+      let v := projOf views v
+      if isAtom v then sparse addH zero views (b.instantiate1 v)
+      else withLetDecl n t v fun x => do
+        mkLetFVars #[x] (← sparse addH zero views (b.instantiate1 x)) (usedLetOnly := false)
+  | .app .. => e.withApp fun f args => return mkAppN f (← args.mapM (sparse addH zero views))
+  | .fvar id => if views.contains id then throwError "sparse: a tuple escapes" else return e
+  | e => return e
+where
+  arity (t : Expr) : Nat := if t.isAppOfArity ``Prod 2 then 1 + arity (t.getArg! 1) else 1
+  /-- The entry of a virtual tuple that a scalar projection denotes, else the value itself. -/
+  projOf (views : Std.HashMap FVarId (Array Expr)) (v : Expr) : Expr := Id.run do
+    let fst := v.isAppOfArity ``Prod.fst 3
+    unless fst || v.isAppOfArity ``Prod.snd 3 do return v
+    let .fvar id := v.appArg! | return v
+    let some vw := views[id]? | return v
+    if fst then vw[0]! else if vw.size == 2 then vw[1]! else v
+  /-- The entries of a product-typed value: ready, or a binding still to be made. -/
+  tupleOf (views : Std.HashMap FVarId (Array Expr)) (v : Expr) (ar : Nat) :
+      MetaM (Array (Expr ⊕ (Name × Expr))) := do
+    if ar == 1 then return #[.inl (projOf views v)]
+    if v.isAppOfArity ``Prod.mk 4 then
+      return #[.inl (v.getArg! 2)] ++ (← tupleOf views (v.getArg! 3) (ar - 1))
+    if isZero v then return Array.replicate ar (.inl zero)
+    if let .fvar id := v then
+      if let some vw := views[id]? then return vw.map .inl
+    if v.isAppOfArity ``Prod.snd 3 then
+      if let .fvar id := v.appArg! then
+        if let some vw := views[id]? then return (vw.extract 1).map .inl
+    if v.isAppOfArity ``HAdd.hAdd 6 then
+      let ready := fun (es : Array (Expr ⊕ (Name × Expr))) => es.mapM fun
+        | .inl e => pure e
+        | .inr _ => throwError "sparse: a sum of a sum"
+      let va ← ready (← tupleOf views (v.getArg! 4) ar)
+      let vb ← ready (← tupleOf views (v.getArg! 5) ar)
+      return (va.zip vb).map fun (a, b) => if isZero b then .inl a else .inr (`d, mkApp2 addH a b)
+    throwError "sparse: not a virtual tuple:{indentExpr v}"
+  /-- Binds the pending entries in order, then continues with the ready view. -/
+  bindPending (es : Array (Expr ⊕ (Name × Expr))) (acc : Array Expr)
+      (k : Array Expr → MetaM Expr) : MetaM Expr := do
+    if h : acc.size < es.size then
+      match es[acc.size] with
+      | .inl e => bindPending es (acc.push e) k
+      | .inr (nm, v) => withLetDecl nm (← inferType v) v fun x => do
+        mkLetFVars #[x] (← bindPending es (acc.push x) k) (usedLetOnly := false)
+    else k acc
+
+/-- `#L` at depth `D` for the variable of level `L`. -/
+def lv (D L : Nat) : Expr := .bvar (D - 1 - L)
+
+/-- A cotangent accumulator: the atom `0`, or the variable of a level. -/
+inductive Acc where
+  | zero
+  | var (level : Nat)
+  deriving Inhabited
+
+/-- The tape under construction: the bindings (name, value at its own depth) and the
+accumulators by position. -/
+structure Tape where
+  binds : Array (Name × Expr) := #[]
+  acc : Array Acc
+
+/-- The tape of `fun x => let y₁ := …; …; let yₙ := …; yₚ` (`bs`, `p`, `n = bs.size` from
+`parse`): the primal lets, then `(yₚ, fun dz => …)` whose body is built with sparse accumulators,
+a map from position to the current cotangent, initially the atom `0` everywhere (the `(0, dx)`
+of `let_rule` and the `0` of `toHasRevFDeriv`). `yₚ`'s accumulator receives `dz` first (`Fₙ`'s
+projection chain, `0 + dz`); then for `k = n … 1` with `yₖ := y_a ⊙ y_b` and `dy := acc[k]`: for
+`*`, `dy₁ := conj y_a • dy` and `dy₂ := conj y_b • dy` are bound, then `acc[b] += dy₁`, then
+`acc[a] += dy₂`; for `+`, `acc[a] += dy`, then `acc[b] += dy`; the result is `acc[0]`. The primal
+values use the rules' `*` and `+` (`rawOut`'s primal part is the rules' output, not the input).
+`acc[j] += v` binds `d := acc[j] + v` when `keepZeros` or `acc[j]` is not the atom `0`;
+otherwise the accumulator becomes `v` without a binding (`0 + v`, as the Phase 3 tier would do
+with `zero_add`). `0`, `+` and `conj y • dy` are the rules' terms (`Env`). Built with loose bound
+variables and levels: `x = 0`, `yᵢ = i`, `dz = n + 1`, then one per binding. Pinned to the
+oracle as described in `## The tape`. -/
+public def tape (bs : Array Binding) (p n : Nat) (keepZeros : Bool) : MetaM Expr := do
+  let R := mkConst ``Real
+  let E ← mkEnv (← realPre (.lam `x R (.bvar 0) .default)) 0
+  -- `depth t` is the depth (and the level) of the next binding
+  let depth := fun (t : Tape) => n + 2 + t.binds.size
+  let get := fun (t : Tape) (a : Acc) => match a with
+    | .zero => E.zero
+    | .var L => lv (depth t) L
+  let push := fun (t : Tape) (nm : Name) (v : Expr) =>
+    ({ t with binds := t.binds.push (nm, v) }, depth t)
+  let addTo := fun (t : Tape) (j : Nat) (v : Acc) =>
+    match t.acc[j]! with
+    | .zero =>
+      if keepZeros then
+        let (t', L) := push t `d (mkApp2 E.addH E.zero (get t v))
+        { t' with acc := t'.acc.set! j (.var L) }
+      else { t with acc := t.acc.set! j v }
+    | .var L' =>
+      let (t', L) := push t `d (mkApp2 E.addH (lv (depth t) L') (get t v))
+      { t' with acc := t'.acc.set! j (.var L) }
+  let mut t : Tape := { acc := Array.replicate (n + 1) .zero }
+  t := addTo t p (.var (n + 1))
+  for i in [0:n] do
+    let k := n - i
+    let b := bs[k-1]!
+    let dy := t.acc[k]!
+    if b.head.getAppFn.constName? == some ``HMul.hMul then
+      let (t₁, L₁) := push t `dy₁ (E.smul₁.instantiateRev #[lv (depth t) b.a, get t dy])
+      let (t₂, L₂) := push t₁ `dy₂ (E.smul₂.instantiateRev #[lv (depth t₁) b.b, get t₁ dy])
+      t := addTo (addTo t₂ b.b (.var L₁)) b.a (.var L₂)
+    else
+      t := addTo (addTo t b.a dy) b.b dy
+  let body := t.binds.foldr (init := get t t.acc[0]!) fun (nm, v) e => .letE nm R v e false
+  let mut e := mkApp4 (prodConst ``Prod.mk) R (.forallE `dz R R .default) (lv (n + 1) p)
+    (.lam `dz R body .default)
+  for i in [0:n] do
+    let k := n - 1 - i
+    let b := bs[k]!
+    -- let `k + 1` at depth `k + 1`: position `j` is `#(k - j)`; the operator is the rule's
+    let op := if b.head.getAppFn.constName? == some ``HMul.hMul then E.mulOp else E.addOp
+    e := .letE (Name.mkSimple s!"y{k+1}") R (mkApp2 op (.bvar (k - b.a)) (.bvar (k - b.b))) e false
+  return .lam `x R e .default
+
+/-- `Bench.countLets (tape bs p n false)` in closed form: the `n` primal lets plus the tape's.
+Let chain (`y₁ := x * x`, `yₖ := yₖ₋₁ ⊙ x`, `*` for odd `k`, `+` for even) and diamond
+(`yₖ := yₖ₋₁ ⊙ yₖ₋₂`, `y₂ := y₁ ⊙ x`): a `+` adds one accumulation into the already touched
+accumulator (`x`'s, or `yₖ₋₁`'s in the diamond; every let touches `x` on the let chain) and
+none into the untouched one, a `*` adds `dy₁`, `dy₂` and the same one accumulation, except the
+last let, where both accumulators are untouched (`2` for a `*`, `0` for a `+`), and `y₁ := x * x`,
+whose two accumulations both bind (`4`): `2n + n % 2` tape lets, `3n + n % 2` in all. Repeated
+squaring (`yₖ := yₖ₋₁ * yₖ₋₁`): every let adds `dy₁`, `dy₂` and the second accumulation into
+`yₖ₋₁`'s accumulator: `3n` tape lets, `4n` in all. -/
+public def expectedLets (family : String) (n : Nat) : Nat :=
+  if family == "repeated squaring" then 4 * n else 3 * n + n % 2
 
 end NumLeanADTests.Spike.Rev
