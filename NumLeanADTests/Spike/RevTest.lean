@@ -9,8 +9,10 @@ open Lean Meta NumLeanADTests
 
 meta section
 
-/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate), kernel-checks
-`pre f' := proof` once and asserts the raw output's binding count: at most `40 n`, which is linear
+/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate), asserts the proof's
+shape (along the spine, lets and exactly `n` opaque binders `(fun F dF => …) v (Eq.refl v)` before
+the root), kernel-checks `pre f' := proof` once and asserts the raw output's binding count: at
+most `40 n`, which is linear
 (the measured counts at n = 2 / 4 / 8 are 60 / 87 / 111 on the let chain and the diamond and 36 /
 48 / 72 on repeated squaring for the proj candidate, 60 / 139 / 297 and 57 / 111 / 219 for the full
 candidate on the diamond and repeated squaring), except for the full candidate on the let chain,
@@ -23,6 +25,19 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) 
   withOptions (synthInstance.maxSize.set · 4096) do
   let pre ← Bench.mkPre rel K f
   let (f', proof) ← Spike.Rev.synth pre f restrict
+  let mut body := proof
+  let mut opaques := 0
+  repeat
+    if body.isLet then
+      body := body.letBody!
+    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
+        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
+      opaques := opaques + 1
+      body := body.appFn!.appFn!.bindingBody!.bindingBody!
+    else
+      break
+  unless opaques == n do
+    throwError "rev ({if restrict then "proj" else "full"}): {opaques} opaque binders at n = {n}"
   withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
@@ -35,7 +50,7 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) 
 #eval show MetaM Unit from do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
-      for n in [2, 4, 8] do
+      for n in [2, 4, 8, 16] do
         for restrict in [false, true] do
           revCheck (← fam.gen n) restrict n (quadratic := !restrict && fam.name == "let chain")
 

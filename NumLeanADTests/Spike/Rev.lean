@@ -9,12 +9,22 @@ import NumLeanAD
 
 Same input class as `Packing` (`fun x : ℝ => let y₁ := a₁ ⊙ b₁; …; let yₙ := aₙ ⊙ bₙ; yₚ`), through
 `HasRevFDerivUpdate.let_rule`, whose continuation is differentiated over the packed context `Y × X`.
-The proof is a let telescope from `k = n` down to `0` of `Fₖ : T (ctx k) → ℝ` (the body after `k`
+The proof is a telescope from `k = n` down to `0` of `Fₖ : T (ctx k) → ℝ` (the body after `k`
 lets as a function of its context), its output `Fₖ'` and `hₖ : HasRevFDerivUpdate ℝ Fₖ Fₖ'`, with
-the operator of each binding (`Gₖ`, `Gₖ'`, `hGₖ`) bound beside it. Two context shapes: full
-(`restrict := false`, every variable in scope, `ctx k = #[k, …, 0]`; `h_{k+1}` is the let rule's
-continuation premise directly, the kernel identifying `fun yc => f yc.1 yc.2` with `F_{k+1}` by
-beta and `Prod` eta) and proj (`restrict := true`, only the variables the rest of the program uses;
+the operator of each binding (`Gₖ`, `Gₖ'`, `hGₖ`) bound beside it. Every declaration is a `let`
+(`have` for a proof) except the continuations `Fₖ`, `k < n`, which are opaque binders
+`(fun Fₖ (dFₖ : Fₖ = valueₖ) => …) valueₖ (Eq.refl valueₖ)` with `valueₖ` the let rule's conclusion
+function and `hₖ` the let rule's instance transported along `dFₖ` by `Eq.mpr (congrArg _ dFₖ)`.
+The kernel substitutes let values (`infer_let`), so a let-bound `Fₖ` is a lambda at the head of
+`Fₖ c` and `whnf_core` reduces the chain of continuations to the bottom at every level (the
+planner's kernel-only probe of this shape: 26 / 139 / 980 / 7367 ms at n = 16 / 32 / 64 / 128 and a
+timeout at 256, against 9 / 16 / 37 / 86 ms and then 624 / 1381 / 4699 ms at n = 256 / 512 / 1024
+with the opaque binders); a lambda-bound `Fₖ` cannot be unfolded, the application is checked
+syntactically (`Eq.refl valueₖ : valueₖ = valueₖ` against the binder type with `Fₖ := valueₖ`),
+and the let rule's continuation check is one eta expansion and one structure eta. Two context
+shapes: full (`restrict := false`, every variable in scope, `ctx k = #[k, …, 0]`; `h_{k+1}` is the
+let rule's continuation premise directly, the kernel identifying `fun yc => f yc.1 yc.2` with the
+opaque `F_{k+1}` by eta) and proj (`restrict := true`, only the variables the rest of the program uses;
 where the shapes differ, `F_{k+1}` is lifted to `ℝ × T (ctx k)` by `HasRevFDerivUpdate.proj_rule`,
 one more declaration `F''_{k+1}` with its `h''`). The root is `HasRevFDerivUpdate.toHasRevFDeriv h₀`,
 connected to the statement by kernel def-eq as `Packing.synth` is; `rawOut` is the un-normalized
@@ -222,11 +232,21 @@ public def Env.path (E : Env) (ctx : Ctx) (j : Nat) : Expr × Expr × Expr := Id
 /-- Declaration `d` seen from the type or value of declaration `j` under `off` binders. -/
 public def ref (j d off : Nat) : Expr := .bvar (j - 1 - d + off)
 
-/-- A let-bound declaration: name, type, value, non-dependent (`have`). -/
-public abbrev Decl := Name × Expr × Expr × Bool
+/-- A declaration of the telescope: a let (`have` when non-dependent), one level; or an opaque
+binder `(fun (F : ty) (dF : F = value) => rest) value (Eq.refl value)`, two consecutive levels
+(`F`, then `dF`), with `value` at the depth of `F` (the depth of the two arguments; the type of
+`dF` lifts it by one). -/
+public inductive Decl where
+  | letB (name : Name) (ty value : Expr) (nondep : Bool)
+  | opaqueB (name : Name) (ty value : Expr)
 
 public def tele (ds : Array Decl) (body : Expr) : Expr :=
-  ds.foldr (init := body) fun (nm, ty, v, nd) e => .letE nm ty v e nd
+  ds.foldr (init := body) fun d e => match d with
+    | .letB nm ty v nd => .letE nm ty v e nd
+    | .opaqueB nm ty v =>
+      let dTy := mkApp3 (mkConst ``Eq [1]) (ty.liftLooseBVars 0 1) (.bvar 0) (v.liftLooseBVars 0 1)
+      mkApp2 (.lam nm ty (.lam (nm.appendBefore "d") dTy e .default) .default) v
+        (mkApp2 (mkConst ``Eq.refl [1]) ty v)
 
 /-- Binder `i` of the forall telescope `ty`, instantiated with the `i` earlier arguments
 (`autoParam` stripped). -/
@@ -242,7 +262,8 @@ public structure Result where
   rawOut : Expr
 
 /-- The telescope for `f`; `restrict` selects the proj shapes. The output side is instantiated
-bottom-up with the closed values, so `rawOut` is built once. -/
+bottom-up with the closed values, so `rawOut` is built once. `L` is the next level (an opaque
+entry takes two). -/
 public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
   let (bs, _, p) ← parse f
   let n := bs.size
@@ -261,15 +282,19 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
   let mut closed : Std.HashMap Nat Expr := {}
   let refO := fun (closed : Std.HashMap Nat Expr) (d _ : Nat) => closed.getD d dummy
   let mut decls : Array Decl := #[]
+  let mut L := 0
   -- level `n`: the result's projection
   let sTop := ctxs[n]!.size
   let (fnN, hN, outN) := E.path ctxs[n]! p
-  let mut lF := decls.size
-  decls := decls.push (`F, fnT sTop, fnN, false)
-  let mut lF' := decls.size
-  decls := decls.push (`F', fnT' sTop, outN, false)
-  let mut lh := decls.size
-  decls := decls.push (`h, hasU sTop (ref lh lF 0) (ref lh lF' 0), hN, true)
+  let mut lF := L
+  decls := decls.push (.letB `F (fnT sTop) fnN false)
+  L := L + 1
+  let mut lF' := L
+  decls := decls.push (.letB `F' (fnT' sTop) outN false)
+  L := L + 1
+  let mut lh := L
+  decls := decls.push (.letB `h (hasU sTop (ref lh lF 0) (ref lh lF' 0)) hN true)
+  L := L + 1
   closed := closed.insert lF' outN
   for i in [0:n] do
     let k := n - 1 - i
@@ -288,12 +313,15 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     let opArgs := (if mul then #[R, E.rc] ++ E.X s else #[R, E.rc] ++ E.X s ++ E.XR)
       ++ #[fa, fb, A', B', hA, hB]
     let (hG, G') := opR.app opArgs
-    let lG := decls.size
-    decls := decls.push (`G, fnT s, opR.concl.appFn!.appArg!.instantiateRev opArgs, false)
-    let lG' := decls.size
-    decls := decls.push (`G', fnT' s, G', false)
-    let lhG := decls.size
-    decls := decls.push (`hG, hasU s (ref lhG lG 0) (ref lhG lG' 0), hG, true)
+    let lG := L
+    decls := decls.push (.letB `G (fnT s) (opR.concl.appFn!.appArg!.instantiateRev opArgs) false)
+    L := L + 1
+    let lG' := L
+    decls := decls.push (.letB `G' (fnT' s) G' false)
+    L := L + 1
+    let lhG := L
+    decls := decls.push (.letB `hG (hasU s (ref lhG lG 0) (ref lhG lG' 0)) hG true)
+    L := L + 1
     closed := closed.insert lG' G'
     -- the continuation: `h_{k+1}` directly, or lifted to `ℝ × T (ctx k)` by the proj rule
     let direct := ctxN == ctxE
@@ -306,20 +334,23 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
       let p₂ := Expr.lam `yc E.T[sE-1]! E.zero .default
       let q := Expr.lam `l E.T[sN-1]! (.lam `d R (E.tuple (ctxE.map fun j =>
         if ctxN.contains j then E.chain ctxN j (.bvar 1) else .bvar 0)) .default) .default
-      let lFp := decls.size
-      decls := decls.push (`Fp, fnT sE,
-        Expr.lam `yc E.T[sE-1]! (.app (ref lFp lF 1) (.app p₁ (.bvar 0))) .default, false)
+      let lFp := L
+      decls := decls.push (.letB `Fp (fnT sE)
+        (Expr.lam `yc E.T[sE-1]! (.app (ref lFp lF 1) (.app p₁ (.bvar 0))) .default) false)
+      L := L + 1
       let projArgs := fun (r : Nat → Nat → Expr) =>
         let a := #[R, E.rc] ++ E.X sE ++ E.XR ++ E.X sN ++ E.XR ++
           #[r lFp 0, r lF 0, p₁, p₂, q, r lF' 0, r lh 0,
             mkApp2 (mkConst ``Eq.refl [1]) (fnT sE) (r lFp 0)]
         a.push (mkApp2 (mkConst ``sorryAx [0]) (binderTy E.projTy 26 a) (mkConst ``Bool.false))
-      let lF'' := decls.size
-      decls := decls.push (`F'', fnT' sE,
-        E.projR.concl.appArg!.instantiateRev (projArgs (ref lF'')), false)
-      let lh'' := decls.size
-      decls := decls.push (`h'', hasU sE (ref lh'' lFp 0) (ref lh'' lF'' 0),
-        mkAppN E.projR.const (projArgs (ref lh'')), true)
+      let lF'' := L
+      decls := decls.push (.letB `F'' (fnT' sE)
+        (E.projR.concl.appArg!.instantiateRev (projArgs (ref lF''))) false)
+      L := L + 1
+      let lh'' := L
+      decls := decls.push (.letB `h'' (hasU sE (ref lh'' lFp 0) (ref lh'' lF'' 0))
+        (mkAppN E.projR.const (projArgs (ref lh''))) true)
+      L := L + 1
       closed := closed.insert lF'' (E.projR.concl.appArg!.instantiateRev (projArgs (refO closed)))
       lF'c := lF''
       lhc := lh''
@@ -329,14 +360,26 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
       let fK := Expr.lam `y R (.lam `c E.T[s-1]!
         (.app (r lF 2) (if direct then yc else .app p₁ yc)) .default) .default
       #[R, E.rc] ++ E.X s ++ E.XR ++ E.XR ++ #[r lG 0, fK, r lG' 0, r lF'c 0, r lhG 0, r lhc 0]
-    let lFk := decls.size
-    decls := decls.push (`F, fnT s,
-      E.letR.concl.appFn!.appArg!.instantiateRev (letArgs (ref lFk)), false)
-    let lF'k := decls.size
-    decls := decls.push (`F', fnT' s, E.letR.concl.appArg!.instantiateRev (letArgs (ref lF'k)), false)
-    let lhk := decls.size
-    decls := decls.push (`h, hasU s (ref lhk lFk 0) (ref lhk lF'k 0),
-      mkAppN E.letR.const (letArgs (ref lhk)), true)
+    -- `Fₖ`, opaque: `(fun F dF => …) valueₖ (Eq.refl valueₖ)`, `valueₖ` the rule's conclusion function
+    let value := fun (j : Nat) => E.letR.concl.appFn!.appArg!.instantiateRev (letArgs (ref j))
+    let lFk := L
+    decls := decls.push (.opaqueB `F (fnT s) (value lFk))
+    L := L + 2
+    let lF'k := L
+    decls := decls.push (.letB `F' (fnT' s)
+      (E.letR.concl.appArg!.instantiateRev (letArgs (ref lF'k))) false)
+    L := L + 1
+    -- `hₖ : HasRevFDerivUpdate ℝ Fₖ Fₖ'`: the let rule's instance transported along `dFₖ`
+    let lhk := L
+    let Fv := ref lhk lFk 0
+    let F'v := ref lhk lF'k 0
+    let α := hasU s Fv F'v
+    let β := hasU s (value lhk) F'v
+    let cong := mkAppN (mkConst ``congrArg [1, 1]) #[fnT s, mkSort 0, Fv, value lhk,
+      .lam `F (fnT s) (hasU s (.bvar 0) (ref lhk lF'k 1)) .default, ref lhk (lFk + 1) 0]
+    decls := decls.push (.letB `h α
+      (mkApp4 (mkConst ``Eq.mpr [0]) α β cong (mkAppN E.letR.const (letArgs (ref lhk)))) true)
+    L := L + 1
     closed := closed.insert lF'k (E.letR.concl.appArg!.instantiateRev (letArgs (refO closed)))
     lF := lFk
     lF' := lF'k
@@ -346,7 +389,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     #[R, E.rc] ++ E.XR ++ E.XR ++ #[r lF 0, r lF' 0, r lh 0]
   return {
     decls := decls,
-    root := mkAppN E.convR.const (convArgs (ref decls.size)),
+    root := mkAppN E.convR.const (convArgs (ref L)),
     rawOut := E.convR.concl.appArg!.instantiateRev (convArgs (refO closed)) }
 
 /-- The closed un-normalized output for `f` alone (`pre` is built here): the emitter's input. -/
