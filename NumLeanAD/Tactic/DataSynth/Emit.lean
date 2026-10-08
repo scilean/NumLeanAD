@@ -2,6 +2,7 @@ module
 
 public meta import Lean
 public meta import NumLeanAD.Tactic.DataSynth.Close
+public meta import NumLeanAD.Tactic.DataSynth.Simp
 
 /-!
 # Normalization on emit
@@ -53,6 +54,17 @@ appended in scope order. Instantiating a type, or another term that is not norma
 constant, a forall), with the environment costs the size of the term, and only the entries it
 mentions are materialized; a term without loose bound variables costs nothing. Closing a scope
 traverses each of its binders once.
+
+Propositional tier (`EmitState.simp?`, Phase 3). A computation that reaches `ofTerm` is rewritten
+once with the simp set (`rewriteValue`: one traversal, lambdas not entered) and the result
+re-enters the definitional tier (an atom is not bound, a tuple is a pair of its components; a
+lambda is bound, since its replay would emit bindings the twin run does not); child scopes run
+with the tier off. The proof is local to one emission (`withTwins`): the emission runs a second
+time with the tier off into the *twins* `let rₖ := wₖ^raw`, with the same control flow (atoms
+differ, shapes do not: a tuple result is mirrored by a pair over the twin's projections), so the
+k-th twin pairs with `results[k]`; `Hₖ : rₖ = resultₖ` and the node proof `praw = p` are
+`congrArg` chains over the twins that occur (`congrTwins`), the kernel comparing the chain's end
+with the rewrite's left-hand side.
 -/
 
 public meta section
@@ -84,14 +96,36 @@ structure EmitState where
   /-- The pairs the caller has built as terms, by the pointer of the term: a template that is such
   a term (a tuple in the next rule's output) is the pair itself, with its term, in O(1). -/
   pairs : Std.HashMap ExprPtr Value := {}
+  /-- The tier's simp set; `none`: the tier is off (Phase 2, child scopes, the twin run). -/
+  simp? : Option Sym.Simp.Theorems := none
+  /-- The rewrites that fired. -/
+  rewrites : Nat := 0
+  /-- One entry per computation that reached `ofTerm` with the tier on in the current emission, in
+  order: its result (the bound variable, or the atom or tuple it became) and the rewrite's proof
+  `h : raw = value` if one fired. -/
+  results : Array (Expr × Option Expr) := #[]
+  /-- The twin run: its k-th binding pairs with `results[k]`. -/
+  twin : Bool := false
+  /-- While the tier is on in the current scope, the local context with the emitter's variables
+  declared (`Sym.simp` infers the type of a variable in head position); else `none`. -/
+  lctx? : Option LocalContext := none
 
 abbrev EmitM := StateRefT EmitState SymM
+
+/-- The equalities of one emission in which a rewrite fired: the twins `let rₖ := wₖ^raw`, the
+`have Hₖ : rₖ = resultₖ`, the raw output `praw` and `proof : praw = p` (telescope order: the
+bindings of `f'`, the twins, the equalities). -/
+structure NodeEqs where (twins eqs : Array Binder) (praw proof : Expr)
 
 /-- A fresh variable `varBase.k` (`Fwd.newVar` is the forward engine's). -/
 def EmitM.newVar : EmitM Expr := do
   let s ← get
   set { s with nextVar := s.nextVar + 1 }
   mkFVarS ⟨.num s.varBase s.nextVar⟩
+
+/-- Declares `x : t` in `lctx?`, if the tier is on in the current scope. -/
+def declare (x : Expr) (n : Name) (t : Expr) : EmitM Unit :=
+  modify fun s => { s with lctx? := s.lctx?.map (·.mkLocalDecl x.fvarId! n t) }
 
 /-- A variable, a literal or a numeral `@OfNat.ofNat _ (lit _) _`: a value that is never bound
 (the oracle's predicate on closed terms). -/
@@ -165,6 +199,28 @@ def splitApp (e : Expr) (env : Array Value) : Expr × Args := Id.run do
     h := h.appFn!
   return (h, rargs.reverse)
 
+/-- The value mirroring the tuple `T` over the projections of `x` (the atom `x` if `T` is none),
+with its term at every level, registered in `pairs`. -/
+partial def shaped (T x : Expr) : EmitM (Value × Expr) := do
+  unless T.isAppOfArity ``Prod.mk 4 do return (.atom x, x)
+  let (a, ta) ← shaped (T.getArg! 2) (.proj ``Prod 0 x)
+  let (b, tb) ← shaped (T.getArg! 3) (.proj ``Prod 1 x)
+  let term := mkApp2 T.appFn!.appFn! ta tb
+  let v := Value.pair T.appFn!.appFn! a b (some term)
+  modify fun s => { s with pairs := s.pairs.insert ⟨term⟩ v }
+  return (v, term)
+
+/-- `let n : t := r` bound in the current scope, its variable the value; in the twin run the k-th
+twin takes the shape of `results[k]`, so that both runs resolve a tuple result's projections. -/
+def bindTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
+  let x ← EmitM.newVar
+  declare x n t
+  let s ← get
+  set { s with
+    binders := s.binders.push { fvarId := x.fvarId!, name := n, type := t, value? := some r } }
+  if s.twin then if let some (T, _) := s.results[s.binders.size]? then return (← shaped T x).1
+  return .atom x
+
 mutual
 
 /-- The term of a value in the current scope: an atom is itself, a pair is its tuple over the
@@ -192,39 +248,45 @@ partial def inst (e : Expr) (env : Array Value) (d : Nat := 0) : EmitM Expr := d
   | .proj s i e => return .proj s i (← inst e env d)
   | _ => return e
 
-/-- The closure `fun ps => body` under `env` as a lambda: a child scope, in which the parameters
-are lambda binders on fresh variables whose atoms extend the environment and the body is emitted,
-closed without its dead bindings; the parent's bindings are untouched. Hash-consed only if
-`share` (the outermost scope: the parent's close shares a child's result). -/
-partial def materialize (ps : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
-    (share := false) : EmitM Expr := do
-  let saved := (← get).binders
-  modify fun s => { s with binders := #[] }
+/-- The parameters `ps` as lambda binders on fresh variables, and `env` extended by their atoms. -/
+partial def lamBinders (ps : Array (Name × BinderInfo × Expr)) (env : Array Value) :
+    EmitM (Array Binder × Array Value) := do
   let mut lams : Array Binder := #[]
   let mut env := env
   for (n, bi, t) in ps do
     let x ← EmitM.newVar
-    lams := lams.push { fvarId := x.fvarId!, name := n, type := ← inst t env, bi }
+    let t ← inst t env
+    declare x n t
+    lams := lams.push { fvarId := x.fvarId!, name := n, type := t, bi }
     env := env.push (.atom x)
-  let body' ← emitTerm body env
-  let r ← closeTelescope (lams ++ (← get).binders) body' (share := share) (dropUnused := true)
-  modify fun s => { s with binders := saved }
+  return (lams, env)
+
+/-- `k` emitted in a child scope (fresh bindings, the tier off, not the twin run), closed over
+`lams` and the scope's bindings without the dead ones; hash-consed only if `share` (the outermost
+scope: the parent's close shares a child's result). The parent's bindings are untouched. -/
+partial def inScope (lams : Array Binder) (k : EmitM Expr) (share : Bool) : EmitM Expr := do
+  let saved ← get
+  set { saved with binders := #[], simp? := none, twin := false, lctx? := none }
+  let body ← k
+  let r ← closeTelescope (lams ++ (← get).binders) body (share := share) (dropUnused := true)
+  modify fun s => { s with
+    binders := saved.binders, simp? := saved.simp?, twin := saved.twin, lctx? := saved.lctx? }
   return r
 
-/-- A branch of an `ite`: emitted in a child scope and closed as a let telescope. -/
-partial def emitBranch (e : Expr) (env : Array Value) : EmitM Expr := do
-  let saved := (← get).binders
-  modify fun s => { s with binders := #[] }
-  let e' ← emitTerm e env
-  let r ← closeTelescope (← get).binders e' (share := false) (dropUnused := true)
-  modify fun s => { s with binders := saved }
-  return r
+/-- The closure `fun ps => body` under `env` as a lambda: a child scope in which the parameters
+are lambda binders whose atoms extend the environment. -/
+partial def materialize (ps : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
+    (share := false) : EmitM Expr := do
+  let (lams, env) ← lamBinders ps env
+  inScope lams (emitTerm body env) share
 
-/-- `@ite α c inst a b`: `α`, `c`, `inst` strict, the branches scopes. -/
+/-- `@ite α c inst a b`: `α`, `c`, `inst` strict, the branches child scopes closed as let
+telescopes. -/
 partial def emitIte (e : Expr) (env : Array Value) : EmitM Expr := do
   let args := e.getAppArgs
   let strict ← (args.extract 0 3).mapM (emitTerm · env)
-  return mkAppN e.getAppFn (strict ++ #[← emitBranch args[3]! env, ← emitBranch args[4]! env])
+  let branches ← (args.extract 3 5).mapM fun b => inScope #[] (emitTerm b env) false
+  return mkAppN e.getAppFn (strict ++ branches)
 
 /-- The template `e` normalized as a term in the current scope under `env`: its lets are hoisted
 into `EmitState.binders`, a projection of a pair is the component, a lambda is materialized, an
@@ -363,7 +425,8 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
 
 /-- The value class of the normalized term `r` of `let n : t := r`: an atom is itself, a lambda
 is a closure (closed: an empty environment), a tuple is a pair of the values of its components,
-anything else is bound. -/
+anything else is a computation, bound; with the tier on, it is rewritten first and the result
+classified with the tier off (a lambda bound), the result and proof recorded in `results`. -/
 partial def ofTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
   if isAtom r then return .atom r
   if r.isLambda then let (ps, b) := lamTelescope r; return .closure ps b #[]
@@ -371,20 +434,116 @@ partial def ofTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
     if let some v := (← get).pairs[(⟨r⟩ : ExprPtr)]? then return v
     return .pair r.appFn!.appFn! (← ofTerm (n.appendAfter "₁") (r.getArg! 0) (r.getArg! 2))
       (← ofTerm (n.appendAfter "₂") (r.getArg! 1) (r.getArg! 3))
-  let x ← EmitM.newVar
-  modify fun s => { s with
-    binders := s.binders.push { fvarId := x.fvarId!, name := n, type := t, value? := some r } }
-  return .atom x
+  let some thms := (← get).simp? | bindTerm n t r
+  let lctx := (← get).lctx?.getD (← getLCtx)
+  modify fun s => { s with simp? := none }
+  let (v, h?) ← match ← withLCtx lctx (← getLocalInstances) (rewriteValue thms r) with
+    | some (r', h) =>
+      modify fun s => { s with rewrites := s.rewrites + 1 }
+      pure (← if r'.isLambda then bindTerm n t r' else ofTerm n t r', some h)
+    | none => pure (← bindTerm n t r, none)
+  let res ← v.toExpr
+  modify fun s => { s with simp? := some thms, results := s.results.push (res, h?) }
+  return v
 
 end
 
-/-- The closed function `f = fun x₁ … xₖ => body` normalized: `f` is shared on entry and
-materialized as the outermost scope (each `xᵢ` a lambda binder on a fresh variable whose atom
-extends the environment, `body` emitted as a term, the telescope closed once without its dead
-bindings and hash-consed). Returns the result and the number of visited nodes. -/
-def normalizeFun (f : Expr) (varBase : Name) : SymM (Expr × Nat) := do
-  let (ps, body) := lamTelescope (← shareCommon f)
-  let (r, s) ← (materialize ps body #[] (share := true)).run { varBase, nextVar := 0 }
+/-- `w = w[rⱼ ↦ resultⱼ]` over the twins `rⱼ` in `w : β` (level `v`): one
+`congrArg (fun z => …) Hⱼ` per distinct twin, chained with `Eq.trans`; the end of the chain and
+its proof (`none`: no twin). -/
+def congrTwins (twins eqs : Array Binder) (results : Array (Expr × Option Expr))
+    (idx : Std.HashMap FVarId Nat) (β : Expr) (v : Level) (w : Expr) :
+    SymM (Expr × Option Expr) := do
+  let mut cur := w
+  let mut proof? := none
+  for x in (collectFVars {} w).fvarIds do
+    let some j := idx[x]? | continue
+    let α := twins[j]!.type
+    let body := cur.abstract #[.fvar x]
+    let next := body.instantiate1 results[j]!.1
+    let step := mkApp6 (mkConst ``congrArg [← Sym.getLevel α, v]) α β (.fvar x) results[j]!.1
+      (.lam `z α body .default) (.fvar eqs[j]!.fvarId)
+    proof? := some <| match proof? with
+      | none => step
+      | some p => mkApp6 (mkConst ``Eq.trans [v]) β w cur next p step
+    cur := next
+  return (cur, proof?)
+
+/-- The emission `k` (its output and the output's term, of type `t`) with the tier on; if a rewrite
+fired, once more with the tier off into the twins, and the equalities built (the module doc).
+Returns the first run's output and term, the bindings it added, and the equalities. -/
+def withTwins (t : EmitM Expr) (k : EmitM (α × Expr)) :
+    EmitM (α × Expr × Array Binder × Option NodeEqs) := do
+  let s0 ← get
+  let lctx ← getLCtx
+  let lctx? := if s0.simp?.isSome then some (s0.lctx?.getD lctx) else none
+  set { s0 with results := #[], twin := false, lctx? }
+  let (a, p) ← k
+  let s1 ← get
+  let binders := s1.binders.extract s0.binders.size
+  if s1.rewrites == s0.rewrites then return (a, p, binders, none)
+  set { s1 with binders := #[], simp? := none, twin := true, lctx? := none }
+  let (_, praw) ← k
+  let twins := (← get).binders
+  modify fun s => { s with
+    binders := s1.binders, simp? := s1.simp?, twin := false, pairs := s1.pairs, lctx? := s1.lctx? }
+  withLCtx (s1.lctx?.getD (← getLCtx)) (← getLocalInstances) do
+    unless twins.size == s1.results.size do
+      throwError "data_synth: the twin emission diverged: {twins.size} twins, \
+        {s1.results.size} results"
+    let idx : Std.HashMap FVarId Nat := Std.HashMap.insertMany {} (twins.map (·.fvarId) |>.zipIdx)
+    let mut eqs : Array Binder := #[]
+    for h : j in [0:twins.size] do
+      let tw := twins[j]
+      let (res, h?) := s1.results[j]!
+      let u ← Sym.getLevel tw.type
+      let (cur, c?) ← congrTwins twins eqs s1.results idx tw.type u tw.value?.get!
+      let proof := match c?, h? with
+        | none, none => mkApp2 (mkConst ``Eq.refl [u]) tw.type res
+        | some c, none => c | none, some h => h
+        | some c, some h => mkApp6 (mkConst ``Eq.trans [u]) tw.type tw.value?.get! cur res c h
+      let x ← EmitM.newVar
+      eqs := eqs.push {
+        fvarId := x.fvarId!, name := (`H).appendIndexAfter j, nondep := true,
+        type := mkApp3 (mkConst ``Eq [u]) tw.type (.fvar tw.fvarId) res, value? := some proof }
+    let t ← t
+    let v ← Sym.getLevel t
+    let (_, c?) ← congrTwins twins eqs s1.results idx t v praw
+    let proof := c?.getD (mkApp2 (mkConst ``Eq.refl [v]) t p)
+    return (a, p, binders, some { twins, eqs, praw, proof })
+
+/-- The engine's entry point: the value of `let n : t := v` (`v` closed), its term `p`, the bindings
+of `f'` and the equalities. -/
+def emitWithProof (n : Name) (t v : Expr) :
+    EmitM (Value × Expr × Array Binder × Option NodeEqs) :=
+  withTwins (pure t) do let val ← emitValue n t v #[]; return (val, ← val.toExpr)
+
+/-- The closed function `f = fun x₁ … xₖ => body` normalized as the outermost scope (`f` shared
+on entry, each `xᵢ` a lambda binder on a fresh variable whose atom extends the environment,
+`body` emitted as a term through `withTwins`, the telescope closed once without its dead bindings
+and hash-consed), with the tier on if `simp?` is set. Returns also the final state, the lambda
+binders, the bindings, the body's term and the equalities (for tests). -/
+def normalizeFunEqs (f : Expr) (varBase : Name) (simp? : Option Sym.Simp.Theorems := none) :
+    SymM (Expr × EmitState × Array Binder × Array Binder × Expr × Option NodeEqs) := do
+  let f ← shareCommon f
+  let (ps, body) := lamTelescope f
+  let lctx ← getLCtx
+  let ((lams, p, binders, eqs?), s) ← (show EmitM _ from do
+      let (lams, env) ← lamBinders ps #[]
+      let bodyType : EmitM Expr := do
+        let mut T ← Meta.inferType f
+        for b in lams do T := T.bindingBody!.instantiate1 (.fvar b.fvarId)
+        return T
+      let (_, p, binders, eqs?) ← withTwins bodyType do return ((), ← emitTerm body env)
+      return (lams, p, binders, eqs?)).run
+        { varBase, nextVar := 0, simp?, lctx? := if simp?.isSome then some lctx else none }
+  let r ← closeTelescope (lams ++ binders) p (share := true) (dropUnused := true)
+  return (r, s, lams, binders, p, eqs?)
+
+/-- `normalizeFunEqs`: the result and the number of visited nodes. -/
+def normalizeFun (f : Expr) (varBase : Name) (simp? : Option Sym.Simp.Theorems := none) :
+    SymM (Expr × Nat) := do
+  let (r, s, _) ← normalizeFunEqs f varBase simp?
   return (r, s.visits)
 
 end NumLeanAD.DataSynth

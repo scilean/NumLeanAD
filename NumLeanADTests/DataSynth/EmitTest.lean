@@ -2,25 +2,58 @@ module
 
 import NumLeanAD
 meta import NumLeanADTests.DataSynth.Oracle
+meta import NumLeanADTests.Bench.Harness
 
 /-!
-# Normalization on emit against the oracle, on the first-order fragment
+# Normalization on emit against the oracle, on the first-order fragment; the propositional tier
 -/
 
 open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
 
 meta section
 
-/-- `normalizeFun` on `f`: the result type-checks and agrees with the oracle up to binder names.
-Returns the result and the number of visited nodes. -/
-def emitCheck (name : String) (f : Expr) (oracle := true) : MetaM (Expr × Nat) := do
+/-- `normalizeFun` on `f`: the result type-checks and agrees with the oracle up to binder names;
+with the tier on, nothing fires (the fixtures have no zeros or identities) and the result is the
+same. Returns the result and the numbers of visited nodes, tier off and on. -/
+def emitCheck (name : String) (f : Expr) (oracle := true) : MetaM (Expr × Nat × Nat) := do
   let (r, visits) ← Sym.SymM.run (normalizeFun f (← mkFreshId))
   Meta.check r
   if oracle then
     let x := Oracle.normalizeCore f
     unless Oracle.agree r x do
       throwError "{name}: got{indentExpr r}\nbut the oracle gives{indentExpr x}"
-  return (r, visits)
+  let thms ← NumLeanAD.DataSynth.getSimpTheorems
+  let (r', s, _) ← Sym.SymM.run (normalizeFunEqs f (← mkFreshId) (some thms))
+  unless s.rewrites == 0 && r' == r do
+    throwError "{name}: with the tier on, {s.rewrites} rewrites and{indentExpr r'}"
+  return (r, visits, s.visits)
+
+/-- The leading lambdas of `e` as foralls. -/
+partial def toPi : Expr → Expr
+  | .lam n t b bi => .forallE n t (toPi b) bi
+  | e => e
+
+/-- `normalizeFunEqs` on `f` with the tier on: the result type-checks and has no trivial binding;
+if a rewrite fired, `lams ++ binders ++ twins ++ eqs` closed over `proof` passes `Meta.check`
+and proves `∀ params, let …; praw = p` in the kernel. Returns the result, the number of
+rewrites and whether equalities were produced. -/
+def emitSimp (name : String) (f : Expr) : MetaM (Expr × Nat × Bool) := do
+  let thms ← NumLeanAD.DataSynth.getSimpTheorems
+  let (r, s, lams, binders, p, eqs?) ←
+    Sym.SymM.run (normalizeFunEqs f (← mkFreshId) (some thms))
+  Meta.check r
+  unless Bench.countTrivialLets r == 0 do throwError "{name}: a trivial binding in{indentExpr r}"
+  if let some eqs := eqs? then
+    let mut t ← inferType f
+    for b in lams do t := t.bindingBody!.instantiate1 (.fvar b.fvarId)
+    let eq := mkApp3 (mkConst ``Eq [← getLevel t]) t eqs.praw p
+    let (stmt, proof) ← Sym.SymM.run do
+      return (← closeTelescope (lams ++ binders ++ eqs.twins) eq (share := false),
+        ← closeTelescope (lams ++ binders ++ eqs.twins ++ eqs.eqs) eqs.proof (share := false))
+    Meta.check proof
+    withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+      { name := `NumLeanADTests.emitTest.thm, levelParams := [], type := toPi stmt, value := proof }
+  return (r, s.rewrites, eqs?.isSome)
 
 /-- The number of `let`s in the telescope of `e`. -/
 partial def lets : Expr → Nat
@@ -31,6 +64,13 @@ partial def lets : Expr → Nat
 /-- `emitCheck` on a fixture from syntax, with the expected number of bindings. -/
 def check (name : String) (stx : TSyntax `term) (bindings : Nat) : MetaM Expr := do
   let (r, _) ← emitCheck name (← Oracle.elabFn stx)
+  unless lets r == bindings do throwError "{name}: {lets r} bindings, not {bindings}:{indentExpr r}"
+  return r
+
+/-- `emitSimp` on a fixture from syntax, with the expected numbers of bindings and rewrites. -/
+def checkSimp (name : String) (stx : TSyntax `term) (bindings rewrites : Nat) : MetaM Expr := do
+  let (r, n, eqs) ← emitSimp name (← Oracle.elabFn stx)
+  unless n == rewrites && eqs == (rewrites > 0) do throwError "{name}: {n} rewrites:{indentExpr r}"
   unless lets r == bindings do throwError "{name}: {lets r} bindings, not {bindings}:{indentExpr r}"
   return r
 
@@ -243,12 +283,67 @@ def chain (n : Nat) : MetaM Expr := do
     e := .letE (.mkSimple s!"y{i + 1}") R (mul.instantiateRev #[.bvar 0, .bvar i]) e false
   return .lam `x R e .default
 
--- the visit count of a chain of lets grows linearly
+-- the visit count of a chain of lets grows linearly, with the tier off and on
 #eval show MetaM Unit from do
-  let (r64, v64) ← emitCheck "chain 64" (← chain 64)
+  let (r64, v64, w64) ← emitCheck "chain 64" (← chain 64)
   unless lets r64 == 64 do throwError "chain 64: {lets r64} bindings"
-  let (r512, v512) ← emitCheck "chain 512" (← chain 512)
+  let (r512, v512, w512) ← emitCheck "chain 512" (← chain 512)
   unless lets r512 == 512 do throwError "chain 512: {lets r512} bindings"
   unless v512 ≤ 9 * v64 do throwError "visits: {v64} at 64, {v512} at 512"
+  unless w512 ≤ 9 * w64 do throwError "visits with the tier on: {w64} at 64, {w512} at 512"
+
+-- the propositional tier: the tangent of a constant through `*` and `+` (`a` is rewritten and
+-- bound, `b` becomes the atom `a`), a pair projection after rewriting (no binding), the zero
+-- chain (every binding becomes zero and disappears), a value where nothing fires (no equalities)
+/-- info: fun x dx =>
+  let a := 2 * dx;
+  (x * 2, a) -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← checkSimp "tangent of a constant"
+    (← `(fun x dx : ℝ => let a := x * 0 + 2 * dx; let b := a + 0; (x * 2, b))) 1 2}"
+
+/-- info: fun a b => a + b -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← checkSimp "pair projection after rewriting"
+    (← `(fun a b : ℝ => let p := (a * 0 + a, b); p.1 + p.2)) 0 1}"
+
+/-- info: fun x => x * x -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← checkSimp "zero chain"
+    (← `(fun x : ℝ => let a := x * 0; let b := a * a; let c := b + x; c * c)) 0 3}"
+
+-- nothing fires; a binding kept without a rewrite (`Eq.refl`) and one over a twin without a
+-- rewrite (a congruence alone); a tuple from a local rewrite is a pair of its components, with
+-- its projections resolved and the tuple rebuilt where it escapes
+def dup (x : ℝ) : ℝ × ℝ := (x + x, x * x)
+theorem dup_eq (x : ℝ) : dup x = (x + x, x * x) := rfl
+
+section
+attribute [local data_synth_simp] dup_eq
+
+#eval show MetaM Unit from do
+  discard <| checkSimp "nothing fires" (← `(fun x : ℝ => let a := x * x; a + x)) 1 0
+  discard <| checkSimp "kept without a rewrite"
+    (← `(fun x y : ℝ => let a := x * 0; let b := y * y; let c := b + a; c * x)) 1 2
+  discard <| checkSimp "over a twin without a rewrite"
+    (← `(fun x y : ℝ => let a := x * 0; let b := a + y; let c := b * b; c + x)) 1 2
+  discard <| checkSimp "a tuple from a rewrite"
+    (← `(fun x : ℝ => let p := dup x; p.1 * p.2)) 2 1
+  discard <| checkSimp "a tuple from a rewrite escapes"
+    (← `(fun (g : ℝ × ℝ → ℝ) (x : ℝ) => let p := dup x; g p + p.1)) 2 1
+
+/-- info: fun x =>
+  let p₁ := x + x;
+  let p₂ := x * x;
+  p₁ * p₂ -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← checkSimp "a tuple from a rewrite"
+    (← `(fun x : ℝ => let p := dup x; p.1 * p.2)) 2 1}"
+
+end
 
 end
