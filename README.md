@@ -23,6 +23,32 @@ replayed where applied; computations, bound once), `ite` branches and lambda bod
 bindings nothing reaches are dropped when the telescope is closed. Not yet: reverse mode, local
 hypotheses and side-condition discharge.
 
+**Propositional tier.** Constants make the tangent program full of zeros (`x * 0 + x`, `2 * 0`). The default set
+(`@[data_synth_simp]`, `NumLeanAD/Tactic/DataSynth/Simp.lean`) holds fourteen zero and identity equations
+(`zero_add`, `add_zero`, `mul_zero`, `zero_mul`, `smul_zero`, `zero_smul`, `neg_zero`, `sub_zero`, `zero_sub`,
+`zero_div`, `mul_one`, `one_mul`, `one_smul`, `div_one`). Every computation the emitter is about to bind is rewritten
+once with the set (`Sym.simp` over the value, lambdas not entered) and the result is classified again by the
+same rules as any value: it is an atom (never bound; `x * 0 + x` becomes `x`), a tuple (split into components,
+so `(a, b).1` costs nothing), or a computation bound once. A binding that becomes `0` is an atom, so it disappears
+together with the bindings that only it reached. The proof stays per node: a rewritten node carries a local
+equation `value = result` (built from the rewrite's own proof by `congrArg` and `Eq.trans`), and the one kernel
+check at the end checks them all; nothing is normalized afterwards. Users extend the set with any equation,
+globally or scoped:
+
+```lean
+section
+attribute [local data_synth_simp] Real.sin_zero   -- or `@[data_synth_simp] theorem …`
+-- here `fun x : ℝ => Real.sin (x * 0) + x` has derivative `fun x dx => (x, dx)`;
+end                                                -- outside the section the `Real.sin 0` binding is back
+```
+
+`NumLeanADTests/DataSynth/SimpFixturesTest.lean` has the fixtures with their exact outputs. The engine's `Stats`
+report the tier: `rewrites` is the number of values rewritten; `isDefEq fallbacks` the entries of `Sym`'s
+`isDefEq` cache, i.e. the distinct pairs of terms compared by `Meta.isDefEq` (a firing rewrite compares the
+lemma's instance with the value's; 0 on the rules without constants, a size-independent handful with them);
+`instance syntheses` the entries added to `Meta`'s instance cache (the lemmas' instance parameters, once per
+type and class). Neither grows with the size of the input.
+
 ```lean
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
 ```
@@ -31,13 +57,21 @@ Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/R
 updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
 
 ```bash
-scripts/bench.sh                        # builds, runs `fast` (forward, seven families, n = 64…512), updates its section (about 40 min on a quiet machine, 94 min at load 4–14)
+scripts/bench.sh                        # builds, runs `fast` (forward, the families it is registered for, n = 64…512), updates its section (about 40 min on a quiet machine, 94 min at load 4–14)
 BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
 BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
 ```
 
-`BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast` and `fast-raw`
-(`fast` without let normalization, the Phase 1 output of about 5n bindings, for comparison).
+`BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast`, `fast-raw`
+(`fast` without let normalization, the Phase 1 output of about 5n bindings, for comparison) and `spike-final`
+(the final-pass candidate of Phase 3, kept for the comparison in the plan).
+
+The benchmark has twelve families (`NumLeanADTests/Bench/Generators.lean`, `BENCH_FAMILIES` selects by name): the
+seven of the table below, `let chain`, `left product`, `balanced product`, `diamond`, `repeated squaring`,
+`wide projections` and `composition chain`, and five with numerals mixed in for the propositional tier: `let chain const`,
+`diamond const`, `repeated squaring const`, `balanced product const` and `zero chain` (`x * 0` followed by
+products with `x`, so everything is zero and the whole output collapses). The benchmark also counts the output's trivial bindings (value
+zero or an atom), which must be none.
 `BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`fast`: 64 128 256 512; `naive`: 8 16 32 64).
 The `ms` columns are the timed region: the synthesizer call, `mkApp pre f'` and the kernel check of the
 theorem, median of three; the statement prefix `pre` is built outside it. Two quantities are measured

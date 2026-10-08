@@ -52,3 +52,18 @@ example : HasFwdFDeriv ℝ (fun x : ℝ => Real.sqrt x + x) (fun x dx => (x, dx)
 /-- error: data_synth: relation not supported yet -/
 #guard_msgs in
 example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x * x) f' := ⟨_, by data_synth⟩
+
+-- the propositional tier: the tangent of a constant has no `* 0` and no atom binding
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let a := x * 2; let b := a + 3; b * b) f' :=
+  ⟨_, by data_synth⟩
+
+-- the simplified `f'` stated explicitly is checked by `isDefEq` against the synthesized one
+example : HasFwdFDeriv ℝ (fun x : ℝ => let a := x * 2; let b := a + 3; b * b)
+    (fun x x' =>
+      let y₁ := x * 2
+      let y₂ := 2 * x'
+      let y₁ := y₁ + 3
+      let y₁_1 := y₁ * y₁
+      let y₂ := y₁ * y₂ + y₁ * y₂
+      (y₁_1, y₂)) := by
+  data_synth
