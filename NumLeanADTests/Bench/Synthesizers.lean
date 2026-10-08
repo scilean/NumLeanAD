@@ -4,6 +4,7 @@ public meta import NumLeanADTests.Bench.Harness
 public meta import NumLeanADTests.Spike.Packing
 public meta import NumLeanADTests.Spike.FunVars
 public meta import NumLeanADTests.Spike.FinalPass
+public meta import NumLeanADTests.Spike.Rev
 public import NumLeanAD
 
 /-!
@@ -85,9 +86,36 @@ def spikeFinal : Synthesizer where
     let (f', proof, _) ← Spike.FinalPass.synth pre
     return (f', proof, {})
 
+/-- Phase 4 spike: reverse mode over the full packed context (`Spike.Rev.synth … false`), the
+raw rule output, connected by kernel def-eq. -/
+def spikeRevFull : Synthesizer where
+  name := "spike-rev-full"
+  defaultSizes := #[64, 128, 256, 512]
+  forward := false
+  reverse := true
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ f pre := do
+    unless rel == `NumLeanAD.HasRevFDeriv do throwError "spike-rev-full: reverse mode only"
+    let (f', proof) ← Spike.Rev.synth pre f false
+    return (f', proof, {})
+
+/-- Phase 4 spike: reverse mode with the context restricted to the live variables by
+`proj_rule` (`Spike.Rev.synth … true`). -/
+def spikeRevProj : Synthesizer where
+  name := "spike-rev-proj"
+  defaultSizes := #[64, 128, 256, 512]
+  forward := false
+  reverse := true
+  families := some ["let chain", "diamond", "repeated squaring"]
+  run rel _ f pre := do
+    unless rel == `NumLeanAD.HasRevFDeriv do throwError "spike-rev-proj: reverse mode only"
+    let (f', proof) ← Spike.Rev.synth pre f true
+    return (f', proof, {})
+
 /-- All synthesizers the harness can time. -/
 def synthesizers : Array Synthesizer :=
-  #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw, spikeFinal]
+  #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw, spikeFinal, spikeRevFull,
+    spikeRevProj]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)
