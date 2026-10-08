@@ -1,12 +1,21 @@
 ## fast
 
-Partial section of the Phase 3 s6 spike run (three constant families only; the full `fast` run is owed to s8). Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families let chain const, diamond const, zero chain, load average at start 5.39, 8.45, 8.72. ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
+Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 17.28, 15.73, 14.06, at the end 2.95, 4.77, 6.73 (another project's builds ran during the first part: a loaded run, no verdict; deferred under rule 8, the owner's call). ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
 
 | mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| forward | let chain const | 176.8 | 324.2 | 424.7 | 834.7 | 8.8 / 8.9 / 8.6 / 14.7 | 112.2 / 206.6 / 234.9 / 438.5 | 17.7 / 24.2 / 18.9 / 26.5 | net | 0.76 | 1.60 | 6 | 2 | 939 |
-| forward | diamond const | 141.4 | 268.5 | 443.7 | 916.6 | 5.6 / 7.9 / 13.0 / 10.9 | 85.6 / 133.9 / 260.3 / 512.1 | 14.6 / 15.6 / 24.5 / 30.6 | net | 0.91 | 1.77 | 6 | 2 | 939 |
-| forward | zero chain | 135.4 | 276.7 | 601.3 | 1350.4 | 6.1 / 5.1 / 7.6 / 7.3 | 67.9 / 139.4 / 276.5 / 483.6 | 11.7 / 16.5 / 23.7 / 31.9 | net | 1.13 | 2.62 | 6 | 2 | 0 |
+| forward | let chain | 155.9 | 272.8 | 524.5 | 887.4 | 8.4 / 8.3 / 14.0 / 13.7 | 89.7 / 158.9 / 316.9 / 515.6 | 6.4 / 7.9 / 11.7 / 17.6 | net | 0.86 | 1.71 | 0 | 0 | 1024 |
+| forward | left product | 1187.5 | 9603.6 | 43941.9 | 421327.9 | 1120.9 / 5577.5 / 61785.5 / 308813.9 | 98.9 / 246.8 / 274.9 / 588.5 | 13.1 / 32.6 / 35.5 / 70.6 | synthesis | 0.86 | 1.15 | 0 | 0 | 10 |
+| forward | balanced product | 104.8 | 129.5 | 205.0 | 346.5 | 30.2 / 51.4 / 104.3 / 228.3 | 48.0 / 45.4 / 51.9 / 56.2 | 4.9 / 4.9 / 5.5 / 6.1 | net | 0.22 | 0.23 | 0 | 0 | 10 |
+| forward | diamond | 105.6 | 201.8 | 379.8 | 682.0 | 5.4 / 6.4 / 7.3 / 10.0 | 61.0 / 120.6 / 220.5 / 410.3 | 3.9 / 5.5 / 8.4 / 13.4 | net | 0.92 | 1.31 | 0 | 0 | 1024 |
+| forward | repeated squaring | 88.9 | 168.7 | 305.1 | 622.5 | 5.0 / 6.0 / 7.0 / 9.4 | 49.8 / 95.9 / 180.2 / 367.9 | 2.4 / 3.7 / 6.0 / 11.0 | net | 0.96 | 1.20 | 0 | 0 | 1024 |
+| forward | wide projections | 1224.0 | 8163.9 | 56305.3 | 386617.2 | 751.8 / 6821.9 / 45806.4 / 310524.2 | 223.4 / 576.5 / 1465.8 / 3167.6 | 33.2 / 82.9 / 199.1 / 381.0 | synthesis | 1.28 | 6.19 | 0 | 0 | 3066 |
+| forward | composition chain | 75.1 | 104.2 | 202.7 | 408.7 | 4.1 / 4.6 / 5.8 / 7.8 | 38.2 / 62.2 / 127.1 / 249.2 | 2.5 / 3.2 / 5.4 / 9.7 | net | 0.83 | 0.78 | 0 | 0 | 1024 |
+| forward | let chain const | 108.5 | 200.3 | 369.4 | 726.0 | 5.1 / 6.0 / 7.2 / 11.0 | 63.5 / 118.1 / 211.5 / 401.2 | 10.9 / 13.0 / 17.4 / 24.0 | net | 0.93 | 1.40 | 6 | 2 | 939 |
+| forward | diamond const | 105.6 | 181.7 | 346.8 | 728.5 | 4.4 / 5.6 / 7.3 / 9.7 | 63.0 / 108.5 / 201.0 / 416.7 | 11.0 / 12.9 / 17.0 / 25.4 | net | 0.94 | 1.40 | 6 | 2 | 939 |
+| forward | repeated squaring const | 105.4 | 180.6 | 331.7 | 653.5 | 5.0 / 5.2 / 6.3 / 8.9 | 58.3 / 101.7 / 187.1 / 352.5 | 8.4 / 10.2 / 13.3 / 20.2 | net | 0.89 | 1.26 | 4 | 2 | 1024 |
+| forward | balanced product const | 134.2 | 207.1 | 338.3 | 484.2 | 27.0 / 47.8 / 88.9 / 194.4 | 68.5 / 96.3 / 135.7 / 154.5 | 12.0 / 13.5 / 16.3 / 18.6 | net | 0.48 | 0.57 | 6 | 2 | 13 |
+| forward | zero chain | 105.0 | 190.6 | 380.9 | 880.4 | 4.2 / 4.2 / 5.0 / 5.9 | 54.6 / 95.3 / 181.7 / 390.5 | 9.1 / 11.5 / 15.8 / 27.0 | net | 1.04 | 1.71 | 6 | 2 | 0 |
 
 ## spike-final
 

@@ -86,32 +86,34 @@ difference of the two medians is noise at n = 512). A run over the heartbeat bud
 in thousands, default 2000000) is a `timeout`. The section's header line records the load average at
 the start of the run.
 
-Measured scaling (`## fast` and `## fast-raw` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh` on
-2026-10-07/08, forward, n = 64…512, median of three, 96 minutes). **The machine was loaded** (load average 7.69
-at the start and 5.31 at the end, other builds running), so this run gives no verdict against the budgets
-(exponent ≤ 1.2; ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5): the quiet-machine run is still
-owed. Per row of `fast` (normalization on), on the gated quantity, with the output bindings of `fast-raw`
-(the same engine without normalization, about 5n bindings on the let chain) for comparison:
+Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, forward, the twelve
+families, n = 64…512, median of three, on 2026-10-08). **The machine was loaded** (load average 17.28 at the
+start and 2.95 at the end, another project's builds running), so this run gives no verdict against the budgets
+(exponent ≤ 1.2; ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5); the verdict is deferred under
+rule 8, which is the owner's call. Per row, on the gated quantity (`normalization` is the time the emitter
+spent, which includes the rewriting; rewrites are asserted linear-or-constant by `FwdTest`, not tabulated):
 
-| benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms, exponent) | output bindings (`fast` / `fast-raw`) | statement check at 512 (ms) |
+| benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms, exponent) | output bindings | fallbacks / syntheses |
 |---|---|---:|---:|---:|---:|---:|
-| let chain | net | 0.81 | 1.44 | 12.5, 0.44 | 1024 / 2564 | 12.1 |
-| left product | synthesis | 0.97 | 1.03 | 39.7, 0.76 | 10 / 3595 | 225727.6 |
-| balanced product | net | 0.31 | 0.13 | 3.1, 0.24 | 10 / 196 | 152.6 |
-| diamond | net | 1.03 | 1.13 | 9.9, 0.72 | 1024 / 532 | 7.1 |
-| repeated squaring | net | 0.96 | 0.74 | 5.4, 0.72 | 1024 / 522 | 7.0 |
-| wide projections | synthesis | 1.29 | 3.95 | 161.7, 1.14 | 3066 / 6640 | 220342.6 |
-| composition chain | net | 0.89 | 0.93 | 8.7, 0.66 | 1024 / 527 | 10.4 |
+| let chain | net | 0.86 | 1.71 | 17.6, 0.48 | 1024 | 0 / 0 |
+| left product | synthesis | 0.86 | 1.15 | 70.6, 0.81 | 10 | 0 / 0 |
+| balanced product | net | 0.22 | 0.23 | 6.1, 0.11 | 10 | 0 / 0 |
+| diamond | net | 0.92 | 1.31 | 13.4, 0.60 | 1024 | 0 / 0 |
+| repeated squaring | net | 0.96 | 1.20 | 11.0, 0.73 | 1024 | 0 / 0 |
+| wide projections | synthesis | 1.28 | 6.19 | 381.0, 1.17 | 3066 | 0 / 0 |
+| composition chain | net | 0.83 | 0.78 | 9.7, 0.65 | 1024 | 0 / 0 |
+| let chain const | net | 0.93 | 1.40 | 24.0, 0.38 | 939 | 6 / 2 |
+| diamond const | net | 0.94 | 1.40 | 25.4, 0.40 | 939 | 6 / 2 |
+| repeated squaring const | net | 0.89 | 1.26 | 20.2, 0.42 | 1024 | 4 / 2 |
+| balanced product const | net | 0.48 | 0.57 | 18.6, 0.21 | 13 | 6 / 2 |
+| zero chain | net | 1.04 | 1.71 | 27.0, 0.52 | 0 | 6 / 2 |
 
-The `normalization` column is the time the emitter spent inside the synthesizer call: the emission of a
-rule instance's output body is compiled once per shape of its inputs and instantiated by each node, so it is
-2–10% of the synthesis time. The full time of the two deep-product rows is the kernel's check of the
-statement's nested-`Prod` instances, which the proof repeats; it is reported in `statement check` and not
-charged to the synthesizer. The normalized output is linear, 2n bindings (the primal and the tangent of each
-source binding) on the chain-like families; on the diamond, repeated squaring and composition chain that is
-more than `fast-raw`'s distinct pair-valued `let`s (about n), because the pairs are split into components; the
-product families collapse to 10. Every row has 0 `isDefEq` fallbacks and 0 instance syntheses. The `fast` and
-`fast-raw` rows were measured 70 minutes apart under a changing load, so they are not comparable cell by cell.
+The emission of a rule instance's output body is compiled once per shape of its inputs and instantiated by
+each node. The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod`
+instances, which the proof repeats; it is reported in `statement check` and not charged to the synthesizer.
+On the families with constants the isDefEq fallbacks and instance syntheses are constants (they come from the
+simp lemmas' instance arguments), independent of n; the other rows have none. Those with constants and
+`zero chain` end with no atom-valued binding (`FwdTest`); `zero chain` collapses to `(0, 0)`.
 
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
