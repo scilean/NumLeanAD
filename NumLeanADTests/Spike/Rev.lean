@@ -31,8 +31,20 @@ the statement by `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀))` wi
 under `funext fun x =>` by a telescope of the source lets, the context tuples `lₖ` and
 `eₖ : Fₖ lₖ = yₚ`, each `eₖ` derived from `congrFun dFₖ lₖ` (one beta, zeta and two betas), the
 operator's `Eq.refl y_{k+1} : Gₖ lₖ = y_{k+1}` (one unfolding of `Gₖ`, projections of the explicit
-tuple) and `e_{k+1}`, so no continuation is ever unfolded; the output side, `out₀` against
-`rawOut`, is left to the kernel; `rawOut` is the un-normalized
+tuple) and `e_{k+1}`, so no continuation is ever unfolded. The output side is proved the same way up to the closures
+(`Out.closures`, the default): under the same `funext fun x =>` body, `Gpₖ` (the operator rule's
+pullback at `lₖ`, with the operands' variables and the raw paths' pullbacks), `Dₙ` (the path's raw
+pullback at `lₙ`), `Dₖ := fun dz dc => let' (dy, dc) := D_{k+1} dz (0, dc); let dc := Gpₖ dy dc; dc`
+(through `Dp_{k+1}`, the proj rule's pullback, when the level was lifted) are let-bound closures,
+`vGₖ : G'ₖ lₖ = (y_{k+1}, Gpₖ)` and `vₙ` are `Eq.refl`, and `vₖ : F'ₖ lₖ = (yₚ, Dₖ)` chains three
+congruences over the let rule's output body with its first `let'` value abstracted (`C₁`), the
+output body after the operator's `let'` with `dg' := Gpₖ` (`C₂`, applied through
+`congrArg F'_{k+1} (Eq.refl l_{k+1})` so that the let-bound `F'_{k+1}` is never unfolded), and
+`v_{k+1}`; `vRoot : out₀ l₀ = (yₚ, fun dz => D₀ dz 0)` by the conversion's context. The output
+`f'Clos` is the same telescope without the proofs, ending in `(yₚ, fun dz => D₀ dz 0)`: the
+pullbacks are bound closures, not forced (the plan's size-threshold option), and
+`hf' : out₀ = f'Clos` is `funext` of the telescope, identified with `out₀ x = f'Clos x` by zeta.
+With `Out.raw` the output is `rawOut` and `out₀` against it is left to the kernel; `rawOut` is the un-normalized
 output with every rule output substituted in place, the emitter's input in the next steps. All
 terms are built with explicit de Bruijn indices and `mkAppN`: no unification and no instance
 synthesis per binding. The full candidate's raw output is quadratic on the let chain (`x` is at
@@ -262,6 +274,79 @@ def binderTy (ty : Expr) (i : Nat) (args : Array Expr) : Expr :=
   let d := (ty.getForallBodyMaxDepth i).bindingDomain!.instantiateRev args
   if d.isAppOfArity ``autoParam 2 then d.appFn!.appArg! else d
 
+/-- Peels `k` leading binders (lambdas or lets) off `e`, each replaced by a fresh marker variable
+`revM i`; the body and the markers. -/
+def peel (e : Expr) (k : Nat) : Expr × Array Expr := Id.run do
+  let mut e := e
+  let mut ms : Array Expr := #[]
+  for i in [0:k] do
+    let m := mkFVar ⟨.num `revM i⟩
+    match e with
+    | .letE _ _ _ b _ | .lam _ _ b _ =>
+      e := b.instantiate1 m
+      ms := ms.push m
+    | _ => pure ()
+  return (e, ms)
+
+/-- Replaces the marker `ms[i]` by `subs[i]` (lifted under the binders it is placed under); the
+other loose bound variables are untouched, unlike `Expr.replaceFVar`. -/
+partial def substM (ms subs : Array Expr) (e : Expr) (d : Nat := 0) : Expr :=
+  match e with
+  | .fvar id =>
+    match ms.findIdx? (·.fvarId! == id) with
+    | some i => subs[i]!.liftLooseBVars 0 d
+    | none => e
+  | .app f a => .app (substM ms subs f d) (substM ms subs a d)
+  | .lam n t b bi => .lam n (substM ms subs t d) (substM ms subs b (d + 1)) bi
+  | .forallE n t b bi => .forallE n (substM ms subs t d) (substM ms subs b (d + 1)) bi
+  | .letE n t v b nd => .letE n (substM ms subs t d) (substM ms subs v d) (substM ms subs b (d + 1)) nd
+  | .mdata m e => .mdata m (substM ms subs e d)
+  | .proj s i e => .proj s i (substM ms subs e d)
+  | e => e
+
+/-- `fun p => let x := p; rest` from `let x := v; rest` (the let whose value is abstracted). -/
+def abstractLet (e : Expr) : Expr :=
+  match e with
+  | .letE nm ty _ rest nd => .lam `p ty (.letE nm ty (.bvar 0) (rest.liftLooseBVars 1 1) nd) .default
+  | e => e
+
+/-- The per-level data of the proof telescope kept for the output telescope. -/
+structure Lvl where
+  s : Nat
+  mul : Bool
+  /-- The raw path outputs of the operands. -/
+  A' : Expr
+  B' : Expr
+  lF' : Nat
+  lG' : Nat
+  /-- When the level was lifted: the level of `F''_{k+1}` and the closed `p₁`, `p₂`, `q`. -/
+  lift : Option (Nat × Expr × Expr × Expr)
+  deriving Inhabited
+
+/-- The output `f'` a synthesis returns: the raw rule output (`rawOut`, connected by kernel def-eq),
+or the output with the pullbacks as bound closures, not forced (`f'Clos`, connected by the `v`
+telescope). -/
+public inductive Out where
+  | raw
+  | closures
+  deriving BEq, Inhabited
+
+/-- The keys of the declarations under `funext fun x =>`. -/
+inductive Key where
+  | x | y (i : Nat) | l (i : Nat) | e (k : Nat) | Gp (k : Nat) | vG (k : Nat) | D (k : Nat)
+  | Dp (k : Nat) | vp (k : Nat) | v (k : Nat) | vRoot
+  deriving BEq, Hashable
+
+/-- The telescope under `funext fun x =>` being built: the declarations, their levels by key, the
+next level. -/
+structure VB where
+  decls : Array Decl := #[]
+  lvl : Std.HashMap Key Nat := {}
+  next : Nat
+
+def VB.push (b : VB) (k : Key) (nm : Name) (ty v : Expr) (nd : Bool) : VB :=
+  { decls := b.decls.push (.letB nm ty v nd), lvl := b.lvl.insert k b.next, next := b.next + 1 }
+
 /-- The telescope by level; its root under it, `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀))
 (toHasRevFDeriv h₀)` with `hf : F₀ = f` by the primal telescope `A` of per-binding equalities
 derived from the definitional hypotheses `dFₖ` (the output side `out₀` against `rawOut` is left to
@@ -271,11 +356,13 @@ public structure Result where
   decls : Array Decl
   root : Expr
   rawOut : Expr
+  /-- The output with the pullbacks as bound closures (`.closures`). -/
+  fClos : Expr
 
 /-- The telescope for `f`; `restrict` selects the proj shapes. The output side is instantiated
 bottom-up with the closed values, so `rawOut` is built once. `L` is the next level (an opaque
 entry takes two). -/
-public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
+public def build (pre f : Expr) (restrict : Bool) (mode : Out := .closures) : MetaM Result := do
   let (bs, _, p) ← parse f
   let n := bs.size
   let E ← mkEnv pre n
@@ -307,12 +394,14 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
   decls := decls.push (.letB `h (hasU sTop (ref lh lF 0) (ref lh lF' 0)) hN true)
   L := L + 1
   closed := closed.insert lF' outN
+  let lF'Top := lF'
   -- for the primal telescope: the levels of `Fₖ` (`k = n … 0`) and `Gₖ`, the proj candidate's
   -- `p₁` of level `k`, and `valueₖ` as a function of the depth
   let mut lFs : Array Nat := Array.replicate (n + 1) lF
   let mut lGs : Array Nat := Array.replicate n 0
   let mut p1s : Array (Option Expr) := Array.replicate n none
   let mut vals : Array (Nat → Expr) := Array.replicate n fun _ => dummy
+  let mut lvls : Array Lvl := #[]
   for i in [0:n] do
     let k := n - 1 - i
     let b := bs[k]!
@@ -346,6 +435,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     let mut lF'c := lF'
     let mut lhc := lh
     let mut p₁ := dummy
+    let mut lift : Option (Nat × Expr × Expr × Expr) := none
     unless direct do
       let yc := Expr.bvar 0
       p₁ := Expr.lam `yc E.T[sE-1]! (E.tuple (ctxN.map fun j => E.chain ctxE j yc)) .default
@@ -373,6 +463,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
       lF'c := lF''
       lhc := lh''
       p1s := p1s.set! k (some p₁)
+      lift := some (lF'', p₁, p₂, q)
     -- the let rule: `g := Gₖ`, `f := fun y c => F_{k+1} (y, c)` (through `p₁` when lifted)
     let letArgs := fun (r : Nat → Nat → Expr) =>
       let yc := mkApp4 (prodConst ``Prod.mk) R E.T[s-1]! (.bvar 1) (.bvar 0)
@@ -405,6 +496,7 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
     lh := lhk
     lFs := lFs.set! k lFk
     vals := vals.set! k value
+    lvls := lvls.push { s := s, mul := mul, A' := A', B' := B', lF' := lF'k, lG' := lG', lift := lift }
   -- the root: `toHasRevFDeriv h₀ : HasRevFDeriv ℝ F₀ out₀`
   let convArgs := fun (r : Nat → Nat → Expr) =>
     #[R, E.rc] ++ E.XR ++ E.XR ++ #[r lF 0, r lF' 0, r lh 0]
@@ -412,76 +504,224 @@ public def build (pre f : Expr) (restrict : Bool) : MetaM Result := do
   let hRoot := mkAppN E.convR.const (convArgs (ref N))
   let out₀ := E.convR.concl.appArg!.instantiateRev (convArgs (ref N))
   let rawOut := E.convR.concl.appArg!.instantiateRev (convArgs (refO closed))
-  /- The primal telescope `A` under `funext fun x =>`, by levels: `x = N`, `l₀ = N + 1`,
-  `yᵢ = N + 2i`, `lᵢ = N + 2i + 1` (the context tuple of level `i` over the let variables),
-  `eₖ = N + 2n + 2 + (n - k)` with `eₖ : Fₖ lₖ = yₚ`. -/
-  let eq := fun (a b : Expr) => mkApp3 (mkConst ``Eq [1]) R a b
-  let refl := fun (a : Expr) => mkApp2 (mkConst ``Eq.refl [1]) R a
-  let lvY := fun (i : Nat) => N + 2 * i
-  let lvL := fun (i : Nat) => N + 2 * i + 1
-  let lvE := fun (k : Nat) => N + 2 * n + 2 + (n - k)
-  -- position `j`'s variable (`x` or `yⱼ`) at depth `D`
-  let pos := fun (D j : Nat) => lv D (if j == 0 then N else lvY j)
-  let mut ea : Array Decl := #[.letB `l E.T[0]! (lv (lvL 0) N) false]
-  for i in [1:n+1] do
-    let b := bs[i-1]!
-    let D := lvY i
-    ea := ea.push (.letB `y R (mkApp2 b.head (pos D b.a) (pos D b.b)) false)
-    let D := lvL i
-    let s := ctxs[i]!.size
-    let value := if restrict then E.tuple (ctxs[i]!.map (pos D))
-      else mkApp4 (prodConst ``Prod.mk) R E.T[i-1]! (pos D i) (lv D (lvL (i - 1)))
-    ea := ea.push (.letB `l E.T[s-1]! value false)
-  let Fl := fun (D k : Nat) => Expr.app (lv D lFs[k]!) (lv D (lvL k))
-  let D := lvE n
-  ea := ea.push (.letB `e (eq (Fl D n) (pos D p)) (refl (pos D p)) true)
-  for i in [0:n] do
-    let k := n - 1 - i
-    let D := lvE k
-    let s := ctxs[k]!.size
-    -- `argₖ y`: `(y, lₖ)`, through `p₁` when the level was lifted; at depth `D`
-    let arg := fun (D : Nat) (y : Expr) =>
-      let t := mkApp4 (prodConst ``Prod.mk) R E.T[s-1]! y (lv D (lvL k))
-      match p1s[k]! with
-      | some p₁ => Expr.app p₁ t
-      | none => t
-    let F₁ := fun (D : Nat) => lv D lFs[k+1]!
-    let Gl := Expr.app (lv D lGs[k]!) (lv D (lvL k))
-    let y := pos D (k + 1)
-    let yp := pos D p
-    -- `eₖ := Eq.trans (congrFun dFₖ lₖ : Fₖ lₖ = valueₖ lₖ)
-    --   (Eq.trans (congrArg (fun y => F_{k+1} (argₖ y)) (Eq.refl y_{k+1})) e_{k+1})`
-    let step := mkAppN (mkConst ``congrFun [1, 1]) #[E.T[s-1]!, .lam `_ E.T[s-1]! R .default,
-      lv D lFs[k]!, vals[k]! D, lv D (lFs[k]! + 1), lv D (lvL k)]
-    let mid := Expr.app (F₁ D) (arg D Gl)
-    let cong := mkAppN (mkConst ``congrArg [1, 1]) #[R, R, Gl, y,
-      .lam `y R (.app (F₁ (D + 1)) (arg (D + 1) (.bvar 0))) .default, refl y]
-    let inner := mkAppN (mkConst ``Eq.trans [1]) #[R, mid, Fl D (k + 1), yp, cong, lv D (lvE (k + 1))]
-    let v := mkAppN (mkConst ``Eq.trans [1]) #[R, Fl D k, mid, yp, step, inner]
-    ea := ea.push (.letB `e (eq (Fl D k) yp) v true)
-  -- `hf : F₀ = f`, then `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀)) hRoot`
+  let eqAt := fun (T a b : Expr) => mkApp3 (mkConst ``Eq [1]) T a b
+  let reflAt := fun (T a : Expr) => mkApp2 (mkConst ``Eq.refl [1]) T a
+  let transAt := fun (T a b c h₁ h₂ : Expr) => mkAppN (mkConst ``Eq.trans [1]) #[T, a, b, c, h₁, h₂]
+  let congr := fun (A B a₁ a₂ fn h : Expr) => mkAppN (mkConst ``congrArg [1, 1]) #[A, B, a₁, a₂, fn, h]
+  let pair := fun (A B a b : Expr) => mkApp4 (prodConst ``Prod.mk) A B a b
+  let snd := fun (A B e : Expr) => mkApp3 (prodConst ``Prod.snd) A B e
+  -- the pullback type `ℝ → T → T` and the Update output type `ℝ × (ℝ → T → T)` at a context type
+  let pbT := fun (T : Expr) => Expr.forallE `dy R (.forallE `dx T T .default) .default
+  let outT := fun (T : Expr) => mkApp2 (prodConst ``Prod) R (pbT T)
+  let Tof := fun (k : Nat) => E.T[ctxs[k]!.size - 1]!
+  let lvlOf : Nat → Lvl := fun k => lvls[n - 1 - k]!
+  -- a rule output applied to a marker `x` and its first `m` lets peeled off; `(rest, markers)`
+  let peelOut := fun (o : Expr) (m : Nat) => peel o (m + 1)
+  /- The telescope under `funext fun x =>` (`x` at level `base`), with the proof's `Prop`
+  declarations when `props`: `l₀ := x`, the source lets `yᵢ` and context tuples `lᵢ`, then with
+  `props` the primal `eₖ` (`k = n … 0`), then `Dₙ`, `vₙ`, and per level `k = n-1 … 0`: `Gpₖ`, `vGₖ`,
+  when lifted `Dp_{k+1}`, `vp_{k+1}`, then `Dₖ`, `vₖ`, and finally `vRoot`. Without `props` (the
+  output `f'Clos`) only the lets, with their own levels. -/
+  let genBody := fun (base : Nat) (props : Bool) => Id.run do
+    let mut b : VB := { next := base + 1, lvl := ({} : Std.HashMap Key Nat).insert .x base }
+    let at_ := fun (b : VB) (k : Key) => b.lvl.getD k 0
+    let var := fun (b : VB) (D : Nat) (k : Key) => lv D (at_ b k)
+    let pos := fun (b : VB) (D j : Nat) => var b D (if j == 0 then .x else .y j)
+    b := b.push (.l 0) `l E.T[0]! (var b b.next .x) false
+    for i in [1:n+1] do
+      let bi := bs[i-1]!
+      let D := b.next
+      b := b.push (.y i) `y R (mkApp2 bi.head (pos b D bi.a) (pos b D bi.b)) false
+      let D := b.next
+      let value := if restrict then E.tuple (ctxs[i]!.map (pos b D))
+        else pair R E.T[i-1]! (pos b D i) (var b D (.l (i - 1)))
+      b := b.push (.l i) `l (Tof i) value false
+    let eaLen := b.decls.size
+    let mut eaLenE := eaLen
+    if props then
+      let Fl := fun (b : VB) (D k : Nat) => Expr.app (lv D lFs[k]!) (var b D (.l k))
+      let D := b.next
+      b := b.push (.e n) `e (eqAt R (Fl b D n) (pos b D p)) (reflAt R (pos b D p)) true
+      for i in [0:n] do
+        let k := n - 1 - i
+        let D := b.next
+        let s := ctxs[k]!.size
+        let arg := fun (D : Nat) (y : Expr) =>
+          let t := pair R E.T[s-1]! y (var b D (.l k))
+          match p1s[k]! with
+          | some p₁ => Expr.app p₁ t
+          | none => t
+        let F₁ := fun (D : Nat) => lv D lFs[k+1]!
+        let Gl := Expr.app (lv D lGs[k]!) (var b D (.l k))
+        let y := pos b D (k + 1)
+        let yp := pos b D p
+        let step := mkAppN (mkConst ``congrFun [1, 1]) #[E.T[s-1]!, .lam `_ E.T[s-1]! R .default,
+          lv D lFs[k]!, vals[k]! D, lv D (lFs[k]! + 1), var b D (.l k)]
+        let mid := Expr.app (F₁ D) (arg D Gl)
+        let cong := congr R R Gl y (.lam `y R (.app (F₁ (D + 1)) (arg (D + 1) (.bvar 0))) .default)
+          (reflAt R y)
+        let inner := transAt R mid (Fl b D (k + 1)) yp cong (var b D (.e (k + 1)))
+        b := b.push (.e k) `e (eqAt R (Fl b D k) yp) (transAt R (Fl b D k) mid yp step inner) true
+      eaLenE := b.decls.size
+    -- `Dₙ`: the path's raw pullback at `lₙ`, the output body with its lets substituted
+    let D := b.next
+    let Dn := Id.run do
+      let mut e := outN.bindingBody!.instantiate1 (var b D (.l n))
+      while e.isLet do e := e.letBody!.instantiate1 e.letValue!
+      return e.getArg! 3
+    b := b.push (.D n) `D (pbT (Tof n)) Dn false
+    if props then
+      let D := b.next
+      let rhs := pair R (pbT (Tof n)) (pos b D p) (var b D (.D n))
+      b := b.push (.v n) `v (eqAt (outT (Tof n)) (.app (lv D lF'Top) (var b D (.l n))) rhs)
+        (reflAt (outT (Tof n)) rhs) true
+    for i in [0:n] do
+      let k := n - 1 - i
+      let L : Lvl := lvlOf k
+      let bi := bs[k]!
+      let Tk := Tof k
+      let TE := E.T[L.s]!
+      -- the continuation's output `F'_{k+1}`
+      let lF'₁ := if k + 1 == n then lF'Top else (lvlOf (k + 1)).lF'
+      -- `Gpₖ`: the operator rule's pullback with `y`, `z` the operands and `df`, `dg` the raw paths' pullbacks
+      let D := b.next
+      let opOut := (if L.mul then E.mulR else E.addR).concl.appArg!.instantiateRev
+        ((if L.mul then #[R, E.rc] ++ E.X L.s else #[R, E.rc] ++ E.X L.s ++ E.XR)
+          ++ Array.replicate 6 dummy)
+      let (body, m) := peelOut opOut 6
+      let lk := var b D (.l k)
+      let Gp := substM m #[dummy, dummy, pos b D bi.a, snd R (pbT Tk) (.app L.A' lk), dummy,
+        pos b D bi.b, snd R (pbT Tk) (.app L.B' lk)] (body.getArg! 3)
+      b := b.push (.Gp k) `Gp (pbT Tk) Gp false
+      if props then
+        let D := b.next
+        let rhs := pair R (pbT Tk) (pos b D (k + 1)) (var b D (.Gp k))
+        b := b.push (.vG k) `vG (eqAt (outT Tk) (.app (lv D L.lG') (var b D (.l k))) rhs)
+          (reflAt (outT Tk) rhs) true
+      -- when lifted: `Dp_{k+1}`, the proj rule's pullback with `dg'` the next level's `D`
+      let mut cKey : Key := .D (k + 1)
+      let mut vKey : Key := .v (k + 1)
+      if let some (lF'', p₁, p₂, q) := L.lift then
+        let D := b.next
+        let projOut := E.projR.concl.appArg!.instantiateRev
+          (#[R, E.rc] ++ E.X (L.s + 1) ++ E.XR ++ E.X (ctxs[k+1]!.size) ++ E.XR
+            ++ #[dummy, dummy, p₁, p₂, q] ++ Array.replicate 4 dummy)
+        let (body, m) := peelOut projOut 4
+        let Dp := substM m #[dummy, dummy, dummy, dummy, var b D (.D (k + 1))] (body.getArg! 3)
+        b := b.push (.Dp (k + 1)) `Dp (pbT TE) Dp false
+        if props then
+          let D := b.next
+          -- `Cp := fun p => let x := p; let y := x.1; let dg' := x.2; (y, fun dy dx => …)`
+          let (rest, _) := peelOut projOut 1
+          let Cp := abstractLet rest
+          let T₁ := Tof (k + 1)
+          let F₁ := lv D lF'₁
+          let yl := pair R Tk (pos b D (k + 1)) (var b D (.l k))
+          let lhs := Expr.app (lv D lF'') yl
+          let l₁ := var b D (.l (k + 1))
+          let rhs := pair R (pbT TE) (pos b D p) (var b D (.Dp (k + 1)))
+          let mid := Expr.app Cp (.app F₁ l₁)
+          let h₁ := congr (outT T₁) (outT TE) (.app F₁ (.app p₁ yl)) (.app F₁ l₁) Cp
+            (congr T₁ (outT T₁) (.app p₁ yl) l₁ F₁ (reflAt T₁ l₁))
+          let h₂ := congr (outT T₁) (outT TE) (.app F₁ l₁)
+            (pair R (pbT T₁) (pos b D p) (var b D (.D (k + 1)))) Cp (var b D (.v (k + 1)))
+          b := b.push (.vp (k + 1)) `vp (eqAt (outT TE) lhs rhs) (transAt (outT TE) lhs mid rhs h₁ h₂)
+            true
+        cKey := .Dp (k + 1)
+        vKey := .vp (k + 1)
+      -- `Dₖ`: the let rule's pullback with `df'` the continuation's `D` and `dg'` `Gpₖ`
+      let D := b.next
+      let letOut := E.letR.concl.appArg!.instantiateRev
+        (#[R, E.rc] ++ E.X L.s ++ E.XR ++ E.XR ++ Array.replicate 6 dummy)
+      let (body, m) := peelOut letOut 6
+      let Dk := substM m #[dummy, dummy, dummy, var b D (.Gp k), dummy, dummy, var b D cKey]
+        (body.getArg! 3)
+      b := b.push (.D k) `D (pbT Tk) Dk false
+      if props then
+        let D := b.next
+        -- the let rule's output at `lₖ` with `g' := G'ₖ`, `f'` the continuation's output
+        let Fc := lv D (match L.lift with | some (lF'', _, _, _) => lF'' | none => lF'₁)
+        let lk := var b D (.l k)
+        let outK := E.letR.concl.appArg!.instantiateRev
+          (#[R, E.rc] ++ E.X L.s ++ E.XR ++ E.XR ++ #[dummy, dummy, lv D L.lG', Fc, dummy, dummy])
+        let (rest₁, m₁) := peelOut outK 0
+        let C₁ := substM m₁ #[lk] (abstractLet rest₁)
+        let (rest₂, m₂) := peelOut outK 3
+        let C₂ := substM m₂ #[dummy, dummy, dummy, var b D (.Gp k)] (abstractLet rest₂)
+        let yGp := pair R (pbT Tk) (pos b D (k + 1)) (var b D (.Gp k))
+        let lhs := Expr.app (lv D L.lF') lk
+        let rhs := pair R (pbT Tk) (pos b D p) (var b D (.D k))
+        -- `A := ((y_{k+1}, Gpₖ).1, lₖ)`, what `C₁ (y_{k+1}, Gpₖ)` applies the continuation's output to
+        let A := pair R Tk (mkApp3 (prodConst ``Prod.fst) R (pbT Tk) yGp) lk
+        let lc := match L.lift with
+          | some _ => pair R Tk (pos b D (k + 1)) lk
+          | none => var b D (.l (k + 1))
+        let mid₁ := Expr.app C₁ yGp
+        let mid₂ := Expr.app C₂ (.app Fc lc)
+        let h₁ := congr (outT Tk) (outT Tk) (.app (lv D L.lG') lk) yGp C₁ (var b D (.vG k))
+        let h₂ := congr (outT TE) (outT Tk) (.app Fc A) (.app Fc lc) C₂
+          (congr TE (outT TE) A lc Fc (reflAt TE lc))
+        let h₃ := congr (outT TE) (outT Tk) (.app Fc lc) (pair R (pbT TE) (pos b D p) (var b D cKey)) C₂
+          (var b D vKey)
+        b := b.push (.v k) `v (eqAt (outT Tk) lhs rhs)
+          (transAt (outT Tk) lhs mid₁ rhs h₁ (transAt (outT Tk) mid₁ mid₂ rhs h₂ h₃)) true
+    -- the root: `out₀ l₀ = (yₚ, fun dz => D₀ dz 0)` from `v₀` by the conversion's output context
+    let pairRT := mkApp2 (prodConst ``Prod) R (.forallE `dy R R .default)
+    let D := b.next
+    let fin := fun (D : Nat) => pair R (.forallE `dy R R .default) (pos b D p)
+      (.lam `dz R (mkApp2 (var b (D + 1) (.D 0)) (.bvar 0) E.zero) .default)
+    if props then
+      let convOut := E.convR.concl.appArg!.instantiateRev (convArgs (ref D))
+      let (rest, m) := peelOut convOut 0
+      let Cr := substM m #[var b D (.l 0)] (abstractLet rest)
+      let lhs := Expr.app convOut (var b D (.l 0))
+      let v₀ := pair R (pbT E.T[0]!) (pos b D p) (var b D (.D 0))
+      b := b.push .vRoot `vRoot (eqAt pairRT lhs (fin D))
+        (congr (outT E.T[0]!) pairRT (.app (lv D (lvlOf 0).lF') (var b D (.l 0))) v₀ Cr (var b D (.v 0)))
+        true
+    return (b, eaLen, eaLenE, fin)
+  let (pb, _, eaLenE, finP) := genBody N true
+  let (cb, _, _, finC) := genBody 0 false
+  let fClos := Expr.lam `x R (tele cb.decls (finC cb.next)) .default
+  -- `hf : F₀ = f` (the primal prefix ending in `e₀`), `hf' : out₀ = f'Clos` (the whole telescope)
   let fT := Expr.forallE `x R R .default
   let f'T := Expr.forallE `x R (mkApp2 (prodConst ``Prod) R (.forallE `dy R R .default)) .default
   let F₀ := lv N lFs[0]!
+  let eaDecls := pb.decls.extract 0 eaLenE
+  let e₀ := pb.lvl.getD (.e 0) 0
   let hf := mkAppN (mkConst ``funext [1, 1]) #[R, .lam `x R R .default, F₀, f,
-    .lam `x R (tele ea (lv (lvE 0 + 1) (lvE 0))) .default]
+    .lam `x R (tele eaDecls (lv (e₀ + 1) e₀)) .default]
   let rel := pre.appFn!
-  let relEq := mkAppN (mkConst ``congrArg₂ [1, 1, 1])
-    #[fT, f'T, mkSort 0, rel, F₀, f, out₀, rawOut, hf, mkApp2 (mkConst ``Eq.refl [1]) f'T out₀]
-  return {
-    decls := decls,
-    root := mkAppN (mkConst ``Eq.mp [0]) #[mkApp2 rel F₀ out₀, mkApp pre rawOut, relEq, hRoot],
-    rawOut := rawOut }
+  let _ := finP
+  match mode with
+  | .raw =>
+    let relEq := mkAppN (mkConst ``congrArg₂ [1, 1, 1])
+      #[fT, f'T, mkSort 0, rel, F₀, f, out₀, rawOut, hf, mkApp2 (mkConst ``Eq.refl [1]) f'T out₀]
+    return {
+      decls := decls,
+      root := mkAppN (mkConst ``Eq.mp [0]) #[mkApp2 rel F₀ out₀, mkApp pre rawOut, relEq, hRoot],
+      rawOut := rawOut, fClos := fClos }
+  | .closures =>
+    let vRoot := pb.lvl.getD .vRoot 0
+    let hf' := mkAppN (mkConst ``funext [1, 1]) #[R, .lam `x R f'T.bindingBody! .default, out₀, fClos,
+      .lam `x R (tele pb.decls (lv (vRoot + 1) vRoot)) .default]
+    let relEq := mkAppN (mkConst ``congrArg₂ [1, 1, 1])
+      #[fT, f'T, mkSort 0, rel, F₀, f, out₀, fClos, hf, hf']
+    return {
+      decls := decls,
+      root := mkAppN (mkConst ``Eq.mp [0]) #[mkApp2 rel F₀ out₀, mkApp pre fClos, relEq, hRoot],
+      rawOut := rawOut, fClos := fClos }
 
 /-- The closed un-normalized output for `f` alone (`pre` is built here): the emitter's input. -/
 public def rawOut (f : Expr) (restrict : Bool) : MetaM Expr := do
-  return (← build (← realPre f) f restrict).rawOut
+  return (← build (← realPre f) f restrict .raw).rawOut
 
-/-- `(rawOut, proof)` with `proof : pre rawOut`: the telescope ending in the root; the kernel
-identifies `F₀` with `f` and `out₀` with `rawOut` by unfolding it. -/
-public def synth (pre f : Expr) (restrict : Bool) : MetaM (Expr × Expr) := do
-  let r ← build pre f restrict
-  return (r.rawOut, tele r.decls r.root)
+/-- `(f', proof)` with `proof : pre f'`: `f'` is `f'Clos` (`mode := .closures`, the pullbacks as
+bound closures, proved by the `v` telescope) or `rawOut` (`.raw`, identified with `out₀` by the
+kernel); the telescope ends in the `Eq.mp` transport of the conversion. -/
+public def synth (pre f : Expr) (restrict : Bool) (mode : Out := .closures) : MetaM (Expr × Expr) := do
+  let r ← build pre f restrict mode
+  return (if mode == .raw then r.rawOut else r.fClos, tele r.decls r.root)
 
 /-!
 ## The tape

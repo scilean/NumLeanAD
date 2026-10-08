@@ -87,7 +87,8 @@ def spikeFinal : Synthesizer where
     return (f', proof, {})
 
 /-- Phase 4 spike: reverse mode over the full packed context (`Spike.Rev.synth … false`), the
-raw rule output, connected by kernel def-eq. -/
+output with the pullbacks as bound closures (`Out.closures`), the primal and the output side by
+per-binding equalities. -/
 def spikeRevFull : Synthesizer where
   name := "spike-rev-full"
   defaultSizes := #[64, 128, 256, 512]

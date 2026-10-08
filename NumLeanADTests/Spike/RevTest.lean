@@ -10,22 +10,28 @@ open Lean Meta NumLeanADTests
 
 meta section
 
-/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate), asserts the proof's
-shape (along the spine, lets and exactly `n` opaque binders `(fun F dF => …) v (Eq.refl v)` before
-the root, which is the `Eq.mp` transport over the primal telescope), kernel-checks `pre f' := proof` once and asserts the raw output's binding count: at
-most `40 n`, which is linear
-(the measured counts at n = 2 / 4 / 8 are 60 / 87 / 111 on the let chain and the diamond and 36 /
-48 / 72 on repeated squaring for the proj candidate, 60 / 139 / 297 and 57 / 111 / 219 for the full
-candidate on the diamond and repeated squaring), except for the full candidate on the let chain,
-whose raw output is quadratic (60 / 146 / 402: the operand `x` is at depth `k` in `ctx k`, and
-each projection of its chain costs the 8 lets of a `comp_rule` output), where the bound is
-`4 n² + 24 n`. -/
-def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) : MetaM Unit := do
+/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate, `mode` the output),
+asserts the proof's shape (along the spine, lets and exactly `n` opaque binders
+`(fun F dF => …) v (Eq.refl v)` before the root, which is the `Eq.mp` transport; with `.closures`
+the output side's equality is a `funext`, not an `Eq.refl`), kernel-checks `pre f' := proof` once
+and asserts the output's binding count. `.raw`: at most `40 n`, linear (measured at n = 2 / 4 / 8:
+proj 60 / 87 / 111 on the let chain and the diamond, 36 / 48 / 72 on repeated squaring; full
+60 / 139 / 297 and 57 / 111 / 219 on the diamond and repeated squaring), except the full candidate on
+the let chain, quadratic (60 / 146 / 402: the operand `x` is at depth `k` in `ctx k`, each projection
+of its chain the 8 lets of a `comp_rule` output), bound `4 n² + 24 n`. `.closures` (`f'Clos`, the
+pullbacks as bound closures): proj at most `9 n + 30` (measured at n = 2 / 4 / 8 / 16: 41 / 61 / 93 /
+157 on the let chain and the diamond, 28 / 46 / 82 / 154 on repeated squaring; the step's `6 n + 2`
+does not hold because each closure carries the inner lets of its `let'` expansions, `countLets`
+sharing those with the same relative references across levels), full at most `32 n` on the diamond
+(`32 n − 26`) and repeated squaring (`20 n − 4`) and `4 n² + 15 n` on the let chain
+(`3.5 n² + 14.5 n − 5`, the raw path outputs of the `x` chains inside `Gpₖ`). -/
+def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
+    (family : String) : MetaM Unit := do
   let rel := ``NumLeanAD.HasRevFDeriv
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
   let pre ← Bench.mkPre rel K f
-  let (f', proof) ← Spike.Rev.synth pre f restrict
+  let (f', proof) ← Spike.Rev.synth pre f restrict mode
   let mut body := proof
   let mut opaques := 0
   repeat
@@ -37,24 +43,32 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (quadratic : Bool := false) 
       body := body.appFn!.appFn!.bindingBody!.bindingBody!
     else
       break
-  unless opaques == n do
-    throwError "rev ({if restrict then "proj" else "full"}): {opaques} opaque binders at n = {n}"
-  unless body.isAppOfArity ``Eq.mp 4 do throwError "rev: the proof does not end in `Eq.mp`"
+  let tag := s!"{if restrict then "proj" else "full"}, {if mode == .raw then "raw" else "closures"}"
+  unless opaques == n do throwError "rev ({tag}): {opaques} opaque binders at n = {n}"
+  unless body.isAppOfArity ``Eq.mp 4 do throwError "rev ({tag}): the proof does not end in `Eq.mp`"
+  let hb := (body.getArg! 2).getArg! 9
+  if mode == .closures then
+    unless hb.isAppOfArity ``funext 5 do throwError "rev ({tag}): the output equality is not a funext"
   withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
   let lets := Bench.countLets f'
-  let bound := if quadratic then 4 * n * n + 24 * n else 40 * n
+  let chain := family == "let chain"
+  let bound := match mode, restrict with
+    | .raw, false => if chain then 4 * n * n + 24 * n else 40 * n
+    | .raw, true => 40 * n
+    | .closures, false => if chain then 4 * n * n + 15 * n else 32 * n
+    | .closures, true => 9 * n + 30
   unless lets ≤ bound do
-    throwError "rev ({if restrict then "proj" else "full"}): {lets} raw bindings at n = {n}, \
-      bound {bound}"
+    throwError "rev ({tag}, {family}): {lets} output bindings at n = {n}, bound {bound}"
 
 #eval show MetaM Unit from do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
       for n in [2, 4, 8, 16] do
         for restrict in [false, true] do
-          revCheck (← fam.gen n) restrict n (quadratic := !restrict && fam.name == "let chain")
+          for mode in [Spike.Rev.Out.raw, .closures] do
+            revCheck (← fam.gen n) restrict n mode fam.name
 
 /-- Synthesis plus the kernel check on the let chain at `n` through the harness (median of three),
 in milliseconds. -/
