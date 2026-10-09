@@ -6,7 +6,7 @@ meta import NumLeanADTests.Bench.Harness
 meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.DataSynth.Oracle
 
-open Lean Meta NumLeanADTests NumLeanAD.DataSynth
+open Lean Meta NumLeanADTests
 
 meta section
 
@@ -149,33 +149,5 @@ def tapeCheck (fam : Bench.Family) (n : Nat) : MetaM Unit := do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
       for n in [2, 4, 8, 16] do
         tapeCheck fam n
-
-/-- The Phase 2 emitter on the raw reverse output (`normalizeFun (rawOut f restrict)`): the
-output bindings and `EmitState.visits` at `n`. -/
-def emitRaw (fam : Bench.Family) (restrict : Bool) (n : Nat) : MetaM (Nat × Nat) := do
-  let raw ← Spike.Rev.rawOut (← fam.gen n) restrict
-  let (r, visits) ← Sym.SymM.run (normalizeFun raw (← mkFreshId))
-  return (Bench.countLets r, visits)
-
-/- The emitter on the raw output, printed to the log (not asserted on time): closures with replay
-force each let's pullback once if the bindings are about 2n–3n and the visits linear. The proj
-candidate runs at n = 64…512 and its visits at 512 are asserted at most 9× those at 64. The full
-candidate stops at n = 128: its raw output is quadratic or worse (the `x` chains, s2.1), the
-visits grow about 6–7× per doubling (the diamond ran into the heartbeat limit at n = 256). -/
-#eval show MetaM Unit from do
-  for restrict in [true, false] do
-    for fam in Bench.families do
-      if ["let chain", "diamond", "repeated squaring"].contains fam.name then
-        let mut visits : Array Nat := #[]
-        for n in [64, 128, 256, 512] do
-          if restrict || n ≤ 128 then
-            let (lets, v) ← emitRaw fam restrict n
-            visits := visits.push v
-            logInfo m!"emitter on raw, {if restrict then "proj" else "full"}, {fam.name}, n = {n}: \
-              {lets} bindings, {v} visits"
-        if restrict then
-          unless visits[3]! ≤ 9 * visits[0]! do
-            throwError "emitter on raw ({fam.name}): {visits[3]!} visits at n = 512 against \
-              {visits[0]!} at n = 64"
 
 end

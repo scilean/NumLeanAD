@@ -1,13 +1,3 @@
-## spike-rev-proj
-
-Lean 4.34.1, sizes #[64, 128, 256, 512], modes reverse, families all, 200000,000 heartbeats per run, load average at start 16.43, 25.55, 26.52. ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
-
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| reverse | let chain | 2427.4 | 5696.1 | 14692.4 | 36740.3 | 13.0 / 16.2 / 20.4 / 53.8 | 580.3 / 1240.4 / 2506.0 / 3798.6 | – / – / – / – | net | 1.31 | 71.65 | – | – | 1536 |
-| reverse | diamond | 1895.3 | 4029.0 | 8449.1 | 30515.6 | 14.2 / 19.3 / 14.4 / 65.9 | 474.6 / 870.9 / 1420.7 / 2788.9 | – / – / – / – | net | 1.34 | 59.47 | – | – | 1536 |
-| reverse | repeated squaring | 2364.5 | 3861.0 | 7979.7 | 22895.5 | 13.4 / 18.7 / 18.0 / 23.7 | 782.1 / 709.0 / 1176.0 / 1925.4 | – / – / – / – | net | 1.09 | 44.67 | – | – | 2048 |
-
 ## fast
 
 Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, families all, load average at start 17.28, 15.73, 14.06, at the end 2.95, 4.77, 6.73 (another project's builds ran during the first part: a loaded run, no verdict; deferred under rule 8, the owner's call). ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
