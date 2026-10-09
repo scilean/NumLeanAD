@@ -88,6 +88,11 @@ remainder is the opaque binders' re-instantiation of `hf'`'s body (`infer_lambda
 `F''`); the part growing with the tape's references to the `yᵢ` (s3.1.2's fit `42 + 32 × refs` per n²)
 is not isolated. The engine must bind at most one opaque binder per level and keep the proof's
 references to the outer levels few and shallow.
+The lift's cost (s3.3): the per-level `proj_rule` lift (`Fp`, `F''`, `h''` in the Update telescope, `Dp`/`vp` on
+the output side, the lifted `C'` in `t`; every level is lifted on the three families) measured 2.9 / 4.0 / 1.5 %
+of the full proof's kernel ms at n = 512 (111.9 of 3893.1, 228.9 of 5710.3, 76.0 of 4947.1 ms, the `h'',vp`
+variant alternated four times with the full proof at load 1.7–2.1; 3.7 / 3.3 / 2.1 % of the heartbeats), below
+a quarter everywhere, so the lift stays and no fused `let_proj_rule` is added.
 -/
 
 namespace NumLeanADTests.Spike.Rev
