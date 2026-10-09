@@ -26,13 +26,18 @@ shapes: full (`restrict := false`, every variable in scope, `ctx k = #[k, …, 0
 let rule's continuation premise directly, the kernel identifying `fun yc => f yc.1 yc.2` with the
 opaque `F_{k+1}` by eta) and proj (`restrict := true`, only the variables the rest of the program uses;
 where the shapes differ, `F_{k+1}` is lifted to `ℝ × T (ctx k)` by `HasRevFDerivUpdate.proj_rule`,
-one more declaration `F''_{k+1}` with its `h''`). The root is `HasRevFDerivUpdate.toHasRevFDeriv h₀ : HasRevFDeriv ℝ F₀ out₀`, transported to
+one more declaration `F''_{k+1}` with its `h''`). The operands' paths (`Env.path`): `id_rule` for a
+one-entry context, the `Prod.fst`/`Prod.snd` Update simple rule alone for two entries (its raw
+pullback updates one entry and leaves the other untouched), `id_rule` with one `comp_rule` per
+projection otherwise. The root is `HasRevFDerivUpdate.toHasRevFDeriv h₀ : HasRevFDeriv ℝ F₀ out₀`, transported to
 the statement by `Eq.mp (congrArg₂ (HasRevFDeriv ℝ) hf (Eq.refl out₀))` with `hf : F₀ = f` proved
-under `funext fun x =>` by a telescope of the source lets, the context tuples `lₖ` and
+under `funext fun x =>` by a telescope of the source lets, the context tuples `lₖ` (inlined at
+their uses when they have at most two entries, `l₀` being `x`; let-bound otherwise) and
 `eₖ : Fₖ lₖ = yₚ`, each `eₖ` derived from `congrFun dFₖ lₖ` (one beta, zeta and two betas), the
 operator's `Eq.refl y_{k+1} : Gₖ lₖ = y_{k+1}` (one unfolding of `Gₖ`, projections of the explicit
 tuple) and `e_{k+1}`, so no continuation is ever unfolded. The output side is proved the same way up to the closures
-(`Out.closures`, the default): under the same `funext fun x =>` body, `Gpₖ` (the operator rule's
+(`Out.closures`, the default): under a `funext fun x =>` body of its own (the source lets and
+context tuples again, without the `eₖ`, which are dead there), `Gpₖ` (the operator rule's
 pullback at `lₖ`, with the operands' variables and the raw paths' pullbacks), `Dₙ` (the path's raw
 pullback at `lₙ`), `Dₖ := fun dz dc => let' (dy, dc) := D_{k+1} dz (0, dc); let dc := Gpₖ dy dc; dc`
 (through `Dp_{k+1}`, the proj rule's pullback, when the level was lifted) are let-bound closures,
@@ -49,8 +54,9 @@ the zeros-removed tape of s2.2 (`genCot`, one generator for the output, the stat
 and the proof), and `hf' : out₀ = f'Tape` continues `vRoot` with
 `congrArg (Prod.mk yₚ) (funext fun dz => …)` whose body is the cotangent telescope under `dz`:
 the zero context cotangents `dcⱼ`, the tape's bindings, and per level `tⱼ : Dⱼ dz dcⱼ = uⱼ` (the
-explicit tuple the kernel reduces the raw pullbacks to on explicit tuples: the sparse updates are
-component-wise sums, so every other entry gets `+ 0`), the rewrites `add_zero` (each `+ 0`) and
+explicit tuple the kernel reduces the raw pullbacks to: a chain's update is a component-wise sum
+leaving `+ 0` on the other entries, a two-entry context's single rule leaves the other entry
+untouched), the rewrites `add_zero` (each `+ 0`) and
 `zero_add` (the first update of a zero accumulator, exactly where the tape binds nothing), and
 `t'ⱼ : Dⱼ dz dcⱼ = r'ⱼ` with the tape's accumulators; `t'₀ : D₀ dz 0 = acc[0]` is identified with
 `(fun dz => D₀ dz 0) dz = (fun dz => tape) dz` by zeta and beta. With `Out.raw` the output is
@@ -61,9 +67,27 @@ synthesis per binding. The full candidate's raw output is quadratic on the let c
 depth `k`, 8 lets per projection of its chain); the proj candidate's is linear.
 Profile: `skip` gives the named parts `sorryOf T` proofs, the statement `T` kept (see `build`);
 `benchmarks/RevProf.lean` charges a part the full proof's kernel ms and heartbeats minus the variant's.
-Diagnosis (heartbeats, n = 128…512): unfoldings, `vG` `vp` `v` `t` `h''` `upd` linear; `hf'` `hf` `e` quadratic:
-each opaque `Fₖ` re-instantiates the root's references to all levels, and `infer_let` rebuilds `hf'`'s body
-type, the tape, at ~8 unused lets per level, with its `conj yᵢ • dy`: 2 per level squaring, 1 diamond, ½ let chain.
+s3.2 round (kernel-only, proj, n = 128…512, each candidate A/B against the state before it in one process,
+min of 2–4 checks, load 2–5; ratios at n = 512 as let chain / diamond / repeated squaring):
+kept, paths of two-entry contexts as single rules: ms ×0.955 / 0.953 / 0.992, kHb ×0.914 / 0.924 / 1.000 (a linear saving: four rule instances and the `add_zero` rewrites per level);
+kept, no `eₖ` in `hf'`'s body: ms ×0.954 / 0.854 / 0.845, kHb ×0.904 / 0.901 / 0.897 (the dead copies were re-instantiated by every opaque binder);
+kept, `lₖ` of at most two entries inlined: ms ×0.988 / 0.806 / 0.865, kHb ×0.921 / 0.919 / 0.915, kHb exponent 128→512 1.49 / 1.53 / 1.62 → 1.45 / 1.50 / 1.60 (one spine node per level fewer for every opaque binder's re-instantiation).
+Dropped: proofs as `(fun h => rest) p` (the kernel checks a run of lets iteratively but every application recursively: at n = 128 ms ×2.6–3.6 and kHb ×1.11–1.28, its recursion limit at 256 and 512);
+`F'ₖ` opaque with a two-step `vₖ` (ms ×1.31 / 1.12 / 1.47, kHb ×1.20 / 1.16 / 1.09: twice the opaque binders, each re-instantiating the rest of the proof);
+`eₖ`'s congruence over `F_{k+1}` with `Eq.refl l_{k+1}` (kHb ×0.997, ms within noise).
+After the round the kernel-only kHb exponent 128→512 is 1.45 / 1.49 / 1.59 (s3.1.2: 1.46 / 1.50 / 1.64; kHb at
+512 ×0.76 / 0.77 / 0.82), still above 1.4. The responsible part is `hf'`: 17270 / 20814 / 29030 kHb of
+28740 / 32342 / 40398 at n = 512 (60 / 64 / 72 %), exponent 1.42 / 1.49 / 1.63; then `hf` (5450 / 5491 / 5289,
+1.76 / 1.75 / 1.80) and `e` (1402 / 1448 / 1265, 1.40 / 1.38 / 1.46); every other part is linear (0.94–1.01).
+No listed candidate removes it: the two aimed at it (proofs as applications, opaque `F'ₖ`) raise it, the
+kept ones take linear terms and spine nodes off. Of its quadratic the kernel's zeta of the two tape
+telescopes (the funext body's inferred type and `fTape x`) is small: a scratch theorem `fTape = fTape'`
+differing in one node costs 751 / 1067 / 1357 kHb at 512 (×3.0–3.5 per doubling). The family-independent
+remainder is the opaque binders' re-instantiation of `hf'`'s body (`infer_lambda` instantiates each
+`Fₖ`'s body, visiting the `x`-body spine and the `vₖ`, `vGₖ`, `vp` that refer to the outer `F'ₖ`, `G'ₖ`,
+`F''`); the part growing with the tape's references to the `yᵢ` (s3.1.2's fit `42 + 32 × refs` per n²)
+is not isolated. The engine must bind at most one opaque binder per level and keep the proof's
+references to the outer levels few and shallow.
 -/
 
 namespace NumLeanADTests.Spike.Rev
@@ -112,6 +136,8 @@ public structure Env where
   (R rc nagR nsR adjR : Expr)
   (T nag ns adj : Array Expr)
   (idR compR letR projR convR fstR sndR mulR addR : Rule)
+  /-- The `Prod.fst`/`Prod.snd` Update simple rules: the paths of a two-entry context. -/
+  (fstU sndU : Rule)
   (projTy : Expr)
   /-- `AddZeroClass ℝ`, for `add_zero` and `zero_add`. -/
   (azc : Expr)
@@ -204,6 +230,8 @@ public def mkEnv (pre : Expr) (n : Nat) : MetaM Env := do
     convR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.toHasRevFDeriv,
     fstR := ← Rule.mk' ``Prod.fst.arg_self.HasRevFDeriv_simple_rule,
     sndR := ← Rule.mk' ``Prod.snd.arg_self.HasRevFDeriv_simple_rule,
+    fstU := ← Rule.mk' ``Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule,
+    sndU := ← Rule.mk' ``Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule,
     addR := addR,
     projTy := ci.type.instantiateLevelParams ci.levelParams (ci.levelParams.map fun _ => .zero),
     azc := ← synthInstance (mkApp (mkConst ``AddZeroClass [0]) R),
@@ -242,15 +270,20 @@ public def Env.tuple (E : Env) (es : Array Expr) : Expr := Id.run do
     r := mkApp4 (prodConst ``Prod.mk) E.R E.T[s-2-m]! es[m]! r
   return r
 
-/-- `(fun c => chain ctx j c, hU, U')` with `hU : HasRevFDerivUpdate ℝ (fun c => chain) U'`:
-`id_rule`, then one `comp_rule` per projection whose `hf` is the `Prod.fst`/`Prod.snd`
-`HasRevFDeriv` simple rule (the Update comp rule takes `hf : HasRevFDeriv`), as `Packing.Env.path`. -/
+/-- `(fun c => chain ctx j c, hU, U')` with `hU : HasRevFDerivUpdate ℝ (fun c => chain) U'`: a
+context of one entry is `id_rule`; of two entries the `Prod.fst`/`Prod.snd` Update simple rule
+alone (its raw pullback updates one entry and leaves the other untouched); otherwise `id_rule`,
+then one `comp_rule` per projection whose `hf` is the `Prod.fst`/`Prod.snd` `HasRevFDeriv`
+simple rule (the Update comp rule takes `hf : HasRevFDeriv`), as `Packing.Env.path`. -/
 public def Env.path (E : Env) (ctx : Ctx) (j : Nat) : Expr × Expr × Expr := Id.run do
   let s := ctx.size
   let i := ctx.idx j
   let T := E.T
   let snds := E.snds s (.bvar 0)
   let lam := fun (b : Expr) => Expr.lam `c T[s-1]! b .default
+  if s == 2 then
+    let (pf, o) := (if i == 0 then E.fstU else E.sndU).app (#[E.R, E.rc] ++ E.XR ++ E.XR)
+    return (lam (E.chains s (.bvar 0))[i]!, pf, o)
   let mut acc := E.idR.app (#[E.R, E.rc] ++ E.X s)
   -- compose the chain `g : T[s-1] → T[m]` with the projection out of `T[m]`
   let step := fun (acc : Expr × Expr) (g : Expr) (fst : Bool) (m : Nat) =>
@@ -398,8 +431,9 @@ abbrev Summand := Option Key
 /-- The telescope under `dz` (reserved as `.dz`): the zeros-removed tape of s2.2 (with `keepZeros`
 every accumulation is bound), and with `props` the proof that forces the closures. Per level
 `j = n … 0` the kernel reduces `Dⱼ dz dcⱼ` (`dcⱼ` the zero cotangent of the context, let-bound) to
-an explicit tuple: the previous accumulators updated by the operands' raw path pullbacks, which
-are component-wise sums leaving `+ 0` on every other entry; `tⱼ : Dⱼ dz dcⱼ = uⱼ` states that
+an explicit tuple: the previous accumulators updated by the operands' raw path pullbacks (a
+chain's is a component-wise sum leaving `+ 0` on every other entry; a two-entry context's single
+rule leaves the other entry untouched); `tⱼ : Dⱼ dz dcⱼ = uⱼ` states that
 tuple (`tₙ` by `Eq.refl`; `tⱼ` by the context `fun q => let' (dy, dc) := q; Gpⱼ dy dc`, through
 `q L (p₂ (0, dcⱼ))` when lifted, applied along a bridge `D_{j+1} dz (0, dcⱼ) = D_{j+1} dz dc_{j+1}`
 by `Eq.refl` and `t'_{j+1}`), the rewrites `hⱼₘ` remove each `+ 0` (`add_zero`) and the first update
@@ -461,10 +495,12 @@ def genCot (E : Env) (cd : CotData) (keepZeros props : Bool) (b : VB) (skipT : B
     let T := Tof j
     let lhs := fun (D : Nat) => mkApp2 (var b D (.D j)) (var b D .dz) (var b D (.dc j))
     let D := b.next
-    let u := E.tuple (ctx.map fun c => add E.zero (if c == cd.p then var b D .dz else E.zero))
+    let sumsN : Array (Array Summand) := ctx.map fun c =>
+      if c == cd.p then #[some Key.dz] else if ctx.size == 2 then #[] else #[none]
+    let u := E.tuple ((Array.range ctx.size).map fun idx =>
+      sumsN[idx]!.foldl (fun t s => add t (match s with | none => E.zero | some k => var b D k)) E.zero)
     b := b.pushP (.t j) `t (eqAt T (lhs D) u) (reflAt T u) skipT
-    b := rewrites E b j ctx T lhs (ctx.map fun _ => none)
-      (ctx.map fun c => #[if c == cd.p then some Key.dz else none]) acc skipT
+    b := rewrites E b j ctx T lhs (ctx.map fun _ => none) sumsN acc skipT
   for i in [0:n] do
     let j := n - 1 - i
     let bi := cd.bs[j]!
@@ -491,9 +527,11 @@ def genCot (E : Env) (cd : CotData) (keepZeros props : Bool) (b : VB) (skipT : B
       updates := #[(bi.a, dyA), (bi.b, dyA)]
     if props then
       let ctx := cd.ctxs[j]!
-      -- the summands each entry receives from the two path updates
+      -- the summands each entry receives from the two path updates: `+ 0` from a chain's update
+      -- of another entry, nothing from a single rule's (a two-entry context)
+      let single := ctx.size == 2
       let sums : Array (Array Summand) := ctx.map fun c =>
-        updates.map fun (c', v) => if c' == c then v else none
+        updates.filterMap fun (c', v) => if c' == c then some v else if single then none else some none
       let T := Tof j
       let T₁ := Tof (j + 1)
       let lhs := fun (D : Nat) => mkApp2 (var b D (.D j)) (var b D .dz) (var b D (.dc j))
@@ -790,28 +828,40 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
   -- a rule output applied to a marker `x` and its first `m` lets peeled off; `(rest, markers)`
   let peelOut := fun (o : Expr) (m : Nat) => peel o (m + 1)
   /- The telescope under `funext fun x =>` (`x` at level `base`), with the proof's `Prop`
-  declarations when `props`: `l₀ := x`, the source lets `yᵢ` and context tuples `lᵢ`, then with
-  `props` the primal `eₖ` (`k = n … 0`), then `Dₙ`, `vₙ`, and per level `k = n-1 … 0`: `Gpₖ`, `vGₖ`,
-  when lifted `Dp_{k+1}`, `vp_{k+1}`, then `Dₖ`, `vₖ`, and finally `vRoot`. Without `props` (the
-  output `f'Clos`) only the lets, with their own levels. -/
-  let genBody := fun (base : Nat) (props : Bool) => Id.run do
+  declarations when `props`: the source lets `yᵢ` and the context tuples `lᵢ` of more than two
+  entries (the others are inlined at their uses by `lOf`, `l₀` as `x`), then with `props && withE`
+  the primal `eₖ` (`k = n … 0`), after which `hf`'s prefix is returned; otherwise `Dₙ`, `vₙ`, and
+  per level `k = n-1 … 0`: `Gpₖ`, `vGₖ`, when lifted `Dp_{k+1}`, `vp_{k+1}`, then `Dₖ`, `vₖ`, and
+  finally `vRoot`. Without `props` (the output `f'Clos`) only the lets, with their own levels. -/
+  let genBody := fun (base : Nat) (props withE : Bool) => Id.run do
     let mut b : VB := { next := base + 1, lvl := ({} : Std.HashMap Key Nat).insert .x base }
     let at_ := fun (b : VB) (k : Key) => b.lvl.getD k 0
     let var := fun (b : VB) (D : Nat) (k : Key) => lv D (at_ b k)
     let pos := fun (b : VB) (D j : Nat) => var b D (if j == 0 then .x else .y j)
-    b := b.push (.l 0) `l E.T[0]! (var b b.next .x) false
+    -- the context tuple `lₖ`: inlined at its uses when it has at most two entries (`l₀` is `x`),
+    -- let-bound otherwise (the full candidate's `lₖ = (yₖ, l_{k-1})` for `k ≥ 2`)
+    let inl := fun (k : Nat) => ctxs[k]!.size ≤ 2
+    let lOf := fun (b : VB) (D k : Nat) =>
+      if !inl k then var b D (.l k)
+      else if k == 0 then var b D .x
+      else if restrict then E.tuple (ctxs[k]!.map (pos b D))
+      else pair R E.T[k-1]! (pos b D k) (var b D .x)
+    unless inl 0 do b := b.push (.l 0) `l E.T[0]! (var b b.next .x) false
     for i in [1:n+1] do
       let bi := bs[i-1]!
       let D := b.next
       b := b.push (.y i) `y R (mkApp2 bi.head (pos b D bi.a) (pos b D bi.b)) false
-      let D := b.next
-      let value := if restrict then E.tuple (ctxs[i]!.map (pos b D))
-        else pair R E.T[i-1]! (pos b D i) (var b D (.l (i - 1)))
-      b := b.push (.l i) `l (Tof i) value false
+      unless inl i do
+        let D := b.next
+        let value := if restrict then E.tuple (ctxs[i]!.map (pos b D))
+          else pair R E.T[i-1]! (pos b D i) (lOf b D (i - 1))
+        b := b.push (.l i) `l (Tof i) value false
     let eaLen := b.decls.size
     let mut eaLenE := eaLen
-    if props then
-      let Fl := fun (b : VB) (D k : Nat) => Expr.app (lv D lFs[k]!) (var b D (.l k))
+    -- the primal `eₖ`: only in `hf`'s body (`withE`, which returns after them); dead in `hf'`'s,
+    -- where each opaque binder would make the kernel re-instantiate them (they refer to every level)
+    if props && withE then
+      let Fl := fun (b : VB) (D k : Nat) => Expr.app (lv D lFs[k]!) (lOf b D k)
       let D := b.next
       b := b.push (.e n) `e (eqAt R (Fl b D n) (pos b D p)) (reflAt R (pos b D p)) true
       for i in [0:n] do
@@ -819,16 +869,16 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         let D := b.next
         let s := ctxs[k]!.size
         let arg := fun (D : Nat) (y : Expr) =>
-          let t := pair R E.T[s-1]! y (var b D (.l k))
+          let t := pair R E.T[s-1]! y (lOf b D k)
           match p1s[k]! with
           | some p₁ => Expr.app p₁ t
           | none => t
         let F₁ := fun (D : Nat) => lv D lFs[k+1]!
-        let Gl := Expr.app (lv D lGs[k]!) (var b D (.l k))
+        let Gl := Expr.app (lv D lGs[k]!) (lOf b D k)
         let y := pos b D (k + 1)
         let yp := pos b D p
         let step := mkAppN (mkConst ``congrFun [1, 1]) #[E.T[s-1]!, .lam `_ E.T[s-1]! R .default,
-          lv D lFs[k]!, vals[k]! D, lv D (lFs[k]! + 1), var b D (.l k)]
+          lv D lFs[k]!, vals[k]! D, lv D (lFs[k]! + 1), lOf b D k]
         let mid := Expr.app (F₁ D) (arg D Gl)
         let cong := congr R R Gl y (.lam `y R (.app (F₁ (D + 1)) (arg (D + 1) (.bvar 0))) .default)
           (reflAt R y)
@@ -836,17 +886,19 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         b := b.pushP (.e k) `e (eqAt R (Fl b D k) yp) (transAt R (Fl b D k) mid yp step inner)
           (skips "e")
       eaLenE := b.decls.size
+      -- `hf` needs only this prefix
+      return (b, eaLen, eaLenE, fun (_ : Nat) => dummy)
     -- `Dₙ`: the path's raw pullback at `lₙ`, the output body with its lets substituted
     let D := b.next
     let Dn := Id.run do
-      let mut e := outN.bindingBody!.instantiate1 (var b D (.l n))
+      let mut e := outN.bindingBody!.instantiate1 (lOf b D n)
       while e.isLet do e := e.letBody!.instantiate1 e.letValue!
       return e.getArg! 3
     b := b.push (.D n) `D (pbT (Tof n)) Dn false
     if props then
       let D := b.next
       let rhs := pair R (pbT (Tof n)) (pos b D p) (var b D (.D n))
-      b := b.pushP (.v n) `v (eqAt (outT (Tof n)) (.app (lv D lF'Top) (var b D (.l n))) rhs)
+      b := b.pushP (.v n) `v (eqAt (outT (Tof n)) (.app (lv D lF'Top) (lOf b D n)) rhs)
         (reflAt (outT (Tof n)) rhs) (skips "v")
     for i in [0:n] do
       let k := n - 1 - i
@@ -862,14 +914,14 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         ((if L.mul then #[R, E.rc] ++ E.X L.s else #[R, E.rc] ++ E.X L.s ++ E.XR)
           ++ Array.replicate 6 dummy)
       let (body, m) := peelOut opOut 6
-      let lk := var b D (.l k)
+      let lk := lOf b D k
       let Gp := substM m #[dummy, dummy, pos b D bi.a, snd R (pbT Tk) (.app L.A' lk), dummy,
         pos b D bi.b, snd R (pbT Tk) (.app L.B' lk)] (body.getArg! 3)
       b := b.push (.Gp k) `Gp (pbT Tk) Gp false
       if props then
         let D := b.next
         let rhs := pair R (pbT Tk) (pos b D (k + 1)) (var b D (.Gp k))
-        b := b.pushP (.vG k) `vG (eqAt (outT Tk) (.app (lv D L.lG') (var b D (.l k))) rhs)
+        b := b.pushP (.vG k) `vG (eqAt (outT Tk) (.app (lv D L.lG') (lOf b D k)) rhs)
           (reflAt (outT Tk) rhs) (skips "vG" || skips "v")
       -- when lifted: `Dp_{k+1}`, the proj rule's pullback with `dg'` the next level's `D`
       let mut cKey : Key := .D (k + 1)
@@ -889,9 +941,9 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
           let Cp := abstractLet rest
           let T₁ := Tof (k + 1)
           let F₁ := lv D lF'₁
-          let yl := pair R Tk (pos b D (k + 1)) (var b D (.l k))
+          let yl := pair R Tk (pos b D (k + 1)) (lOf b D k)
           let lhs := Expr.app (lv D lF'') yl
-          let l₁ := var b D (.l (k + 1))
+          let l₁ := lOf b D (k + 1)
           let rhs := pair R (pbT TE) (pos b D p) (var b D (.Dp (k + 1)))
           let mid := Expr.app Cp (.app F₁ l₁)
           let h₁ := congr (outT T₁) (outT TE) (.app F₁ (.app p₁ yl)) (.app F₁ l₁) Cp
@@ -914,7 +966,7 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         let D := b.next
         -- the let rule's output at `lₖ` with `g' := G'ₖ`, `f'` the continuation's output
         let Fc := lv D (match L.lift with | some (lF'', _, _, _) => lF'' | none => lF'₁)
-        let lk := var b D (.l k)
+        let lk := lOf b D k
         let outK := E.letR.concl.appArg!.instantiateRev
           (#[R, E.rc] ++ E.X L.s ++ E.XR ++ E.XR ++ #[dummy, dummy, lv D L.lG', Fc, dummy, dummy])
         let (rest₁, m₁) := peelOut outK 0
@@ -928,7 +980,7 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         let A := pair R Tk (mkApp3 (prodConst ``Prod.fst) R (pbT Tk) yGp) lk
         let lc := match L.lift with
           | some _ => pair R Tk (pos b D (k + 1)) lk
-          | none => var b D (.l (k + 1))
+          | none => lOf b D (k + 1)
         let mid₁ := Expr.app C₁ yGp
         let mid₂ := Expr.app C₂ (.app Fc lc)
         let h₁ := congr (outT Tk) (outT Tk) (.app (lv D L.lG') lk) yGp C₁ (var b D (.vG k))
@@ -946,25 +998,27 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
     if props then
       let convOut := E.convR.concl.appArg!.instantiateRev (convArgs (ref D))
       let (rest, m) := peelOut convOut 0
-      let Cr := substM m #[var b D (.l 0)] (abstractLet rest)
-      let lhs := Expr.app convOut (var b D (.l 0))
+      let Cr := substM m #[lOf b D 0] (abstractLet rest)
+      let lhs := Expr.app convOut (lOf b D 0)
       let v₀ := pair R (pbT E.T[0]!) (pos b D p) (var b D (.D 0))
       b := b.pushP .vRoot `vRoot (eqAt pairRT lhs (fin D))
-        (congr (outT E.T[0]!) pairRT (.app (lv D (lvlOf 0).lF') (var b D (.l 0))) v₀ Cr (var b D (.v 0)))
+        (congr (outT E.T[0]!) pairRT (.app (lv D (lvlOf 0).lF') (lOf b D 0)) v₀ Cr (var b D (.v 0)))
         (skips "v")
     return (b, eaLen, eaLenE, fin)
   Core.checkSystem "spike-rev"
-  let (pb, _, eaLenE, finP) := genBody N true
+  let (pbE, _, eaLenE, _) := genBody N true true
   Core.checkSystem "spike-rev"
-  let (cb, _, _, finC) := genBody 0 false
+  let (pb, _, _, finP) := genBody N true false
+  Core.checkSystem "spike-rev"
+  let (cb, _, _, finC) := genBody 0 false false
   Core.checkSystem "spike-rev"
   let fClos := Expr.lam `x R (tele cb.decls (finC cb.next)) .default
   -- `hf : F₀ = f` (the primal prefix ending in `e₀`), `hf' : out₀ = f'Clos` (the whole telescope)
   let fT := Expr.forallE `x R R .default
   let f'T := Expr.forallE `x R (mkApp2 (prodConst ``Prod) R (.forallE `dy R R .default)) .default
   let F₀ := lv N lFs[0]!
-  let eaDecls := pb.decls.extract 0 eaLenE
-  let e₀ := pb.lvl.getD (.e 0) 0
+  let eaDecls := pbE.decls.extract 0 eaLenE
+  let e₀ := pbE.lvl.getD (.e 0) 0
   let hf := pf ["hf"] (mkApp3 (mkConst ``Eq [1]) fT F₀ f)
     (mkAppN (mkConst ``funext [1, 1]) #[R, .lam `x R R .default, F₀, f,
       .lam `x R (tele eaDecls (lv (e₀ + 1) e₀)) .default])
@@ -1024,7 +1078,8 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
     let cg := mkAppN (mkConst ``congrArg [1, 1]) #[rr, pairRT, lhsFn, rhsFn,
       mkApp3 (prodConst ``Prod.mk) R rr yp, hDz]
     let convOut := E.convR.concl.appArg!.instantiateRev (convArgs (ref D))
-    let body := mkAppN (mkConst ``Eq.trans [1]) #[pairRT, .app convOut (varP D (.l 0)),
+    let l₀ := if ctxs[0]!.size ≤ 2 then varP D .x else varP D (.l 0)
+    let body := mkAppN (mkConst ``Eq.trans [1]) #[pairRT, .app convOut l₀,
       pairY lhsFn, pairY rhsFn, varP D .vRoot, cg]
     let hf' := hf'Of fTape <| mkAppN (mkConst ``funext [1, 1]) #[R, .lam `x R f'T.bindingBody! .default,
       out₀, fTape, .lam `x R (tele pb.decls body) .default]

@@ -19,28 +19,9 @@ partial def countSub (p : Expr → Bool) (e : Expr) : Nat :=
     | .mdata _ e | .proj _ _ e => countSub p e
     | _ => 0
 
-/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate, `mode` the output),
-asserts the proof's shape (along the spine, lets and exactly `n` opaque binders
-`(fun F dF => …) v (Eq.refl v)` before the root, which is the `Eq.mp` transport; with `.closures`
-the output side's equality is a `funext`, not an `Eq.refl`), kernel-checks `pre f' := proof` once
-and asserts the output's binding count. `.raw`: at most `40 n`, linear (measured at n = 2 / 4 / 8:
-proj 60 / 87 / 111 on the let chain and the diamond, 36 / 48 / 72 on repeated squaring; full
-60 / 139 / 297 and 57 / 111 / 219 on the diamond and repeated squaring), except the full candidate on
-the let chain, quadratic (60 / 146 / 402: the operand `x` is at depth `k` in `ctx k`, each projection
-of its chain the 8 lets of a `comp_rule` output), bound `4 n² + 24 n`. `.closures` (`f'Clos`, the
-pullbacks as bound closures): proj at most `9 n + 30` (measured at n = 2 / 4 / 8 / 16: 41 / 61 / 93 /
-157 on the let chain and the diamond, 28 / 46 / 82 / 154 on repeated squaring; the step's `6 n + 2`
-does not hold because each closure carries the inner lets of its `let'` expansions, `countLets`
-sharing those with the same relative references across levels), full at most `32 n` on the diamond
-(`32 n − 26`) and repeated squaring (`20 n − 4`) and `4 n² + 15 n` on the let chain
-(`3.5 n² + 14.5 n − 5`, the raw path outputs of the `x` chains inside `Gpₖ`). -/
-def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
-    (family : String) : MetaM Unit := do
-  let rel := ``NumLeanAD.HasRevFDeriv
-  let K := mkConst ``Real
-  withOptions (synthInstance.maxSize.set · 4096) do
-  let pre ← Bench.mkPre rel K f
-  let (f', proof) ← Spike.Rev.synth pre f restrict mode
+/-- Walks the spine of a reverse spike proof: lets and opaque binders `(fun F dF => b) v (Eq.refl v)`;
+returns the number of opaque binders and the root. -/
+def spine (proof : Expr) : Nat × Expr := Id.run do
   let mut body := proof
   let mut opaques := 0
   repeat
@@ -52,6 +33,33 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
       body := body.appFn!.appFn!.bindingBody!.bindingBody!
     else
       break
+  return (opaques, body)
+
+/-- Runs the reverse spike on `f` (`restrict` selects the proj candidate, `mode` the output),
+asserts the proof's shape (along the spine, lets and exactly `n` opaque binders
+`(fun F dF => …) v (Eq.refl v)` before the root, which is the `Eq.mp` transport; with `.closures`
+the output side's equality is a `funext`, not an `Eq.refl`), kernel-checks `pre f' := proof` once
+and asserts the output's binding count. `.raw`: at most `40 n`, linear (measured at n = 2 / 4 / 8 / 16
+after s3.2: proj 54 / 81 / 105 / 153 on the let chain and the diamond, 36 / 48 / 72 / 120 on repeated
+squaring; full 54 / 133 / 291 / 607 and 52 / 106 / 214 / 430 on the diamond and repeated squaring), except
+the full candidate on the let chain, quadratic (54 / 140 / 396 / 1244: the operand `x` is at depth `k`
+in `ctx k`, each projection of its chain the 8 lets of a `comp_rule` output), bound `4 n² + 24 n`.
+`.closures` (`f'Clos`, the pullbacks as bound closures): proj at most `8 n + 20` (measured 32 / 50 /
+78 / 134 on the let chain and the diamond, `7 n + 22` from n = 4, and 25 / 41 / 73 / 137 on repeated
+squaring, `8 n + 9`; before s3.2's single-rule paths and inlined context tuples 41 / 61 / 93 / 157 and
+28 / 46 / 82 / 154; the s2.4 step's `6 n + 2` does not hold because each closure carries the inner
+lets of its `let'` expansions, `countLets` sharing those with the same relative references across
+levels), full at most `32 n` on the diamond (30 / 94 / 222 / 478) and repeated squaring (29 / 69 / 149 /
+309) and `4 n² + 15 n` on the let chain (30 / 101 / 327 / 1115, the raw path outputs of the `x` chains
+inside `Gpₖ`). -/
+def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
+    (family : String) : MetaM Unit := do
+  let rel := ``NumLeanAD.HasRevFDeriv
+  let K := mkConst ``Real
+  withOptions (synthInstance.maxSize.set · 4096) do
+  let pre ← Bench.mkPre rel K f
+  let (f', proof) ← Spike.Rev.synth pre f restrict mode
+  let (opaques, body) := spine proof
   let tag := s!"{if restrict then "proj" else "full"}, {match mode with | .raw => "raw" | .closures => "closures" | .tape => "tape"}"
   unless opaques == n do throwError "rev ({tag}): {opaques} opaque binders at n = {n}"
   unless body.isAppOfArity ``Eq.mp 4 do throwError "rev ({tag}): the proof does not end in `Eq.mp`"
@@ -78,7 +86,7 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
       | .raw, false => if chain then 4 * n * n + 24 * n else 40 * n
       | .raw, true => 40 * n
       | _, false => if chain then 4 * n * n + 15 * n else 32 * n
-      | _, true => 9 * n + 30
+      | _, true => 8 * n + 20
     unless lets ≤ bound do
       throwError "rev ({tag}, {family}): {lets} output bindings at n = {n}, bound {bound}"
 
@@ -93,20 +101,6 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
           for mode in [Spike.Rev.Out.raw, .closures] do
             revCheck (← fam.gen n) restrict n mode fam.name
 
-/-- The root of a reverse spike proof: its lets and opaque binders `(fun F dF => …) v (Eq.refl v)`
-skipped. -/
-def spineRoot (proof : Expr) : Expr := Id.run do
-  let mut body := proof
-  repeat
-    if body.isLet then
-      body := body.letBody!
-    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
-        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
-      body := body.appFn!.appFn!.bindingBody!.bindingBody!
-    else
-      break
-  return body
-
 /- The `skip` switches of `Spike.Rev.build` (`benchmarks/RevProf.lean`) produce checkable proofs:
 the proj candidate at n = 16 with the Update telescope alone (`hf`, `hf'` skipped: both arguments
 of the root's `congrArg₂` are `sorryAx`) and without it (`upd`: the first `h` is `sorryAx`),
@@ -120,7 +114,7 @@ kernel-checked. -/
       for skip in [["hf", "hf'"], ["upd"]] do
         let (f', proof) ← Spike.Rev.synth pre f true .tape skip
         let skipped := if skip == ["upd"] then #[proof.letBody!.letBody!.letValue!]
-          else ((spineRoot proof).getArg! 2).getAppArgs.extract 8 10
+          else ((spine proof).2.getArg! 2).getAppArgs.extract 8 10
         unless skipped.size > 0 && skipped.all (·.isAppOfArity ``sorryAx 2) do
           throwError "rev skip {skip} ({fam.name}): the skipped proofs are not `sorryAx`"
         withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
