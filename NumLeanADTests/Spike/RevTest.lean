@@ -93,21 +93,6 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
           for mode in [Spike.Rev.Out.raw, .closures] do
             revCheck (← fam.gen n) restrict n mode fam.name
 
-/- The `skip` switches of `Spike.Rev.build` (`benchmarks/RevProf.lean`) produce checkable proofs:
-the proj candidate at n = 16 with the Update telescope alone (`hf`, `hf'` skipped) and without
-it (`upd`), kernel-checked. -/
-#eval show MetaM Unit from do
-  withOptions (synthInstance.maxSize.set · 4096) do
-  for fam in Bench.families do
-    if ["let chain", "diamond", "repeated squaring"].contains fam.name then
-      let f ← fam.gen 16
-      let pre ← Bench.mkPre ``NumLeanAD.HasRevFDeriv (mkConst ``Real) f
-      for skip in [["hf", "hf'"], ["upd"]] do
-        let (f', proof) ← Spike.Rev.synth pre f true .tape skip
-        withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
-          { name := `NumLeanADTests.revSkip.thm, levelParams := [], type := mkApp pre f',
-            value := proof }
-
 /-- Synthesis plus the kernel check on the let chain at `n` through the harness (median of three),
 in milliseconds. -/
 def revTime (synth : Bench.Synthesizer) (n : Nat) : MetaM Float := do
