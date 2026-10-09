@@ -93,6 +93,40 @@ def revCheck (f : Expr) (restrict : Bool) (n : Nat) (mode : Spike.Rev.Out)
           for mode in [Spike.Rev.Out.raw, .closures] do
             revCheck (← fam.gen n) restrict n mode fam.name
 
+/-- The root of a reverse spike proof: its lets and opaque binders `(fun F dF => …) v (Eq.refl v)`
+skipped. -/
+def spineRoot (proof : Expr) : Expr := Id.run do
+  let mut body := proof
+  repeat
+    if body.isLet then
+      body := body.letBody!
+    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
+        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
+      body := body.appFn!.appFn!.bindingBody!.bindingBody!
+    else
+      break
+  return body
+
+/- The `skip` switches of `Spike.Rev.build` (`benchmarks/RevProf.lean`) produce checkable proofs:
+the proj candidate at n = 16 with the Update telescope alone (`hf`, `hf'` skipped: both arguments
+of the root's `congrArg₂` are `sorryAx`) and without it (`upd`: the first `h` is `sorryAx`),
+kernel-checked. -/
+#eval show MetaM Unit from do
+  withOptions (synthInstance.maxSize.set · 4096) do
+  for fam in Bench.families do
+    if ["let chain", "diamond", "repeated squaring"].contains fam.name then
+      let f ← fam.gen 16
+      let pre ← Bench.mkPre ``NumLeanAD.HasRevFDeriv (mkConst ``Real) f
+      for skip in [["hf", "hf'"], ["upd"]] do
+        let (f', proof) ← Spike.Rev.synth pre f true .tape skip
+        let skipped := if skip == ["upd"] then #[proof.letBody!.letBody!.letValue!]
+          else ((spineRoot proof).getArg! 2).getAppArgs.extract 8 10
+        unless skipped.size > 0 && skipped.all (·.isAppOfArity ``sorryAx 2) do
+          throwError "rev skip {skip} ({fam.name}): the skipped proofs are not `sorryAx`"
+        withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+          { name := `NumLeanADTests.revSkip.thm, levelParams := [], type := mkApp pre f',
+            value := proof }
+
 /-- Synthesis plus the kernel check on the let chain at `n` through the harness (median of three),
 in milliseconds. -/
 def revTime (synth : Bench.Synthesizer) (n : Nat) : MetaM Float := do
