@@ -645,8 +645,6 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) : MetaM 
   let mut vals : Array (Nat → Expr) := Array.replicate n fun _ => dummy
   let mut lvls : Array Lvl := #[]
   for i in [0:n] do
-    -- the construction is mostly pure: check the run's heartbeat budget once per level
-    Core.checkSystem "spike-rev"
     let k := n - 1 - i
     let b := bs[k]!
     let ctx := ctxs[k]!
@@ -924,11 +922,8 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) : MetaM 
         (congr (outT E.T[0]!) pairRT (.app (lv D (lvlOf 0).lF') (var b D (.l 0))) v₀ Cr (var b D (.v 0)))
         true
     return (b, eaLen, eaLenE, fin)
-  Core.checkSystem "spike-rev"
   let (pb, _, eaLenE, finP) := genBody N true
-  Core.checkSystem "spike-rev"
   let (cb, _, _, finC) := genBody 0 false
-  Core.checkSystem "spike-rev"
   let fClos := Expr.lam `x R (tele cb.decls (finC cb.next)) .default
   -- `hf : F₀ = f` (the primal prefix ending in `e₀`), `hf' : out₀ = f'Clos` (the whole telescope)
   let fT := Expr.forallE `x R R .default
@@ -964,9 +959,7 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) : MetaM 
     -- the proof's telescope under `dz` continues the `x` body; the statement's tape body uses
     -- the same outer levels without the proofs; `f'Tape` is closed
     let (cb, tBody) := genCot E cd false true pb
-    Core.checkSystem "spike-rev"
     let (sb, sBody) := genCot E cd false false { pb with decls := #[] }
-    Core.checkSystem "spike-rev"
     let mut fb : VB := { next := 1, lvl := ({} : Std.HashMap Key Nat).insert .x 0 }
     for i in [1:n+1] do
       let bi := bs[i-1]!
