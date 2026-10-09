@@ -6,7 +6,7 @@ meta import NumLeanADTests.Bench.Harness
 meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.DataSynth.Oracle
 
-open Lean Meta NumLeanADTests
+open Lean Meta NumLeanADTests NumLeanAD.DataSynth
 
 meta section
 
@@ -177,5 +177,40 @@ def tapeCheck (fam : Bench.Family) (n : Nat) : MetaM Unit := do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then
       for n in [2, 4, 8, 16] do
         tapeCheck fam n
+
+/-- The Phase 2 emitter on the raw reverse output, `normalizeFun (rawOut f restrict)` with the tier
+off: the output bindings and `EmitState.visits` of `fam` at `n`. -/
+def emitRaw (fam : Bench.Family) (restrict : Bool) (n : Nat) : MetaM (Nat × Nat) := do
+  let raw ← Spike.Rev.rawOut (← fam.gen n) restrict
+  let (r, visits) ← Sym.SymM.run (normalizeFun raw (← mkFreshId))
+  return (Bench.countLets r, visits)
+
+/- The emitter on the raw output, printed to the log (not asserted on time). Closures with replay
+force each pullback once and the single-rule paths of two-entry contexts (s3.2) leave no
+tuple-valued sums, so the emitter's virtual pairs split every context cotangent: on the proj
+candidate the output is the tape plus one `0 + v` per variable, the first update of each zero
+accumulator (`x` and `y₁ … yₙ`), which the tier would remove but which is off in child scopes:
+`4 n + 1` bindings on the let chain and the diamond (tape `3 n`), `5 n + 1` on repeated squaring
+(tape `4 n`); the visits are linear (about 453 per source binding on the let chain and the diamond,
+650 on repeated squaring, 231925 / 28981 = 8.0 and 332855 / 41655 = 8.0 from n = 64 to 512),
+asserted at n = 512 at most 9× those at n = 64. The full candidate runs at n = 32 and 64 only: its
+contexts are wider than two entries, so its paths keep the `comp_rule` chains and the output keeps
+tuple-valued sums and their projections (`dx := (0, 0, 0, 0) + (dy, 0); dy := dx.1; dx := dx.2`,
+`6 n + 1` and `7 n + 1` bindings), and its visits grow 5.2–5.3× per doubling (100–116 thousand at
+n = 32, 545–611 thousand at 64). -/
+#eval show MetaM Unit from do
+  for restrict in [true, false] do
+    for fam in Bench.families do
+      if ["let chain", "diamond", "repeated squaring"].contains fam.name then
+        let mut visits : Array Nat := #[]
+        for n in (if restrict then [64, 128, 256, 512] else [32, 64]) do
+          let (lets, v) ← emitRaw fam restrict n
+          visits := visits.push v
+          logInfo m!"emitter on raw, {if restrict then "proj" else "full"}, {fam.name}, n = {n}: \
+            {lets} bindings, {v} visits"
+        if restrict then
+          unless visits[3]! ≤ 9 * visits[0]! do
+            throwError "emitter on raw ({fam.name}): {visits[3]!} visits at n = 512 against \
+              {visits[0]!} at n = 64"
 
 end

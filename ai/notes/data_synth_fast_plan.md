@@ -63,7 +63,7 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 |---|---:|---:|
 | forward, let chain / left product / balanced product / diamond / repeated squaring | ≤ 1.2 | ≤ 1 ms per source binding |
 | forward, wide product input with projections | ≤ 1.2 | ≤ 1.5 ms per binding |
-| reverse, composition chain / let chain / diamond / repeated squaring | ≤ 1.3 | ≤ 3 ms per binding |
+| reverse, composition chain / let chain / diamond / repeated squaring | ≤ 1.5 | ≤ 21 ms per binding (net); provisional (2026-10-09, after the reverse spike; revisited in Phase 6) |
 | output size (bindings in the normalized result) | linear | ≤ c·n, c reported |
 
 The budgets exclude the statement's own kernel check (decision 2026-10-07): the harness checks `R K f f'` once, without
@@ -245,25 +245,7 @@ ms for synthesis plus the kernel check, median of three; sources in `NumLeanADTe
 | function variables, per-binding equalities (`spike-fnvars-eq`) | let chain | 36.9 | 67.8 | 132.2 | 270.1 | 0.96 | 0.53 |
 | function variables, per-binding equalities (`spike-fnvars-eq`) | diamond | 36.3 | 66.2 | 129.6 | 260.3 | 0.95 | 0.51 |
 
-**Choice: function variables, connected to the statement by per-binding equalities** (`Spike.FunVars.synthEq`).
-It is the only candidate within the budget on both benchmarks: exponent 0.96 and 0.95 (budget 1.2), 0.53 and
-0.51 ms per binding at n = 512 (budget 1), which leaves the engine about 0.45 ms per binding for matching; about
-three quarters of the time is the kernel, the rest the interpreted term construction. Per source binding the proof
-has `Fᵢ`, `Fᵢ'`, `hᵢ` and two equations, `eᵢ : Fᵢ x = yᵢ` and `eᵢ' : Fᵢ' x dx = pᵢ`, each one `congrArg₂` of the
-operands' equations (for `eᵢ'` over the rule's output body as a closed function of the operands' pairs, built
-once per rule); `hₙ` is transported by `Eq.mp (congrArg₂ (HasFwdFDeriv K) (funext …) (funext …))`. The kernel
-work is local: an equation is checked by one unfolding of each side, and the let telescopes of `f` and `f'` are
-zeta-reduced once; the proof still checks at n = 4096 and reaches the kernel's `deep recursion` limit (default
-`maxRecDepth`) at n = 8192. Kernel def-eq has the smallest proof and is 1.5× faster on the diamond, but it is over
-the exponent budget on the let chain (1.32): the kernel proves `Fₙ ≡ f` and `Fₙ' ≡ f'` in one def-eq whose
-recursion is as deep as the program (`deep recursion` at n = 4096) and whose time on the let chain is quadratic
-(the kernel check alone grows about 4× per doubling from n = 512 to 2048). Packing is out by a factor of 180 to
-1000 at n = 256: every `let_rule` carries the rest of the program over a context type of depth k, the exponent is
-above 2.5 and n = 512 is a `timeout`. `BENCH_HEARTBEATS=200000` (Lean's default `maxHeartbeats`) is what bounds
-packing: under the harness default of 2,000,000 its n = 512 run passed 16 GB without finishing. The laptop was
-shared with other builds: absolute times moved by up to 2× between runs (the chosen candidate had 0.29 ms per
-binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share
-are from separate runs outside `RESULTS.md`.
+**Choice: function variables, connected to the statement by per-binding equalities** (`Spike.FunVars.synthEq`). It is the only candidate within the budget on both benchmarks: exponent 0.96 and 0.95 (budget 1.2), 0.53 and 0.51 ms per binding at n = 512 (budget 1), which leaves the engine about 0.45 ms per binding for matching; about three quarters of the time is the kernel, the rest the interpreted term construction. Per source binding the proof has `Fᵢ`, `Fᵢ'`, `hᵢ` and two equations, `eᵢ : Fᵢ x = yᵢ` and `eᵢ' : Fᵢ' x dx = pᵢ`, each one `congrArg₂` of the operands' equations (for `eᵢ'` over the rule's output body as a closed function of the operands' pairs, built once per rule); `hₙ` is transported by `Eq.mp (congrArg₂ (HasFwdFDeriv K) (funext …) (funext …))`. The kernel work is local: an equation is checked by one unfolding of each side, and the let telescopes of `f` and `f'` are zeta-reduced once; the proof still checks at n = 4096 and reaches the kernel's `deep recursion` limit (default `maxRecDepth`) at n = 8192. Kernel def-eq has the smallest proof and is 1.5× faster on the diamond, but it is over the exponent budget on the let chain (1.32): the kernel proves `Fₙ ≡ f` and `Fₙ' ≡ f'` in one def-eq whose recursion is as deep as the program (`deep recursion` at n = 4096) and whose time on the let chain is quadratic (the kernel check alone grows about 4× per doubling from n = 512 to 2048). Packing is out by a factor of 180 to 1000 at n = 256: every `let_rule` carries the rest of the program over a context type of depth k, the exponent is above 2.5 and n = 512 is a `timeout`. `BENCH_HEARTBEATS=200000` (Lean's default `maxHeartbeats`) is what bounds packing: under the harness default of 2,000,000 its n = 512 run passed 16 GB without finishing. The laptop was shared with other builds: absolute times moved by up to 2× between runs (the chosen candidate had 0.29 ms per binding in the quietest one), the exponents by less than 0.1. The statements about n > 512 and the kernel's share are from separate runs outside `RESULTS.md`.
 
 ### Record
 
@@ -353,13 +335,28 @@ Open: rule 8 (the quiet-machine table, wide projections 1.28 / 6.19 is over the 
    and how the closed functions in the proof stay shared. Record the table and the choice. If no
    candidate reaches the budget, stop for a decision. The Phase 3 tier is off in child scopes and does
    not enter lambdas: the spike must include lifting both, since the cotangent lambdas are where the zeros are.
-   Finding (2026-10-08, s2.3): the kernel substitutes let values, so a let-bound continuation `Fₖ` is unfolded through the
-   whole chain at every level (26 / 139 / 980 / 7367 ms at n = 16…128, timeout at 256; the s2.3 attempt's let chain grew 7.3× from n = 32 to 64). The spike
-   binds each `Fₖ` by `(fun F dF => …) v (Eq.refl v)`, transports the let rule's instance along `dF` and derives the per-binding
-   equalities from `congrFun dF lₖ` (9 / 16 / 37 / 86 ms, then 624 / 1381 / 4699 ms at n = 256…1024); the engine must do the same (an auxiliary constant per level would be n kernel checks, against rule 2).
 2. Implement `HasRevFDeriv` / `HasRevFDerivUpdate` synthesis: primal bindings in the outer scope,
    pullbacks as lazy closures forced once under the cotangent binder, accumulation for variables
    used more than once.
+
+### Spike
+
+`BENCH_SYNTH="spike-rev-proj" BENCH_MODES=reverse BENCH_SIZES="64 128 256 512" scripts/bench.sh`, then `BENCH_HEARTBEATS=200000 BENCH_SYNTH="spike-rev-full" BENCH_MODES=reverse BENCH_SIZES="32 64 128" scripts/bench.sh` (2026-10-10, load 3.2 and 2.5 at the start, one other project's tests running: relative, rule 8); sources `NumLeanADTests/Spike/Rev.lean`, `f'` the zeros-removed tape; ms = synthesis plus kernel check, median of three; exponent (first → last size) and ms per binding on `net`.
+
+| candidate | family | ms per size | exp. | ms/bind | out bindings |
+|---|---|---|---:|---:|---:|
+| proj | let chain | 503 / 1337 / 2068 / 7218 (64…512) | 1.29 | 14.08 | 1536 |
+| proj | diamond | 309 / 747 / 2052 / 6559 | 1.48 | 12.80 | 1536 |
+| proj | repeated squaring | 312 / 771 / 3037 / 6639 | 1.48 | 12.95 | 2048 |
+| full | let chain | 767 / 9748 / 83761 (32…128) | 3.10 | 654.32 | 384 |
+| full | diamond | 1626 / 9001 / 47106 | 2.39 | 367.96 | 384 |
+| full | repeated squaring | 1533 / 6890 / 36394 | 2.40 | 284.30 | 512 |
+
+Finding (2026-10-08, s2.3): the kernel substitutes let values, so a let-bound continuation `Fₖ` is unfolded through the whole chain at every level (26 / 139 / 980 / 7367 ms at n = 16…128, timeout at 256; the s2.3 attempt's let chain grew 7.3× from n = 32 to 64); binding each `Fₖ` by `(fun F dF => …) v (Eq.refl v)`, transporting the let rule's instance along `dF` and deriving the per-binding equalities from `congrFun dF lₖ`: 9 / 16 / 37 / 86 ms, then 624 / 1381 / 4699 ms at n = 256…1024; the engine must do the same (an auxiliary constant per level would be n kernel checks, against rule 2).
+Kernel-only round (B, `benchmarks/RevProf.lean`, proj), kernel ms per binding at 512 / ms exponent 128→512 (heartbeat exponent): before s3.2 let chain 10.52 / 1.68 (1.46), diamond 16.53 / 1.71 (1.50), repeated squaring 18.50 / 1.60 (1.64); after s3.2/s3.3 16.25 / 1.93 (1.45; a noise outlier, 7.60 re-measured), 8.10 / 1.67 (1.49), 11.03 / 1.52 (1.59), heartbeats at 512 ×0.76 / 0.77 / 0.82. Kept: paths of two-entry contexts as the Update `Prod.fst`/`Prod.snd` rule, `hf` from its own generator (the dead `eₖ` out of `hf'`), context tuples of at most two entries inlined, the `proj_rule` lift (1.5–4 % of the kernel time, s3.3); rejected: proofs as beta-redexes (kernel deep recursion), opaque `F'ₖ` (×1.09–1.20 heartbeats). The remaining superlinear part is `hf'` (60–72 % of the heartbeats at 512, exponent 1.42–1.63): the opaque binders' re-instantiation of its `funext` body and the tape's references to the `yᵢ` in its type.
+Emitter on raw output (`RevTest`, tier off): proj `4n + 1` bindings (let chain, diamond) and `5n + 1` (repeated squaring), the tape plus one `0 + v` per variable (the first update of each zero accumulator, left because the tier is off in child scopes), visits linear (×8.0 from 64 to 512, 453 / 453 / 650 per binding); full keeps tuple-valued sums (`comp_rule` paths over wider contexts), visits ×5.2–5.3 per doubling.
+
+**Choice: the proj candidate**, the engine design: `HasRevFDerivUpdate` everywhere, `HasRevFDeriv` only by the root conversion `toHasRevFDeriv`; per-binding domain restriction to the live variables by the `proj_rule` lift (no fused `let_proj_rule`, s3.3); opaque continuation binders `(fun F dF => …) v (Eq.refl v)` for every `Fₖ` (`F'ₖ` stays let-bound, s3.2), the let rule's instance transported along `dFₖ` and the per-level primal equalities `eₖ` derived from `congrFun dFₖ lₖ`, `hf : F₀ = f` from its own telescope; paths as the Update `Prod.fst`/`Prod.snd` projection rules, proofs as `have`s (beta-redexes hit the kernel's recursion limit); the pullback side connected by the per-level `v` equalities (`vGₖ`, `vpₖ`, `vₖ` over let-bound closures `Gpₖ`, `Dpₖ`, `Dₖ`, never unfolding a let-bound `F'`) and the cotangent telescope under `dz` (`tⱼ` with the `zero_add`/`add_zero` rewrites, the tier run under the cotangent binder); `f'` the zeros-removed tape, which the emitter's virtual pairs produce from the raw output up to the `0 + dy` the tier removes. The full candidate is out (quadratic raw output on the let chain, exponents 2.4–3.1). No candidate meets the original reverse budget (≤ 1.3, ≤ 3 ms per binding); the owner chose to continue with a provisional budget (B then A, 2026-10-09 16:48), see `## Performance budgets`.
 
 ### Exit criterion
 
