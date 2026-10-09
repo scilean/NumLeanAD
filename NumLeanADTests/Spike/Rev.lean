@@ -61,6 +61,9 @@ synthesis per binding. The full candidate's raw output is quadratic on the let c
 depth `k`, 8 lets per projection of its chain); the proj candidate's is linear.
 Profile: `skip` gives the named parts `sorryOf T` proofs, the statement `T` kept (see `build`);
 `benchmarks/RevProf.lean` charges a part the full proof's kernel ms and heartbeats minus the variant's.
+Diagnosis (heartbeats, n = 128…512): unfoldings, `vG` `vp` `v` `t` `h''` `upd` linear; `hf'` `hf` `e` quadratic:
+each opaque `Fₖ` re-instantiates the root's references to all levels, and `infer_let` rebuilds `hf'`'s body
+type, the tape, at ~8 unused lets per level, with its `conj yᵢ • dy`: 2 per level squaring, 1 diamond, ½ let chain.
 -/
 
 namespace NumLeanADTests.Spike.Rev
