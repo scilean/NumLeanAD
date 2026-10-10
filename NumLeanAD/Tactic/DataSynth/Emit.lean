@@ -518,16 +518,6 @@ def emitWithProof (n : Name) (t v : Expr) :
     EmitM (Value × Expr × Array Binder × Option NodeEqs) :=
   withTwins (pure t) do let val ← emitValue n t v #[]; return (val, ← val.toExpr)
 
-/-- The reverse engine's entry point: the value of `let n : t := v` (`v` closed) whose normalized
-value is a pair `(a, b)` with `b` a closure that is never materialized here: the pair's value, the
-term of the primal `a : tA`, the bindings of `f'` and the equalities about `a` alone. -/
-def emitPairWithProof (n : Name) (t tA v : Expr) :
-    EmitM (Value × Expr × Array Binder × Option NodeEqs) :=
-  withTwins (pure tA) do
-    let val ← emitValue n t v #[]
-    let .pair _ a _ _ := val | throwError "data_synth: the output is not a pair{indentExpr v}"
-    return (val, ← a.toExpr)
-
 /-- The closed function `f = fun x₁ … xₖ => body` normalized as the outermost scope (`f` shared
 on entry, each `xᵢ` a lambda binder on a fresh variable whose atom extends the environment,
 `body` emitted as a term through `withTwins`, the telescope closed once without its dead bindings

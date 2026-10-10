@@ -11,7 +11,6 @@ import NumLeanADTests.Spike.FunVarsTest
 import NumLeanADTests.DataSynth.RuleTest
 import NumLeanADTests.DataSynth.ElabTest
 import NumLeanADTests.DataSynth.FwdTest
-import NumLeanADTests.DataSynth.RevTest
 import NumLeanADTests.DataSynth.Oracle
 import NumLeanADTests.DataSynth.EmitTest
 import NumLeanADTests.DataSynth.SimpTest

@@ -57,9 +57,8 @@ info: fun x x' =>
 #eval show MetaM Unit from do
   logInfo m!"{← fwdAtMost 4 (← `(fun x : ℝ => let p := (x * 0 + x, x * x); p.1 * p.2))}"
 
--- (3) a binding that becomes zero disappears with its dependents (the tangent binder is the
--- engine's `x'`; `dx` was the rule template's name, alpha-shared in while templates were hash-consed)
-/-- info: fun x x' => (x, x') -/
+-- (3) a binding that becomes zero disappears with its dependents
+/-- info: fun x dx => (x, dx) -/
 #guard_msgs in
 #eval show MetaM Unit from do
   logInfo m!"{← fwdAtMost 0
@@ -69,7 +68,7 @@ info: fun x x' =>
 -- value collapses, outside the binding is back
 section
 attribute [local data_synth_simp] Real.sin_zero
-/-- info: fun x x' => (x, x') -/
+/-- info: fun x dx => (x, dx) -/
 #guard_msgs in
 #eval show MetaM Unit from do
   logInfo m!"{← fwdAtMost 0 (← `(fun x : ℝ => Real.sin (x * 0) + x))}"
