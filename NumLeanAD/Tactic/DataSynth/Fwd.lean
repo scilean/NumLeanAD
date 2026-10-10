@@ -70,6 +70,14 @@ the sharing builders: they are only closed, never matched or memoized, and every
 matches or memoizes (open bodies, atoms, keys, prefixes, types) stays maximally shared. The
 engine's variables are `varBase.k` with dense `k`, so `closeTelescope` finds their positions
 through an array. `f'` is hash-consed when closed; the proof, consumed by the kernel only, is not.
+
+Reverse mode (`Rev.lean`) shares this machinery: an output with one binder (`Pre.arity`, `Ctx.dx`
+optional, `Ctx.xs` what `F'` is applied to), nodes whose output is a pair `(y, D)` with `D` a
+closure (`emitOutRev`, `outputRev`: the proof side binds `D := raw.2` and `qv := (y, D)`), the
+`simple` rules of the `comp` rule's `f` premise relation through `comp` with that relation's prefix
+in the key (`Ctx.fRel?`, `fSlot`), and the conversion of the root (`ConvRule`). The terms built
+from the rule templates are instantiated plainly and never hash-consed (`instBeta`, `getTmpl`):
+`Sym.shareCommon` of 4.34.1 conflates two `let` nodes that differ only in their type.
 -/
 
 public section
@@ -91,6 +99,14 @@ theorem fwdTransport {α : Sort u} {β : Sort v} {γ : Sort w} (R : (α → β) 
     (e' : ∀ x dx, F' x dx = f' x dx) : R f f' := by
   cases funext e
   cases (funext fun x => funext (e' x) : F' = f')
+  exact h
+
+/-- The same for an output with one binder (reverse mode). -/
+theorem revTransport {α : Sort u} {β : Sort v} {γ : Sort w} (R : (α → β) → (α → γ) → Prop)
+    {F f : α → β} {F' f' : α → γ} (h : R F F') (e : ∀ x, F x = f x) (e' : ∀ x, F' x = f' x) :
+    R f f' := by
+  cases funext e
+  cases funext e'
   exact h
 
 end NumLeanAD.DataSynth
@@ -125,12 +141,14 @@ structure Result where
   stats : Stats
 
 /-- A relation prefix `pre = @R K _ X _ _ Y _ _` with what the engine reads off it once: the types
-of `F : X → Y` and `F' : X → X → P`, `eqY = @Eq Y`, `eqP = @Eq P`, and the parts of a key entry
-(`mkSlotCore`) that do not depend on the argument. -/
+of `F : X → Y` and `F' : X → X → P` (forward) or `F' : X → P` (reverse), `eqY = @Eq Y`,
+`eqP = @Eq P`, and the parts of a key entry (`mkSlotCore`) that do not depend on the argument. -/
 structure Pre where
   (pre fT f'T Y P eqY eqP insts : Expr)
   (uY uP : Level)
   preT : Typed
+  /-- The binders of the output before `P`: `2` forward, `1` reverse. -/
+  arity : Nat := 2
   deriving Inhabited
 
 /-- A node: `Fx = F x`, `e : F x = atom`, `F'xdx = F' x dx`, `e' : F' x dx = qv`; `slot` is the key
@@ -174,10 +192,25 @@ structure RuleInst where
   vars : Array Expr
   pre : Pre
 
+/-- A conversion `S K f f' → R K f (out f')` (`HasRevFDerivUpdate.toHasRevFDeriv`), read once: the
+rule, the positions of `f`, `f'` and the premise `h`, and the premise's prefix over the arguments
+(which the conclusion's shares). -/
+structure ConvRule where
+  rule : Rule
+  (f f' h : Nat)
+  pf : Expr
+
 structure Ctx where
   rel : RelDecl
   instArgs : Array Nat
-  (goalPre X x dx : Expr)
+  (goalPre X x : Expr)
+  /-- The tangent binder of a forward output; `none` in reverse mode. -/
+  dx : Option Expr
+  /-- `#[x, dx]` or `#[x]`: what an output `F'` is applied to. -/
+  xs : Array Expr
+  /-- Reverse mode: the relation of the `comp` rule's `f` premise, whose `simple` rules apply
+  through `comp`, with the conversion from the engine's relation into it (`fSlot`). -/
+  fRel? : Option (Name × ConvRule)
   /-- The engine's variables are `varBase.k` with dense `k`: `closeTelescope` finds their
   positions by the serial. -/
   varBase : Name
@@ -229,6 +262,10 @@ structure State where
   /-- The emission of a rule instance's output body for the shape of its slots' outputs
   (`emitNode`). -/
   compiled : Std.HashMap ((Name × Array Expr) × Array Nat × Array Expr) Compiled := {}
+  /-- The prefixes of the `fRel?` relation by the engine's prefix (reverse mode). -/
+  fPres : Std.HashMap ExprPtr Pre := {}
+  /-- `Pre.arity` by relation. -/
+  arities : NameMap Nat := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -392,6 +429,74 @@ def eqOut (pre : Pre) (F'xdx mid rhs base : Expr) : Option NodeEqs → Expr
   | none => base
   | some eqs => mkApp6 (mkConst ``Eq.trans [pre.uP]) pre.P F'xdx mid rhs base eqs.proof
 
+/-- `e` (a template over its arguments as loose bvars) at `args`, the applied lambdas
+beta-reduced, by the plain instantiation. The terms built from the templates (the declarations'
+values, the raw output bodies) are kernel-only or the emitter's input and are not hash-consed:
+`Sym.shareCommon` (4.34.1) conflates two `let` nodes that differ only in their type, and the
+reverse rules' pullbacks `fun dy dx => …; let dx : X := dg dy dx; let dx : X := df dy dx; dx`
+have purely local values and bodies, so an instantiated copy was merged with the template's node
+and kept its loose bound variable as the type. -/
+def instBeta (e : Expr) (args : Array Expr) : Expr := e.instantiateBetaRevRange 0 args.size args
+
+/-- The body of a rule's output `fun x (dx) => body` under its `n` binders. -/
+def outBody (o : Expr) (n : Nat) : Expr := Id.run do
+  let mut e := o
+  for _ in [0:n] do e := e.bindingBody!
+  return e
+
+/-- A rule output body `let …; (a, b)`: its `Prod.mk` head, `a` and `b`, the lets instantiated. -/
+partial def zetaPair (e : Expr) : Option (Expr × Expr × Expr) :=
+  match e with
+  | .letE _ _ v b _ => zetaPair (b.instantiate1 v)
+  | .mdata _ e => zetaPair e
+  | e => if e.isAppOfArity ``Prod.mk 4 then some (e.appFn!.appFn!, e.getArg! 2, e.getArg! 3)
+    else none
+
+/-- The output of a reverse node for the raw body `v : P = Y × PbT` (as `emitOut`): the primal
+`a : Y` through the smart constructor with its equalities, the pullback a closure that is never
+materialized here. Returns `p := (a, d)` with `d` a fresh placeholder variable, under whose pointer
+the pair's value is registered (the next node's output body contains `p` and finds the closure,
+replayed where it is applied), `a`, the bindings and the equalities about `a`. -/
+def emitOutRev (pre : Pre) (v : Expr) : FwdM (Expr × Expr × Array Binder × Option NodeEqs) := do
+  let c ← read
+  let s ← get
+  let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
+  let t0 ← IO.monoNanosNow
+  let ((val, a, bs, eqs?), es) ← (emitPairWithProof `y pre.P pre.Y v).run {
+    varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
+    lctx? := c.simp?.map fun _ => s.lctx }
+  let t1 ← IO.monoNanosNow
+  modify fun s => { s with
+    nextVar := es.nextVar, pairs := es.pairs, lctx := es.lctx?.getD s.lctx
+    stats.emitNanos := s.stats.emitNanos + (t1 - t0)
+    stats.emitVisits := s.stats.emitVisits + es.visits
+    stats.rewrites := s.stats.rewrites + es.rewrites }
+  let .pair mk _ _ _ := val | unsupported v
+  let p := mkApp2 mk a (← newVar)
+  modify fun s => { s with pairs := s.pairs.insert ⟨p⟩ val }
+  return (p, a, bs, eqs?)
+
+/-- The reverse output side of a node with the raw output `raw : P` over the slots' `qv` and
+`eB : F' x = G qv₁ …` (`Eq.refl P raw` without slots), whose primal `a` was emitted with the
+bindings `bs` and the equalities `eqs?`: binds in `B` the kernel-only `D := raw.2` (the pullback
+over the slots' `qv`, the lets of `raw` inlined) and `qv := (nameOut a ns, D)`, and gives
+`e' : F' x = qv`: `eB` itself, or through the primal's rewrite proof `s : praw = a` as
+`Eq.trans eB (congrArg (·, D) s)` (the kernel identifies `G qv₁ …` with `(praw, D)` by zeta of
+the twins and `D`). Returns `qv`, the bindings for `B` and the proof. -/
+def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Binder)
+    (eqs? : Option NodeEqs) : FwdM (Expr × Array Binder × Expr) := do
+  let some (mk, _, Dv) := zetaPair raw | unsupported raw
+  let (q, D) := (← newVar, ← newVar)
+  let dD := bind D `D (pre.P.getArg! 1) Dv
+  let dq := bind q `q pre.P (mkApp2 mk (nameOut a ns) D)
+  let e'v := match eqs? with
+    | none => eB
+    | some e =>
+      let cong := mkApp6 (mkConst ``congrArg [pre.uY, pre.uP]) pre.Y pre.P e.praw a
+        (.lam `z pre.Y (mkApp2 mk (.bvar 0) D) .default) e.proof
+      mkApp6 (mkConst ``Eq.trans [pre.uP]) pre.P F'x (mkApp2 mk e.praw D) q eB cong
+  return (q, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) ++ #[dD, dq], e'v)
+
 /-- The only place the engine synthesizes instances; `preOf` calls it once per type and class
 (the tier's rewrites synthesize their lemmas' instances through `Meta`'s cache as well: all are
 counted by `Stats.instSyntheses` at the end of the run). -/
@@ -408,24 +513,58 @@ gives for a proposition), as the naive synthesizer does, until there is a discha
 def discharge (type : Expr) : FwdM Expr := do
   mkAppS₂ (← mkConstS ``sorryAx [.zero]) type (← mkConstS ``Bool.false)
 
+/-- The domains of the first `n` binders of `type`, each under the binders before it. -/
+def binderTypes (type : Expr) (n : Nat) : Array Expr := Id.run do
+  let mut ty := type
+  let mut ts := #[]
+  for _ in [0:n] do
+    let .forallE _ d b _ := ty | break
+    ts := ts.push d
+    ty := b
+  return ts
+
+/-- `Pre.arity` of the relation `rel`, from its signature: the leading binders of the output's
+type whose domain is the function's. -/
+def relArity (rel : RelDecl) : FwdM Nat := do
+  if let some a := (← get).arities.find? rel.name then return a
+  let tys := binderTypes (← getConstInfo rel.name).type rel.nargs
+  let .forallE _ (.bvar bX) _ _ := tys[rel.fnArg]! | unsupported (mkConst rel.name)
+  let iX := rel.fnArg - 1 - bX
+  let mut t := tys[rel.outArg]!
+  let mut a := 0
+  repeat
+    let .forallE _ (.bvar k) b _ := t | break
+    unless k == rel.outArg + a - 1 - iX do break
+    t := b
+    a := a + 1
+  modify fun s => { s with arities := s.arities.insert rel.name a }
+  return a
+
 /-- The prefix `pre` read once (under the engine's context: the prefix of a template is over
 placeholder variables). -/
 def getPre (pre : Expr) : FwdM Pre := do
   if let some r := (← get).pres[(⟨pre⟩ : ExprPtr)]? then return r
+  let some d ← (pre.getAppFn.constName?.map getRelDecl?).getD (pure none) | unsupported pre
+  let arity ← relArity d
   let β ← inCtx (Sym.inferType pre)
   let .forallE _ fT (.forallE _ f'T _ _) _ := β | unsupported pre
-  let (.forallE _ _ Y _, .forallE _ _ (.forallE _ _ P _) _) := (fT, f'T) | unsupported pre
+  let .forallE _ _ Y _ := fT | unsupported pre
+  let mut P := f'T
+  for _ in [0:arity] do
+    let .forallE _ _ b _ := P | unsupported pre
+    P := b
   if f'T.hasLooseBVars || Y.hasLooseBVars || P.hasLooseBVars then unsupported pre
   let (uY, uP) := (← inCtx (Sym.getLevel Y), ← inCtx (Sym.getLevel P))
   -- `Sym.inferType`, not `Typed.infer`: `Meta`'s cache would return copies of deep types
-  let insts ← (← read).instArgs.mapM fun i => do
+  let insts ← (← d.instArgs).mapM fun i => do
     let e := pre.getArg! i
     let ty ← inCtx (Sym.inferType e)
     return { e, ty, lvl := ← inCtx (Sym.getLevel ty) : Typed }
   let r : Pre := {
     pre, fT, f'T, Y, uY, P, uP
     eqY := ← mkAppS (← mkConstS ``Eq [uY]) Y, eqP := ← mkAppS (← mkConstS ``Eq [uP]) P
-    preT := { e := pre, ty := β, lvl := ← inCtx (Sym.getLevel β) }, insts := ← share (mkInsts insts) }
+    preT := { e := pre, ty := β, lvl := ← inCtx (Sym.getLevel β) }, insts := ← share (mkInsts insts)
+    arity }
   modify fun s => { s with pres := s.pres.insert ⟨pre⟩ r }
   return r
 
@@ -437,16 +576,6 @@ def canon (p : Pre) : FwdM Pre := do
   if let some q := (← get).types[(⟨p.Y⟩ : ExprPtr)]? then return q
   modify fun s => { s with types := s.types.insert ⟨p.Y⟩ p }
   return p
-
-/-- The domains of the first `n` binders of `type`, each under the binders before it. -/
-def binderTypes (type : Expr) (n : Nat) : Array Expr := Id.run do
-  let mut ty := type
-  let mut ts := #[]
-  for _ in [0:n] do
-    let .forallE _ d b _ := ty | break
-    ts := ts.push d
-    ty := b
-  return ts
 
 /-- The prefix `@R K _ X _ _ Y _ _` for the codomain `Y` of a constant. If none has occurred, the
 arguments before `Y` are the goal's and the ones after it are instances and are synthesized: at
@@ -478,9 +607,13 @@ def preOf (Y : Expr) : FwdM Pre := do
 
 def getTmpl (r : Rule) (us : List Level) : FwdM Tmpl := do
   if let some t := (← get).tmpls[(r.thmName, us)]? then return t
-  let inst (e : Expr) := shareCommonWithoutChecks (e.instantiateLevelParams r.levelParams us)
+  -- the function and the output are instantiated plainly (`instBeta`): not hash-consed, so that
+  -- their let nodes never enter the sharing table (`shareCommon` would conflate the output's
+  -- lets with them by their type)
+  let inst (e : Expr) := e.instantiateLevelParams r.levelParams us
   let t : Tmpl := {
-    thm := ← mkConstS r.thmName us, pre := ← inst r.pre, fn := ← inst r.fn, «out» := ← inst r.out }
+    thm := ← mkConstS r.thmName us, pre := ← shareCommonWithoutChecks (inst r.pre), fn := inst r.fn
+    «out» := inst r.out }
   modify fun s => { s with tmpls := s.tmpls.insert (r.thmName, us) t }
   return t
 
@@ -505,6 +638,47 @@ def bare (n : Nat) (pairs : Array (Expr × Expr)) :
 
 def levelsOf (r : Rule) (ls : List (Level × Level)) : Option (List Level) :=
   r.levelParams.mapM fun n => ls.lookup (.param n)
+
+/-- The conversion from the relation `from` into `to` (`getConvRule?`), read once. -/
+def convRuleOf («from» to : Name) : FwdM ConvRule := do
+  let some c ← getConvRule? «from» to
+    | throwError "data_synth: no conversion from {«from»} to {to}"
+  let n := c.numArgs
+  let .bvar kf := c.fn | unsupported c.fn
+  let f := n - 1 - kf
+  let types ← argTypes c
+  let some d ← getRelDecl? «from» | unsupported c.fn
+  let some (h, f', pf) ← (Array.range n).findSomeM? fun h => do
+      let ty := types[h]!
+      unless ty.isAppOfArity «from» d.nargs && ty.getArg! d.fnArg == .bvar (n - 1 - f) do
+        return none
+      let .bvar k := ty.getArg! d.outArg | return none
+      return some (h, n - 1 - k, ty.appFn!.appFn!)
+    | unsupported c.fn
+  return { rule := c, f, f', h, pf }
+
+/-- The prefix `dst` of the conversion `cr` (its conclusion's `rule.pre` or its premise's `pf`,
+over the arguments) at the arguments read off the other one, `src`, matched with `e`. -/
+def convPrefix (cr : ConvRule) (src dst e : Expr) : FwdM Expr := do
+  let (args, ls) := bare cr.rule.numArgs #[(src, e)]
+  let some us := levelsOf cr.rule ls | unsupported e
+  let dst ← shareCommonWithoutChecks (dst.instantiateLevelParams cr.rule.levelParams us)
+  shareCommon (← instantiateRevS dst (args.map (·.getD default)))
+
+/-- The prefix of `fRel?`'s relation for the codomain of the engine's prefix `p`, cached by the
+pointer of `p.pre`. -/
+def fPreOf (p : Pre) : FwdM Pre := do
+  if let some q := (← get).fPres[(⟨p.pre⟩ : ExprPtr)]? then return q
+  let some (_, cr) := (← read).fRel? | unsupported p.pre
+  let q ← getPre (← convPrefix cr cr.pf cr.rule.pre p.pre)
+  modify fun s => { s with fPres := s.fPres.insert ⟨p.pre⟩ q }
+  return q
+
+/-- The key entry of the node `n` with the prefix of `fRel?`'s relation (a `simple` rule of that
+relation, through `comp`). -/
+def fSlot (n : Node) : FwdM Expr := do
+  let q ← fPreOf n.pre
+  share (mkSlotCore { e := n.atom, ty := q.Y, lvl := q.uY } q.preT q.insts)
 
 def congrSlots (us : List Level) (args : Array Expr) : FwdM Expr := do
   match args.size with
@@ -539,24 +713,31 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
   let t ← getTmpl r us
   let pre ← canon (← getPre (← instantiateRevS t.pre args))
   let (F, F', h, e, e') := (← newVar, ← newVar, ← newVar, ← newVar, ← newVar)
-  let raw ← instantiateRevBetaS t.out.bindingBody!.bindingBody! (args ++ #[c.x, c.dx])
-  -- without normalization the leaf's output is the term itself, unbound
-  let (p, bs, eqs?) ← if c.normalize then emitOut pre.P raw else pure (raw, #[], none)
-  let (Fx, F'xdx) := (← mkAppS F c.x, ← mkAppS₂ F' c.x c.dx)
+  let raw := instBeta (outBody t.out c.xs.size) (args ++ c.xs)
+  let (Fx, F'xdx) := (← mkAppS F c.x, ← mkAppNS F' c.xs)
   let refl (u : Level) (α a : Expr) := do mkAppS₂ (← mkConstS ``Eq.refl [u]) α a
-  let dF := bind F `F pre.fT (← instantiateRevS t.fn args)
-  let dF' := bind F' `F' pre.f'T (← instantiateRevS t.out args)
+  -- the output: without normalization the term itself, unbound; forward `p` by `rfl` (`F' x dx`
+  -- is `praw` or `p` by beta and zeta), then the node proof if there is one; reverse `outputRev`
+  let (p, qv, bs, bsB, e'v) ← if !c.normalize then
+      pure (raw, raw, #[], #[], ← refl pre.uP pre.P raw)
+    else if c.xs.size == 2 then
+      let (p, bs, eqs?) ← emitOut pre.P raw
+      let mid := eqs?.elim p (·.praw)
+      pure (p, p, bs, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs),
+        eqOut pre F'xdx mid p (← refl pre.uP pre.P mid) eqs?)
+    else
+      let (p, a, bs, eqs?) ← emitOutRev pre raw
+      let (qv, bsB, e'v) ← outputRev pre F'xdx raw a (← refl pre.uP pre.P raw) #[] bs eqs?
+      pure (p, qv, bs, bsB, e'v)
+  let dF := bind F `F pre.fT (t.fn.instantiateRev args)
+  let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
   let dh := bind h `h (← mkAppS₂ pre.pre F F') (← mkAppNS t.thm args) true
   let de := bind e `e (← mkAppS₂ pre.eqY Fx atom) (← refl pre.uY pre.Y atom) true
-  -- `F' x dx` is `praw` (or `p`) by beta and zeta: `rfl`, then the node proof if there is one
-  let mid := eqs?.elim p (·.praw)
-  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx p)
-    (eqOut pre F'xdx mid p (← refl pre.uP pre.P mid) eqs?) true
-  let es := eqs?.elim #[] fun e => e.twins ++ e.eqs
+  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx qv) e'v true
   modify fun s => { s with
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
-    eqA := s.eqA.push de, eqB := s.eqB ++ bs ++ es |>.push de' }
-  addNode { atom, p, qv := p, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
+    eqA := s.eqA.push de, eqB := s.eqB ++ bsB |>.push de' }
+  addNode { atom, p, qv, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
 
 /-- `args` with the side conditions discharged. -/
 def withSides (sides : Array (Nat × Expr)) (args : Array Expr) : FwdM (Array Expr) := do
@@ -589,14 +770,18 @@ def mkInstCore (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   let bad ← newVar
   let mut margs := args
   for (f, o, h) in slots, a in as do
-    let a ← mkLambdaS `x .default c.X (← mkLambdaS `dx .default c.X a)
-    margs := margs.set! f bad |>.set! o a |>.set! h bad
+    let mut m := a
+    for _ in c.xs do m ← mkLambdaS `x .default c.X m
+    margs := margs.set! f bad |>.set! o m |>.set! h bad
   let pre ← getPre (← instantiateRevS tmpl.pre margs)
-  let body ← instantiateRevBetaS tmpl.out.bindingBody!.bindingBody! (margs ++ #[c.x, c.dx])
+  let body := instBeta (outBody tmpl.out c.xs.size) (margs ++ c.xs)
   if body.containsFVar bad.fvarId! then unsupported tmpl.out
   if spres.isEmpty then return (pre, body, body, body)
+  -- not hash-consed (see `instBeta`): `shareCommon` conflates two lets that differ in their type
+  -- only, and the pullbacks' `let dx : X := dg dy dx` have local values and bodies
   let G ← closeTelescope
     (as.mapIdx fun i a => { fvarId := a.fvarId!, name := `a, type := spres[i]!.P }) body
+    (share := false)
   let congA ← congrSlots (spres.toList.map (·.uY) ++ [pre.uY]) (spres.map (·.Y) |>.push pre.Y)
   let congB ← mkAppS (← congrSlots (spres.toList.map (·.uP) ++ [pre.uP])
     (spres.map (·.P) |>.push pre.P)) G
@@ -616,7 +801,7 @@ def varPlaceholders (r : Rule) (us : List Level) : FwdM (Array Expr × Array Exp
     match r.args[j]! with
     | .var _ =>
       let v ← newVar
-      let ty ← instantiateRevS types[j]! phs
+      let ty := types[j]!.instantiateRev phs
       modify fun s => { s with lctx := s.lctx.mkLocalDecl v.fvarId! `v ty }
       vars := vars.push v
       phs := phs.push v
@@ -636,10 +821,8 @@ def rulePieces (r : Rule) (us : List Level) (vars phs types : Array Expr) :
     getPre (← instantiateRevS types[h]!.appFn!.appFn! (phs.extract 0 h))
   return (← getTmpl r us, args, slots, ← sidesOf r us, spres)
 
-/-- The `comp` rule of the relation, read once per run. -/
-def compRule : FwdM CompRule := do
-  if let some c := (← get).comp? then return c
-  let rel := (← read).rel
+/-- The `comp` rule of the relation `rel`. -/
+def compRuleOf (rel : RelDecl) : FwdM CompRule := do
   let some c ← getLambdaRule? rel.name .comp
     | throwError "data_synth: {rel.name} has no composition rule"
   let n := c.numArgs
@@ -656,7 +839,12 @@ def compRule : FwdM CompRule := do
       else return none
   let (some (f, pf, fRel), some (g, pg, gRel)) := (← prem (n - kf), ← prem (n - kg))
     | unsupported c.fn
-  let r : CompRule := { rule := c, f, g, fRel, gRel, pf, pg }
+  return { rule := c, f, g, fRel, gRel, pf, pg }
+
+/-- The `comp` rule of the engine's relation, read once per run. -/
+def compRule : FwdM CompRule := do
+  if let some c := (← get).comp? then return c
+  let r ← compRuleOf (← read).rel
   modify fun s => { s with comp? := some r }
   return r
 
@@ -667,7 +855,7 @@ def compPieces (r : Rule) (us : List Level) (vars : Array Expr) :
     FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Pre) := do
   let ts ← getTmpl r us
   let sargs ← withSides (← sidesOf r us) (r.args.map fun | .var k => vars[k]! | _ => default)
-  let (f, f', hf) := (← instantiateRevS ts.fn sargs, ← instantiateRevS ts.out sargs,
+  let (f, f', hf) := (ts.fn.instantiateRev sargs, ts.out.instantiateRev sargs,
     ← mkAppNS ts.thm sargs)
   let c ← compRule
   let n := c.rule.numArgs
@@ -696,9 +884,9 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   for (f, o, h) in slots, i in [0:m] do
     targs := targs.set! f sf[9 * i]! |>.set! o sf[9 * i + 1]! |>.set! h sf[9 * i + 2]!
   targs ← withSides sides targs
-  let (Fv, F'v, hv) := (← instantiateRevS tmpl.fn targs, ← instantiateRevS tmpl.out targs,
+  let (Fv, F'v, hv) := (tmpl.fn.instantiateRev targs, tmpl.out.instantiateRev targs,
     ← mkAppNS tmpl.thm targs)
-  let (Fx, F'xdx) := (← mkAppS F c.x, ← mkAppS₂ F' c.x c.dx)
+  let (Fx, F'xdx) := (← mkAppS F c.x, ← mkAppNS F' c.xs)
   -- `e : F x = y` by congruence of `S`, `e' : F' x dx = p` by congruence of `G`; without slots,
   -- `rfl` (`e'` without its argument `p`, which is not known yet)
   let field (k : Nat) := (Array.range m).map fun i => sf[9 * i + k]!
@@ -710,7 +898,7 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
     else
       pure (← mkAppNS (← mkAppS congA S) (pairs 3 4 ++ field 5),
         ← mkAppNS congB (pairs 6 7 ++ field 8))
-  let pv ← instantiateRevS outBody (field 7)
+  let pv := outBody.instantiateRev (field 7)
   return (sf ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv])
 
 /-- The template of the rule `r` at the levels `us` (`comp`: through the `comp` rule), built once
@@ -725,12 +913,12 @@ def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
   let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots spres
   let (inputs, pieces) ← nodePieces tmpl args slots sides pre outBody congA congB
   modify fun s => { s with lctx }
-  let pack (es : Array Expr) (xs : Array Expr) : FwdM Expr :=
-    shareCommonWithoutChecks ((mkAppN (.sort .zero) es).abstract xs)
+  -- plain terms (kernel-only and the emitter's input): not hash-consed, see `instBeta`
+  let pack (es : Array Expr) (xs : Array Expr) : Expr := (mkAppN (.sort .zero) es).abstract xs
   let t : InstTmpl := {
-    instPack := ← pack #[pre.pre, pre.fT, pre.f'T, pre.Y, pre.P, pre.eqY, pre.eqP, pre.preT.ty,
+    instPack := pack #[pre.pre, pre.fT, pre.f'T, pre.Y, pre.P, pre.eqY, pre.eqP, pre.preT.ty,
       pre.insts] vars
-    nodePack := ← pack pieces (vars ++ inputs)
+    nodePack := pack pieces (vars ++ inputs)
     numSlots := slots.size, uY := pre.uY, uP := pre.uP, uβ := pre.preT.lvl }
   modify fun s => { s with instTmpls := s.instTmpls.insert key t }
   return t
@@ -776,23 +964,29 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
   let (Fx, F'xdx) := (ps[3]!, ps[4]!)
   -- the output: the raw body `ps[7]`, over the slots' `qv`, with their tuples in place of these
   -- (the emitter knows them), through the smart constructor; the proof side names it `qv`
-  let normalize := (← read).normalize
+  let c ← read
   let olds := ns.filter (·.qv.isFVar)
   let raw := ps[7]!
-  let body := if normalize && !olds.isEmpty then
+  let body := if c.normalize && !olds.isEmpty then
     raw.replaceFVars (olds.map (·.qv)) (olds.map (·.p)) else raw
-  let (p, bs, eqs?) ← emitNode i ns pre.P body
-  let qv ← if normalize then newVar else pure p
-  let bsB := if normalize then
-      bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P (nameOut p ns))
-    else bs
   let eB := if i.tmpl.numSlots == 0 then mkApp ps[6]! raw else ps[6]!
+  let (p, qv, bs, bsB, e'v) ← if c.xs.size == 2 || !c.normalize then
+      let (p, bs, eqs?) ← emitNode i ns pre.P body
+      let qv ← if c.normalize then newVar else pure p
+      let bsB := if c.normalize then
+          bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P (nameOut p ns))
+        else bs
+      pure (p, qv, bs, bsB, eqOut pre F'xdx raw qv eB eqs?)
+    else
+      let (p, a, bs, eqs?) ← emitOutRev pre body
+      let (qv, bsB, e'v) ← outputRev pre F'xdx raw a eB ns bs eqs?
+      pure (p, qv, bs, bsB, e'v)
   let dF := bind F `F pre.fT ps[0]!
   let dF' := bind F' `F' pre.f'T ps[1]!
   let dh := bind h `h (← mkAppS₂ pre.pre F F') ps[2]! true
   let dy := bind y `y pre.Y v
   let de := bind e `e (← mkAppS₂ pre.eqY Fx y) ps[5]! true
-  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx qv) (eqOut pre F'xdx raw qv eB eqs?) true
+  let de' := bind e' `e (← mkAppS₂ pre.eqP F'xdx qv) e'v true
   modify fun s => { s with
     lctx := s.lctx.mkLocalDecl y.fvarId! `y pre.Y
     decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs
@@ -811,7 +1005,10 @@ mutual
 rest is instantiated and visited as an open term. -/
 partial def visit (e : Expr) (env : Array Expr) : FwdM Node := do
   match e with
-  | .letE _ _ v b _ => visit b (env.push (← visit v env).atom)
+  | .letE _ _ v b _ =>
+    -- reverse mode has no `let` yet
+    if (← read).xs.size == 1 then unsupported e
+    visit b (env.push (← visit v env).atom)
   | .mdata _ e => visit e env
   | _ => visitOpen (← instantiateRevS e env)
 
@@ -826,7 +1023,13 @@ partial def visitOpen (v : Expr) : FwdM Node := do
   if v.getAppFn.isConst then
     let ty ← inCtx (Sym.inferType v)
     let body : Typed := { e := v, ty, lvl := ← Sym.getLevel ty }
-    for r in ← getRules (← read).rel.name v.getAppFn.constName! do
+    let c ← read
+    let head := v.getAppFn.constName!
+    -- the engine's rules; then the `simple` rules of the `comp` rule's `f` premise relation
+    let mut rs ← getRules c.rel.name head
+    if let some (fRel, _) := c.fRel? then
+      rs := rs ++ (← getRules fRel head).filter (·.kind == .simple)
+    for r in rs do
       if let some n ← tryRule r body then
         modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
         return n
@@ -844,12 +1047,21 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let args := (r.pos.zip es).foldl (init := args) fun args (j, n) => args.set! j n.atom
   let v ← mkAppNS body.e.getAppFn args
   if let some n := (← get).memo[(⟨v⟩ : ExprPtr)]? then return n
-  let key ← share (mkKey { body with e := v } (es.map (·.slot)))
+  -- a `simple` rule of the engine's relation applies at `x` directly, else through `comp`, whose
+  -- `f` premise is of `fRel?`'s relation when that is set (then the rule must be of it); the key's
+  -- entries carry the prefixes of the rule's relation
+  let c ← read
+  let own := r.relName == c.rel.name
+  let atX := r.kind == .simple && es[0]!.atom == c.x
+  if r.kind == .simple then
+    unless (atX && own) || (!atX && r.relName == (c.fRel?.map (·.1)).getD c.rel.name) do
+      return none
+  let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
+  let key ← share (mkKey { body with e := v } slots)
   let some res ← r.pattern.match? key (zetaDelta := false) | return none
   -- the slots: of a `fn` rule; the argument of a `simple` rule, unless it is `x` itself
-  let x := (← read).x
   let (i, ns, slotOf) ← if r.kind == .simple then
-      if es[0]!.atom == x then pure (← ruleInst r res, #[], r.entries)
+      if atX then pure (← ruleInst r res, #[], r.entries)
       else pure (← compInst r res, #[es[0]!], r.entries)
     else
       let ns := (Array.range r.numSlots).map fun s => es[(r.entries.idxOf? s).getD 0]!
@@ -893,7 +1105,8 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
     |>.mkLocalDecl dx.fvarId! (xn.appendAfter "'") X
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
-    { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx, varBase, normalize, simp? }
+    { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx := some dx, xs := #[x, dx], fRel? := none
+      varBase, normalize, simp? }
   let run : FwdM Result := do
     let g ← canon (← getPre goalPre)
     discard <| leafNode .id goalPre x
