@@ -11,6 +11,7 @@ public import NumLeanAD.Tactic.DataSynth.Rule
 public import NumLeanAD.Tactic.DataSynth.Attr
 public import NumLeanAD.Tactic.DataSynth.Close
 public import NumLeanAD.Tactic.DataSynth.Fwd
+public import NumLeanAD.Tactic.DataSynth.Rev
 public import NumLeanAD.Tactic.DataSynth.Emit
 public import NumLeanAD.Tactic.DataSynth.Elab
 public import NumLeanAD.Tactic.DataSynth.SimpAttr

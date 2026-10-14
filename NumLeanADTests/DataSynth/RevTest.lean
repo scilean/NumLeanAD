@@ -1,0 +1,110 @@
+module
+
+import NumLeanAD
+meta import NumLeanADTests.Bench.Harness
+
+/-!
+# The reverse engine on bodies without lets
+-/
+
+open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
+
+meta section
+
+/-- Runs `synthRev` on `f : X → Y` for the relation `rel` (the propositional tier on): one kernel
+check of `goal f' := proof`, no `isDefEq` fallback unless a rewrite fired (a firing rewrite
+compares instances), and the instance cache, emptied before the call, has exactly
+`stats.instSyntheses` entries after it. -/
+def revCheck (f : Expr) (rel : Name := ``NumLeanAD.HasRevFDeriv) : MetaM Result := do
+  let K := mkConst ``Real
+  withOptions (synthInstance.maxSize.set · 4096) do
+  let goal ← Bench.mkPre rel K f
+  modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
+  let r ← synthRev goal
+  let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
+  unless syntheses == r.stats.instSyntheses do
+    throwError "rev: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
+  unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do
+    throwError "rev: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+    { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp goal r.out,
+      value := r.proof }
+  return r
+
+def elabFn (stx : TSyntax `term) : MetaM Expr :=
+  Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
+
+def rels : List Name := [``NumLeanAD.HasRevFDeriv, ``NumLeanAD.HasRevFDerivUpdate]
+
+-- the canonical shape: the primal lets, then the cotangent lambda with no tuple and no zero (the
+-- `0` of the root conversion is rewritten away by the tier)
+/--
+info: fun x =>
+  let y₁ := x * x;
+  let y := Real.exp y₁;
+  (y, fun dy =>
+    let dy := dy * y;
+    let dy₁ := (starRingEnd ℝ) x • dy;
+    let dy₂ := (starRingEnd ℝ) x • dy;
+    let dx := dy₁ + dy₂;
+    dx)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  let r ← revCheck (← elabFn (← `(fun x : ℝ => Real.exp (x * x))))
+  logInfo m!"{r.out}"
+
+-- the same for an Update goal: the pullback takes `dz` and the accumulator `dx`, no zero
+#eval show MetaM Unit from do
+  let r ← revCheck (← elabFn (← `(fun x : ℝ => Real.exp (x * x)))) ``NumLeanAD.HasRevFDerivUpdate
+  unless Bench.countLets r.out == 7 && Bench.countTrivialLets r.out == 0 do
+    throwError "update: {Bench.countLets r.out} bindings in{indentExpr r.out}"
+
+-- the hand-written reverse inputs of `NaiveTest.lean` without lets, for both relations
+#eval show MetaM Unit from do
+  for stx in [
+      ← `(fun x : ℝ => x * x + Real.sin x),
+      ← `(fun x : ℝ => -x - x),
+      ← `(fun x : ℝ => x • x),
+      ← `(fun x : ℝ => x / (x * x)),
+      ← `(fun x : ℝ => Real.cos (Real.exp (x * x)) / 2),
+      ← `(fun x : ℝ × ℝ => (x.1 * x.2, Real.exp x.2)),
+      ← `(fun _ : ℝ => (2 : ℝ))] do
+    for rel in rels do
+      discard <| revCheck (← elabFn stx) rel
+  -- an eta-reduced function, and an outer variable `c` (a constant node), the theorem closed
+  -- over it
+  let R := mkConst ``Real
+  let mul ← mkAppOptM ``HMul.hMul #[R, R, R, none]
+  for rel in rels do
+    discard <| revCheck (mkConst ``Real.sin) rel
+    withLocalDeclD `c R fun c => do
+      let f := Expr.lam `x R (mkApp2 mul c (.bvar 0)) .default
+      let goal ← Bench.mkPre rel R f
+      let r ← synthRev goal
+      withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+        { name := `NumLeanADTests.revCheck.outer, levelParams := [],
+          type := ← mkForallFVars #[c] (mkApp goal r.out), value := ← mkLambdaFVars #[c] r.proof }
+
+-- the composition chain: one node per application and `x`, at most `3n` output bindings, no
+-- trivial binding (the `0` of the root conversion is rewritten away), instance syntheses and rule
+-- templates independent of the size
+#eval show MetaM Unit from do
+  let some fam := Bench.families.find? (·.name == "composition chain") | throwError "no family"
+  for rel in rels do
+    let mut insts := #[]
+    let mut tmpls := #[]
+    for n in [2, 4, 8, 32] do
+      let r ← revCheck (← fam.gen n) rel
+      let s := r.stats
+      unless s.nodes == n + 1 do throwError "composition chain {n}: {s.nodes} nodes"
+      let lets := Bench.countLets r.out
+      unless lets ≤ 3 * n do throwError "composition chain {n}: {lets} output bindings"
+      unless Bench.countTrivialLets r.out == 0 do
+        throwError "composition chain {n}: a trivial binding in{indentExpr r.out}"
+      insts := insts.push s.instSyntheses
+      tmpls := tmpls.push s.templates
+    unless insts.all (· == insts[0]!) do throwError "composition chain: instance syntheses {insts}"
+    unless tmpls[2]! == tmpls[3]! && 0 < tmpls[3]! do throwError "composition chain: templates {tmpls}"
+
+end

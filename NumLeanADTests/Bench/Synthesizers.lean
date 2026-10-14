@@ -50,14 +50,15 @@ def spikeFnVarsEq : Synthesizer where
     let (f', proof) ← Spike.FunVars.synthEq pre f
     return (f', proof, {})
 
-/-- The forward engine (`NumLeanAD.DataSynth.synthFwd`). -/
+/-- The engine: `NumLeanAD.DataSynth.synthFwd` for `HasFwdFDeriv`, `synthRev` for the reverse
+relations (not yet timed in reverse mode: `reverse := false` until the reverse rows are gated). -/
 def fast : Synthesizer where
   name := "fast"
   defaultSizes := #[64, 128, 256, 512]
   reverse := false
   run rel _ _ pre := do
-    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast: forward mode only"
-    let r ← NumLeanAD.DataSynth.synthFwd pre
+    let r ← if rel == `NumLeanAD.HasFwdFDeriv then NumLeanAD.DataSynth.synthFwd pre
+      else NumLeanAD.DataSynth.synthRev pre
     return (r.out, r.proof,
       { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses,
         normalizeMs := some (r.stats.emitNanos.toFloat / 1e6) })
