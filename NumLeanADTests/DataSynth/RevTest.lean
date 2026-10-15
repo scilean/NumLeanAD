@@ -144,7 +144,7 @@ def mulLevels (f : Expr) : Nat :=
   let (vals, _) := peelLets f.bindingBody!
   (vals.filter (·.isAppOfArity ``HMul.hMul 6)).size
 
--- the final matrix (s5.6): the four reverse families at n ∈ {2, 4, 8, 32} for both relations, one
+-- the final matrix (s5.6, with `sum chain` since phase-5/s6): the reverse families at n ∈ {2, 4, 8, 32} for both relations, one
 -- kernel check each (`revCheck`: 0 `isDefEq` fallbacks unless a rewrite fired, the instance
 -- syntheses counted); `countLets` exactly `Spike.Rev.expectedLets` on the three let families for
 -- `HasRevFDeriv` (let chain and diamond `3n + n % 2`, repeated squaring `4n`: the spike's
@@ -167,6 +167,10 @@ def mulLevels (f : Expr) : Nat :=
         if name == "composition chain" then
           unless r.stats.nodes == n + 1 do throwError "{name} {n} {rel}: {r.stats.nodes} nodes"
           unless lets ≤ 3 * n do throwError "{name} {n} {rel}: {lets} output bindings"
+        else if name == "sum chain" then
+          -- the chain (and the index cast) once in the sum and once in the fold: `4n + 4`, linear
+          unless lets == 4 * n + 4 do throwError "{name} {n} {rel}: {lets} output bindings"
+          unless r.stats.nodes == n + 3 do throwError "{name} {n} {rel}: {r.stats.nodes} nodes"
         else
           let expected := Spike.Rev.expectedLets name n + if update then 1 else 0
           unless lets == expected do

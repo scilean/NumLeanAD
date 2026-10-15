@@ -80,19 +80,21 @@ BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md a
 ```
 
 `BENCH_MODES` (`forward`, `reverse`, default both) selects the modes; `fast` is registered for both, the reverse
-rows being the four families of `Bench.reverseFamilies` (`let chain`, `diamond`, `repeated squaring`,
-`composition chain`).
+rows being the five families of `Bench.reverseFamilies` (`let chain`, `diamond`, `repeated squaring`,
+`composition chain`, `sum chain`).
 
 `BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast`, `fast-raw`
 (`fast` without let normalization, the Phase 1 output of about 5n bindings forward, the oracle's raw output
 in reverse, for comparison) and `spike-final`
 (the final-pass candidate of Phase 3, kept for the comparison in the plan).
 
-The benchmark has twelve families (`NumLeanADTests/Bench/Generators.lean`, `BENCH_FAMILIES` selects by name): the
+The benchmark has thirteen families (`NumLeanADTests/Bench/Generators.lean`, `BENCH_FAMILIES` selects by name): the
 seven of the table below, `let chain`, `left product`, `balanced product`, `diamond`, `repeated squaring`,
 `wide projections` and `composition chain`, and five with numerals mixed in for the propositional tier: `let chain const`,
 `diamond const`, `repeated squaring const`, `balanced product const` and `zero chain` (`x * 0` followed by
-products with `x`, so everything is zero and the whole output collapses). The benchmark also counts the output's trivial bindings (value
+products with `x`, so everything is zero and the whole output collapses), and `sum chain`
+(`fun x : ℝ => ∑ i : Fin 4, vₙ` with the let-free chain `v₁ := x * ↑↑i`, `vₖ₊₁ := vₖ ⊙ x`, `*` and `+`
+alternating: a function-valued premise under a binder, forward and reverse). The benchmark also counts the output's trivial bindings (value
 zero or an atom), which must be none.
 `BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`fast`: 64 128 256 512; `naive`: 8 16 32 64).
 The `ms` columns are the timed region: the synthesizer call, `mkApp pre f'` and the kernel check of the

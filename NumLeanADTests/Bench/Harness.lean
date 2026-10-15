@@ -93,13 +93,16 @@ where
     | .mdata _ e | .proj _ _ e => go e
     | _ => pure ()
 
-/-- Runs `x` under the harness options and its own finite heartbeat budget. -/
+/-- Runs `x` under the harness options and its own finite heartbeat budget. The recursion limit is
+raised too (`Core.Context.maxRecDepth`, which `withOptions` does not reach): the term of `sum chain`
+at n = 512 nests operations more than 512 levels deep, which `Sym.shareCommon` refuses at the default. -/
 def withBudget (x : MetaM α) : MetaM α := do
   let budget ← getRunBudget
   -- the statement of a theorem over a wide product needs instances beyond the default size
   withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) budget) do
     Core.withCurrHeartbeats <|
-      withTheReader Core.Context (fun c => { c with maxHeartbeats := budget * 1000 }) x
+      withTheReader Core.Context
+        (fun c => { c with maxHeartbeats := budget * 1000, maxRecDepth := 4096 }) x
 
 /-- `none` if `x` exhausts the heartbeat budget. -/
 def catchBudget (x : MetaM α) : MetaM (Option α) :=
@@ -247,7 +250,7 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
 
 /-- The families of the reverse-mode table. -/
 def reverseFamilies : List String :=
-  ["composition chain", "let chain", "diamond", "repeated squaring"]
+  ["composition chain", "let chain", "diamond", "repeated squaring", "sum chain"]
 
 /-- What the columns of the table mean, for the section's header line. -/
 def columnsNote : String :=

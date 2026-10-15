@@ -193,7 +193,25 @@ def wideProjections (n : Nat) : MetaM Expr := do
     return if i == 1 then c else mkApp2 o.add (.bvar 0) c
   return lamX tys[0]! (wrapLets vals (.bvar 0))
 
-/-- The twelve input families: the seven of the plan, then those with constants mixed in. -/
+/-- `fun x : ℝ => ∑ i : Fin 4, vₙ` with the let-free chain `v₁ := x * c_i`, `vₖ₊₁ := vₖ ⊙ₖ x`
+(`Ops.alt`) and `c_i := ((i : ℕ) : ℝ)`, built once as `Nat.cast (Fin.val i)`. Under the sum's lambda
+`i = #0` and `x = #1`. The chain has `n` binary operations. -/
+def sumChain (n : Nat) : MetaM Expr := do
+  let o ← Ops.make
+  let r := realTy
+  let fin4 := mkApp (mkConst `Fin) (mkNatLit 4)
+  let natCast ← mkAppOptM `Nat.cast #[r, none]
+  let finVal ← mkAppOptM `Fin.val #[some (mkNatLit 4)]
+  let univ ← mkAppOptM `Finset.univ #[fin4, none]
+  let sum ← mkAppOptM `Finset.sum #[fin4, r, none, univ]
+  let x : Expr := .bvar 1
+  let c := mkApp natCast (mkApp finVal (.bvar 0))
+  let mut v := mkApp2 o.mul x c
+  for k in [1:n] do
+    v := o.alt k v x
+  return lamX r (mkApp sum (mkLambda `i .default fin4 v))
+
+/-- The thirteen input families: the seven of the plan, those with constants mixed in, then `sum chain`. -/
 def families : Array Family := #[
   ⟨"let chain", letChain⟩,
   ⟨"left product", leftProduct⟩,
@@ -206,6 +224,7 @@ def families : Array Family := #[
   ⟨"diamond const", diamondConst⟩,
   ⟨"repeated squaring const", repeatedSquaringConst⟩,
   ⟨"balanced product const", balancedProductConst⟩,
-  ⟨"zero chain", zeroChain⟩]
+  ⟨"zero chain", zeroChain⟩,
+  ⟨"sum chain", sumChain⟩]
 
 end NumLeanADTests.Bench
