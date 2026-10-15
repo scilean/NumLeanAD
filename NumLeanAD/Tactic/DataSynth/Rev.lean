@@ -51,9 +51,15 @@ context tuple (`withDomain`; the context variables are registered with the emitt
 tuples, so the primal bindings are emitted over the atoms and the pullback chain stays lazy until
 the root is forced), the continuation lifted from its live context to `Y × T(L_k)` by the
 `proj_rule` where they differ (`liftCont`: `p₁`, `p₂`, `q` closed lambdas the emitter replays on
-virtual tuples, `hp₁` discharged with `sorry` as a side condition); the chain's declarations are
-let-bound and the root's `e`, `e'` are `Eq.refl`, so the kernel identifies the two chains by δβζ
-(quadratic in n: the per-level equalities come in the next steps).
+virtual tuples, `hp₁` discharged with `sorry` as a side condition). Proof side of the chain (the
+plan's `### Spike` choice): each continuation `F_k` is an opaque binder `(fun F dF => …) value
+(Eq.refl value)` (`Binder.opaqueLvl`; a let-bound one is beta-reduced by the kernel through the whole
+chain), `h_k` the let rule's instance at `value` transported by `Eq.mpr (congrArg _ dF_k)`, and
+`A` holds per level `e_k : F_k c_k = y_p := Eq.trans (congrFun dF_k c_k) (Eq.trans (congrArg (fun
+y => Fc (y, c_k)) G_k.e) e_{k+1})`, whose junctions the kernel closes by βζ and projection
+reduction without unfolding any `F` (`Fc` the lifted continuation `Fp_{k+1}`, let-bound, or
+`F_{k+1}`); `F'_k`, `Fp`, `F''`, `h''` and the nodes stay let-bound. The root's `e'` is still
+`Eq.refl` (the output chain is identified by the kernel: the next step).
 
 There is no raw output (`normalize := false`): a node's output is a closure value, not a term.
 `Stats` as forward; `emitNanos` includes the cotangent scope. A reverse node's emission is not
@@ -260,14 +266,17 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
 node machinery under `withDomain` (the node `G_k`), the body the same way over `c_n` (the node
 `N`); `c_{k+1}` is let-bound in `A` to the tuple of the live atoms, in `B` to the tuple of the
 live emitted primals, and registered with the emitter as the virtual tuple of their values (the
-value itself when one variable is live). Then the chain of Update `let_rule` instances is
-let-bound from `N` outward, the continuation lifted by `liftCont` whenever `L_{k+1}` is not
-`y_{k+1} :: L_k`: `F_k := fun c => let y := F^G_k c; Fp_{k+1} (y, c)`, `F'_k` the rule's output,
-`h_k` its instance (the kernel identifies the premise with the let-bound `Fp_{k+1}`), and the
-level's output is the rule's output body at `c_k` over the slots' pairs, through `emitOutRev` (a
-registered pair whose closure is the pullback chain) and `bindOut` (`D_k`, `qv_k` in `B`). The
-root's `e`, `e'` are `Eq.refl`: the kernel identifies both chains by δβζ and projection
-reduction. -/
+value itself when one variable is live). Then the chain of Update `let_rule` instances is built
+from `N` outward, the continuation lifted by `liftCont` whenever `L_{k+1}` is not `y_{k+1} :: L_k`:
+`F_k` an opaque binder (`Binder.opaqueLvl`) with the value `fun c => let y := F^G_k c; Fp_{k+1}
+(y, c)` and the hypothesis `dF_k : F_k = value_k`, `F'_k` the rule's output (let-bound), `h_k :
+R F_k F'_k` the rule's instance at `value_k` transported by `Eq.mpr (congrArg (fun F => R F F'_k)
+dF_k)` (the kernel identifies the premise with the let-bound `Fp_{k+1}`), `e_k : F_k c_k = y_p`
+in `A` from `congrFun dF_k c_k`, `G_k.e` and `e_{k+1}` (module doc), and the level's output is the
+rule's output body at `c_k` over the slots' pairs, through `emitOutRev` (a registered pair whose
+closure is the pullback chain) and `bindOut` (`D_k`, `qv_k` in `B`). The root's `e` is `e₀`; its
+`e'` is still `Eq.refl` (the kernel identifies the output chains by δβζ and projection
+reduction). -/
 def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
   let c ← read
   let n := vals.size
@@ -349,15 +358,38 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
       (args.map (·.getD default))
     if Ls[k+1]! != #[k + 1] ++ Ls[k]! then
       cur ← liftCont cur k Ls Ys (G.p.getArg! 2) ck TYT mkYT preXX
-    let (F, F', h) := (← newVar, ← newVar, ← newVar)
+    let (F, dF, F', h) := (← newVar, ← newVar, ← newVar, ← newVar)
     let fArg := Expr.lam `y Y
       (.lam `c Tk (mkApp cur.F (mkApp2 mkYT (.bvar 1) (.bvar 0))) .default) .default
     let args := (args.map (·.getD default)).set! lr.g G.F |>.set! lr.f fArg |>.set! lr.g' G.F'
       |>.set! lr.f' cur.F' |>.set! lr.hg G.h |>.set! lr.hf cur.h
     let pre ← getPre (← instantiateRevS t.pre args)
-    let dF := bind F `F pre.fT (instBeta t.fn args)
+    -- `F` opaque with `dF : F = value`; `h : pre F F'` by `Eq.mpr` along `dF` of the let rule's
+    -- instance, which is stated at `value`
+    let value := instBeta t.fn args
+    let uF ← Sym.getLevel pre.fT
+    let bF : Binder :=
+      { fvarId := F.fvarId!, name := `F, type := pre.fT, value? := some value, opaqueLvl := some uF }
+    let bdF : Binder :=
+      { fvarId := dF.fvarId!, name := `dF, type := mkApp3 (mkConst ``Eq [uF]) pre.fT F value }
     let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
-    let dh := bind h `h (← mkAppS₂ pre.pre F F') (← mkAppNS t.thm args) true
+    let hT ← mkAppS₂ pre.pre F F'
+    let hv := mkApp4 (mkConst ``Eq.mpr [0]) hT (mkApp2 pre.pre value F')
+      (mkApp6 (mkConst ``congrArg [uF, 1]) pre.fT (.sort 0) F value
+        (.lam `F pre.fT (mkApp2 pre.pre (.bvar 0) F') .default) dF)
+      (← mkAppNS t.thm args)
+    let dh := bind h `h hT hv true
+    -- `e_k : F c_k = y_p` from `congrFun dF c_k`, `G.e` and the continuation's `e` (module doc)
+    let (Fc, Fkc, yp, Yp) := (cur.F, mkApp F ck, N.atom, pre.Y)
+    let (b₁, b₂) := (mkApp Fc (mkApp2 mkYT (mkApp G.F ck) ck), mkApp Fc (mkApp2 mkYT G.atom ck))
+    let h₁ := mkApp6 (mkConst ``congrFun [← Sym.getLevel Tk, pre.uY]) Tk (.lam `_ Tk Yp .default)
+      F value dF ck
+    let h₂ := mkApp6 (mkConst ``congrArg [G.pre.uY, pre.uY]) G.pre.Y Yp (mkApp G.F ck) G.atom
+      (.lam `y G.pre.Y (mkApp Fc (mkApp2 mkYT (.bvar 0) ck)) .default) G.e
+    let trans (a b c h₁ h₂ : Expr) := mkApp6 (mkConst ``Eq.trans [pre.uY]) Yp a b c h₁ h₂
+    let e ← newVar
+    let de := bind e `e (← mkAppS₂ pre.eqY Fkc yp) (trans Fkc b₁ yp h₁ (trans b₁ b₂ yp h₂ cur.e))
+      true
     -- the output: the rule's output body at `c_k` with the slots' `qv` as markers, emitted over
     -- their registered pairs
     let margs := args.set! lr.g' (.lam `_ Tk G.qv .default)
@@ -366,16 +398,15 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
     let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVars #[G.qv, cur.qv] #[G.p, cur.p])
     let (qv, _, _, bsB) ← bindOut pre raw a #[G, cur] bs eqs?
     modify fun s => { s with
-      decls := s.decls.push dF |>.push dF' |>.push dh, outs := s.outs ++ bs, eqB := s.eqB ++ bsB }
-    cur := { cur with F, F', h, p, qv, pre, Fx := mkApp F ck, F'xdx := mkApp F' ck }
-  -- the root's equations, by `rfl`
-  let refl (u : Level) (α a : Expr) := mkApp2 (mkConst ``Eq.refl [u]) α a
-  let (e, e') := (← newVar, ← newVar)
-  let de := bind e `e (← mkAppS₂ cur.pre.eqY cur.Fx N.atom) (refl cur.pre.uY cur.pre.Y N.atom) true
-  let de' := bind e' `e (← mkAppS₂ cur.pre.eqP cur.F'xdx cur.qv) (refl cur.pre.uP cur.pre.P cur.qv)
-    true
-  modify fun s => { s with eqA := s.eqA.push de, eqB := s.eqB.push de' }
-  return { cur with e, e', atom := N.atom, slot := N.atom }
+      decls := s.decls.push bF |>.push bdF |>.push dF' |>.push dh, outs := s.outs ++ bs
+      eqA := s.eqA.push de, eqB := s.eqB ++ bsB }
+    cur := { cur with F, F', h, p, qv, pre, e, Fx := Fkc, F'xdx := mkApp F' ck }
+  -- the root's output equation, by `rfl` (its primal one is `e₀`)
+  let e' ← newVar
+  let de' := bind e' `e (← mkAppS₂ cur.pre.eqP cur.F'xdx cur.qv)
+    (mkApp2 (mkConst ``Eq.refl [cur.pre.uP]) cur.pre.P cur.qv) true
+  modify fun s => { s with eqB := s.eqB.push de' }
+  return { cur with e', atom := N.atom, slot := N.atom }
 
 /-! ## The data side: the tape -/
 

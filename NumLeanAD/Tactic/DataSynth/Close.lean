@@ -19,7 +19,10 @@ variables. With `dropUnused`, one backward pass over the binders first computes 
 variables of the body are marked; a let binder at or after `start` that is not marked is dead, any
 other binder is live and marks the variables of its type and value), keeping each binder's
 collected variables for the forward pass, so that every term is still traversed once; the bound
-variables of the kept binders are numbered by rank among the kept ones. The telescope is built with the plain constructors and hash-consed once at the end
+variables of the kept binders are numbered by rank among the kept ones. An opaque binder
+(`Binder.opaqueLvl`, the reverse engine's continuations) is closed in the same pass together with
+the lambda-bound hypothesis that follows it, as `(fun F dF => rest) v (Eq.refl v)`: its type and
+value are abstracted at its position like a let's, the hypothesis as the lambda it is. The telescope is built with the plain constructors and hash-consed once at the end
 (`shareCommonWithoutChecks`, one pass over the new nodes), so the result is maximally shared.
 -/
 
@@ -30,7 +33,10 @@ namespace NumLeanAD.DataSynth
 open Lean Meta Sym Sym.Internal
 
 /-- A declaration to close over: lambda-bound if `value? = none`, else let-bound (`have` if
-`nondep`). -/
+`nondep`), or, with `opaqueLvl := some u` (`u` the universe level of `type`), an *opaque* binder: it is
+closed together with the next binder `dF` (lambda-bound, its type the equality `F = value`) as
+`(fun F dF => rest) value (Eq.refl value)`, so that the kernel never unfolds `F` and compares it
+syntactically (the reverse engine's continuations). -/
 structure Binder where
   fvarId : FVarId
   name : Name
@@ -38,13 +44,15 @@ structure Binder where
   value? : Option Expr := none
   nondep : Bool := false
   bi : BinderInfo := .default
+  opaqueLvl : Option Level := none
   deriving Inhabited
 
 /-- The `fun`/`let` telescope of `body` over `bs[start:]`, in order; the binders before `start`
 are only abstracted (the result is a term under them). One traversal of every binder and the
 body, one hash-consing pass at the end unless `share` is off (a term that only the kernel
 consumes). With `dropUnused`, the let binders at or after `start` that `body` does not reach
-through the values and types of the kept binders are omitted. -/
+through the values and types of the kept binders are omitted; an opaque binder and its hypothesis
+are kept and mark the variables of the value live. -/
 def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share := true)
     (dropUnused := false) : SymM Expr := do
   let n := bs.size
@@ -77,7 +85,7 @@ def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share :
     let mut live := Array.replicate n true
     for k in [0:n] do
       let i := n - 1 - k
-      if i < start || bs[i]!.value?.isNone || marked[i]! then
+      if i < start || bs[i]!.value?.isNone || bs[i]!.opaqueLvl.isSome || marked[i]! then
         for x in fvs[i]! do
           if posOf x < i then marked := marked.set! (posOf x) true
       else live := live.set! i false
@@ -106,8 +114,11 @@ def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share :
     let c := close t (if dropUnused then fvs[i]! else fvarsOf t) i
     r := match b.value?, c with
       | none, _ => .lam b.name c r b.bi
-      -- the type and the value in one traversal
-      | some _, .app type v => .letE b.name type v r b.nondep
+      -- the type and the value in one traversal; `r` is already `fun dF => …` for an opaque binder
+      | some _, .app type v =>
+        match b.opaqueLvl with
+        | some u => mkApp2 (.lam b.name type r b.bi) v (mkApp2 (mkConst ``Eq.refl [u]) type v)
+        | none => .letE b.name type v r b.nondep
       | some _, _ => unreachable!
   if share then shareCommonWithoutChecks r else return r
 
