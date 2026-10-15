@@ -258,10 +258,10 @@ def rootOutEqHead (proof : Expr) : Option Name := Id.run do
         unless rootOutEqHead r.proof == some ``Eq.trans do
           throwError "{name} {n} {rel}: the root's output equation is {rootOutEqHead r.proof}"
 
-/-- Synthesis plus the kernel check on the let chain at `n` through the harness (`Bench.fast`,
+/-- Synthesis plus the kernel check on the family `name` at `n` through the harness (`Bench.fast`,
 `HasRevFDeriv`), median of three. -/
-def revTime (n : Nat) : MetaM Float := do
-  let some fam := Bench.families.find? (·.name == "let chain") | throwError "no family"
+def revTime (name : String) (n : Nat) : MetaM Float := do
+  let some fam := Bench.families.find? (·.name == name) | throwError "no family"
   let (rel, K) := (``NumLeanAD.HasRevFDeriv, mkConst ``Real)
   let f ← fam.gen n
   let pre ← Bench.mkPre rel K f
@@ -271,10 +271,27 @@ def revTime (n : Nat) : MetaM Float := do
     ts := ts.push ms
   return Bench.median ts
 
--- the 32 → 64 smoke on the let chain: synthesis plus the kernel check, printed only
+-- the 32 → 64 smoke: synthesis plus the kernel check on the three let families, printed; the let
+-- chain's ratio asserted below 4 (s5.5, as the spike's)
 #eval show MetaM Unit from do
-  let (t32, t64) := (← revTime 32, ← revTime 64)
-  logInfo m!"let chain, synthesis plus kernel check: {Bench.fmt t32} ms at n = 32, \
-    {Bench.fmt t64} ms at n = 64, ratio {Bench.fmt (t64 / t32) 2}"
+  for name in ["let chain", "diamond", "repeated squaring"] do
+    let (t32, t64) := (← revTime name 32, ← revTime name 64)
+    logInfo m!"{name}, synthesis plus kernel check: {Bench.fmt t32} ms at n = 32, \
+      {Bench.fmt t64} ms at n = 64, ratio {Bench.fmt (t64 / t32) 2}"
+    if name == "let chain" then
+      unless t64 / t32 < 4 do throwError "let chain: ratio {Bench.fmt (t64 / t32) 2} is not below 4"
+
+-- the emitter's visits (s5.5): synthesis only, at n = 64 and 512 on the three let families, at
+-- most 9× apart (every pullback closure is replayed once, the cotangents passed as values)
+#eval show MetaM Unit from do
+  for name in ["let chain", "diamond", "repeated squaring"] do
+    let some fam := Bench.families.find? (·.name == name) | throwError "no family"
+    let mut vs := #[]
+    for n in [64, 512] do
+      let goal ← Bench.mkPre ``NumLeanAD.HasRevFDeriv (mkConst ``Real) (← fam.gen n)
+      let r ← withOptions (synthInstance.maxSize.set · 4096) (synthRev goal)
+      vs := vs.push r.stats.emitVisits
+    unless vs[1]! ≤ 9 * vs[0]! do throwError "{name}: emitter visits {vs} at n = 64 and 512"
+    logInfo m!"{name}: emitter visits {vs[0]!} at n = 64, {vs[1]!} at n = 512"
 
 end

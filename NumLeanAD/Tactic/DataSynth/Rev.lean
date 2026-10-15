@@ -30,19 +30,26 @@ be replaced without touching the emitter and tape code (the owner's guidance of 
 shape below, opaque continuation binders, `hf'`, the `v` equalities, is provisional and is
 revisited before Phase 5):
 
-* the data side (`forceClosure`, `closeOut`): the root's closure is forced once, under fresh
-  binders `dy` (and `dx` for an Update goal), with the tier on and the primal atoms declared, its
-  body emitted into the cotangent scope (the inner closures replayed by the emitter, every value
-  through the smart constructor and the tier), giving the tape `r` with its bindings, twins and
-  `H`s; `f'` is closed as `fun x => <primal bindings>; (y_root, fun dy … => <tape without its
-  dead bindings>)`;
-* the proof side (`rootEq`, `revProof`): `t : D_root dy (dx) = r` is `Eq.refl` through the
-  twins' proof as `eqOut` does (the kernel identifies `D_root dy …` with the twins' raw term by
-  δβζ of the let-bound `D`s), `e'' : F'_root x = (y_root, fun dy … => tape)` comes from
-  `e'_root : F'_root x = qv_root` by `congrArg (Prod.mk y_root)` of `funext (fun dy … => C)`, `C`
-  the cotangent telescope under the binders ending in `t`, identified with `D_root dy … = tape
-  dy …` by zeta, and the proof ends in `revTransport R h A B`, `A` as in forward and `B` ending
-  in `e''`.
+* the data side (`forceLevel`, `forceChain`, `closeOut`): the chain is forced level by level
+  under fresh binders `dz` (and `dx` for an Update goal), with the tier on and the primal atoms
+  declared, the cotangents passed as values (`(0, dc_k)` a virtual pair, `p₁`/`p₂`/`q` of a lift
+  replayed on values, nothing bound for them) and each level's pullback `D^G_k` (the body root's
+  `D_N` at the top) replayed once in its own `withTwins`, so that the tape is the levels' bindings in
+  forcing order with per-level results `r_k`, twins and `H`s; `f'` is closed as `fun x => <primal
+  bindings>; (y_root, fun dy … => <tape without its dead bindings>)`;
+* the proof side (`cotangent`, `rootEq`, `revProof`): the kernel-only `dc_k` (`dc₀ := dx` or the
+  conversion's `0`, `dc_{k+1} := p₁ (0, dc_k)` un-reduced) and per level `t_k : Prod.snd qv_k dz dc_k
+  = r_k` from `Eq.refl D_k` at `Prod.snd qv_k = D_k`, the bridge `congrArg (Prod.snd qv_{k+1} dz)
+  (Eq.refl dc_{k+1})`, `congrArg C_k t_{k+1}` and the level's twins' proof `s_k : C_k r_{k+1} = r_k`
+  (`C_k` the context `D_k`'s body gives the continuation's result), whose junctions the kernel
+  closes by one beta/zeta of `D_k` or of the lifted `D''` against syntactically equal terms (the
+  invariant below; in particular `Prod.snd qv_j …` is never compared with `Prod.snd qv_i …` for
+  `i ≠ j`, whose same-head argument comparison would compare the primals); `e'' : F'_root x =
+  (y_root, fun dy … => tape)` comes from `e'_root : F'_root x = qv_root` by `congrArg (Prod.mk
+  y_root)` of `funext (fun dy … => C)`, `C` the cotangent telescope ending in `t_root` (`t₀`, or
+  stated at `D₀ dz dc₀` for an Update root), identified with `D_root dy … = tape dy …` by beta
+  of the conversion's `D` and zeta, and the proof ends in `revTransport R h A B`, `A` as in
+  forward and `B` ending in `e''`.
 
 A let telescope (`letChain`) is the chain of the Update `let_rule` over the live context of
 each level (`liveSets`: the variables the rest of the program uses, the plan's domain
@@ -117,7 +124,7 @@ def convNode (cr : ConvRule) (goalPre : Expr) (nu : Node) : FwdM Node := do
   let eB ← mkAppNS (← congrSlots [nu.pre.uP, pre.uP] #[nu.pre.P, pre.P])
     #[G, nu.F'xdx, nu.qv, nu.e']
   let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVar nu.qv nu.p)
-  let (qv, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
+  let (qv, _, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
   let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
   let dh := bind h `h (← mkAppS₂ pre.pre nu.F F') (← mkAppNS t.thm args) true
   let de' := bind e' `e (← mkAppS₂ pre.eqP F'x qv) e'v true
@@ -245,6 +252,16 @@ def transAt (u : Level) (α a b c h₁ h₂ : Expr) : Expr :=
 
 def reflAt (u : Level) (α a : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [u]) α a
 
+/-- A let level `k < n` of the chain as the tape and the cotangent telescope see it (module doc):
+the context types `T = T(L_k)` and `T₁ = T(L_{k+1})`, the output `Gp` of the node `G_k` (whose
+registered pair's closure is the pullback `D^G_k`), the level's `qv_k` and `D_k` with `D_k`'s
+value (the let rule's pullback `fun dz dx => …` over `qv_c.2` and `qv_G.2`) and type `PbT`, and,
+when the continuation was lifted, `(p₁, p₂, q, D''v)` with `D''v` the value of the lifted `D''`. -/
+structure ChainLevel where
+  (T T₁ Gp qv D Dv PbT : Expr)
+  lift? : Option (Expr × Expr × Expr × Expr)
+  deriving Inhabited
+
 /-- The continuation `cur` over `T(L_{k+1})` lifted to `Y_{k+1} × T(L_k)` by the `proj` rule
 (module doc): `p₁`, `p₂` select the live and the dead entries by projection chains, `q`
 reassembles them; `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`, `h''` its
@@ -253,9 +270,9 @@ the output is the rule's output body at `x := (a, c_k)` (registered as a pair) o
 continuation's pair, and `e'' : F'' (a, c_k) = qv''` is `Eq.trans (congrArg Cp (congrArg F' (Eq.refl
 c_{k+1}))) (congrArg Cp e')` with `Cp` the rule's body after `let x₁ := p₁ x` as a function of
 `F' x₁` and `D''` stated as `Cp qv` reduces to it. `Ys[j]` is the type of position `j`, `preXX`
-the prefix at `(Y_{k+1} × T(L_k), Y_p)`. -/
+the prefix at `(Y_{k+1} × T(L_k), Y_p)`. Returns the lifted node and `(p₁, p₂, q, D''v)`. -/
 def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
-    (a ck TYT mkYT preXX : Expr) : FwdM Node := do
+    (a ck TYT mkYT preXX : Expr) : FwdM (Node × (Expr × Expr × Expr × Expr)) := do
   let pr ← projRule
   let (Lk, L₁) := (Ls[k]!, Ls[k+1]!)
   let full := #[k + 1] ++ Lk
@@ -323,13 +340,14 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     (congrAt uT cur.pre.uP T₁ P₁ F'p₁x.appArg! c₁ cur.F' (reflAt uT T₁ c₁))
   let h₂ := congrAt cur.pre.uP pre.uP P₁ P'' cur.F'xdx cur.qv Cp cur.e'
   let eB := transAt pre.uP P'' (mkApp Cp F'p₁x) (mkApp Cp cur.F'xdx) (mkApp Cp cur.qv) h₁ h₂
-  let (qv, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
+  let (qv, _, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
   let e'' ← newVar
   let de'' := bind e'' `e (← mkAppS₂ pre.eqP F''x qv) e''v true
   modify fun s => { s with
     decls := s.decls.push dFp |>.push dF'' |>.push dh'', outs := s.outs ++ bs
     eqB := s.eqB ++ bsB |>.push de'' }
-  return { cur with F := Fp, F' := F'', h := h'', p, qv, pre, F'xdx := F''x, e' := e'' }
+  return ({ cur with F := Fp, F' := F'', h := h'', p, qv, pre, F'xdx := F''x, e' := e'' },
+    (p₁, p₂, q, Dv))
 
 /-- The let telescope `fun x => let y₁ := v₁; …; let yₙ := vₙ; body` as the root node over `x`
 (module doc). Levels k = 0…n over the live context `c_k : T(L_k)` (`liveSets`; `c₀ := x`):
@@ -347,8 +365,10 @@ in `A` from `congrFun dF_k c_k`, `G_k.e` and `e_{k+1}` (module doc), and the lev
 rule's output body at `c_k` over the slots' pairs, through `emitOutRev` (a registered pair whose
 closure is the pullback chain) and `outputRev` (`D_k`, `qv_k` in `B`, `D_k` stated as `C₂ qv_c`
 reduces to it) with `e'_k : F'_k c_k = qv_k` the three-congruence chain over the contexts `C₁`,
-`C₂` of the rule's output body (module doc). The root's `e`, `e'` are `e₀`, `e'₀`. -/
-def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
+`C₂` of the rule's output body (module doc). The root's `e`, `e'` are `e₀`, `e'₀`. Returns the root
+node, the body root `N` and the levels' records (`ChainLevel`, index `k`) for the tape and the
+cotangent telescope. -/
+def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array ChainLevel) := do
   let c ← read
   let n := vals.size
   let lr ← letRule
@@ -411,7 +431,8 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
     env := Array.replicate (k + 2) x
     for i in [0:L'.size] do env := env.set! L'[i]! chs[i]!
   let N ← withDomain cs[n]! Ts[n]! pres[n]! (visit body env)
-  if n == 0 then return N
+  if n == 0 then return (N, N, #[])
+  let mut lvls : Array ChainLevel := #[]
   -- the chain, from the body outward; `zPre` the goal-domain prefix of the result type (the
   -- goal's for its codomain), whose codomain block every level's prefix takes
   let Yp := N.pre.Y
@@ -427,8 +448,11 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
     -- the prefix of the continuation premise, at `(Y × T(L_k), Y_p)`
     let preXX ← instantiateRevS (lr.pf.instantiateLevelParams lr.rule.levelParams us)
       (args.map (·.getD default))
+    let mut lift? := none
     if Ls[k+1]! != #[k + 1] ++ Ls[k]! then
-      cur ← liftCont cur k Ls Ys (G.p.getArg! 2) ck TYT mkYT preXX
+      let (cur', l) ← liftCont cur k Ls Ys (G.p.getArg! 2) ck TYT mkYT preXX
+      cur := cur'
+      lift? := some l
     let (F, dF, F', h) := (← newVar, ← newVar, ← newVar, ← newVar)
     let fArg := Expr.lam `y Y
       (.lam `c Tk (mkApp cur.F (mkApp2 mkYT (.bvar 1) (.bvar 0))) .default) .default
@@ -489,41 +513,97 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
     let h₃ := congrAt cur.pre.uP pre.uP Pc Pk cur.F'xdx cur.qv C₂ cur.e'
     let (m₁, m₂, rhs) := (mkApp C₁ G.qv, mkApp C₂ cur.F'xdx, mkApp C₂ cur.qv)
     let eB := transAt pre.uP Pk (mkApp C₁ G.F'xdx) m₁ rhs h₁ (transAt pre.uP Pk m₁ m₂ rhs h₂ h₃)
-    let (qv, bsB, e'v) ← outputRev pre F'ck raw a eB #[G, cur] bs eqs? (some Dv)
+    let (qv, D, bsB, e'v) ← outputRev pre F'ck raw a eB #[G, cur] bs eqs? (some Dv)
     let e' ← newVar
     let de' := bind e' `e (← mkAppS₂ pre.eqP F'ck qv) e'v true
     modify fun s => { s with
       decls := s.decls.push bF |>.push bdF |>.push dF' |>.push dh, outs := s.outs ++ bs
       eqA := s.eqA.push de, eqB := s.eqB ++ bsB |>.push de' }
+    lvls := lvls.push { T := Tk, T₁ := Ts[k+1]!, Gp := G.p, qv, D, Dv, PbT := pre.P.getArg! 1, lift? }
     cur := { cur with F, F', h, p, qv, pre, e, e', Fx := Fkc, F'xdx := F'ck }
   -- the root's equations are `e₀`, `e'₀`
-  return { cur with atom := N.atom, slot := N.atom }
+  return ({ cur with atom := N.atom, slot := N.atom }, N, lvls.reverse)
 
 /-! ## The data side: the tape -/
 
-/-- The root's pullback forced once (the interface between the emitter and the proof side): the
-cotangent binders `dy` (and `dx`), the bindings of the cotangent scope, the result `r : X` and the
-emission's equalities (twins, `H`s, `praw = r`) if a rewrite fired. -/
+/-- One level of the forced chain (`forceLevel`): its result term `r_k`, the bindings it added to
+the cotangent scope and the emission's equalities (twins, `H`s, `praw_k = r_k`) if a rewrite
+fired. -/
+structure LevelRec where
+  r : Expr
+  binders : Array Binder
+  eqs? : Option NodeEqs
+  deriving Inhabited
+
+/-- The root's pullback forced level by level (the interface between the emitter and the proof
+side): the cotangent binders `dz` (and `dx`), the chain's initial cotangent `dc₀` (`dx`, or the
+conversion's `0`), the bindings of the cotangent scope in forcing order (level `n` first), the
+result `r₀ : X`, and the levels' records by index (`n` the body root). -/
 structure Tape where
   lams : Array Binder
+  dc₀ : Expr
   binders : Array Binder
   r : Expr
-  eqs? : Option NodeEqs
+  levels : Array LevelRec
 
-/-- The root's closure (registered under the pointer of its `p`) emitted under fresh binders for
-its parameters into the cotangent scope, with the tier on and the primal atoms declared; the inner
-closures are replayed by the emitter. -/
-def forceClosure (root : Node) (X : Expr) : FwdM Tape := do
+/-- Level `k` of the chain forced on the cotangent value `dc : T(L_k)` (module doc): for `k < n`
+the argument `(0, dc)` as a virtual pair (the pair head and the `0` of `D_k`'s body), the live
+entries `p₁ (0, dc)` selected as values when the level was lifted, the levels below forced first,
+their result reassembled by `q` with the dead entries `p₂ (0, dc)`, split into `dy` and the
+context's cotangent, and `D^G_k` replayed on them in its own `withTwins`; for `k = n` the body
+root's pullback on `(dz, dc)`. Returns the level's result value and the records of the levels
+`k … n` in forcing order (level `n` first). -/
+partial def forceLevel (lvls : Array ChainLevel) (N : Node) (Tn dz : Expr) (k : Nat) (dc : Value) :
+    EmitM (Value × Array LevelRec) := do
+  let n := lvls.size
+  let clo (p : Expr) : EmitM Value := do
+    let some (.pair _ _ clo _) := (← get).pairs[(⟨p⟩ : ExprPtr)]?
+      | throwError "data_synth: no pullback closure registered for{indentExpr p}"
+    return clo
+  let run (T : Expr) (clo : Value) (args : Array Value) : EmitM (Value × LevelRec) := do
+    let (r, rT, bs, eqs?) ← withTwins (pure T) do
+      let r ← applyClosure `dx T clo args
+      return (r, ← r.toExpr)
+    return (r, { r := rT, binders := bs, eqs? })
+  if k == n then
+    let (r, lrec) ← run Tn (← clo N.p) #[.atom dz, dc]
+    return (r, #[lrec])
+  let L := lvls[k]!
+  let pair0 := L.Dv.bindingBody!.bindingBody!.letValue!.appArg!
+  let arg : Value := .pair pair0.appFn!.appFn! (.atom (pair0.getArg! 2)) dc
+  let (r₁, recs) ← match L.lift? with
+    | some (p₁, _, _, _) => forceLevel lvls N Tn dz (k + 1) (← applyLambda `a L.T₁ p₁ #[arg])
+    | none => forceLevel lvls N Tn dz (k + 1) arg
+  let full ← match L.lift? with
+    | some (_, p₂, q, _) =>
+      let TD := q.bindingBody!.bindingDomain!
+      applyLambda `dx (L.Dv.bindingBody!.bindingBody!.letType!) q #[r₁, ← applyLambda `b TD p₂ #[arg]]
+    | none => pure r₁
+  let (some dy, some dc') := (full.proj? 0, full.proj? 1)
+    | throwError "data_synth: the cotangent of a let level is not a pair"
+  let (r, lrec) ← run L.T (← clo L.Gp) #[dy, dc']
+  return (r, recs.push lrec)
+
+/-- The chain forced once (module doc): under fresh binders for the root closure's parameters
+(`dz`, and `dx` for an Update root), with the tier on and the primal atoms declared, `forceLevel`
+from level `0` on the initial cotangent `dx` or the conversion's `0` (`zero₀?`); the bindings of all
+levels, in forcing order, are the tape. -/
+def forceChain (root N : Node) (lvls : Array ChainLevel) (Tn : Expr) (zero₀? : Option Expr) :
+    FwdM Tape := do
   let c ← read
   let s ← get
-  let some (.pair _ _ (.closure ps body env) _) := s.pairs[(⟨root.p⟩ : ExprPtr)]?
+  let some (.pair _ _ (.closure ps _ env) _) := s.pairs[(⟨root.p⟩ : ExprPtr)]?
     | unsupported root.p
   let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow
-  let ((lams, r, bs, eqs?), es) ← (show EmitM _ from do
-      let (lams, env) ← lamBinders ps env
-      let (_, r, bs, eqs?) ← withTwins (pure X) do return ((), ← emitTerm body env)
-      return (lams, r, bs, eqs?)).run {
+  let ((lams, dc₀, recs), es) ← (show EmitM _ from do
+      let (lams, _) ← lamBinders ps env
+      let dz := Expr.fvar lams[0]!.fvarId
+      let dc₀ := match zero₀? with
+        | some z => z
+        | none => .fvar lams[1]!.fvarId
+      let (_, recs) ← forceLevel lvls N Tn dz 0 (.atom dc₀)
+      return (lams, dc₀, recs)).run {
         varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
         lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
@@ -532,7 +612,8 @@ def forceClosure (root : Node) (X : Expr) : FwdM Tape := do
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
     stats.emitVisits := s.stats.emitVisits + es.visits
     stats.rewrites := s.stats.rewrites + es.rewrites }
-  return { lams, binders := bs, r, eqs? }
+  let levels := recs.reverse
+  return { lams, dc₀, binders := es.binders, r := levels[0]!.r, levels }
 
 /-- `f'` and the root's output as a term: `o = (y_root, fun dy … => <tape without its dead
 bindings>)` and `f' = fun x => <primal bindings without the dead ones>; o`, hash-consed once. -/
@@ -544,26 +625,110 @@ def closeOut (bx : Binder) (root : Node) (tape : Tape) : FwdM (Expr × Expr) := 
 
 /-! ## The proof side (provisional: the owner's guidance of 2026-10-14) -/
 
+/-- The value in `B` of the variable `x` (a `D`, or a `qv` whose value `(a, D)` names a node's
+`D`): one backward search, used for the root only. -/
+def valueOf (x : Expr) : FwdM Expr := do
+  let some d := (← get).eqB.findRev? (·.fvarId == x.fvarId!) | unsupported x
+  return d.value?.get!
+
+/-- `@Eq α a b` at the level of `α` (kernel-only). -/
+def eqAt (u : Level) (α a b : Expr) : Expr := mkApp3 (mkConst ``Eq [u]) α a b
+
+/-- The cotangent telescope's binders after the cotangent binders, and the proof `t_root` that
+ends it (module doc): the kernel-only `dc₀ := dc₀` (`dx` or the conversion's `0`),
+`dc_{k+1} := p₁ (0, dc_k)` (`(0, dc_k)` without the lift, the lambda un-reduced), then per level from
+`n` down to `0` the level's tape bindings, twins and `H`s and
+`t_k : Prod.snd qv_k dz dc_k = r_k := Eq.trans (congrArg (fun F => F dz dc_k) (Eq.refl D_k))
+(Eq.trans (congrArg C_k bridge) (Eq.trans (congrArg C_k t_{k+1}) s_k))` with
+`bridge := congrArg (Prod.snd qv_{k+1} dz) (Eq.refl dc_{k+1})` at `Prod.snd qv_{k+1} dz L₀ = …
+dc_{k+1}` (`L₀ = p₁ (0, dc_k)`), `C_k := fun L => (fun q => let p := q; let dy := p.1; let dx := p.2;
+Prod.snd qv_G dy dx) (q L (p₂ (0, dc_k)))` (the inner context `D_k`'s body as a function of its
+first let's value; without the lift `C_k` is that function) and `s_k : C_k r_{k+1} = r_k` the
+level's `Eq.trans (Eq.refl praw_k) proof_k` or `Eq.refl r_k`; `t_n : Prod.snd qv_N dz dc_n = r_n`
+with `s_n` at `D_N dz dc_n`. Level `0` of an Update root is stated at `D₀ dz dc₀` (nothing
+encloses it); for a conversion root `sndRoot? = some (Prod.snd qv₀)` from the conversion's `D`. -/
+def cotangent (lvls : Array ChainLevel) (N : Node) (DN Tn X : Expr) (tape : Tape)
+    (sndRoot? : Option Expr) : FwdM (Array Binder × Expr) := do
+  let n := lvls.size
+  let dz := Expr.fvar tape.lams[0]!.fvarId
+  let mut bs : Array Binder := #[]
+  let dc0 ← newVar
+  bs := bs.push (bind dc0 `dc X tape.dc₀)
+  let mut dcs := #[dc0]
+  -- per level `k < n`: `C_k`, its domain, `L₀` and `Prod.snd qv_{k+1}` as `D_k`'s (or `D''`'s) body has it
+  let mut info : Array (Expr × Expr × Expr × Expr) := #[]
+  for k in [0:n] do
+    let L := lvls[k]!
+    let body := L.Dv.bindingBody!.bindingBody!.instantiateRev #[dz, dcs[k]!]
+    let P := body.letValue!
+    let pair0 := P.appArg!
+    let Cin := abstractLet body
+    let (C, dom, L₀, sndNext) := match L.lift? with
+      | some (p₁, p₂, q, D''v) =>
+        (Expr.lam `L L.T₁ (mkApp Cin (mkApp2 q (.bvar 0) (mkApp p₂ pair0))) .default, L.T₁,
+          mkApp p₁ pair0,
+          D''v.bindingBody!.bindingBody!.letBody!.letBody!.letValue!.appFn!.appFn!)
+      | none => (Cin, body.letType!, pair0, P.appFn!.appFn!)
+    let dc ← newVar
+    bs := bs.push (bind dc `dc L.T₁ L₀)
+    dcs := dcs.push dc
+    info := info.push (C, dom, L₀, sndNext)
+  let mut tRoot := dz
+  let mut prev : Option (Expr × Expr) := none
+  for i in [0:n+1] do
+    let k := n - i
+    let lrec := tape.levels[k]!
+    bs := bs ++ lrec.binders ++ (lrec.eqs?.elim #[] fun e => e.twins ++ e.eqs)
+    let (T, qv, D, PbT) := if k == n then (Tn, N.qv, DN, N.pre.P.getArg! 1)
+      else (lvls[k]!.T, lvls[k]!.qv, lvls[k]!.D, lvls[k]!.PbT)
+    let uT ← Sym.getLevel T
+    let dck := dcs[k]!
+    let lhsD := mkApp2 D dz dck
+    let sAt (mid : Expr) : Expr := match lrec.eqs? with
+      | none => reflAt uT T lrec.r
+      | some e => transAt uT T mid e.praw lrec.r (reflAt uT T e.praw) e.proof
+    let rest ← if k == n then pure (sAt lhsD) else do
+      let (C, dom, L₀, sndNext) := info[k]!
+      let some (t₁, r₁) := prev | unsupported qv
+      let T₁ := lvls[k]!.T₁
+      let (uDom, uT₁) := (← Sym.getLevel dom, ← Sym.getLevel T₁)
+      let dc₁ := dcs[k+1]!
+      let f₁ := mkApp sndNext dz
+      let (a₁, a₂) := (mkApp f₁ L₀, mkApp f₁ dc₁)
+      let br := congrAt uT₁ uT₁ T₁ T₁ L₀ dc₁ f₁ (reflAt uT₁ T₁ dc₁)
+      let h₁ := congrAt uDom uT dom T a₁ a₂ C br
+      let h₂ := congrAt uDom uT dom T a₂ r₁ C t₁
+      let (Ca₁, Ca₂, Cr₁) := (mkApp C a₁, mkApp C a₂, mkApp C r₁)
+      pure (transAt uT T Ca₁ Ca₂ lrec.r h₁ (transAt uT T Ca₂ Cr₁ lrec.r h₂ (sAt Cr₁)))
+    -- the statement: at `Prod.snd qv_k dz dc_k` when a level or the conversion encloses it
+    let snd? := if k == 0 then sndRoot? else some info[k-1]!.2.2.2
+    let (ty, tv) ← match snd? with
+      | some snd =>
+        let uPb ← Sym.getLevel PbT
+        let lhsQ := mkApp2 snd dz dck
+        let br₀ := congrAt uPb uT PbT T snd D (.lam `F PbT (mkApp2 (.bvar 0) dz dck) .default)
+          (reflAt uPb PbT D)
+        pure (eqAt uT T lhsQ lrec.r, transAt uT T lhsQ lhsD lrec.r br₀ rest)
+      | none => pure (eqAt uT T lhsD lrec.r, rest)
+    let t ← newVar
+    bs := bs.push (bind t `t ty tv true)
+    prev := some (t, lrec.r)
+    tRoot := t
+  return (bs, tRoot)
+
 /-- The last equation of `B`, `e'' : F'_root x = o` (`o = (y_root, fun dy … => tape)` from
 `closeOut`), from `e'_root : F'_root x = qv_root` with `qv_root := (y_root, D_root)` bound in `B`:
 `Eq.trans e'_root (congrArg (Prod.mk y_root) (funext fun dy … => C))`, where `C` is the cotangent
-telescope (the tape's bindings, the twins and the `H`s) ending in `t : D_root dy … = r`, `Eq.refl`
-through the twins' proof (the kernel identifies `D_root dy …` with the twins' raw term by δβζ of
-the let-bound `D`s), and `C`'s type with `D_root dy … = tape dy …` by zeta. -/
-def rootEq (gPre : Pre) (X : Expr) (root : Node) (tape : Tape) (o : Expr) : FwdM Binder := do
+telescope (`cotangent`: the bindings `bs` ending in `t_root`), whose type the kernel identifies with
+`D_root dy … = tape dy …` by beta of the conversion's `D` and zeta. -/
+def rootEq (gPre : Pre) (X : Expr) (root : Node) (tape : Tape) (o : Expr) (bs : Array Binder)
+    (tRoot : Expr) : FwdM Binder := do
   let uX ← Sym.getLevel X
-  let refl (α e : Expr) (u : Level) := mkApp2 (mkConst ``Eq.refl [u]) α e
   let fe (u v : Level) (α β f g h : Expr) := mkApp5 (mkConst ``funext [u, v]) α β f g h
   -- `D_root`, the second component of `qv_root`'s value in `B`
-  let some dq := (← get).eqB.findRev? (·.fvarId == root.qv.fvarId!) | unsupported root.qv
-  let D := dq.value?.get!.getArg! 3
+  let D := (← valueOf root.qv).getArg! 3
   let (mk, a, lam) := (o.appFn!.appFn!, o.getArg! 2, o.getArg! 3)
-  let lhs := mkAppN D (tape.lams.map (Expr.fvar ·.fvarId))
-  let t := match tape.eqs? with
-    | none => refl X tape.r uX
-    | some e => mkApp6 (mkConst ``Eq.trans [uX]) X lhs e.praw tape.r (refl X e.praw uX) e.proof
-  let C ← closeTelescope
-    (tape.lams ++ tape.binders ++ (tape.eqs?.elim #[] fun e => e.twins ++ e.eqs)) t (share := false)
+  let C ← closeTelescope (tape.lams ++ bs) tRoot (share := false)
   let PbT := gPre.P.getArg! 1
   let hFun ← match tape.lams.size with
     | 1 => pure (fe gPre.uY uX gPre.Y (.lam `_ gPre.Y X .default) D lam C)
@@ -621,15 +786,25 @@ def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
   -- under the engine's relation, with the conversion of the root if the goal is of another
   let core (conv? : Option ConvRule) (g : Pre) : FwdM Result := do
     let (vals, body) := peelLets body
-    let nu ← letChain x X body vals
+    let (nu, N, lvls) ← letChain x X body vals
     let (nr, gPre) ← match conv? with
       | none => pure (nu, g)
       | some cr => pure (← convNode cr goalPre nu, ← getPre goalPre)
     let bx : Binder := { fvarId := x.fvarId!, name := xn, type := X }
+    -- the body root's `D_N` and context type; for a conversion root its `D`'s body `df' dy 0`
+    -- gives the chain's initial cotangent `0` and `Prod.snd qv₀`
+    let DN := (← valueOf N.qv).getArg! 3
+    let Tn := if lvls.isEmpty then X else lvls.back!.T₁
+    let (zero₀?, sndRoot?) ← match conv? with
+      | none => pure (none, none)
+      | some _ =>
+        let Dc := ((← valueOf ((← valueOf nr.qv).getArg! 3)).bindingBody!)
+        pure (some Dc.appArg!, some Dc.appFn!.appFn!)
     -- the data side, then the proof side on the tape
-    let tape ← forceClosure nr X
+    let tape ← forceChain nr N lvls Tn zero₀?
     let (f', o) ← closeOut bx nr tape
-    let eRoot ← rootEq gPre X nr tape o
+    let (cbs, tRoot) ← cotangent lvls N DN Tn X tape sndRoot?
+    let eRoot ← rootEq gPre X nr tape o cbs tRoot
     let proof ← revProof bx goalPre f f' gPre nr eRoot
     let s ← get
     let stats := { s.stats with

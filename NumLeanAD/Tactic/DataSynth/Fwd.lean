@@ -519,9 +519,11 @@ def bindOut (pre : Pre) (raw a : Expr) (ns : Array Node) (bs : Array Binder)
 
 /-- `bindOut` with the proof `e' : F' x = qv`: `eB` itself, or through the primal's rewrite proof
 `s : praw = a` as `Eq.trans eB (congrArg (·, D) s)` (the kernel identifies `G qv₁ …` with
-`(praw, D)` by zeta of the twins and `D`). Returns `qv`, the bindings for `B` and the proof. -/
+`(praw, D)` by zeta of the twins and `D`). Returns `qv`, `D`, the bindings for `B` and the
+proof. -/
 def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Binder)
-    (eqs? : Option NodeEqs) (Dv? : Option Expr := none) : FwdM (Expr × Array Binder × Expr) := do
+    (eqs? : Option NodeEqs) (Dv? : Option Expr := none) :
+    FwdM (Expr × Expr × Array Binder × Expr) := do
   let (q, D, mk, bsB) ← bindOut pre raw a ns bs eqs? Dv?
   let e'v := match eqs? with
     | none => eB
@@ -529,7 +531,7 @@ def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Bi
       let cong := mkApp6 (mkConst ``congrArg [pre.uY, pre.uP]) pre.Y pre.P e.praw a
         (.lam `z pre.Y (mkApp2 mk (.bvar 0) D) .default) e.proof
       mkApp6 (mkConst ``Eq.trans [pre.uP]) pre.P F'x (mkApp2 mk e.praw D) q eB cong
-  return (q, bsB, e'v)
+  return (q, D, bsB, e'v)
 
 /-- The only place the engine synthesizes instances; `preOf` calls it once per type and class
 (the tier's rewrites synthesize their lemmas' instances through `Meta`'s cache as well: all are
@@ -789,7 +791,7 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
         eqOut pre F'xdx mid p (← refl pre.uP pre.P mid) eqs?)
     else
       let (p, a, bs, eqs?) ← emitOutRev pre raw
-      let (qv, bsB, e'v) ← outputRev pre F'xdx raw a (← refl pre.uP pre.P raw) #[] bs eqs?
+      let (qv, _, bsB, e'v) ← outputRev pre F'xdx raw a (← refl pre.uP pre.P raw) #[] bs eqs?
       pure (p, qv, bs, bsB, e'v)
   let dF := bind F `F pre.fT (t.fn.instantiateRev args)
   let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
@@ -1143,7 +1145,7 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
       pure (p, qv, bs, bsB, eqOut pre F'xdx raw qv eB eqs?)
     else
       let (p, a, bs, eqs?) ← emitOutRev pre body
-      let (qv, bsB, e'v) ← outputRev pre F'xdx raw a eB ns bs eqs?
+      let (qv, _, bsB, e'v) ← outputRev pre F'xdx raw a eB ns bs eqs?
       pure (p, qv, bs, bsB, e'v)
   let dF := bind F `F pre.fT ps[0]!
   let dF' := bind F' `F' pre.f'T ps[1]!

@@ -542,6 +542,20 @@ def emitPairWithProof (n : Name) (t tA v : Expr) :
     let .pair _ a _ _ := val | throwError "data_synth: the output is not a pair{indentExpr v}"
     return (val, ← a.toExpr)
 
+/-- The closure value `clo` replayed on the argument values `args` (each passed as the template
+`.bvar 0` under the environment `#[v]`, so that an atom, a pair or a closure passes through), as
+the value of `let n : t := …` (`t` closed): the reverse engine forces a pullback chain level by
+level with the cotangents as values. -/
+def applyClosure (n : Name) (t : Expr) (clo : Value) (args : Array Value) : EmitM Value := do
+  let .closure ps body env := clo | throwError "data_synth: not a closure"
+  replayV n t ps body env (args.map fun v => (.bvar 0, #[v]))
+
+/-- The closed lambda `f` replayed on the argument values `args`, as `applyClosure` (its parameters
+and body under the empty environment). -/
+def applyLambda (n : Name) (t f : Expr) (args : Array Value) : EmitM Value := do
+  let (ps, body) := lamTelescope f
+  replayV n t ps body #[] (args.map fun v => (.bvar 0, #[v]))
+
 /-- The closed function `f = fun x₁ … xₖ => body` normalized as the outermost scope (`f` shared
 on entry, each `xᵢ` a lambda binder on a fresh variable whose atom extends the environment,
 `body` emitted as a term through `withTwins`, the telescope closed once without its dead bindings
