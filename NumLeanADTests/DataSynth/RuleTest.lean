@@ -310,6 +310,41 @@ def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : M
       | .side => throwError "{thm}: side condition"
     check (mkAppN (mkConst thm (res.us.take r.levelParams.length)) args)
 
+/-! ## Higher-order premises (Phase 5): shapes the compiler does not know are kind `other` -/
+
+open NumLeanAD in
+/-- The pi, sum and fold rules of the three relations, with the relation of the conclusion. -/
+def higherOrderRules : List (Name × Name) :=
+  [(``HasFwdFDeriv, ``HasFwdFDeriv.pi_rule),
+   (``HasFwdFDeriv, ``Finset.sum.arg_f.HasFwdFDeriv_rule),
+   (``HasFwdFDeriv, ``Fin.foldl.arg_initf.HasFwdFDeriv_rule),
+   (``HasRevFDeriv, ``HasRevFDeriv.pi_rule),
+   (``HasRevFDerivUpdate, ``HasRevFDerivUpdate.pi_rule),
+   (``HasRevFDeriv, ``Finset.sum.arg_f.HasRevFDeriv_rule),
+   (``HasRevFDerivUpdate, ``Finset.sum.arg_f.HasRevFDerivUpdate_rule),
+   (``HasRevFDeriv, ``Fin.foldl.arg_initf.HasRevFDeriv_rule),
+   (``HasRevFDerivUpdate, ``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule)]
+
+#eval show MetaM Unit from do
+  let decls := (dataSynthExt.getState (← getEnv)).decls
+  for (rel, thm) in higherOrderRules do
+    let r ← compileRule (← getRev rel) thm 1000 decls.find?
+    unless r.kind == .other && r.relName == rel do
+      throwError "{thm}: kind {repr r.kind}, relation {r.relName}"
+
+open NumLeanAD in
+section
+variable {K : Type*} [RCLike K] {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
+
+noncomputable example (f : X → Y) : X → X → Y × Y := fwdFDeriv K f
+example (f : X → Y) {f'} (hf : HasFwdFDeriv K f f') : fwdFDeriv K f = f' :=
+  fwdFDeriv_from_hasFwdFDeriv hf
+
+noncomputable example [AdjointSpace K X] [AdjointSpace K Y] (f : X → Y) : X → Y × (Y → X) :=
+  revFDeriv K f
+end
+
 /-- error: data_synth: notARule is neither a relation (its type does not end in a sort) nor a theorem whose conclusion is a registered relation -/
 #guard_msgs in
 @[data_synth] theorem notARule : (1 : Nat) = 1 := rfl

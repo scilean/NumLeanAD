@@ -51,6 +51,15 @@ theorem hasFwdFDeriv_from_hasFwdFDeriv {f : X → Y}
     {f''} (simp : f'' = f') :
     HasFwdFDeriv K f f'' := by rw[simp]; exact deriv
 
+variable (K) in
+/-- The value and the directional derivative: `fwdFDeriv K f x dx = (f x, fderiv K f x dx)`. -/
+noncomputable
+def fwdFDeriv (f : X → Y) (x dx : X) : Y×Y := (f x, fderiv K f x dx)
+
+theorem fwdFDeriv_from_hasFwdFDeriv {f : X → Y} {f'}
+    (hf : HasFwdFDeriv K f f') : fwdFDeriv K f = f' := by
+  sorry
+
 
 ----------------------------------------------------------------------------------------------------
 -- Lambda Theorems ---------------------------------------------------------------------------------
@@ -117,6 +126,15 @@ theorem let_rule {g : X → Y} {f : Y → X → Z} {f' g'}
   case simp =>
     intros
     simp_all
+
+/-- The eta-expanded `fun x i => f x i` is the shape the compiler recognizes. -/
+@[data_synth]
+theorem pi_rule {n : ℕ} {f : X → Fin n → Y} {f' : Fin n → X → X → Y×Y}
+    (hf : ∀ i, HasFwdFDeriv K (f · i) (f' i)) :
+    HasFwdFDeriv K (fun x i => f x i)
+      (fun x dx =>
+        Equiv.arrowProdEquivProdArrow (Fin n) (fun _ => Y) (fun _ => Y) (fun i => f' i x dx)) := by
+  sorry
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -277,4 +295,29 @@ theorem Real.sin.arg_x.HasFwdFDeriv_simple_rule :
 @[data_synth]
 theorem Real.cos.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.cos x) (fun x dx => (Real.cos x, -(dx * Real.sin x))) := by
+  sorry
+
+@[data_synth]
+theorem Finset.sum.arg_f.HasFwdFDeriv_rule {n : ℕ}
+    {f : X → Fin n → Y} {f' : Fin n → X → X → Y×Y}
+    (hf : ∀ i, HasFwdFDeriv K (f · i) (f' i)) :
+    HasFwdFDeriv K
+      (fun x => ∑ i, f x i)
+      (fun x dx => ∑ i, let ydy := f' i x dx; ydy) := by
+  sorry
+
+@[data_synth]
+theorem Fin.foldl.arg_initf.HasFwdFDeriv_rule {n : ℕ}
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A]
+    (init : X → A) {init'} (hinit : HasFwdFDeriv K init init')
+    (f : X → A → Fin n → A) {f' : Fin n → X×A → X×A → A×A}
+    (hf : ∀ i, HasFwdFDeriv K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
+    HasFwdFDeriv K
+      (fun x => Fin.foldl n (f x) (init x))
+      (fun x dx =>
+        let' (a₀, da₀) := init' x dx;
+        let' (a, da) := Fin.foldl n (fun ada i =>
+          let' (a, da) := ada;
+          f' i (x, a) (dx, da)) (a₀, da₀);
+        (a, da)) := by
   sorry

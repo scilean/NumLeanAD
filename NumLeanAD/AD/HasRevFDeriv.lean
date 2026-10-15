@@ -39,6 +39,11 @@ structure HasRevFDerivUpdate (f : X → Y) (f' : X → Y×(Y→X→X)) where
       (∀ x dy dx, (f' x).2 dy dx = dx + df' x dy)
 variable {K}
 
+variable (K) in
+/-- The value and the pullback: `revFDeriv K f x = (f x, (fderiv K f x)†)`. -/
+noncomputable
+def revFDeriv (f : X → Y) (x : X) : Y×(Y→X) := (f x, adjoint K (fun dx => fderiv K f x dx))
+
 
 ----------------------------------------------------------------------------------------------------
 -- API for constructing and deconstructing HasRevFDeriv(Update)  -----------------------------------
@@ -53,6 +58,10 @@ theorem hasRevFDerivUpdate_from_hasRevFDerivUpdate {f : X → Y}
     {f'} (deriv : HasRevFDerivUpdate K f f')
     {f''} (simp : f'' = f') :
     HasRevFDerivUpdate K f f'' := by rw[simp]; exact deriv
+
+theorem revFDeriv_from_hasRevFDeriv {f : X → Y} {f'}
+    (hf : HasRevFDeriv K f f') : revFDeriv K f = f' := by
+  sorry
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -114,6 +123,21 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
           dx)) := sorry
 
 set_option linter.unusedVariables false in
+/-- The eta-expanded `fun x i => f x i` is the shape the compiler recognizes. -/
+@[data_synth]
+theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→X→X)}
+    (hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)) :
+    HasRevFDeriv K (fun x i => f x i)
+      (fun x =>
+        (fun i => f x i, fun dy =>
+          Fin.foldl n (fun dx i =>
+            let' (y, df') := f' i x
+            let dyi := dy i
+            let dx := df' dyi dx
+            dx) (0 : X))) := by
+  sorry
+
+set_option linter.unusedVariables false in
 @[data_synth]
 theorem proj_rule
     {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
@@ -172,6 +196,21 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
           let' (dy,dx) := df' dz (0,dx)
           let dx := dg' dy dx
           dx)) := sorry
+
+set_option linter.unusedVariables false in
+/-- The eta-expanded `fun x i => f x i` is the shape the compiler recognizes. -/
+@[data_synth]
+theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→X→X)}
+    (hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)) :
+    HasRevFDerivUpdate K (fun x i => f x i)
+      (fun x =>
+        (fun i => f x i, fun dy dx =>
+          Fin.foldl n (fun dx i =>
+            let' (y, df') := f' i x
+            let dyi := dy i
+            let dx := df' dyi dx
+            dx) dx)) := by
+  sorry
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -489,4 +528,84 @@ theorem Real.cos.arg_x.HasRevFDeriv_simple_rule :
 theorem Real.cos.arg_x.HasRevFDerivUpdate_simple_rule :
     HasRevFDerivUpdate ℝ (fun x : ℝ => Real.cos x)
       (fun x => (Real.cos x, fun dy dx => dx - dy * Real.sin x)) := by
+  sorry
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Finset.sum.arg_f.HasRevFDeriv_rule {n : ℕ}
+    (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→X→X)}
+    (hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)) :
+    HasRevFDeriv K (fun x => ∑ i, f x i)
+      (fun x =>
+        (∑ i, f x i, fun dy =>
+          Fin.foldl n (fun dx i =>
+            let' (y, df') := f' i x
+            let dx := df' dy dx
+            dx) (0 : X))) := by
+  sorry
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Finset.sum.arg_f.HasRevFDerivUpdate_rule {n : ℕ}
+    (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→X→X)}
+    (hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)) :
+    HasRevFDerivUpdate K (fun x => ∑ i, f x i)
+      (fun x =>
+        (∑ i, f x i, fun dy dx =>
+          Fin.foldl n (fun dx i =>
+            let' (y, df') := f' i x
+            let dx := df' dy dx
+            dx) dx)) := by
+  sorry
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Fin.foldl.arg_initf.HasRevFDeriv_rule {n : ℕ}
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
+    (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
+    (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
+    HasRevFDeriv K
+      (fun x => Fin.foldl n (f x) (init x))
+      (fun x =>
+        let' (a₀, dinit) := init' x
+        let' (a, df) := Fin.foldl n
+          (fun (adf : A × (A → X → A×X)) (i : Fin n) =>
+            let' (a, df) := adf
+            let' (b, dfᵢ) := f' i (x, a)
+            (b, fun da dx =>
+              let' (dx, da) := dfᵢ da (dx, 0)
+              let' (da, dx) := df da dx
+              (da, dx)))
+          (a₀, fun da dx => (da, dx))
+        (a, fun da =>
+          let' (da, dx) := df da 0
+          let dx := dinit da dx
+          dx)) := by
+  sorry
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_rule {n : ℕ}
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
+    (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
+    (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
+    HasRevFDerivUpdate K
+      (fun x => Fin.foldl n (f x) (init x))
+      (fun x =>
+        let' (a₀, dinit) := init' x
+        let' (a, df) := Fin.foldl n
+          (fun (adf : A × (A → X → A×X)) (i : Fin n) =>
+            let' (a, df) := adf
+            let' (b, dfᵢ) := f' i (x, a)
+            (b, fun da dx =>
+              let' (dx, da) := dfᵢ da (dx, 0)
+              let' (da, dx) := df da dx
+              (da, dx)))
+          (a₀, fun da dx => (da, dx))
+        (a, fun da dx =>
+          let' (da, dx) := df da dx
+          let dx := dinit da dx
+          dx)) := by
   sorry
