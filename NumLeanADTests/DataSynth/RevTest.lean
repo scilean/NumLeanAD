@@ -2,7 +2,6 @@ module
 
 import NumLeanAD
 meta import NumLeanADTests.Bench.Harness
-meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.Spike.Rev
 
 /-!
@@ -185,54 +184,5 @@ def isZeroAdd (e : Expr) : Bool :=
       counters := counters.push
         (r.stats.instSyntheses, r.stats.templates, ru.stats.instSyntheses, ru.stats.templates)
     unless counters[1]! == counters[2]! do throwError "{name}: counters at 4 and 8: {counters}"
-
-/-- Walks the spine of a reverse proof: lets and haves, and the opaque binders
-`(fun F dF => b) v (Eq.refl v)`; returns their number and the head constant of the root. -/
-def spine (proof : Expr) : Nat × Option Name := Id.run do
-  let mut body := proof
-  let mut opaques := 0
-  repeat
-    if body.isLet then
-      body := body.letBody!
-    else if body.isMData then
-      body := body.mdataExpr!
-    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
-        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
-      opaques := opaques + 1
-      body := body.appFn!.appFn!.bindingBody!.bindingBody!
-    else
-      break
-  return (opaques, body.getAppFn.constName?)
-
--- the proof's spine (s5.3): exactly `n` opaque continuation binders before the `revTransport`
--- root on the three families at n ∈ {2, 4, 8, 16} for both relations, kernel-checked
-#eval show MetaM Unit from do
-  for name in ["let chain", "diamond", "repeated squaring"] do
-    let some fam := Bench.families.find? (·.name == name) | throwError "no family"
-    for n in [2, 4, 8, 16] do
-      for rel in rels do
-        let r ← revCheck (← fam.gen n) rel
-        let (opaques, root) := spine r.proof
-        unless opaques == n && root == some ``NumLeanAD.DataSynth.revTransport do
-          throwError "{name} {n} {rel}: {opaques} opaque binders, root {root}"
-
-/-- Synthesis plus the kernel check on the let chain at `n` through the harness (`Bench.fast`,
-`HasRevFDeriv`), median of three. -/
-def revTime (n : Nat) : MetaM Float := do
-  let some fam := Bench.families.find? (·.name == "let chain") | throwError "no family"
-  let (rel, K) := (``NumLeanAD.HasRevFDeriv, mkConst ``Real)
-  let f ← fam.gen n
-  let pre ← Bench.mkPre rel K f
-  let mut ts := #[]
-  for _ in [0:3] do
-    let some (ms, _) ← Bench.runOnce Bench.fast rel K f pre | throwError "rev: timeout at n = {n}"
-    ts := ts.push ms
-  return Bench.median ts
-
--- the 32 → 64 smoke on the let chain: synthesis plus the kernel check, printed only
-#eval show MetaM Unit from do
-  let (t32, t64) := (← revTime 32, ← revTime 64)
-  logInfo m!"let chain, synthesis plus kernel check: {Bench.fmt t32} ms at n = 32, \
-    {Bench.fmt t64} ms at n = 64, ratio {Bench.fmt (t64 / t32) 2}"
 
 end

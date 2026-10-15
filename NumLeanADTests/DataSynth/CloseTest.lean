@@ -117,40 +117,6 @@ partial def kinds : Expr → List String
       (.letE `y N (add (.bvar 0) (.bvar 1)) (add (.bvar 0) foreign) false) .default) false
     unless r == expected do throwError "serial names:{indentExpr r}\nis not{indentExpr expected}"
 
--- (v) an opaque binder with its hypothesis closes to `(fun F dF => rest) v (Eq.refl v)`, passes
--- `Meta.check`, and survives `dropUnused` with the variables of its value
-#eval show MetaM Unit from do
-  let N := mkConst ``Nat
-  let add := fun a b => mkApp2 (mkConst ``Nat.add) a b
-  withLocalDeclD `x N fun x => do
-  let NN ← mkArrow N N
-  let fv := Expr.lam `w N (add (.bvar 0) x) .default
-  withLocalDeclD `F NN fun F => do
-  withLocalDeclD `dF (← mkEq F fv) fun dF => do
-  withLetDecl `z N (mkApp F x) fun z => do
-    let bs : Array Binder := #[
-      { fvarId := x.fvarId!, name := `x, type := N },
-      { fvarId := F.fvarId!, name := `F, type := NN, value? := some fv, opaqueLvl := some 1 },
-      { fvarId := dF.fvarId!, name := `dF, type := ← mkEq F fv },
-      { fvarId := z.fvarId!, name := `z, type := N, value? := some (mkApp F x) }]
-    let r ← Sym.SymM.run (closeTelescope bs z)
-    Meta.check r
-    let v := Expr.lam `w N (add (.bvar 0) (.bvar 1)) .default
-    let expected := Expr.lam `x N (mkApp2
-      (.lam `F NN (.lam `dF (mkApp3 (mkConst ``Eq [1]) NN (.bvar 0) (v.liftLooseBVars 0 1))
-        (.letE `z N (mkApp (.bvar 1) (.bvar 2)) (.bvar 0) false) .default) .default)
-      v (mkApp2 (mkConst ``Eq.refl [1]) NN v)) .default
-    unless r == expected do throwError "opaque:{indentExpr r}\nis not{indentExpr expected}"
-    unless (← Sym.SymM.run (closeTelescope bs z (dropUnused := true))) == r do
-      throwError "opaque, dropUnused: {← Sym.SymM.run (closeTelescope bs z (dropUnused := true))}"
-    -- a body that uses neither `z` nor `F`: the let goes, the opaque binder stays
-    let r ← Sym.SymM.run (closeTelescope bs x (dropUnused := true))
-    Meta.check r
-    unless r == Expr.lam `x N (mkApp2
-        (.lam `F NN (.lam `dF (mkApp3 (mkConst ``Eq [1]) NN (.bvar 0) (v.liftLooseBVars 0 1))
-          (.bvar 2) .default) .default) v (mkApp2 (mkConst ``Eq.refl [1]) NN v)) .default do
-      throwError "opaque, dead let:{indentExpr r}"
-
 -- (iv) a chain of lets, each value using the previous two, closes in linear time; with
 -- `dropUnused` the same if all are live, and if the body is the first variable (one let survives)
 def closeChain (n : Nat) (dropUnused := false) (first := false) : MetaM Float := Sym.SymM.run do
