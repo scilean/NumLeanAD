@@ -108,27 +108,34 @@ difference of the two medians is noise at n = 512). A run over the heartbeat bud
 in thousands, default 2000000) is a `timeout`. The section's header line records the load average at
 the start of the run.
 
-Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, forward, the twelve
-families, n = 64…512, median of three, on 2026-10-08). **The machine was loaded** (load average 17.28 at the
-start and 2.95 at the end, another project's builds running), so this run gives no verdict against the budgets
-(exponent ≤ 1.2; ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5); the verdict is deferred under
-rule 8, which is the owner's call. Per row, on the gated quantity (`normalization` is the time the emitter
-spent, which includes the rewriting; rewrites are asserted linear-or-constant by `FwdTest`, not tabulated):
+Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the twelve
+forward and four reverse families, n = 64…512, median of three, on 2026-10-15). **The machine was loaded** (load
+average 6.11 at the start, 4.1 at the end, other processes running), so this run gives no verdict against the
+budgets (forward: exponent ≤ 1.2, ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5; reverse,
+provisional: exponent ≤ 1.5, ≤ 21 ms per binding net); the verdict is deferred under rule 8 (`loaded, verdict owed`).
+Read against the budgets anyway, the reverse rows are 29–37 ms per binding, above the 21 ms of the provisional
+budget by far more than load explains (the kernel check dominates: `net` is 15–19 s at n = 512). Per row, on the
+gated quantity (`normalization` is the last size's emitter time, which includes the rewriting; rewrites are asserted
+linear-or-constant by `FwdTest` and `RevTest`, not tabulated):
 
-| benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms, exponent) | output bindings | fallbacks / syntheses |
-|---|---|---:|---:|---:|---:|---:|
-| let chain | net | 0.86 | 1.71 | 17.6, 0.48 | 1024 | 0 / 0 |
-| left product | synthesis | 0.86 | 1.15 | 70.6, 0.81 | 10 | 0 / 0 |
-| balanced product | net | 0.22 | 0.23 | 6.1, 0.11 | 10 | 0 / 0 |
-| diamond | net | 0.92 | 1.31 | 13.4, 0.60 | 1024 | 0 / 0 |
-| repeated squaring | net | 0.96 | 1.20 | 11.0, 0.73 | 1024 | 0 / 0 |
-| wide projections | synthesis | 1.28 | 6.19 | 381.0, 1.17 | 3066 | 0 / 0 |
-| composition chain | net | 0.83 | 0.78 | 9.7, 0.65 | 1024 | 0 / 0 |
-| let chain const | net | 0.93 | 1.40 | 24.0, 0.38 | 939 | 6 / 2 |
-| diamond const | net | 0.94 | 1.40 | 25.4, 0.40 | 939 | 6 / 2 |
-| repeated squaring const | net | 0.89 | 1.26 | 20.2, 0.42 | 1024 | 4 / 2 |
-| balanced product const | net | 0.48 | 0.57 | 18.6, 0.21 | 13 | 6 / 2 |
-| zero chain | net | 1.04 | 1.71 | 27.0, 0.52 | 0 | 6 / 2 |
+| mode | benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms) | output bindings | fallbacks / syntheses |
+|---|---|---|---:|---:|---:|---:|---:|
+| forward | let chain | net | 0.82 | 1.54 | 14.7 | 1024 | 0 / 0 |
+| forward | left product | synthesis | 0.46 | 0.36 | 23.3 | 10 | 0 / 0 |
+| forward | balanced product | net | 0.96 | 0.07 | 3.7 | 10 | 0 / 0 |
+| forward | diamond | net | 0.80 | 0.73 | 7.5 | 1024 | 0 / 0 |
+| forward | repeated squaring | net | 1.07 | 0.97 | 8.9 | 1024 | 0 / 0 |
+| forward | wide projections | synthesis | 0.82 | 1.62 | 96.6 | 3066 | 0 / 0 |
+| forward | composition chain | net | 0.91 | 0.37 | 4.7 | 1024 | 0 / 0 |
+| forward | let chain const | net | 0.88 | 0.65 | 11.5 | 939 | 6 / 2 |
+| forward | diamond const | net | 0.98 | 0.75 | 13.6 | 939 | 6 / 2 |
+| forward | repeated squaring const | net | 0.93 | 0.74 | 10.5 | 1024 | 4 / 2 |
+| forward | balanced product const | net | 0.58 | 0.50 | 15.4 | 13 | 6 / 2 |
+| forward | zero chain | net | 1.03 | 1.31 | 19.5 | 0 | 6 / 2 |
+| reverse | let chain | net | 1.37 | 36.86 | 1321.3 | 1536 | 2 / 10 |
+| reverse | diamond | net | 1.56 | 33.79 | 1431.2 | 1536 | 2 / 10 |
+| reverse | repeated squaring | net | 1.25 | 29.03 | 1283.0 | 2048 | 2 / 7 |
+| reverse | composition chain | net | 1.71 | 11.40 | 163.0 | 1024 | 2 / 1 |
 
 The emission of a rule instance's output body is compiled once per shape of its inputs and instantiated by
 each node. The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod`
