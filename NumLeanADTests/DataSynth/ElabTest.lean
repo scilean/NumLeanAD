@@ -28,6 +28,12 @@ example (c : ℝ) : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => c * x) f' := ⟨_, 
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)) f' :=
   ⟨_, by data_synth⟩
 
+-- a binder slot: the sum rule's premise `∀ i, HasFwdFDeriv ℝ (f · i) (f' i)`; the given `f'`
+-- (the simplified tangent, no `let`) is checked by `isDefEq` against the synthesized one
+example : HasFwdFDeriv ℝ (fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ))
+    (fun x dx => ∑ i : Fin 3, (x * ((i : ℕ) : ℝ), ((i : ℕ) : ℝ) * dx)) := by
+  data_synth
+
 -- the debug option checks the proof
 set_option data_synth.check true in
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x * x) f' := ⟨_, by data_synth⟩

@@ -85,7 +85,15 @@ families (`famOf`): `f := fun x i => F_fam i x`, `f' := F'_fam`, `hf := h_fam`, 
 `e' := congrArg E (funext e'_fam)` then the emitter's proof, type-correct by beta and eta. A node
 created under a binder is never reused outside its scope (`Node.scope`, `State.activeScopes`), and
 `isConst` decides a term whose maximal variable is a parameter by a pointer-cached traversal
-(`dependsX`). Nested lambdas are nested scopes, families over all the active parameters.
+(`dependsX`). Nested lambdas are nested scopes, families over all the active parameters. A `fn`
+rule's slot with binders (`Rule.slotBinders`: the sum rule's `hf : ∀ i, R K (f · i) (f' i)`) takes a
+lambda argument `fun is => body`: the body is visited in a scope and the slot's node is the *family
+node* of its root (`famNode`), whose fields are the families (`F : ∀ is, X → Y`, the atom
+`y : ∀ is, Y`, `Fx := fun is => F is x`, `e := funext eᵢ`, …), so the key's entry has the family as
+the argument, the template takes the families as the slot's inputs (`f := fun x is => F is x`,
+`f' := F'`, `hf := h`, the output's marker `fun is _ _ => aᵢ is`) and the congruences need no new
+lemma; the node's output is emitted without the compiled-emission cache, the family's closure being
+replayed where the rule's output applies it.
 
 Reverse mode (`Rev.lean`) shares this machinery: an output with one binder (`Pre.arity`, `Ctx.dx`
 optional, `Ctx.xs` what `F'` is applied to), nodes whose output is a pair `(y, D)` with `D` a
@@ -202,6 +210,9 @@ structure InstTmpl where
   variable. -/
   nodePack : Expr
   numSlots : Nat
+  /-- The binders of each slot's premise (`Rule.slotBinders`): a node with a binder slot is
+  emitted without the compiled-emission cache. -/
+  slotBinders : Array Nat := #[]
   (uY uP uβ : Level)
 
 /-- A rule instance: the template at the values of the variables, and the prefix all nodes of
@@ -238,6 +249,17 @@ structure PiRule where
   rule : Rule
   (f f' hf : Nat)
   (pf dom : Expr)
+
+/-- A slot of a rule instance: the prefix of its premise, the premise's binders (`Ts`: the `k`
+domains over the template's placeholders, each under the previous ones; none for an ordinary
+slot) and the types `Y`, `P` of the slot's atom and output with their levels: the prefix's for an
+ordinary slot, `∀ is, Y` and `∀ is, P` for a binder slot, whose node is a family (`famNode`). -/
+structure Slot where
+  pre : Pre
+  Ts : Array Expr := #[]
+  (Y P : Expr)
+  (uY uP : Level)
+  deriving Inhabited
 
 structure Ctx where
   rel : RelDecl
@@ -502,6 +524,8 @@ variables, one fresh variable per binder. Any other node is emitted. -/
 def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
     FwdM (Expr × Array Binder × Option NodeEqs) := do
   unless (← read).normalize do return ← emitOut P v
+  -- a binder slot's output is the closure of its scope's program, not a shape: emitted
+  if i.tmpl.slotBinders.any (· > 0) then return ← emitOut P v `s
   let some (fvs, shape, others) :=
       ns.foldl (init := some (#[], #[], #[])) fun acc n => acc.bind (tupleLeaves n.p)
     | emitOut P v
@@ -730,6 +754,13 @@ def getPre (pre : Expr) : FwdM Pre := do
     arity }
   modify fun s => { s with pres := s.pres.insert ⟨pre⟩ r }
   return r
+
+/-- The slot of the premise prefix `pre` under the binder domains `Ts`. -/
+def Slot.ofPre (pre : Pre) (Ts : Array Expr := #[]) : FwdM Slot := do
+  if Ts.isEmpty then return { pre, Y := pre.Y, P := pre.P, uY := pre.uY, uP := pre.uP }
+  let fa (e : Expr) := Ts.foldr (init := e) fun T b => .forallE `i T b .default
+  let (Y, P) := (fa pre.Y, fa pre.P)
+  return { pre, Ts, Y, P, uY := ← inCtx (Sym.getLevel Y), uP := ← inCtx (Sym.getLevel P) }
 
 /-- The prefix that all nodes with the codomain of `p` use: the first one that occurs. A rule that
 states other instances for this type (`K` as a normed space over itself) then proves `h` up to
@@ -962,29 +993,32 @@ def sidesOf (r : Rule) (us : List Level) : FwdM (Array (Nat × Expr)) := do
 proof) have the prefixes `spres`: the prefix of the conclusion, the body of the output at `x`,
 `dx` with the slots' outputs as loose bvars, and the congruence heads `congA`, `congB`. -/
 def mkInstCore (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
-    (spres : Array Pre) : FwdM (Pre × Expr × Expr × Expr) := do
+    (infos : Array Slot) : FwdM (Pre × Expr × Expr × Expr) := do
   let c ← read
-  -- markers for the slots: the output of slot `i` is `fun _ _ => aᵢ`; the function and the proof
-  -- must not occur in the output
-  let as ← spres.mapM fun _ => newVar
+  -- markers for the slots: the output of slot `i` is `fun _ _ => aᵢ`, of a binder slot
+  -- `fun is _ _ => aᵢ is` (so that `f' is x dx` is `aᵢ is` in the body); the function and the
+  -- proof must not occur in the output
+  let as ← infos.mapM fun _ => newVar
   let bad ← newVar
   let mut margs := args
-  for (f, o, h) in slots, a in as do
-    let mut m := a
+  for (f, o, h) in slots, a in as, info in infos do
+    let k := info.Ts.size
+    let mut m := mkAppN a ((Array.range k).map fun j => .bvar (k - 1 - j + c.xs.size))
     for _ in c.xs do m ← mkLambdaS `x .default c.X m
+    for j in [0:k] do m ← mkLambdaS `i .default info.Ts[k - 1 - j]! m
     margs := margs.set! f bad |>.set! o m |>.set! h bad
   let pre ← getPre (← instantiateRevS tmpl.pre margs)
   let body := instBeta (outBody tmpl.out c.xs.size) (margs ++ c.xs)
   if body.containsFVar bad.fvarId! then unsupported tmpl.out
-  if spres.isEmpty then return (pre, body, body, body)
+  if infos.isEmpty then return (pre, body, body, body)
   -- not hash-consed (see `instBeta`): `shareCommon` conflates two lets that differ in their type
   -- only, and the pullbacks' `let dx : X := dg dy dx` have local values and bodies
   let G ← closeTelescope
-    (as.mapIdx fun i a => { fvarId := a.fvarId!, name := `a, type := spres[i]!.P }) body
+    (as.mapIdx fun i a => { fvarId := a.fvarId!, name := `a, type := infos[i]!.P }) body
     (share := false)
-  let congA ← congrSlots (spres.toList.map (·.uY) ++ [pre.uY]) (spres.map (·.Y) |>.push pre.Y)
-  let congB ← mkAppS (← congrSlots (spres.toList.map (·.uP) ++ [pre.uP])
-    (spres.map (·.P) |>.push pre.P)) G
+  let congA ← congrSlots (infos.toList.map (·.uY) ++ [pre.uY]) (infos.map (·.Y) |>.push pre.Y)
+  let congB ← mkAppS (← congrSlots (infos.toList.map (·.uP) ++ [pre.uP])
+    (infos.map (·.P) |>.push pre.P)) G
   return (pre, G.getLambdaBody, congA, congB)
 
 /-- Placeholders for the pattern variables of `r` at the levels `us`: fresh variables declared
@@ -1011,15 +1045,24 @@ def varPlaceholders (r : Rule) (us : List Level) : FwdM (Array Expr × Array Exp
 /-- The templates, arguments, slots, side conditions and slot prefixes of the rule `r` (`fn`, or
 `simple` at `x`) over the placeholders `vars`/`phs`. -/
 def rulePieces (r : Rule) (us : List Level) (vars phs types : Array Expr) :
-    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Pre) := do
+    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Slot) := do
   let args := r.args.map fun | .var k => vars[k]! | _ => default
   let idx (s : ArgSource) := (r.args.idxOf? s).getD 0
   let slots := (Array.range r.numSlots).map fun i =>
     (idx (.slotFn i), idx (.slotOut i), idx (.slotProof i))
-  -- the prefix of the premise of each slot: its proof's type without the function and the output
-  let spres ← slots.mapM fun (_, _, h) => do
-    getPre (← instantiateRevS types[h]!.appFn!.appFn! (phs.extract 0 h))
-  return (← getTmpl r us, args, slots, ← sidesOf r us, spres)
+  -- the slot of each premise `∀ is, S … f f'`: the binders' domains and the prefix (its proof's
+  -- type under the binders, without the function and the output) over the placeholders
+  let infos ← slots.mapIdxM fun i (_, _, h) => do
+    let k := r.slotBinders[i]?.getD 0
+    let mut t := types[h]!
+    let mut Ts := #[]
+    for j in [0:k] do
+      let .forallE _ T t' _ := t | unsupported r.thm
+      Ts := Ts.push (T.instantiateRev (phs.extract 0 h ++ (Array.range j).map fun m => .bvar (j - 1 - m)))
+      t := t'
+    let pre ← getPre (← instantiateRevS ((t.appFn!.appFn!).lowerLooseBVars k k) (phs.extract 0 h))
+    Slot.ofPre pre Ts
+  return (← getTmpl r us, args, slots, ← sidesOf r us, infos)
 
 /-- The `comp` rule of the relation `rel`. -/
 def compRuleOf (rel : RelDecl) : FwdM CompRule := do
@@ -1142,7 +1185,7 @@ def levelsFromArgs (r : Rule) (ls : List (Level × Level)) (types : Array Expr)
 `g`, whose premise's domain is the goal's and whose codomain is the domain of `r`. The arguments
 of `comp` are read off the prefixes of its two premises. -/
 def compPieces (r : Rule) (us : List Level) (vars : Array Expr) :
-    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Pre) := do
+    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Slot) := do
   let ts ← getTmpl r us
   let sargs ← withSides (← sidesOf r us) (r.args.map fun | .var k => vars[k]! | _ => default)
   let (f, f', hf) := (ts.fn.instantiateRev sargs, ts.out.instantiateRev sargs,
@@ -1158,12 +1201,12 @@ def compPieces (r : Rule) (us : List Level) (vars : Array Expr) :
   let args := args.map (·.getD default)
   let pg ← shareCommonWithoutChecks (c.pg.instantiateLevelParams c.rule.levelParams cus)
   let gPre ← getPre (← instantiateRevS pg args)
-  return (← getTmpl c.rule cus, args, #[(jg, jg', jhg)], #[], #[gPre])
+  return (← getTmpl c.rule cus, args, #[(jg, jg', jhg)], #[], #[← Slot.ofPre gPre])
 
 /-- The terms of one node over placeholder inputs (see `InstTmpl.nodePack`): the inputs and the
 pieces. -/
 def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
-    (sides : Array (Nat × Expr)) (pre : Pre) (outBody congA congB : Expr) :
+    (infos : Array Slot) (sides : Array (Nat × Expr)) (pre : Pre) (outBody congA congB : Expr) :
     FwdM (Array Expr × Array Expr) := do
   let c ← read
   let m := slots.size
@@ -1172,7 +1215,13 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   let (F, F', y, S) := (nv[0]!, nv[1]!, nv[2]!, nv[3]!)
   let mut targs := args
   for (f, o, h) in slots, i in [0:m] do
-    targs := targs.set! f sf[10 * i]! |>.set! o sf[10 * i + 1]! |>.set! h sf[10 * i + 2]!
+    -- a binder slot's inputs are the families: its function argument is `fun x is => F is x`
+    let k := infos[i]!.Ts.size
+    let fin := if k == 0 then sf[10 * i]! else
+      let b := mkApp (mkAppN sf[10 * i]! (binderVars k)) (.bvar k)
+      let b := (Array.range k).foldr (init := b) fun j b => .lam `i infos[i]!.Ts[j]! b .default
+      Expr.lam `x c.X b .default
+    targs := targs.set! f fin |>.set! o sf[10 * i + 1]! |>.set! h sf[10 * i + 2]!
   targs ← withSides sides targs
   let (Fv, F'v, hv) := (tmpl.fn.instantiateRev targs, tmpl.out.instantiateRev targs,
     ← mkAppNS tmpl.thm targs)
@@ -1202,10 +1251,10 @@ def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
   if let some t := (← get).instTmpls[key]? then return t
   let lctx := (← get).lctx
   let (vars, phs, types) ← varPlaceholders r us
-  let (tmpl, args, slots, sides, spres) ← if comp then compPieces r us vars
+  let (tmpl, args, slots, sides, infos) ← if comp then compPieces r us vars
     else rulePieces r us vars phs types
-  let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots spres
-  let (inputs, pieces) ← nodePieces tmpl args slots sides pre outBody congA congB
+  let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
+  let (inputs, pieces) ← nodePieces tmpl args slots infos sides pre outBody congA congB
   modify fun s => { s with lctx }
   -- plain terms (kernel-only and the emitter's input): not hash-consed, see `instBeta`
   let pack (es : Array Expr) (xs : Array Expr) : Expr := (mkAppN (.sort .zero) es).abstract xs
@@ -1213,7 +1262,8 @@ def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
     instPack := pack #[pre.pre, pre.fT, pre.f'T, pre.Y, pre.P, pre.eqY, pre.eqP, pre.preT.ty,
       pre.insts] vars
     nodePack := pack pieces (vars ++ inputs ++ c.xs)
-    numSlots := slots.size, uY := pre.uY, uP := pre.uP, uβ := pre.preT.lvl }
+    numSlots := slots.size, slotBinders := infos.map (·.Ts.size)
+    uY := pre.uY, uP := pre.uP, uβ := pre.preT.lvl }
   modify fun s => { s with instTmpls := s.instTmpls.insert key t }
   return t
 
@@ -1316,17 +1366,24 @@ def isConst (e : Expr) : FwdM Bool := do
 
 /-! ## Scopes: premises under binders -/
 
-/-- Runs `k` under the binder `n : T` (`T` closed in the current context): its parameter is a
-fresh variable declared in the context, the scope is pushed with it, the bindings of `f'` go to a
-fresh `outs` (the child's program), and `k` gets the scope. Returns `k`'s result and the child's
-bindings; the engine's `outs` are restored. -/
-def withScope (n : Name) (T : Expr) (k : Scope → FwdM α) : FwdM (α × Array Binder) := do
-  let p ← newVar
+/-- Runs `k` under the binders `bs` (names and types, each type under the previous binders as
+loose bvars): their parameters are fresh variables declared in the context, the scope is pushed
+with them, the bindings of `f'` go to a fresh `outs` (the child's program), and `k` gets the
+scope. Returns `k`'s result and the child's bindings; the engine's `outs` are restored. -/
+def withScope (bs : Array (Name × Expr)) (k : Scope → FwdM α) : FwdM (α × Array Binder) := do
   let c ← read
+  let mut params := c.scope.params
+  let mut own : Array Expr := #[]
+  for (n, T) in bs do
+    let p ← newVar
+    let T := T.instantiateRev own
+    modify fun s => { s with
+      lctx := s.lctx.mkLocalDecl p.fvarId! n T, params := s.params.insert p.fvarId! }
+    params := params.push (p, n, T)
+    own := own.push p
   let id ← modifyGet fun s => (s.nextScope, { s with
-    nextScope := s.nextScope + 1, stats.scopes := s.stats.scopes + 1
-    lctx := s.lctx.mkLocalDecl p.fvarId! n T, params := s.params.insert p.fvarId! })
-  let sc : Scope := { id, params := c.scope.params.push (p, n, T), own := 1 }
+    nextScope := s.nextScope + 1, stats.scopes := s.stats.scopes + 1 })
+  let sc : Scope := { id, params, own := bs.size }
   let outs ← modifyGet fun s =>
     (s.outs, { s with outs := #[], activeScopes := s.activeScopes.push id })
   let r ← withReader (fun c => { c with scope := sc }) (k sc)
@@ -1348,14 +1405,67 @@ node of `sc`, `fun ps => e` for a node of an enclosing scope (the body `fun i =>
 def famOf (sc : Scope) (n : Node) (e : Expr) : Expr :=
   if isFamApp sc n e then e.getBoundedAppFn sc.own else closeOver sc.ownParams e
 
-/-- The result `p` of a scope's program `outs` as `f'` returns it: `normalizeCore` never binds a
-result, so a computation bound last only to be returned (`let s := v; s`, a pi node's) is returned
-as `v` itself (the bindings without it); `B` keeps the binding. -/
-def resultOf (outs : Array Binder) (p : Expr) : Array Binder × Expr :=
-  match outs.back? with
-  | some b => if p.fvarId? == some b.fvarId && b.value?.isSome then (outs.pop, b.value?.get!)
-    else (outs, p)
-  | none => (outs, p)
+/-- The family `qvf : ∀ is, P` of the child's `qv` over the scope `sc`'s own parameters (its head
+applied to the enclosing parameters for a node of `sc`, else a new family in `B`), and the data
+output of the family: with normalization `qvf` itself, the closure of the child's program
+`fun ps => let outs; p` over all the active parameters being registered in the emitter's `pairs`
+under the head of `qvf` (an application `qvf is` replays it); in raw mode the program over the own
+parameters (the bindings `childOuts` are raw). -/
+def famOut (sc : Scope) (child : Node) (childOuts : Array Binder) : FwdM (Expr × Expr) := do
+  let cp := child.pre
+  let (qvHead, qvf) ← if isFamApp sc child child.qv then
+      pure (child.qv.getAppFn, child.qv.getBoundedAppFn sc.own)
+    else
+      let a ← newDecl .eqB `q (closeOver sc.ownParams cp.P false) (closeOver sc.ownParams child.qv)
+      pure (a.getAppFn, a)
+  let lams (ps : Array (Expr × Name × Expr)) : Array Binder :=
+    ps.map fun (p, n, T) => { fvarId := p.fvarId!, name := n, type := T }
+  if (← read).normalize then
+    let prog ← closeTelescope (lams sc.params ++ childOuts) child.p (share := false)
+      (dropUnused := true)
+    let (ps, body) := lamTelescope prog
+    modify fun s => { s with pairs := s.pairs.insert ⟨qvHead⟩ (.closure ps body #[]) }
+    return (qvf, qvf)
+  else
+    return (qvf, ← closeTelescope (lams sc.ownParams ++ childOuts) child.p (share := false))
+
+/-- `funext` over the parameters `ps` (nested for several): the proof of `f = g` for
+`f g : ∀ ps, β` (`β : Sort u`, under `ps`) from `h : ∀ ps, f ps = g ps`. -/
+partial def funextOver (ps : Array (Expr × Name × Expr)) (β : Expr) (u : Level) (f g h : Expr) :
+    FwdM Expr := do
+  let some (p, n, T) := ps[0]? | return h
+  let rest := ps.extract 1 ps.size
+  let βr := closeOver rest β false
+  let (uT, ur) := (← inCtx (Sym.getLevel T), ← inCtx (Sym.getLevel βr))
+  let h ← if rest.isEmpty then pure h else
+    return closeOver #[(p, n, T)] (← funextOver rest β u (mkApp f p) (mkApp g p) (mkApp h p))
+  return mkApp5 (mkConst ``funext [uT, ur]) T (.lam n T (βr.abstract #[p]) .default) f g h
+
+/-- The *family node* of the child `child`, the root of a binder slot's body visited in the scope
+`sc` with the bindings `childOuts`: the node the slot stands for, whose fields are the families of
+the child's over `sc`'s own parameters (`famOf`): `F : ∀ is, X → Y`, `F' : ∀ is, X → X → P`,
+`h : ∀ is, R K (F is) (F' is)`, the atom `y : ∀ is, Y`, `Fx := fun is => F is x`,
+`e : Fx = y := funext eᵢ`, `F'xdx := fun is => F' is x dx`, `qv` and `p` from `famOut` and
+`e' : F'xdx = qv := funext e'ᵢ`, so that the rule's congruences need no new lemma and its template
+takes the families as the slot's inputs. The key entry has the atom at the type `∀ is, Y`. -/
+def famNode (sc : Scope) (child : Node) (childOuts : Array Binder) : FwdM Node := do
+  let cp := child.pre
+  let own := sc.ownParams
+  let fam := famOf sc child
+  let (qv, p) ← famOut sc child childOuts
+  let (atom, Fx, F'xdx) := (fam child.atom, fam child.Fx, fam child.F'xdx)
+  let e ← funextOver own cp.Y cp.uY Fx atom (fam child.e)
+  let e' ← funextOver own cp.P cp.uP F'xdx qv (fam child.e')
+  let Y := closeOver own cp.Y false
+  let slot ← share (mkSlotCore { e := atom, ty := Y, lvl := ← inCtx (Sym.getLevel Y) } cp.preT
+    cp.insts)
+  let scope := (← read).scope.id
+  return {
+    atom, p, qv, F := fam child.F, F' := fam child.F', h := fam child.h, Fx, e, F'xdx, e'
+    pre := cp, slot, scope }
+
+/-- The type of a node's atom, as its key entry states it (`∀ is, Y` for a family node). -/
+def atomType (n : Node) : Expr := n.slot.getArg! 0
 
 /-- The `pi` rule of the relation `rel` (`PiRule`): `f` and the binder's domain from the function
 `fun x i => f x i`, `f'` and the prefix from the premise `hf : ∀ i, R K (fun x => f x i) (f' i)`
@@ -1417,7 +1527,7 @@ partial def piNode (v : Expr) : FwdM Node := do
       && T.getAppNumArgs == pr.dom.getAppNumArgs do
     inCtx <| throwError "data_synth: the pi rule of {c.rel.name} needs a binder of type \
       {pr.dom.getAppFn}, in{indentExpr v}"
-  let ((child, sc), childOuts) ← withScope iN T fun sc => do
+  let ((child, sc), childOuts) ← withScope #[(iN, T)] fun sc => do
     return (← visit b #[sc.params.back!.1], sc)
   -- the rule's arguments: `K`, `X`, `Y` and the instances off the child's prefix, `n` off the
   -- domain, `f`, `f'`, `hf` the families
@@ -1442,13 +1552,9 @@ partial def piNode (v : Expr) : FwdM Node := do
   let y ← newDecl .eqA `y pre.Y (closeOver sc.ownParams child.atom)
   let e ← newDecl .eqA `e (← mkAppS₂ pre.eqY Fx y) (funext cp.Y Fx y (famOf sc child child.e) cp.uY)
     true
-  -- the family `qvf` of the child's `qv` (a new one in `B` for an outer child or the raw output)
-  -- and its head; the raw body over it, and the rule's body over `F'ᵢ`
-  let (qvHead, qvf) ← if isFamApp sc child child.qv then
-      pure (child.qv.getAppFn, child.qv.getBoundedAppFn sc.own)
-    else
-      let a ← newDecl .eqB `q (closeOver sc.ownParams cp.P false) (closeOver sc.ownParams child.qv)
-      pure (a.getAppFn, a)
+  -- the family `qvf` of the child's `qv` and its data output (`famOut`); the raw body over `qvf`,
+  -- and the rule's body over `F'ᵢ`
+  let (qvf, pdata) ← famOut sc child childOuts
   let outT := outBody t.out 2
   let qvPad := Expr.lam iN T (.lam `x c.X (.lam `dx c.X (mkApp qvf (.bvar 2)) .default) .default)
     .default
@@ -1464,23 +1570,16 @@ partial def piNode (v : Expr) : FwdM Node := do
   let α := Expr.forallE iN T cp.P .default
   let cong := mkApp6 (mkConst ``congrArg [← inCtx (Sym.getLevel α), pre.uP]) α pre.P a₁ a₂
     praw.appFn! (funext cp.P a₁ a₂ (famOf sc child child.e') cp.uP)
-  let lams (ps : Array (Expr × Name × Expr)) : Array Binder :=
-    ps.map fun (p, n, T) => { fvarId := p.fvarId!, name := n, type := T }
   let (p, qv, bs, bsB, e'v) ← if c.normalize then
-      -- the child's program over all the parameters, replayed where the body applies `qvHead`
-      let (childOuts, cp) := resultOf childOuts child.p
-      let prog ← closeTelescope (lams sc.params ++ childOuts) cp (share := false)
-        (dropUnused := true)
-      let (ps, body) := lamTelescope prog
-      modify fun s => { s with pairs := s.pairs.insert ⟨qvHead⟩ (.closure ps body #[]) }
       let (p, bs, eqs?) ← emitOut pre.P praw `s
       let qv ← newVar
       let bsB := bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P p)
       pure (p, qv, bs, bsB, eqOut pre F'xdx praw qv cong eqs?)
     else
-      let prog ← closeTelescope (lams sc.ownParams ++ childOuts) child.p (share := false)
-      let p := mkApp praw.appFn! prog
-      pure (p, p, #[], #[], cong)
+      -- raw: the output bound as `let p := E prog`, as every node's
+      let pv ← newVar
+      let bs := #[bind pv `p pre.P (mkApp praw.appFn! pdata)]
+      pure (pv, pv, bs, bs, cong)
   let (bsB, es) ← renameB bsB #[qv, e'v]
   let (qv, e'v) := (es[0]!, es[1]!)
   modify fun s => { s with
@@ -1509,23 +1608,47 @@ partial def visitOpen (v : Expr) : FwdM Node := do
     let mut rs ← getRules c.rel.name head
     if let some (fRel, _) := c.fRel? then
       rs := rs ++ (← getRules fRel head).filter (·.kind == .simple)
-    -- premises under binders (`Finset.sum`) are not synthesized yet
-    rs := rs.filter (·.slotBinders.all (· == 0))
+    -- premises under binders (`Finset.sum`) are forward mode's: reverse mode has no scopes yet
+    if c.xs.size != 2 then rs := rs.filter (·.slotBinders.all (· == 0))
     for r in rs do
       if let some n ← tryRule r body then
         modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
         return n
   noRule v
 
+/-- The node of the argument `a : ∀ is, Y` at a slot with `k` binders: `a` as a lambda telescope
+of length `k` (eta-expanded if it is not one), its body visited in a scope with the binders as
+parameters (`withScope`), and the family node of the body's root (`famNode`). -/
+partial def binderSlot (a : Expr) (k : Nat) : FwdM Node := do
+  let mut bs : Array (Name × Expr) := #[]
+  let mut b := a
+  for _ in [0:k] do
+    let .lam n T b' _ := b | break
+    bs := bs.push (n, T)
+    b := b'
+  let (binders, body) ← if bs.size == k then pure (bs, b) else do
+    let mut t ← inCtx (Sym.inferType a)
+    let mut ds := #[]
+    for _ in [0:k] do
+      let .forallE n T t' _ := t | unsupported a
+      ds := ds.push (n, T)
+      t := t'
+    pure (ds, (mkAppN a (binderVars k)).headBeta)
+  let ((child, sc), childOuts) ← withScope binders fun sc =>
+    return (← visit body (sc.ownParams.map (·.1)), sc)
+  famNode sc child childOuts
+
 /-- The rule `r` on the application `body`: the arguments at the entries of `r` are visited (a
-constant one is a constant node), the others must not depend on `x`; then the application with
-the atoms of these nodes is matched. -/
+constant one is a constant node; at a binder slot, `binderSlot`), the others must not depend on
+`x`; then the application with the atoms of these nodes is matched. -/
 partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let args := body.e.getAppArgs
   unless r.pos.all (· < args.size) do return none
   for h : j in [0:args.size] do
     unless r.pos.contains j || (← isConst args[j]) do return none
-  let es ← r.pos.mapM fun j => visit args[j]! #[]
+  let es ← r.pos.zipIdx.mapM fun (j, q) => do
+    let k := if r.kind == .simple then 0 else (r.entries[q]?.bind (r.slotBinders[·]?)).getD 0
+    if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
   let args := (r.pos.zip es).foldl (init := args) fun args (j, n) => args.set! j n.atom
   let v ← mkAppNS body.e.getAppFn args
   if let some n := (← get).memo[(⟨v⟩ : ExprPtr)]? then
@@ -1561,7 +1684,7 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
       let mut args := args
       for j in r.pos, s in slotOf do args := args.set! j (← mkBVarS (m - 1 - s))
       let mut S ← mkAppNS v.getAppFn args
-      for k in [0:m] do S ← mkLambdaS `a .default ns[m - 1 - k]!.pre.Y S
+      for k in [0:m] do S ← mkLambdaS `a .default (atomType ns[m - 1 - k]!) S
       pure S
   return some (← applyInst i ns v S)
 
@@ -1599,9 +1722,8 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
     let s ← get
     let bx : Binder := { fvarId := x.fvarId!, name := xn, type := X }
     let bdx : Binder := { fvarId := dx.fvarId!, name := xn.appendAfter "'", type := X }
-    let (outs, body) := if normalize then resultOf s.outs n.p else (s.outs, n.p)
     -- without its dead bindings (`A`, `B` and the proof keep theirs: harmless under zeta)
-    let f' ← closeTelescope (#[bx, bdx] ++ outs) body (dropUnused := normalize)
+    let f' ← closeTelescope (#[bx, bdx] ++ s.outs) n.p (dropUnused := normalize)
     -- `A`, `B` and the head of the proof under the declarations, then the declarations
     let N := s.decls.size
     -- the proof is consumed by the kernel only: its telescopes are not hash-consed

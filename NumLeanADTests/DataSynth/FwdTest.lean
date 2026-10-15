@@ -195,64 +195,73 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
 
 /-! ## Premises under binders: the `pi` rule on a lambda body (scopes and families) -/
 
-/-- A pi fixture: `fwdCheck` with the tier off (one kernel check, no `isDefEq` fallback at all,
-the oracle on the raw output and, with `naive`, the naive synthesizer's `f'` up to defeq), then
-with the tier on (a kernel check, the oracle, fallbacks only from a firing rewrite's instance
-comparisons, as on the constant families), both entering `scopes` scopes. Returns the tier-on
-`f'`. -/
-def piOut (stx : TSyntax `term) (naive : Bool) (scopes : Nat) : MetaM Expr := do
+/-- A fixture with premises under binders: `fwdCheck` with the tier off (one kernel check, no
+`isDefEq` fallback at all, the oracle on the raw output and, with `naive`, the naive synthesizer's
+`f'` up to defeq), then with the tier on (a kernel check, the oracle, fallbacks only from a firing
+rewrite's instance comparisons, as on the constant families), both entering `scopes` scopes.
+Returns the tier-on `f'`. -/
+def binderOut (stx : TSyntax `term) (naive : Bool) (scopes : Nat) : MetaM Expr := do
   let f ← elabFn stx
   let r₀ ← fwdCheck f naive (simp := false)
   let r ← fwdCheck f false (fallbacks := true)
   unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do
-    throwError "pi: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
+    throwError "binders: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
   unless r₀.stats.scopes == scopes && r.stats.scopes == scopes do
-    throwError "pi: {r₀.stats.scopes} / {r.stats.scopes} scopes"
+    throwError "binders: {r₀.stats.scopes} / {r.stats.scopes} scopes"
   return r.out
 
 -- (1) a body under one binder: the child's bindings land inside the materialized lambda (the
 -- constant `↑↑i` bound once, as a non-atomic constant is), the tangent `x * 0 + ↑↑i * x'` is
--- simplified by the tier inside the scope, the equiv's application is the result (not bound)
+-- simplified by the tier inside the scope, the equiv's application is a computation, bound once
 /--
 info: fun x x' =>
-  (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i =>
-    let y₁ := ↑↑i;
-    let y₁_1 := x * y₁;
-    let y₂ := y₁ * x';
-    (y₁_1, y₂)
+  let s :=
+    (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i =>
+      let y₁ := ↑↑i;
+      let y₁_1 := x * y₁;
+      let y₂ := y₁ * x';
+      (y₁_1, y₂);
+  s
 -/
 #guard_msgs in
 #eval show MetaM Unit from do
-  logInfo m!"{← piOut (← `(fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ))) true 1}"
+  logInfo m!"{← binderOut (← `(fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ))) true 1}"
 
 -- (2) nested binders are nested scopes: the inner pi node is the outer scope's child; `↑↑i` is a
--- constant of the inner scope, `x * x` a node of the inner scope over the outer `x`; the inner
--- equiv's application is the inner lambda's result (not bound), as the oracle has it
+-- constant of the inner scope, `x * x` a node of the inner scope over the outer `x`
 /--
 info: fun x x' =>
-  (Equiv.arrowProdEquivProdArrow (Fin 2) (fun i => Fin 2 → ℝ) fun i => Fin 2 → ℝ) fun i =>
-    (Equiv.arrowProdEquivProdArrow (Fin 2) (fun j => ℝ) fun j => ℝ) fun j =>
-      let y₁ := x * x;
-      let y₂ := x * x' + x * x';
-      let y₁_1 := ↑↑i;
-      let y₁ := y₁ + y₁_1;
-      (y₁, y₂)
+  let s :=
+    (Equiv.arrowProdEquivProdArrow (Fin 2) (fun i => Fin 2 → ℝ) fun i => Fin 2 → ℝ) fun i =>
+      let s :=
+        (Equiv.arrowProdEquivProdArrow (Fin 2) (fun j => ℝ) fun j => ℝ) fun j =>
+          let y₁ := x * x;
+          let y₂ := x * x' + x * x';
+          let y₁_1 := ↑↑i;
+          let y₁ := y₁ + y₁_1;
+          (y₁, y₂);
+      s;
+  s
 -/
 #guard_msgs in
 #eval show MetaM Unit from do
-  logInfo m!"{← piOut (← `(fun x : ℝ => fun i j : Fin 2 => x * x + ((i : ℕ) : ℝ))) true 2}"
+  logInfo m!"{← binderOut (← `(fun x : ℝ => fun i j : Fin 2 => x * x + ((i : ℕ) : ℝ))) true 2}"
 
 -- (3) an outer node as the family: the body `fun i => x` is the `id` leaf, the equiv is applied
 -- to `fun i => (x, x')`
-/-- info: fun x x' => (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i => (x, x') -/
+/--
+info: fun x x' =>
+  let s := (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i => (x, x');
+  s
+-/
 #guard_msgs in
 #eval show MetaM Unit from do
-  logInfo m!"{← piOut (← `(fun x : ℝ => fun i : Fin 3 => x)) false 1}"
+  logInfo m!"{← binderOut (← `(fun x : ℝ => fun i : Fin 3 => x)) false 1}"
 
 -- (4) a product domain: the projections of `x` are nodes of the scope
 #eval show MetaM Unit from do
-  let o ← piOut (← `(fun x : ℝ × ℝ => fun i : Fin 2 => x.1 * x.2)) false 1
-  unless Bench.countLets o == 6 do throwError "pi, product: {Bench.countLets o} bindings in{indentExpr o}"
+  let o ← binderOut (← `(fun x : ℝ × ℝ => fun i : Fin 2 => x.1 * x.2)) false 1
+  unless Bench.countLets o == 7 do throwError "pi, product: {Bench.countLets o} bindings in{indentExpr o}"
 
 -- a binder of another type than the rule's `Fin n` is reported
 /--
@@ -262,5 +271,111 @@ error: data_synth: the pi rule of NumLeanAD.HasFwdFDeriv needs a binder of type 
 #guard_msgs in
 #eval show MetaM Unit from do
   discard <| fwdCheck (← elabFn (← `(fun x : ℝ => fun b : Bool => x * x))) false
+
+/-! ## Binder slots: the sum rule's premise `∀ i, HasFwdFDeriv K (f · i) (f' i)` -/
+
+-- (1) a sum: the body's bindings land inside the summed lambda (the family's closure replayed
+-- where the rule's output applies it), the sum itself a computation bound once
+/--
+info: fun x x' =>
+  let s :=
+    ∑ i,
+      let y₁ := ↑↑i;
+      let y₁_1 := x * y₁;
+      let y₂ := y₁ * x';
+      (y₁_1, y₂);
+  s
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ))) true 1}"
+
+-- (2) nested sums: the inner sum is a node of the outer scope, its slot a nested scope
+/--
+info: fun x x' =>
+  let s :=
+    ∑ i,
+      let s :=
+        ∑ i_1,
+          let y₁ := ↑↑i;
+          let y₁_1 := x * y₁;
+          let y₂ := y₁ * x';
+          let y₁ := ↑↑i_1;
+          let y₁_2 := x * y₁;
+          let y₂_1 := y₁ * x';
+          let y₁ := y₁_1 + y₁_2;
+          let y₂ := y₂ + y₂_1;
+          (y₁, y₂);
+      s;
+  s
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut
+    (← `(fun x : ℝ => ∑ i : Fin 2, ∑ j : Fin 2, (x * ((i : ℕ) : ℝ) + x * ((j : ℕ) : ℝ)))) true 2}"
+
+-- (3) the sum as an operand: its output is an atom of pair type, projected by the next node
+/--
+info: fun x x' =>
+  let s :=
+    ∑ i,
+      let y₁ := ↑↑i;
+      let y₁_1 := x * y₁;
+      let y₂ := y₁ * x';
+      (y₁_1, y₂);
+  let y := s.1;
+  let dy := s.2;
+  let y₁ := y * x;
+  let y₂ := y * x' + x * dy;
+  (y₁, y₂)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => (∑ i : Fin 3, x * ((i : ℕ) : ℝ)) * x)) true 1}"
+
+-- (4) an outer node as the family: the body `x` is the `id` leaf
+/--
+info: fun x x' =>
+  let s := ∑ i, (x, x');
+  s
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => ∑ i : Fin 3, x)) true 1}"
+
+-- (5) a let before the sum: the body's node has a root node as a slot
+/--
+info: fun x x' =>
+  let y₁ := x * x;
+  let y₂ := x * x' + x * x';
+  let s :=
+    ∑ i,
+      let y₁_1 := ↑↑i;
+      let y₁ := y₁ * y₁_1;
+      let y₂ := y₁_1 * y₂;
+      (y₁, y₂);
+  s
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => let y := x * x; ∑ i : Fin 3, y * ((i : ℕ) : ℝ))) true 1}"
+
+-- the instance syntheses do not depend on the size of the sum's body (2 and 8 nodes), with the
+-- tier off (none) and on (the rewrites' lemma instances, once per type and class); the constant
+-- comes after the product so that the oracle's binding order is the engine's (a non-atomic
+-- constant before a non-leaf sibling is bound earlier by the engine than by the oracle on the raw
+-- output, at the root as well)
+#eval show MetaM Unit from do
+  let mut counts := #[]
+  for n in [2, 8] do
+    let x := mkIdent `x
+    let mut body ← `($x:ident)
+    for _ in [1:n] do body ← `($body * $x:ident)
+    let f ← elabFn (← `(fun $x:ident : ℝ => ∑ i : Fin 3, $body * ((i : ℕ) : ℝ)))
+    let r₀ ← fwdCheck f false (simp := false)
+    let r ← fwdCheck f false (fallbacks := true)
+    unless r₀.stats.nodes == n + 3 do throwError "sum body {n}: {r₀.stats.nodes} nodes"
+    counts := counts.push (r₀.stats.instSyntheses, r.stats.instSyntheses, r.stats.isDefEqFallbacks)
+  unless counts[0]! == counts[1]! && counts[0]!.1 == 0 do throwError "sum body: counters {counts}"
 
 end

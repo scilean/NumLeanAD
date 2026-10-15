@@ -10,7 +10,7 @@ A deliberately naive, plain `MetaM`, `apply`-style synthesizer for the relations
 the timing baseline of the benchmarks and the correctness oracle on small inputs. There is no
 caching, no normalization of the output and no checking: the consumer checks the proof once. A
 premise under binders (`∀ i, R …`) is synthesized under `forallTelescope` and closed with
-`mkLambdaFVars`; a lambda body goes through the relation's `pi` rule.
+`mkLambdaFVars`; a lambda body goes through the relation's `pi` rule, a sum through the sum rule.
 -/
 
 namespace NumLeanADTests.Naive
@@ -47,7 +47,8 @@ def fwdRules : Rules where
       ``HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule]),
     (``Real.exp, [``Real.exp.arg_x.HasFwdFDeriv_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasFwdFDeriv_simple_rule]),
-    (``Real.cos, [``Real.cos.arg_x.HasFwdFDeriv_simple_rule])]
+    (``Real.cos, [``Real.cos.arg_x.HasFwdFDeriv_simple_rule]),
+    (``Finset.sum, [``Finset.sum.arg_f.HasFwdFDeriv_rule])]
 
 def revRules : Rules where
   id := ``NumLeanAD.HasRevFDeriv.id_rule
@@ -67,7 +68,8 @@ def revRules : Rules where
     (``HDiv.hDiv, [``HDiv.hDiv.arg_a0a1.HasRevFDeriv_rule]),
     (``Real.exp, [``Real.exp.arg_x.HasRevFDeriv_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasRevFDeriv_simple_rule]),
-    (``Real.cos, [``Real.cos.arg_x.HasRevFDeriv_simple_rule])]
+    (``Real.cos, [``Real.cos.arg_x.HasRevFDeriv_simple_rule]),
+    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDeriv_rule])]
 
 def updRules : Rules where
   id := ``NumLeanAD.HasRevFDerivUpdate.id_rule
@@ -88,7 +90,8 @@ def updRules : Rules where
     (``HDiv.hDiv, [``HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule]),
     (``Real.exp, [``Real.exp.arg_x.HasRevFDerivUpdate_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasRevFDerivUpdate_simple_rule]),
-    (``Real.cos, [``Real.cos.arg_x.HasRevFDerivUpdate_simple_rule])]
+    (``Real.cos, [``Real.cos.arg_x.HasRevFDerivUpdate_simple_rule]),
+    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDerivUpdate_rule])]
 
 /-- The rule table of every supported relation. -/
 def rules : List (Name × Rules) :=
