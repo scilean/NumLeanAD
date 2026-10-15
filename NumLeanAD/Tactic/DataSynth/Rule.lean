@@ -72,6 +72,9 @@ inductive RuleKind where
   | fn
   /-- `fun x => c … x …` without function arguments; applied through the `comp` rule -/
   | simple
+  /-- `fun x i₁ … iₖ => f x i₁ … iₖ` for an argument `f`, with a premise `∀ i₁ … iₖ,
+  R K (fun x => f x i₁ … iₖ) (f' i₁ … iₖ)` under binders (`HasFwdFDeriv.pi_rule`) -/
+  | pi
   /-- a bare function argument `f` with `hf : f = fun x => g (p₁ x)` (SciLean's `proj_rule`); the
   engine instantiates it by the names of the argument positions `f g p₁ p₂ q hg` -/
   | proj
@@ -94,11 +97,18 @@ inductive ArgSource where
   | side
   deriving Inhabited, BEq, Repr
 
-/-- A compiled rule. `head`, `pattern`, `args`, `numSlots`, `slotRels` and `entries` are set for `fn`
-and `simple`. The pattern variables are the arguments of the theorem with the source `var`, then the
-slot variables `a₀ a₁ …` (`fn`) or `x` (`simple`), then the holes. -/
+/-- A compiled rule. `head`, `pattern`, `args`, `numSlots`, `slotRels`, `slotBinders` and `entries`
+are set for `fn` and `simple`. The pattern variables are the arguments of the theorem with the source
+`var`, then the slot variables `a₀ a₁ …` (`fn`) or `x` (`simple`), then the holes. A rule compiled
+from a local hypothesis has `thm` the hypothesis, `thmName` its `FVarId`'s name and no level
+parameters; the free variables of its type stay constants of the pattern. -/
 structure Rule where
   thmName : Name
+  /-- The proof term: `.const thmName` at the level parameters (instantiate with
+  `levelParams`), or the hypothesis. -/
+  thm : Expr
+  /-- The type of `thm`, so that the engine needs no `getConstInfo`. -/
+  type : Expr
   relName : Name
   prio : Nat := 1000
   kind : RuleKind := .other
@@ -116,6 +126,10 @@ structure Rule where
   /-- The relation of each slot's premise (one per slot; for `conv` the relation `S` of its
   premise). Every premise of a forward rule is of the rule's own relation. -/
   slotRels : Array Name := #[]
+  /-- The number of binders of each slot's premise `∀ i₁ … iₖ, S K (fun x => f x i₁ … iₖ) (f' i₁ … iₖ)`
+  (`0` for `S K f f'`). The slot variable `aᵢ : ∀ is, Yᵢ` stands for the argument
+  `fun i₁ … iₖ => f x i₁ … iₖ` (or `f x`) of the body. -/
+  slotBinders : Array Nat := #[]
   /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`) and the
   position of its argument among the arguments of the body. -/
   entries : Array Nat := #[]
@@ -275,18 +289,52 @@ def premRel? (rels : Name → Option RelDecl) (h : Expr) : MetaM (Option RelDecl
   return if t.isAppOfArity S.name S.nargs && S.fnArg + 2 == S.nargs && S.outArg + 1 == S.nargs
     then some S else none
 
-/-- The pattern and the plan of a rule whose body is the application `body` of a constant; `none`
-if it is not of the shape of a `fn` or `simple` rule or the match would not determine it. -/
-def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (rule : Rule) (xs : Array Expr)
-    (concl x body : Expr) : MetaM (Option Rule) := do
-  -- the premises `h : S … f f'` of a registered relation `S` with arguments `f`, `f'`:
-  -- (function, output, proof)
+/-- The relation `S` and the number `k` of binders of a premise type `∀ i₁ … iₖ, S … f f'`, with
+its conclusion (the loose bvars are the binders). -/
+def premBinders? (rels : Name → Option RelDecl) (t : Expr) : Option (RelDecl × Nat × Expr) := do
+  let k := t.getNumHeadForalls
+  let c := t.getForallBodyMaxDepth k
+  let S ← c.getAppFn.constName?.bind rels
+  guard (c.isAppOfArity S.name S.nargs && S.fnArg + 2 == S.nargs && S.outArg + 1 == S.nargs)
+  return (S, k, c)
+
+/-- The bound variables `i₁ … iₖ` of `k` nested binders, as seen inside the innermost one. -/
+def binderVars (k : Nat) : Array Expr := (Array.range k).map fun j => mkBVar (k - 1 - j)
+
+/-- `F` of a premise function `fun x => F x i₁ … iₖ` under `k` binders (`F` itself for `k = 0`),
+whose conclusion `c` has the function and the output at `S.fnArg`/`S.outArg`. -/
+def premFn? (S : RelDecl) (k : Nat) (c : Expr) : Option Expr :=
+  let fn := c.getArg! S.fnArg
+  if k == 0 then (if fn.isFVar then some fn else none) else
+  match fn with
+  | .lam _ _ b _ =>
+    let F := b.getAppFn
+    -- inside the lambda the premise's binders are shifted by one: `x` is bound variable `0`
+    if F.isFVar && b == mkAppN F (#[mkBVar 0] ++ (binderVars k).map (·.liftLooseBVars 0 1))
+    then some F else none
+  | _ => none
+
+/-- The pattern and the plan of a rule whose body is the application `body` of a constant or of a
+free variable of the hypothesis (`outer` is the local context outside the rule); `none` if it is
+not of the shape of a `fn` or `simple` rule or the match would not determine it. -/
+def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalContext)
+    (rule : Rule) (xs : Array Expr) (concl x body : Expr) : MetaM (Option Rule) := do
+  -- the premises `h : ∀ i₁ … iₖ, S … F F'` of a registered relation `S` with arguments `F`, `F'`
+  -- (the function and the output under the binders): (function, output, proof), and per premise
+  -- its relation, number of binders and prefix `@S K _ X _ _ Y _ _`
   let mut prem : Array (Nat × Nat × Nat) := #[]
+  let mut premInfo : Array (RelDecl × Nat × Expr) := #[]
   for h : j in [0:xs.size] do
-    let (some S, t) := ((← premRel? rels xs[j]), ← inferType xs[j]) | continue
-    let (f?, f'?) := (xs.idxOf? (t.getArg! S.fnArg), xs.idxOf? (t.getArg! S.outArg))
-    if let (some f, some f') := (f?, f'?) then prem := prem.push (f, f', j)
-  -- the arguments with `x`: `x` itself (`none`) or `fᵢ x` for the function of a premise (its slot)
+    let some (S, k, c) := premBinders? rels (← inferType xs[j]) | continue
+    let pre := c.appFn!.appFn!
+    let out := c.getArg! S.outArg
+    let some F := premFn? S k c | continue
+    unless !pre.hasLooseBVars && out == mkAppN out.getAppFn (binderVars k) do continue
+    if let (some f, some f') := (xs.idxOf? F, xs.idxOf? out.getAppFn) then
+      prem := prem.push (f, f', j)
+      premInfo := premInfo.push (S, k, pre)
+  -- the arguments with `x`: `x` itself (`none`) or the function of a premise (its slot) at `x`:
+  -- `F x` or `fun i₁ … iₖ => F x i₁ … iₖ`
   let bargs := body.getAppArgs
   let mut slots : Array (Nat × Nat × Nat) := #[]
   let mut occ : Array (Nat × Option Nat) := #[]
@@ -294,9 +342,16 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (rule : Rule) (
     let a := bargs[i]
     if !a.containsFVar x.fvarId! then continue
     if a == x then occ := occ.push (i, none); continue
-    let .app f y := a | return none
-    let some p := prem.find? (xs[·.1]! == f) | return none
-    unless y == x do return none
+    let mut b := a
+    let mut k := 0
+    while b.isLambda do
+      b := b.bindingBody!
+      k := k + 1
+    let F := b.getAppFn
+    let some q := (Array.range prem.size).find? fun q =>
+      xs[prem[q]!.1]! == F && (k == 0 || premInfo[q]!.2.1 == k) | return none
+    unless b == mkAppN F (#[x] ++ binderVars k) do return none
+    let p := prem[q]!
     unless slots.contains p do slots := slots.push p
     occ := occ.push (i, slots.idxOf? p)
   let simple := occ.all (·.2.isNone)
@@ -311,15 +366,15 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (rule : Rule) (
     else if let some i := slots.findIdx? (·.2.2 == j) then args := args.push (.slotProof i)
     else if ← isProp (← inferType xs[j]) then args := args.push .side
     else args := args.push (.var vars.size); vars := vars.push xs[j]
-  -- the slot variables `aᵢ : Yᵢ` for `fᵢ : X → Yᵢ`
+  -- the slot variables `aᵢ : Yᵢ` for `fᵢ : X → Yᵢ` (`Yᵢ` is `∀ is, Y` under binders)
   let mut slotTypes := #[]
   for (f, _) in slots do
     let .forallE _ _ Y _ ← inferType xs[f]! | return none
     if Y.hasLooseBVars then return none
     slotTypes := slotTypes.push Y
   let instArgs ← rel.instArgs
-  let slotRels ← slots.mapM fun (_, _, j) => do
-    return ((← premRel? rels xs[j]!).map (·.name)).getD rel.name
+  let slotInfo := slots.map fun p => premInfo[prem.idxOf p]!
+  let slotRels := slotInfo.map (·.1.name)
   let slotInstArgs ← slotRels.mapM fun S => do
     (rels S).elim (pure instArgs) (·.instArgs)
   withLocalDeclsD (slotTypes.map fun Y => (`a, fun _ => pure Y)) fun as => do
@@ -331,7 +386,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (rule : Rule) (
     let mut entries := #[]
     for (_, s) in occ do
       let (a, pre, instArgs) ← match s with
-        | some s => pure (as[s]!, (← inferType xs[slots[s]!.2.2]!).appFn!.appFn!, slotInstArgs[s]!)
+        | some s => pure (as[s]!, slotInfo[s]!.2.2, slotInstArgs[s]!)
         | none => let some pre := simplePre? | return none
                   pure (x, pre, instArgs)
       -- the copies up to the last selected one; the rest of the list is one hole
@@ -356,13 +411,18 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (rule : Rule) (
   for i in [0:vars.size] do
     let i := vars.size - 1 - i
     type := .forallE `v (types[i]!.abstractRange i vars) type .default
-  if type.hasFVar then return none
+  -- only the free variables of a local hypothesis remain, as constants of the pattern
+  if type.hasAnyFVar (!outer.contains ·) then return none
   let pattern ← withLocalDeclD `h type fun h =>
     Sym.mkPatternFromExpr h (rule.levelParams ++ st.lvls.toList) vars.size
-  let .const head _ := (pattern.pattern.getArg! 1).getAppFn | return none
+  let head ← match (pattern.pattern.getArg! 1).getAppFn with
+    | .const head _ => pure head
+    | .fvar f => pure f.name
+    | _ => return none
   if pattern.checkTypeMask?.isSome || pattern.varTypes.size != vars.size then return none
   return some { rule with
     kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size, slotRels,
+    slotBinders := slotInfo.map (·.2.1),
     numVars := (args.filter (· matches .var _)).size,
     entries := occ.map (·.2.getD 0), pos := occ.map (·.1) }
 
@@ -385,22 +445,24 @@ def bareKind (rel : RelDecl) (rels : Name → Option RelDecl) (xs : Array Expr) 
     if S.name != rel.name && t.getArg! S.fnArg == f && others == 0 then return .conv
   return .other
 
-/-- Compiles the theorem `thm : ∀ args, R K (fun x => body) out` of the relation `rel`; `rels`
-gives the premises' relations (by default `rel` only). -/
-def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000)
+/-- Compiles the proof `thm : type` (`type : ∀ args, R K (fun x => body) out`, a theorem at its
+level parameters or a hypothesis) of the relation `rel`; `rels` gives the premises' relations (by
+default `rel` only). -/
+def compileRuleCore (rel : RelDecl) (thmName : Name) (thm type : Expr) (levelParams : List Name)
+    (prio : Nat := 1000)
     (rels : Name → Option RelDecl := fun n => if n == rel.name then some rel else none) :
     MetaM Rule := do
   unless rel.fnArg + 2 == rel.nargs && rel.outArg + 1 == rel.nargs do
     throwError "data_synth: the function and the output must be the last arguments of {rel.name}"
-  let info := (← getAsyncConstInfo thm).sig.get
-  let n := info.type.getNumHeadForalls
-  let concl := info.type.getForallBodyMaxDepth n
+  let n := type.getNumHeadForalls
+  let concl := type.getForallBodyMaxDepth n
   unless concl.isAppOfArity rel.name rel.nargs do
-    throwError "data_synth: the conclusion of {thm} is not an application of {rel.name}"
+    throwError "data_synth: the conclusion of {thmName} is not an application of {rel.name}"
+  let outer ← getLCtx
   let rule : Rule := {
-    thmName := thm, relName := rel.name, prio, levelParams := info.levelParams, numArgs := n,
+    thmName, thm, type, relName := rel.name, prio, levelParams, numArgs := n,
     pre := concl.appFn!.appFn!, fn := concl.getArg! rel.fnArg, out := concl.getArg! rel.outArg }
-  forallBoundedTelescope info.type n fun xs concl => do
+  forallBoundedTelescope type n fun xs concl => do
     let fn := concl.getArg! rel.fnArg
     if xs.contains fn then
       let kind ← bareKind rel rels xs fn
@@ -408,6 +470,12 @@ def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000)
         | .conv => xs.filterMapM fun x => return (← premRel? rels x).map (·.name)
         | _ => pure #[]
       return { rule with kind, slotRels }
+    -- a bare function of the context (`hf : HasFwdFDeriv K f f'`) is `fun x => f x`
+    let fn ← match fn with
+      | .fvar f => match ← f.getType with
+        | .forallE xn dom _ bi => pure (Expr.lam xn dom (.app fn (.bvar 0)) bi)
+        | _ => pure fn
+      | _ => pure fn
     let .lam xn dom b _ := fn | return rule
     withLocalDeclD xn dom fun x => do
       let body := b.instantiate1 x
@@ -418,7 +486,39 @@ def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000)
         if isArg f && isArg g && y == x then return { rule with kind := .comp }
       if let .letE _ _ (.app g y) (.app (.app f (.bvar 0)) y') _ := body then
         if isArg f && isArg g && y == x && y' == x then return { rule with kind := .letE }
-      unless body.getAppFn.isConst do return rule
-      return (← compileHead rel rels rule xs concl x body).getD rule
+      if body.isLambda then
+        -- `fun x i₁ … iₖ => f x i₁ … iₖ` with a premise of `fun x => f x i₁ … iₖ` under `k` binders
+        let mut b := body
+        let mut k := 0
+        while b.isLambda do
+          b := b.bindingBody!
+          k := k + 1
+        let f := b.getAppFn
+        unless isArg f && b == mkAppN f (#[x] ++ binderVars k) do return rule
+        for h in xs do
+          if let some (S, k', c) := premBinders? rels (← inferType h) then
+            if k' == k && premFn? S k c == some f then return { rule with kind := .pi }
+        return rule
+      let hd := body.getAppFn
+      unless hd.isConst || (hd.isFVar && !xs.contains hd && outer.contains hd.fvarId!) do
+        return rule
+      return (← compileHead rel rels outer rule xs concl x body).getD rule
+
+/-- Compiles the theorem `thm : ∀ args, R K (fun x => body) out` of the relation `rel`; `rels`
+gives the premises' relations (by default `rel` only). -/
+def compileRule (rel : RelDecl) (thm : Name) (prio : Nat := 1000)
+    (rels : Name → Option RelDecl := fun n => if n == rel.name then some rel else none) :
+    MetaM Rule := do
+  let info := (← getAsyncConstInfo thm).sig.get
+  compileRuleCore rel thm (.const thm (info.levelParams.map .param)) info.type info.levelParams
+    prio rels
+
+/-- Compiles the local hypothesis `h : type` (`∀ args, R K f out`) as a rule: its `thmName` is the
+name of `h`'s `FVarId`, it has no level parameters, and the free variables of `type` stay constants
+of the pattern. A bare function `f` is `fun x => f x`, so that `head` is `f`'s `FVarId` name. -/
+def compileHypothesis (rel : RelDecl) (h type : Expr)
+    (rels : Name → Option RelDecl := fun n => if n == rel.name then some rel else none) :
+    MetaM Rule :=
+  compileRuleCore rel h.fvarId!.name h type [] 1000 rels
 
 end NumLeanAD.DataSynth
