@@ -4,9 +4,11 @@ import NumLeanAD
 meta import NumLeanADTests.Bench.Harness
 meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.Spike.Rev
+meta import NumLeanADTests.DataSynth.Oracle
 
 /-!
-# The reverse engine: bodies without lets, let telescopes, the proof's shape
+# The reverse engine: bodies without lets, let telescopes, the proof's shape, the final matrix of
+the four reverse families, the oracle on the raw output
 -/
 
 open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
@@ -88,27 +90,6 @@ info: fun x =>
         { name := `NumLeanADTests.revCheck.outer, levelParams := [],
           type := ← mkForallFVars #[c] (mkApp goal r.out), value := ← mkLambdaFVars #[c] r.proof }
 
--- the composition chain: one node per application and `x`, at most `3n` output bindings, no
--- trivial binding (the `0` of the root conversion is rewritten away), instance syntheses and rule
--- templates independent of the size
-#eval show MetaM Unit from do
-  let some fam := Bench.families.find? (·.name == "composition chain") | throwError "no family"
-  for rel in rels do
-    let mut insts := #[]
-    let mut tmpls := #[]
-    for n in [2, 4, 8, 32] do
-      let r ← revCheck (← fam.gen n) rel
-      let s := r.stats
-      unless s.nodes == n + 1 do throwError "composition chain {n}: {s.nodes} nodes"
-      let lets := Bench.countLets r.out
-      unless lets ≤ 3 * n do throwError "composition chain {n}: {lets} output bindings"
-      unless Bench.countTrivialLets r.out == 0 do
-        throwError "composition chain {n}: a trivial binding in{indentExpr r.out}"
-      insts := insts.push s.instSyntheses
-      tmpls := tmpls.push s.templates
-    unless insts.all (· == insts[0]!) do throwError "composition chain: instance syntheses {insts}"
-    unless tmpls[2]! == tmpls[3]! && 0 < tmpls[3]! do throwError "composition chain: templates {tmpls}"
-
 -- let telescopes over the full context (s5.1): the primal lets, then the root pair whose lambda
 -- has no tuple, no trivial binding and no `0 + _`
 /--
@@ -158,33 +139,82 @@ def isZeroAdd (e : Expr) : Bool :=
   e.isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 4).isAppOfArity ``OfNat.ofNat 3
     && (e.getArg! 4).getArg! 1 == mkRawNatLit 0
 
--- the live restriction (s5.2): on the let chain, the diamond and repeated squaring at
--- n ∈ {2, 4, 8}, `f'` is the spike's zeros-removed tape (`Spike.Rev.expectedLets`: let chain and
--- diamond `3n + n % 2`, repeated squaring `4n`), with no trivial binding, exactly one `Prod.mk`
--- (the root pair) and no `0 + _`; for the Update goal one binding more (`x`'s first update is
--- `dx + v`); instance syntheses and templates are the same at n = 4 and 8 (the context types are
--- `ℝ` and `ℝ × ℝ` only); every output kernel-checked
+/-- The number of `*` bindings among the top-level lets of `f = fun x => let …; body`. -/
+def mulLevels (f : Expr) : Nat :=
+  let (vals, _) := peelLets f.bindingBody!
+  (vals.filter (·.isAppOfArity ``HMul.hMul 6)).size
+
+-- the final matrix (s5.6): the four reverse families at n ∈ {2, 4, 8, 32} for both relations, one
+-- kernel check each (`revCheck`: 0 `isDefEq` fallbacks unless a rewrite fired, the instance
+-- syntheses counted); `countLets` exactly `Spike.Rev.expectedLets` on the three let families for
+-- `HasRevFDeriv` (let chain and diamond `3n + n % 2`, repeated squaring `4n`: the spike's
+-- zeros-removed tape) and one more for the Update goal (`x`'s first update is `dx + v`), at most
+-- `3n` on the composition chain (one node per application and `x`); no trivial binding; for
+-- `HasRevFDeriv` exactly one `Prod.mk` (the root pair) and no `0 + _`; instance syntheses and rule
+-- templates equal at n = 8 and 32 (no `emitCached` assertion: reverse emissions are not compiled,
+-- s4); on the diamond at n = 8 the accumulation: the `HSMul.hSMul` applications in `f'` are exactly
+-- twice the `*` levels (each pullback forced once: `dy₁ := conj a • dy`, `dy₂ := conj b • dy`)
 #eval show MetaM Unit from do
-  for name in ["let chain", "diamond", "repeated squaring"] do
+  for name in Bench.reverseFamilies do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"
-    let mut counters := #[]
-    for n in [2, 4, 8] do
-      let r ← revCheck (← fam.gen n)
-      let lets := Bench.countLets r.out
-      unless lets == Spike.Rev.expectedLets name n do
-        throwError "{name} {n}: {lets} bindings, the tape has {Spike.Rev.expectedLets name n}:\
-          {indentExpr r.out}"
-      unless Bench.countTrivialLets r.out == 0 do
-        throwError "{name} {n}: a trivial binding in{indentExpr r.out}"
-      unless countSub (·.isAppOfArity ``Prod.mk 4) r.out == 1 && countSub isZeroAdd r.out == 0 do
-        throwError "{name} {n}: a tuple or a `0 + _` in{indentExpr r.out}"
-      let ru ← revCheck (← fam.gen n) ``NumLeanAD.HasRevFDerivUpdate
-      let letsU := Bench.countLets ru.out
-      unless letsU == Spike.Rev.expectedLets name n + 1 && Bench.countTrivialLets ru.out == 0 do
-        throwError "{name} {n}, update: {letsU} bindings in{indentExpr ru.out}"
-      counters := counters.push
-        (r.stats.instSyntheses, r.stats.templates, ru.stats.instSyntheses, ru.stats.templates)
-    unless counters[1]! == counters[2]! do throwError "{name}: counters at 4 and 8: {counters}"
+    for rel in rels do
+      let update := rel == ``NumLeanAD.HasRevFDerivUpdate
+      let mut counters := #[]
+      for n in [2, 4, 8, 32] do
+        let f ← fam.gen n
+        let r ← revCheck f rel
+        let lets := Bench.countLets r.out
+        if name == "composition chain" then
+          unless r.stats.nodes == n + 1 do throwError "{name} {n} {rel}: {r.stats.nodes} nodes"
+          unless lets ≤ 3 * n do throwError "{name} {n} {rel}: {lets} output bindings"
+        else
+          let expected := Spike.Rev.expectedLets name n + if update then 1 else 0
+          unless lets == expected do
+            throwError "{name} {n} {rel}: {lets} bindings, the tape has {expected}:{indentExpr r.out}"
+        unless Bench.countTrivialLets r.out == 0 do
+          throwError "{name} {n} {rel}: a trivial binding in{indentExpr r.out}"
+        unless update do
+          unless countSub (·.isAppOfArity ``Prod.mk 4) r.out == 1 && countSub isZeroAdd r.out == 0 do
+            throwError "{name} {n}: a tuple or a `0 + _` in{indentExpr r.out}"
+        if name == "diamond" && n == 8 then
+          let smuls := countSub (·.isAppOfArity ``HSMul.hSMul 6) r.out
+          unless smuls == 2 * mulLevels f do
+            throwError "diamond 8 {rel}: {smuls} smul applications for {mulLevels f} `*` levels"
+        counters := counters.push (r.stats.instSyntheses, r.stats.templates)
+      unless counters[2]! == counters[3]! do
+        throwError "{name} {rel}: instance syntheses and templates at 8 and 32: {counters}"
+
+/-- The oracle (s5.6): the raw output (`synthRev … (normalize := false)`: every node's and level's
+output bound as `let p := <the rule's output body>`, the context tuples too, nothing forced), kernel-
+checked, then normalized by `Oracle.normalizeCore`, agrees literally with the engine's output with
+the tier off (`simp := false`). No `sparse` pin (as `Spike/RevTest.tapeCheck` needs on the spike's
+raw output) was needed: the engine's raw pullbacks have no tuple-valued sums, since the operands
+are single Update projection rules over the live context and the lift's `p₁`, `p₂`, `q` are
+beta-reduced into projection chains at instantiation. -/
+def oracleCheck (f : Expr) (rel : Name) : MetaM Unit := do
+  let K := mkConst ``Real
+  withOptions (synthInstance.maxSize.set · 4096) do
+  let goal ← Bench.mkPre rel K f
+  let raw ← synthRev goal (normalize := false)
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+    { name := `NumLeanADTests.revCheck.raw, levelParams := [], type := mkApp goal raw.out,
+      value := raw.proof }
+  let eng ← synthRev goal (simp := false)
+  let nrm := Oracle.normalizeCore raw.out
+  unless Oracle.agree nrm eng.out do
+    throwError "oracle ({rel}): the normalized raw output{indentExpr nrm}\ndiffers from the \
+      engine's with the tier off{indentExpr eng.out}"
+
+-- the oracle on the three let families at n ∈ {2, 4, 8} and the s5.1 let inputs, both relations
+#eval show MetaM Unit from do
+  for rel in rels do
+    oracleCheck (← elabFn (← `(fun x : ℝ => let y := x * x; y + x))) rel
+    oracleCheck (← elabFn (← `(fun x : ℝ × ℝ × ℝ => let y := x.2.1 • x.2.2; (-y, x.1 - y, (3 : ℝ)))))
+      rel
+    for name in ["let chain", "diamond", "repeated squaring"] do
+      let some fam := Bench.families.find? (·.name == name) | throwError "no family"
+      for n in [2, 4, 8] do
+        oracleCheck (← fam.gen n) rel
 
 /-- Walks the spine of a reverse proof: lets and haves, and the opaque binders
 `(fun F dF => b) v (Eq.refl v)`; returns their number and the head constant of the root. -/

@@ -51,11 +51,10 @@ def spikeFnVarsEq : Synthesizer where
     return (f', proof, {})
 
 /-- The engine: `NumLeanAD.DataSynth.synthFwd` for `HasFwdFDeriv`, `synthRev` for the reverse
-relations (not yet timed in reverse mode: `reverse := false` until the reverse rows are gated). -/
+relations (the reverse rows of the table since phase-4/s5.6). -/
 def fast : Synthesizer where
   name := "fast"
   defaultSizes := #[64, 128, 256, 512]
-  reverse := false
   run rel _ _ pre := do
     let r ← if rel == `NumLeanAD.HasFwdFDeriv then NumLeanAD.DataSynth.synthFwd pre
       else NumLeanAD.DataSynth.synthRev pre
@@ -63,15 +62,15 @@ def fast : Synthesizer where
       { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses,
         normalizeMs := some (r.stats.emitNanos.toFloat / 1e6) })
 
-/-- The forward engine without let normalization (`synthFwd … (normalize := false)`): the raw
-output of Phase 1, about 5n bindings. -/
+/-- The engine without let normalization (`synthFwd`/`synthRev … (normalize := false)`): the raw
+output, about 5n bindings forward, the rules' raw pullback tuples in reverse. -/
 def fastRaw : Synthesizer where
   name := "fast-raw"
   defaultSizes := #[64, 128, 256, 512]
-  reverse := false
   run rel _ _ pre := do
-    unless rel == `NumLeanAD.HasFwdFDeriv do throwError "fast-raw: forward mode only"
-    let r ← NumLeanAD.DataSynth.synthFwd pre (normalize := false)
+    let r ← if rel == `NumLeanAD.HasFwdFDeriv then
+        NumLeanAD.DataSynth.synthFwd pre (normalize := false)
+      else NumLeanAD.DataSynth.synthRev pre (normalize := false)
     return (r.out, r.proof,
       { isDefEqFallbacks := r.stats.isDefEqFallbacks, instSyntheses := r.stats.instSyntheses })
 

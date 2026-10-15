@@ -90,8 +90,10 @@ root `Eq.refl` is one linear def-eq of the output chain, and the telescope's bod
 its lets (the s3.1.2 diagnosis), which the chain's extra binders make worse. For the owner's review
 of the proof shape.
 
-There is no raw output (`normalize := false`): a node's output is a closure value, not a term.
-`Stats` as forward; `emitNanos` includes the cotangent scope. A reverse node's emission is not
+Raw output (`normalize := false`, the oracle's input): every node's and level's output is bound
+as `let p := <the rule's output body over the slots' p>` (`outputRaw`, the forward engine's raw
+path), the context tuples `c_k` are bound in `f'` too, nothing is forced, `f' = fun x => <raw
+lets>; p₀` and `B` ends in the root's `e'`. `Stats` as forward; `emitNanos` includes the cotangent scope. A reverse node's emission is not
 compiled and instantiated (`emitNode`): the closure's environment is not a term (`emitCached`
 stays `0`).
 -/
@@ -101,6 +103,14 @@ public meta section
 namespace NumLeanAD.DataSynth
 
 open Lean Meta Sym Sym.Internal
+
+/-- The reverse output side without normalization (`normalize := false`, the oracle's input, as the
+forward engine's `emitOut` raw path): the raw body `raw`, over the slots' `qv` (which are their `p`
+in this mode), bound as `let p := raw` in `f'` and `B`; `qv := p` and `e' := eB`. Returns `p`, the
+binding and `e'`'s value. -/
+def outputRaw (pre : Pre) (raw eB : Expr) : FwdM (Expr × Array Binder × Expr) := do
+  let p ← newVar
+  return (p, #[bind p `p pre.P raw], eB)
 
 /-- The conversion `cr` applied to the root `nu : S F F'_u` as the goal's root: `F' := out[f' := F'_u]`,
 `h := thm … h_u`, `e` the root's, `e' : F' x = qv` by `congrSlots₁ G e'_u` with `G` the output body
@@ -123,8 +133,13 @@ def convNode (cr : ConvRule) (goalPre : Expr) (nu : Node) : FwdM Node := do
   let raw := G.bindingBody!.instantiate1 nu.qv
   let eB ← mkAppNS (← congrSlots [nu.pre.uP, pre.uP] #[nu.pre.P, pre.P])
     #[G, nu.F'xdx, nu.qv, nu.e']
-  let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVar nu.qv nu.p)
-  let (qv, _, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
+  let (p, qv, bs, bsB, e'v) ← if c.normalize then
+      let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVar nu.qv nu.p)
+      let (qv, _, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
+      pure (p, qv, bs, bsB, e'v)
+    else
+      let (p, bs, e'v) ← outputRaw pre raw eB
+      pure (p, p, bs, bs, e'v)
   let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
   let dh := bind h `h (← mkAppS₂ pre.pre nu.F F') (← mkAppNS t.thm args) true
   let de' := bind e' `e (← mkAppS₂ pre.eqP F'x qv) e'v true
@@ -252,6 +267,12 @@ def transAt (u : Level) (α a b c h₁ h₂ : Expr) : Expr :=
 
 def reflAt (u : Level) (α a : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [u]) α a
 
+/-- The primal of a reverse node's output: the emitted primal `a` of `p = (a, d)`, or in raw mode
+(`p` the variable bound to the raw pair) its `Prod.fst`. -/
+def primalOf (n : Node) : FwdM Expr := do
+  if (← read).normalize then return n.p.getArg! 2
+  mkProj n.pre.Y (n.pre.P.getArg! 1) n.p 0
+
 /-- A let level `k < n` of the chain as the tape and the cotangent telescope see it (module doc):
 the context types `T = T(L_k)` and `T₁ = T(L_{k+1})`, the output `Gp` of the node `G_k` (whose
 registered pair's closure is the pullback `D^G_k`), the level's `qv_k` and `D_k` with `D_k`'s
@@ -315,13 +336,14 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
   -- the output at `(a, c_k)`, registered as the pair of their values; the continuation's pair
   -- stands for `g' x₁`
   let x := mkApp2 mkYT a ck
-  let s ← get
-  let va := s.pairs[(⟨a⟩ : ExprPtr)]?.getD (.atom a)
-  let vc := s.pairs[(⟨ck⟩ : ExprPtr)]?.getD (.atom ck)
-  modify fun s => { s with pairs := s.pairs.insert ⟨x⟩ (.pair mkYT va vc) }
+  let c ← read
+  if c.normalize then
+    let s ← get
+    let va := s.pairs[(⟨a⟩ : ExprPtr)]?.getD (.atom a)
+    let vc := s.pairs[(⟨ck⟩ : ExprPtr)]?.getD (.atom ck)
+    modify fun s => { s with pairs := s.pairs.insert ⟨x⟩ (.pair mkYT va vc) }
   let margs := args'.set! pr.g' (.lam `_ T₁ cur.qv .default)
   let raw := instBeta (outBody t.out 1) (margs ++ #[x])
-  let (p, a', bs, eqs?) ← emitOutRev pre (raw.replaceFVar cur.qv cur.p)
   -- the output side: the body `F'' x` beta-reduces to (plain instantiation: `p₁ x`, `p₁ dx`
   -- unreduced, as in `F''`'s value), `Cp` the context of its second let's value `F' (p₁ x)`, `D''`
   -- the pullback as `Cp qv` reduces to it (`dg' := qv.2`)
@@ -340,7 +362,13 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     (congrAt uT cur.pre.uP T₁ P₁ F'p₁x.appArg! c₁ cur.F' (reflAt uT T₁ c₁))
   let h₂ := congrAt cur.pre.uP pre.uP P₁ P'' cur.F'xdx cur.qv Cp cur.e'
   let eB := transAt pre.uP P'' (mkApp Cp F'p₁x) (mkApp Cp cur.F'xdx) (mkApp Cp cur.qv) h₁ h₂
-  let (qv, _, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
+  let (p, qv, bs, bsB, e''v) ← if c.normalize then
+      let (p, a', bs, eqs?) ← emitOutRev pre (raw.replaceFVar cur.qv cur.p)
+      let (qv, _, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
+      pure (p, qv, bs, bsB, e''v)
+    else
+      let (p, bs, e''v) ← outputRaw pre raw eB
+      pure (p, p, bs, bs, e''v)
   let e'' ← newVar
   let de'' := bind e'' `e (← mkAppS₂ pre.eqP F''x qv) e''v true
   modify fun s => { s with
@@ -401,16 +429,23 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
         ps := ps.push x
       else
         let G' := Gs[j-1]!
-        let some v := (s.pairs[(⟨G'.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported G'.p
-        vs := vs.push v
+        if c.normalize then
+          let some v := (s.pairs[(⟨G'.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported G'.p
+          vs := vs.push v
         as := as.push G'.atom
-        ps := ps.push (G'.p.getArg! 2)
-    let valC ← tupleVal tys' vs
+        -- the emitted primal, or in raw mode the projection of the bound raw pair
+        ps := ps.push (← primalOf G')
     let (lA, lB) := (← tupleTerm tys' as, ← tupleTerm tys' ps)
+    let dcB := bind c' `c T' lB
+    if c.normalize then
+      let valC ← tupleVal tys' vs
+      modify fun s => { s with pairs := s.pairs.insert ⟨c'⟩ valC }
+    else
+      -- raw mode: the context tuple is a binding of `f'` as well
+      modify fun s => { s with outs := s.outs.push dcB }
     modify fun s => { s with
       lctx := s.lctx.mkLocalDecl c'.fvarId! `c T'
-      eqA := s.eqA.push (bind c' `c T' lA), eqB := s.eqB.push (bind c' `c T' lB)
-      pairs := s.pairs.insert ⟨c'⟩ valC }
+      eqA := s.eqA.push (bind c' `c T' lA), eqB := s.eqB.push dcB }
     -- the next level's `id` prefix: when the continuation is lifted, `T'` with synthesized
     -- instances; else `T' = Y × T(L_k)` with the instances the let rule states for `Y × X`, read
     -- off the rule's `hf` premise prefix at the arguments of `hg`
@@ -450,7 +485,7 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
       (args.map (·.getD default))
     let mut lift? := none
     if Ls[k+1]! != #[k + 1] ++ Ls[k]! then
-      let (cur', l) ← liftCont cur k Ls Ys (G.p.getArg! 2) ck TYT mkYT preXX
+      let (cur', l) ← liftCont cur k Ls Ys (← primalOf G) ck TYT mkYT preXX
       cur := cur'
       lift? := some l
     let (F, dF, F', h) := (← newVar, ← newVar, ← newVar, ← newVar)
@@ -489,7 +524,6 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     let margs := args.set! lr.g' (.lam `_ Tk G.qv .default)
       |>.set! lr.f' (.lam `_ TYT cur.qv .default)
     let raw := instBeta (outBody t.out 1) (margs ++ #[ck])
-    let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVars #[G.qv, cur.qv] #[G.p, cur.p])
     -- the output side (module doc): `bodyK` the body `F' c_k` beta-reduces to, `C₁` the context of
     -- its first let's value `G.F' c_k`, `b₃` the body after the first three lets with `x := qv_G`
     -- (`let x' := Fc' A; let z := x'.1; let df' := x'.2; (z, …)`, `A = (qv_G.1, c_k)`), `C₂` the
@@ -513,7 +547,13 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     let h₃ := congrAt cur.pre.uP pre.uP Pc Pk cur.F'xdx cur.qv C₂ cur.e'
     let (m₁, m₂, rhs) := (mkApp C₁ G.qv, mkApp C₂ cur.F'xdx, mkApp C₂ cur.qv)
     let eB := transAt pre.uP Pk (mkApp C₁ G.F'xdx) m₁ rhs h₁ (transAt pre.uP Pk m₁ m₂ rhs h₂ h₃)
-    let (qv, D, bsB, e'v) ← outputRev pre F'ck raw a eB #[G, cur] bs eqs? (some Dv)
+    let (p, qv, D, bs, bsB, e'v) ← if c.normalize then
+        let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVars #[G.qv, cur.qv] #[G.p, cur.p])
+        let (qv, D, bsB, e'v) ← outputRev pre F'ck raw a eB #[G, cur] bs eqs? (some Dv)
+        pure (p, qv, D, bs, bsB, e'v)
+      else
+        let (p, bs, e'v) ← outputRaw pre raw eB
+        pure (p, p, p, bs, bs, e'v)
     let e' ← newVar
     let de' := bind e' `e (← mkAppS₂ pre.eqP F'ck qv) e'v true
     modify fun s => { s with
@@ -744,27 +784,26 @@ def rootEq (gPre : Pre) (X : Expr) (root : Node) (tape : Tape) (o : Expr) (bs : 
   return bind (← newVar) `e (← mkAppS₂ gPre.eqP root.F'xdx o) v true
 
 /-- The proof of `goalPre f'`: `revTransport R h A B` under the declarations, `A` the primal
-telescope ending in the root's `e`, `B` the output telescope ending in `eRoot` (`rootEq`); kernel-only,
-not hash-consed. -/
-def revProof (bx : Binder) (goalPre f f' : Expr) (gPre : Pre) (root : Node) (eRoot : Binder) :
-    FwdM Expr := do
+telescope ending in the root's `e`, `B` the output telescope (`eqB`, then `extra`) ending in `eB`
+(`rootEq`'s equation, or in raw mode the root's `e'`); kernel-only, not hash-consed. -/
+def revProof (bx : Binder) (goalPre f f' : Expr) (gPre : Pre) (root : Node) (extra : Array Binder)
+    (eB : Expr) : FwdM Expr := do
   let s ← get
   let X := bx.type
   let N := s.decls.size
   let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) root.e N (share := false)
-  let B ← closeTelescope (s.decls ++ #[bx] ++ s.eqB ++ #[eRoot]) (.fvar eRoot.fvarId) N
-    (share := false)
+  let B ← closeTelescope (s.decls ++ #[bx] ++ s.eqB ++ extra) eB N (share := false)
   let head ← mkAppNS (← mkConstS ``revTransport [← Sym.getLevel X, gPre.uY, gPre.uP])
     #[X, gPre.Y, gPre.P, goalPre, root.F, f, root.F', f', root.h]
   closeTelescope s.decls (mkApp2 (← closeTelescope s.decls head N (share := false)) A B)
     (share := false)
 
 /-- `f'` and a proof of `goal f'` for `goal = @R K _ X _ _ Y _ _ f`, `R` a reverse relation (the
-module doc); `simp` is the tier. There is no raw output (`normalize := false` is an error): a
-reverse node's output is a closure value, not a term. Nothing is checked: the consumer's kernel
-check is the only check. -/
+module doc); `simp` is the tier. With `normalize := false` the output is raw (the oracle's input):
+every node's and level's output bound as `let p := <the rule's output body over the slots' p>`,
+the let levels' context tuples bound too, nothing forced, `f' = fun x => <raw lets>; p₀` and `B`
+ending in the root's `e'`. Nothing is checked: the consumer's kernel check is the only check. -/
 def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := SymM.run do
-  unless normalize do throwError "data_synth: the reverse engine has no raw output"
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
@@ -791,6 +830,21 @@ def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
       | none => pure (nu, g)
       | some cr => pure (← convNode cr goalPre nu, ← getPre goalPre)
     let bx : Binder := { fvarId := x.fvarId!, name := xn, type := X }
+    let stats : FwdM Stats := do
+      let s ← get
+      return { s.stats with
+        templates := s.instTmpls.size
+        isDefEqFallbacks := (← getThe Sym.State).defEqI.toList.length
+        instSyntheses := (← instCacheSize) - insts }
+    unless normalize do
+      -- raw mode: the raw lets with the root's `p`, `B` ending in the root's `e'`; not hash-consed:
+      -- the raw pullbacks' lets are the templates' bodies, and `shareCommon` conflates a let with
+      -- a table entry of the same value and body but another type (the s4 finding), which left
+      -- loose bound variables in the let types of the hash-consed raw output
+      let s ← get
+      let f' ← closeTelescope (#[bx] ++ s.outs) nr.p (share := false)
+      let proof ← revProof bx goalPre f f' gPre nr #[] nr.e'
+      return { «out» := f', proof, stats := ← stats }
     -- the body root's `D_N` and context type; for a conversion root its `D`'s body `df' dy 0`
     -- gives the chain's initial cotangent `0` and `Prod.snd qv₀`
     let DN := (← valueOf N.qv).getArg! 3
@@ -805,12 +859,8 @@ def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
     let (f', o) ← closeOut bx nr tape
     let (cbs, tRoot) ← cotangent lvls N DN Tn X tape sndRoot?
     let eRoot ← rootEq gPre X nr tape o cbs tRoot
-    let proof ← revProof bx goalPre f f' gPre nr eRoot
-    let s ← get
-    let stats := { s.stats with
-      templates := s.instTmpls.size, isDefEqFallbacks := (← getThe Sym.State).defEqI.toList.length
-      instSyntheses := (← instCacheSize) - insts }
-    return { «out» := f', proof, stats }
+    let proof ← revProof bx goalPre f f' gPre nr #[eRoot] (.fvar eRoot.fvarId)
+    return { «out» := f', proof, stats := ← stats }
   let run : FwdM Result := do
     -- the engine's relation, the accumulating one: its `comp` rule composes it (`g`) with the
     -- sibling relation (`f`), as `HasRevFDerivUpdate.comp_rule` does; the goal's if it is one,
