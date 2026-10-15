@@ -12,16 +12,33 @@ lake exe cache get
 lake build NumLeanAD NumLeanADTests
 ```
 
-The `data_synth` tactic proves `HasFwdFDeriv K f f'` for a first-order `f` over `ℝ` (products,
-`let`, `+ - * / •`, `Real.exp/sin/cos`, outer variables; rules tagged `@[data_synth]` in
-`NumLeanAD/AD/HasFwdFDeriv.lean`). If `f'` is a metavariable it is synthesized, else it must be
-definitionally equal to the synthesized one. The tactic checks nothing itself (the declaration's
+The `data_synth` tactic proves `HasFwdFDeriv K f f'`, `HasRevFDeriv K f f'` and
+`HasRevFDerivUpdate K f f'` for a first-order `f` over `ℝ` (products, `let`, `+ - * / •`,
+`Real.exp/sin/cos`, outer variables; rules tagged `@[data_synth]` in `NumLeanAD/AD/HasFwdFDeriv.lean` and
+`HasRevFDeriv.lean`; a goal of another relation is an error that names it). If `f'` is a metavariable it is
+synthesized, else it must be definitionally equal to the synthesized one. The tactic checks nothing itself (the declaration's
 kernel check is the only one; `set_option data_synth.check true` also runs `Meta.check`). The output
 is normalized on emit, not afterwards: every binding goes through one smart constructor, variables
 have value classes (atoms, which are never bound; virtual pairs, whose projections are free; closures,
 replayed where applied; computations, bound once), `ite` branches and lambda bodies are scopes, and
-bindings nothing reaches are dropped when the telescope is closed. Not yet: reverse mode, local
-hypotheses and side-condition discharge.
+bindings nothing reaches are dropped when the telescope is closed. Not yet: local hypotheses,
+side-condition discharge, and `let`s below the top of the body in reverse mode.
+
+**Reverse mode.** Every node is synthesized in `HasRevFDerivUpdate`, the accumulating relation whose `comp` rule
+composes with itself (a `HasRevFDeriv` goal gets the conversion `toHasRevFDeriv` at the root), so a node's output
+is `(y, D)` with the pullback `D` kept as a closure value and never built by the node. The top-level `let`s of the
+body are the Update `let_rule` chain, each level over the variables the rest of the program uses (domain
+restriction: the continuation is lifted from its live context to `Y × T(L)` by the `proj_rule`, with `p₁`, `p₂`,
+`q` replayed on virtual tuples, so no context tuple is built). The primal bindings stay in the outer scope; the
+pullback chain is forced once, level by level, under the cotangent binder `dy` (`dy dx` for an Update goal), with the
+propositional tier on there: a variable used more than once is accumulated (`dx := dx + v`, the first update of a
+zero accumulator binds nothing), a constant contributes no `* 0` and no `0 +`, and the closures of the primal side
+are inlined where they are applied. The output is `fun x => <primal lets>; (y, fun dy => <cotangent lets>)` with
+about `3n` bindings for `n` source `let`s. The proof side is kept behind one interface (`Tape`, `revProof`):
+opaque continuation binders, per-level equalities of the output and the cotangent telescope; its shape is
+provisional and under the owner's review before Phase 5.
+`NumLeanADTests/DataSynth/RevFixturesTest.lean` has the canonical case `fun x => let y := Real.exp x; y * y` and
+five more, with their exact outputs.
 
 **Propositional tier.** Constants make the tangent program full of zeros (`x * 0 + x`, `2 * 0`). The default set
 (`@[data_synth_simp]`, `NumLeanAD/Tactic/DataSynth/Simp.lean`) holds fourteen zero and identity equations
@@ -57,13 +74,18 @@ Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/R
 updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
 
 ```bash
-scripts/bench.sh                        # builds, runs `fast` (forward, the families it is registered for, n = 64…512), updates its section (about 40 min on a quiet machine, 94 min at load 4–14)
+scripts/bench.sh                        # builds, runs `fast` (forward and reverse, the families it is registered for, n = 64…512), updates its section (about 40 min on a quiet machine, 94 min at load 4–14)
 BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
 BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
 ```
 
+`BENCH_MODES` (`forward`, `reverse`, default both) selects the modes; `fast` is registered for both, the reverse
+rows being the four families of `Bench.reverseFamilies` (`let chain`, `diamond`, `repeated squaring`,
+`composition chain`).
+
 `BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast`, `fast-raw`
-(`fast` without let normalization, the Phase 1 output of about 5n bindings, for comparison) and `spike-final`
+(`fast` without let normalization, the Phase 1 output of about 5n bindings forward, the oracle's raw output
+in reverse, for comparison) and `spike-final`
 (the final-pass candidate of Phase 3, kept for the comparison in the plan).
 
 The benchmark has twelve families (`NumLeanADTests/Bench/Generators.lean`, `BENCH_FAMILIES` selects by name): the
@@ -117,7 +139,9 @@ simp lemmas' instance arguments), independent of n; the other rows have none. Th
 
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
-are discharged with `sorry` by the engine until there is a discharger. The engine itself and the
-closing pass contain no `sorry`. The reverse-mode rules are not yet tagged `@[data_synth]`.
+are discharged with `sorry` by the engine until there is a discharger, and so is the `hp₁` side condition of
+the reverse `proj` rule, which every lifted `let` level of a reverse proof uses (`p₁ ∘ q = id` on the live
+context: a theorem that holds by construction and has no discharger yet). The engine itself and the
+closing pass contain no `sorry`.
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).

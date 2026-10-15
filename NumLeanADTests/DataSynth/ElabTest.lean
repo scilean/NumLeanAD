@@ -48,10 +48,52 @@ error: data_synth: no rule for Real.sqrt among the rules of NumLeanAD.HasFwdFDer
 #guard_msgs in
 example : HasFwdFDeriv ℝ (fun x : ℝ => Real.sqrt x + x) (fun x dx => (x, dx)) := by data_synth
 
--- a relation other than `HasFwdFDeriv`
-/-- error: data_synth: relation not supported yet -/
-#guard_msgs in
+-- reverse goals: `HasRevFDeriv`, `HasRevFDerivUpdate`, products, outer variables
 example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x * x) f' := ⟨_, by data_synth⟩
+
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => let y := Real.exp x; y * y) f' := ⟨_, by data_synth⟩
+
+example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => let y := x * x; y + x) f' := ⟨_, by data_synth⟩
+
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ × ℝ => (x.1 * x.2, Real.exp x.2)) f' :=
+  ⟨_, by data_synth⟩
+
+example (c : ℝ) : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => c * x) f' := ⟨_, by data_synth⟩
+
+-- the simplified `f'` stated explicitly is checked by `isDefEq` against the synthesized one
+example : HasRevFDeriv ℝ (fun x : ℝ => let y := x * x; y + x)
+    (fun x =>
+      let y₁ := x * x
+      let y₂ := y₁ + x
+      (y₂, fun dy =>
+        let dy₁ := (starRingEnd ℝ) x • dy
+        let dy₂ := (starRingEnd ℝ) x • dy
+        let dx := dy + dy₁
+        let dx := dx + dy₂
+        dx)) := by
+  data_synth
+
+-- a wrong `f'` is rejected
+/--
+error: data_synth: the synthesized function is not definitionally equal to the given one
+synthesized:
+  fun x =>
+    let y₁ := x * x;
+    (y₁, fun dy =>
+      let dy₁ := (starRingEnd ℝ) x • dy;
+      let dy₂ := (starRingEnd ℝ) x • dy;
+      let dx := dy₁ + dy₂;
+      dx)
+given:
+  fun x => (x * x, fun dy => dy)
+-/
+#guard_msgs in
+example : HasRevFDeriv ℝ (fun x : ℝ => x * x) (fun x => (x * x, fun dy => dy)) := by data_synth
+
+-- a relation without a synthesizer is named
+/-- error: data_synth: no synthesizer for the relation Eq -/
+#guard_msgs in
+example : (1 : ℝ) = 1 := by data_synth
 
 -- the propositional tier: the tangent of a constant has no `* 0` and no atom binding
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let a := x * 2; let b := a + 3; b * b) f' :=
