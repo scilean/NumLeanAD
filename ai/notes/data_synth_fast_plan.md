@@ -49,7 +49,7 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 8. **A deferred gate stays open.** Phase 1's budget gate was passed on the owner's word (2026-10-07 15:06: the machine was too busy for a performance test; "we will get back to it later"), not on a measurement. The
    quiet-machine re-measurement of the forward table (`### Record` of Phase 1, `Open`) is owed: do it with the first
    benchmark run on a quiet machine (no other builds running, benchmark core not throttled, the load reported in the harness header; the owner may set a load threshold), report its verdict in that record,
-   and keep every later gate that builds on the forward engine conditional on it. Phase 2's gate was deferred the same way (2026-10-08 06:21), so Phase 3's budget clause and every later gate build on the forward engine conditionally on that run as well. Do not run it on a busy machine
+   and keep every later gate that builds on the forward engine conditional on it. Phase 2's gate was deferred the same way (2026-10-08 06:21), so Phase 3's budget clause and every later gate build on the forward engine conditionally on that run as well; the Phase 4 reverse gate was run loaded and passed on the owner's decision (2026-10-15), its verdict is owed to the same quiet run. Do not run it on a busy machine
    and call it a verdict.
 9. Read-only references: `~/Documents/SciLean/SciLean/Tactic/DataSynth/` (current engine),
    `~/Documents/SciLean/SciLean/AD/HasFwdFDeriv.lean`, `HasRevFDeriv.lean`, `AD/Rules/`, and
@@ -321,11 +321,11 @@ Measured (`## fast`, one run 2026-10-08, twelve families forward, **loaded**: lo
 Counters: rewrites non-decreasing and larger at 32 than at 2 (`FwdTest`); isDefEq fallbacks 0 / 0 / 0 / 0 / 0 / 0 / 0 and 6 / 6 / 4 / 6 / 6, instance syntheses 0 and 2, constant in n. Kernel linearity, exponent of `ms − synthesis − statement check` 64→512: let chain 0.88 (58 → 358 ms), let chain const 0.99 (40 → 314 ms), at the loaded run's load.
 Open: rule 8 (the quiet-machine table, wide projections 1.28 / 6.19 is over the budget at this load), child scopes are not rewritten, lambdas inside values are not entered (Phase 4 must lift both for the cotangent lambdas it simplifies); `nameOut` names sub-tuples only to depth 2; the README sentence that the benchmark counts trivial bindings is wrong (only `FwdTest` asserts it).
 
-## Phase 4: Reverse mode
+## Phase 4: Reverse mode [done]
 
 ### Work
 
-1. **Design spike first.** Reverse mode needs the continuation-style `let_rule`: the pullback of the
+1. **Design spike first** (done, `### Spike`). Reverse mode needs the continuation-style `let_rule`: the pullback of the
    continuation returns the cotangent of the whole context, and `HasRevFDerivUpdate` accumulates
    into it. Raw rule outputs are tuples as wide as the context, mostly zeros or unchanged
    components. Measure, on the let chain and repeated squaring at n = 64…512, how to keep both
@@ -334,7 +334,7 @@ Open: rule 8 (the quiet-machine table, wide projections 1.28 / 6.19 is over the 
    and how the closed functions in the proof stay shared. Record the table and the choice. If no
    candidate reaches the budget, stop for a decision. The Phase 3 tier is off in child scopes and does
    not enter lambdas: the spike must include lifting both, since the cotangent lambdas are where the zeros are.
-2. Implement `HasRevFDeriv` / `HasRevFDerivUpdate` synthesis: primal bindings in the outer scope,
+2. Implement `HasRevFDeriv` / `HasRevFDerivUpdate` synthesis (done, `### Record`): primal bindings in the outer scope,
    pullbacks as lazy closures forced once under the cotangent binder, accumulation for variables
    used more than once.
 
@@ -366,7 +366,7 @@ primal `let y := f x`, with `F`'s lets inlined in the cotangent part and simplif
 ### Record
 
 Modules: `NumLeanAD/Tactic/DataSynth/{Rule 424, Attr 136, Close 125, Emit 587, Fwd 1302, Rev 887, Elab 52, Simp 42, SimpAttr 24}`, the engine 3,579 lines against the owner's former 3,200 (lifted 2026-10-15); tests `DataSynth/RevTest` (the four reverse families at n ≤ 32 for both relations, the oracle on the raw output), `Spike/{Rev,RevTest}`, `benchmarks/RevProf.lean`; API `synthRev goal (normalize := true) (simp := true)` (`normalize := false`: every node's and level's output bound as `let p := …`, the oracle's input), `fast` and `fast-raw` time the reverse rows, the `data_synth` tactic dispatches `HasFwdFDeriv` to `synthFwd` and `HasRevFDeriv`/`HasRevFDerivUpdate` to `synthRev` (s6).
-Design as built (`### Spike` choice): every node synthesized in `HasRevFDerivUpdate` over the live context `T(L_k)` of its level (the s5 adjustment: the operands are paths over the live context, `c_{k+1}` the tuple of the live values, and only the continuation is lifted by `proj_rule`), the let rule's chain with opaque `Fₖ` (`eₖ` from `congrFun dFₖ cₖ`), `e'ₖ` by the three-congruence chain over the rule's output body, the pullbacks forced level by level under `dz` with the tier on and proved by the per-level `tₖ` (bridges at `Prod.snd qvₖ dz dcₖ`, the twins' `zero_add`/`add_zero`), the root conversion for `HasRevFDeriv`, `f'` the zeros-removed tape (the spike's exact counts); the proof side behind the `Tape` interface (`forceChain`/`closeOut` against `cotangent`/`rootEq`/`revProof`), provisional (owner, 2026-10-14).
+Design as built (`### Spike` choice): every node synthesized in `HasRevFDerivUpdate` over the live context `T(L_k)` of its level (the s5 adjustment: the operands are paths over the live context, `c_{k+1}` the tuple of the live values, and only the continuation is lifted by `proj_rule`), the let rule's chain with opaque `Fₖ` (`eₖ` from `congrFun dFₖ cₖ`), `e'ₖ` by the three-congruence chain over the rule's output body, the pullbacks forced level by level under `dz` with the tier on and proved by the per-level `tₖ` (bridges at `Prod.snd qvₖ dz dcₖ`, the twins' `zero_add`/`add_zero`), the root conversion for `HasRevFDeriv`, `f'` the zeros-removed tape (the spike's exact counts); the proof side behind the `Tape` interface (`forceChain`/`closeOut` against `cotangent`/`rootEq`/`revProof`), provisional (owner, 2026-10-14; review deferred to the end of all phases, 2026-10-15).
 Gate run (`scripts/bench.sh`, 2026-10-15, n = 64…512, `RESULTS.md` `## fast`, **`loaded, verdict owed`** per rule 8: load average 6.11 at the start, 4.1 at the end, other processes running): reverse net exponent / ms per binding at 512 / output bindings: let chain 1.37 / 36.9 / 1536, diamond 1.56 / 33.8 / 1536, repeated squaring 1.25 / 29.0 / 2048, composition chain 1.71 / 11.4 / 1024 (bindings linear: `3n`, `3n`, `4n`, `2n`); all four rows are within the re-budgeted ≤ 2.0 / ≤ 40 ms (owner, 2026-10-15; still a loaded run, rule 8), kernel check dominating (`net` 15–19 s at 512, synthesis 2.8–4.1 s); forward rows within their budgets (exponents 0.46–1.07, wide projections 0.82 / 1.62 ms, synthesis-gated), no regression against Phase 3.
 Counters: 2 `isDefEq` fallbacks per reverse row (the `zero_add`/`add_zero` rewrites' instance comparison, constant in n, as the Phase 3 constant families; `fast-raw` 0), instance syntheses 10 / 10 / 7 / 1 and rule templates constant from n = 8 on; `RevTest` asserts the tape counts (`3n + n % 2`, `4n`, `+ 1` for Update), no trivial binding, one tuple, no `0 + _`, the diamond's two `•` per `*` level, the oracle agreement at n ≤ 8 without a `sparse` pin, emitter visits ×8.0 from n = 64 to 512; the kernel share is superlinear (exponent about 1.8–2.1 at n = 128…512, s5.4/s5.5 A/Bs within noise of the single-`Eq.refl` shapes).
 Open: the quiet-machine re-run of the gate (rule 8; the loaded run is within the re-budgeted reverse rows, the verdict on a quiet machine is owed), the owner's review of the proof shape, deferred until all phases are done (decision 2026-10-15, not a stop before Phase 5; the s3.1.2 diagnosis names `B`'s body type over its lets, an `id`-typed body is the candidate; the reverse budget is revisited with it), lets below the top of the body unsupported (`peelLets`), tuple-valued sums in the tape of product-domain inputs (`(0, dz) + (ds, 0)`: no `Prod.mk_add_mk` in the tier), `hp₁` of the lift and the rules' proofs `sorry`. Status: met except the quiet-machine budget table. Output bindings are linear, repeated squaring does not blow up and the canonical case holds on fixtures (`RevFixturesTest`); the gate run was loaded, so the verdict on the reverse budget (≤ 2.0, ≤ 40 ms per source binding) is owed (rule 8); the phase passed on the owner's decision of 2026-10-15.
@@ -382,7 +382,7 @@ simproc form (`fwdFDeriv K f` rewritten through the relation). Port a selection 
 
 ### Exit criterion
 
-The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget. Failure
+The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget (≤ 2.0, ≤ 40 ms per source binding, provisional, `## Performance budgets`). Failure
 messages name the rule and the unmatched premise.
 
 ## Phase 6: Scaling report and a realistic example
