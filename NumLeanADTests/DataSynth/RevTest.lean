@@ -6,7 +6,7 @@ meta import NumLeanADTests.Bench.Synthesizers
 meta import NumLeanADTests.Spike.Rev
 
 /-!
-# The reverse engine on bodies without lets
+# The reverse engine: bodies without lets, let telescopes, the proof's shape
 -/
 
 open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
@@ -204,8 +204,48 @@ def spine (proof : Expr) : Nat × Option Name := Id.run do
       break
   return (opaques, body.getAppFn.constName?)
 
+/-- The head of the value of the root's output equation `e'₀` (s5.4): `B` is the last argument of
+the `revTransport` application at the end of the spine, `fun x => <telescope>; e_root` with
+`e_root := Eq.trans e' …` (`rootEq`), whose `e'` is resolved through the telescope's binders, and
+once more through the root conversion's `congrSlots₁ … e'` for a `HasRevFDeriv` goal. -/
+def rootOutEqHead (proof : Expr) : Option Name := Id.run do
+  let mut body := proof
+  repeat
+    if body.isLet then body := body.letBody!
+    else if body.isMData then body := body.mdataExpr!
+    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
+        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
+      body := body.appFn!.appFn!.bindingBody!.bindingBody!
+    else break
+  unless body.isAppOfArity ``NumLeanAD.DataSynth.revTransport 11 do return none
+  let .lam _ _ tele _ := body.appArg! | return none
+  -- the binders' values in order; a `bvar i` inside binder `j` refers to binder `j - 1 - i`
+  let mut vals : Array Expr := #[]
+  let mut t := tele
+  repeat
+    if t.isLet then
+      vals := vals.push t.letValue!
+      t := t.letBody!
+    else if t.isMData then t := t.mdataExpr!
+    else break
+  let .bvar i := t | return none
+  let resolve (j : Nat) (e : Expr) : Option (Nat × Expr) :=
+    match e with
+    | .bvar i => if i < j then some (j - 1 - i, vals[j - 1 - i]!) else none
+    | _ => none
+  let some (j, eRoot) := resolve vals.size (.bvar i) | return none
+  unless eRoot.isAppOfArity ``Eq.trans 6 do return none
+  let some (j, v) := resolve j (eRoot.getArg! 4) | return none
+  let v ← if v.isAppOfArity ``NumLeanAD.DataSynth.congrSlots₁ 6 then
+      match resolve j (v.getArg! 5) with
+      | some (_, v) => pure v
+      | none => return none
+    else pure v
+  return v.getAppFn.constName?
+
 -- the proof's spine (s5.3): exactly `n` opaque continuation binders before the `revTransport`
--- root on the three families at n ∈ {2, 4, 8, 16} for both relations, kernel-checked
+-- root on the three families at n ∈ {2, 4, 8, 16} for both relations, kernel-checked; the root's
+-- output equation `e'₀` is the congruence chain (s5.4: an `Eq.trans`, no longer `Eq.refl`)
 #eval show MetaM Unit from do
   for name in ["let chain", "diamond", "repeated squaring"] do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"
@@ -215,6 +255,8 @@ def spine (proof : Expr) : Nat × Option Name := Id.run do
         let (opaques, root) := spine r.proof
         unless opaques == n && root == some ``NumLeanAD.DataSynth.revTransport do
           throwError "{name} {n} {rel}: {opaques} opaque binders, root {root}"
+        unless rootOutEqHead r.proof == some ``Eq.trans do
+          throwError "{name} {n} {rel}: the root's output equation is {rootOutEqHead r.proof}"
 
 /-- Synthesis plus the kernel check on the let chain at `n` through the harness (`Bench.fast`,
 `HasRevFDeriv`), median of three. -/

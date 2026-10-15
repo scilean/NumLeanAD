@@ -504,14 +504,16 @@ def emitOutRev (pre : Pre) (v : Expr) : FwdM (Expr × Expr × Array Binder × Op
 
 /-- The reverse output side of a node with the raw output `raw : P` over the slots' `qv`, whose
 primal `a` was emitted with the bindings `bs` and the equalities `eqs?`: binds in `B` the
-kernel-only `D := raw.2` (the pullback over the slots' `qv`, the lets of `raw` inlined) and
-`qv := (nameOut a ns, D)`. Returns `qv`, `D`, the pair's head and the bindings for `B` (`bs`, the
-twins and the `H`s, `D`, `qv`). -/
+kernel-only `D := raw.2` (the pullback over the slots' `qv`, the lets of `raw` inlined; `Dv?`
+gives the value explicitly, the let telescope's levels state it in the form the kernel's reducts
+have) and `qv := (nameOut a ns, D)`. Returns `qv`, `D`, the pair's head and the bindings for `B`
+(`bs`, the twins and the `H`s, `D`, `qv`). -/
 def bindOut (pre : Pre) (raw a : Expr) (ns : Array Node) (bs : Array Binder)
-    (eqs? : Option NodeEqs) : FwdM (Expr × Expr × Expr × Array Binder) := do
+    (eqs? : Option NodeEqs) (Dv? : Option Expr := none) :
+    FwdM (Expr × Expr × Expr × Array Binder) := do
   let some (mk, _, Dv) := zetaPair raw | unsupported raw
   let (q, D) := (← newVar, ← newVar)
-  let dD := bind D `D (pre.P.getArg! 1) Dv
+  let dD := bind D `D (pre.P.getArg! 1) (Dv?.getD Dv)
   let dq := bind q `q pre.P (mkApp2 mk (nameOut a ns) D)
   return (q, D, mk, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) ++ #[dD, dq])
 
@@ -519,8 +521,8 @@ def bindOut (pre : Pre) (raw a : Expr) (ns : Array Node) (bs : Array Binder)
 `s : praw = a` as `Eq.trans eB (congrArg (·, D) s)` (the kernel identifies `G qv₁ …` with
 `(praw, D)` by zeta of the twins and `D`). Returns `qv`, the bindings for `B` and the proof. -/
 def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Binder)
-    (eqs? : Option NodeEqs) : FwdM (Expr × Array Binder × Expr) := do
-  let (q, D, mk, bsB) ← bindOut pre raw a ns bs eqs?
+    (eqs? : Option NodeEqs) (Dv? : Option Expr := none) : FwdM (Expr × Array Binder × Expr) := do
+  let (q, D, mk, bsB) ← bindOut pre raw a ns bs eqs? Dv?
   let e'v := match eqs? with
     | none => eB
     | some e =>
