@@ -324,4 +324,32 @@ def revTime (name : String) (n : Nat) : MetaM Float := do
     unless vs[1]! ≤ 9 * vs[0]! do throwError "{name}: emitter visits {vs} at n = 64 and 512"
     logInfo m!"{name}: emitter visits {vs[0]!} at n = 64, {vs[1]!} at n = 512"
 
+-- premises under binders (s5): the sum, the pi rule, a sum under a let, nested sums and an outer
+-- node as the family, for both relations, kernel-checked (`revCheck`: 0 `isDefEq` fallbacks unless
+-- a rewrite fired, which the let level's cotangent has), at most 2 fallbacks, no trivial binding;
+-- the counters do not depend on the size of the sum's body (2 and 8 nodes)
+#eval show MetaM Unit from do
+  for stx in [
+      ← `(fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ)),
+      ← `(fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)),
+      ← `(fun x : ℝ => let y := Real.exp x; ∑ i : Fin 2, y * ((i : ℕ) : ℝ)),
+      ← `(fun x : ℝ => ∑ i : Fin 2, ∑ j : Fin 2, x * ((i : ℕ) : ℝ) * ((j : ℕ) : ℝ)),
+      ← `(fun x : ℝ => ∑ i : Fin 3, x),
+      ← `(fun x : ℝ => (∑ i : Fin 3, x * ((i : ℕ) : ℝ)) * x)] do
+    for rel in rels do
+      let r ← revCheck (← elabFn stx) rel
+      unless r.stats.isDefEqFallbacks ≤ 2 && Bench.countTrivialLets r.out == 0 do
+        throwError "binders: {r.stats.isDefEqFallbacks} fallbacks, \
+          {Bench.countTrivialLets r.out} trivial bindings in{indentExpr r.out}"
+  let mut counts := #[]
+  for n in [2, 8] do
+    let x := mkIdent `x
+    let mut body ← `($x:ident)
+    for _ in [1:n] do body ← `($body * $x:ident)
+    let r ← revCheck (← elabFn (← `(fun $x:ident : ℝ => ∑ i : Fin 3, $body * ((i : ℕ) : ℝ))))
+    unless r.stats.nodes == n + 3 && r.stats.scopes == 1 do
+      throwError "sum body {n}: {r.stats.nodes} nodes, {r.stats.scopes} scopes"
+    counts := counts.push (r.stats.isDefEqFallbacks, r.stats.instSyntheses, r.stats.templates)
+  unless counts[0]! == counts[1]! do throwError "sum body: counters {counts}"
+
 end

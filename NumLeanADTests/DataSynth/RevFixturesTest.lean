@@ -133,4 +133,140 @@ info: fun x =>
 #eval show MetaM Unit from do
   logInfo m!"{← revOut (← `(fun x : ℝ => let y := x * x; y + x)) ``NumLeanAD.HasRevFDerivUpdate}"
 
+/-! ## Premises under binders (s5): sums and pi, the family's pullback forced once -/
+
+-- (7) a sum: the primal is the sum of the family's primal program, the pullback the fold over the
+-- family's tape (inlined, the constant `↑↑i` bound once inside the fold's lambda), from `0`
+/--
+info: fun x =>
+  let y₁ :=
+    ∑ i,
+      let y₁ := ↑↑i;
+      let y₁ := x * y₁;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl 3
+        (fun dx i =>
+          let y₁ := ↑↑i;
+          let dy₂ := (starRingEnd ℝ) y₁ • dy;
+          let dx := dx + dy₂;
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ)))}"
+
+-- (8) the same for the accumulating relation: the fold starts from the accumulator `dx`
+/--
+info: fun x =>
+  let y₁ :=
+    ∑ i,
+      let y₁ := ↑↑i;
+      let y₁ := x * y₁;
+      y₁;
+  (y₁, fun dy dx =>
+    let dx :=
+      Fin.foldl 3
+        (fun dx i =>
+          let y₁ := ↑↑i;
+          let dy₂ := (starRingEnd ℝ) y₁ • dy;
+          let dx := dx + dy₂;
+          dx)
+        dx;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ))) ``NumLeanAD.HasRevFDerivUpdate}"
+
+-- (9) the pi rule: the primal is the family's primal as a function of `i`, the pullback the fold
+-- of the family's tape on `dy i`
+/--
+info: fun x =>
+  (fun i =>
+    let y₁ := ↑↑i;
+    let y₁ := x * y₁;
+    y₁,
+    fun dy =>
+    let dx :=
+      Fin.foldl 3
+        (fun dx i =>
+          let y₁ := ↑↑i;
+          let dyi := dy i;
+          let dy₂ := (starRingEnd ℝ) y₁ • dyi;
+          let dx := dx + dy₂;
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)))}"
+
+-- (10) a sum under a let level: the sum's fold is the body level's pullback, composed with the
+-- let's value's (`exp`); the context variable `y` is the family's slot
+/--
+info: fun x =>
+  let y := Real.exp x;
+  let y₁ :=
+    ∑ i,
+      let y₁ := ↑↑i;
+      let y₁ := y * y₁;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl 2
+        (fun dx i =>
+          let y₁ := ↑↑i;
+          let dy₂ := (starRingEnd ℝ) y₁ • dy;
+          let dx := dx + dy₂;
+          dx)
+        0;
+    let dx := dx * y;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => let y := Real.exp x; ∑ i : Fin 2, y * ((i : ℕ) : ℝ)))}"
+
+-- (11) nested sums: the inner sum is a node of the outer scope, its fold replayed inside the
+-- outer fold's lambda with the chain through both constants
+/--
+info: fun x =>
+  let y₁ :=
+    ∑ i,
+      let y₁ :=
+        ∑ i_1,
+          let y₁ := ↑↑i;
+          let y₁ := x * y₁;
+          let y₁_1 := ↑↑i_1;
+          let y₁ := y₁ * y₁_1;
+          y₁;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl 2
+        (fun dx i =>
+          let dx :=
+            Fin.foldl 2
+              (fun dx i_1 =>
+                let y₁ := ↑↑i;
+                let y₁_1 := ↑↑i_1;
+                let dy₂ := (starRingEnd ℝ) y₁_1 • dy;
+                let dy₂ := (starRingEnd ℝ) y₁ • dy₂;
+                let dx := dx + dy₂;
+                dx)
+              dx;
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut
+    (← `(fun x : ℝ => ∑ i : Fin 2, ∑ j : Fin 2, x * ((i : ℕ) : ℝ) * ((j : ℕ) : ℝ)))}"
+
 end

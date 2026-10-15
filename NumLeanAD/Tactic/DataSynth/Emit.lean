@@ -65,6 +65,20 @@ differ, shapes do not: a tuple result is mirrored by a pair over the twin's proj
 k-th twin pairs with `results[k]`; `Hₖ : rₖ = resultₖ` and the node proof `praw = p` are
 `congrArg` chains over the twins that occur (`congrTwins`), the kernel comparing the chain's end
 with the rewrite's left-hand side.
+
+Families (Phase 5). A free variable registered with a closure is a *family*: the program of a
+scope's output over the scope's parameters (`Fwd.famOut`); an application of it is replayed. In the
+twin run a family is kept opaque (`EmitState.opaqueFams`), so that the twin's output is the kernel-only
+pullback up to beta and zeta, and a materialized lambda that met a family with a bridge (`famHit`: the
+real run replayed it, the twin run kept it; a forward family, without a bridge, needs no pairing,
+`Eq.refl` identifying the opaque application with the replay through the family's bindings) is
+paired: the real run records the lambda with its type
+(`lamResults`), the twin run binds its lambda as a twin, and the twin's equation is the `funext`
+bridge over the lambda's binders (`lamBridge`): the body's equation is `t ps a₁ a₂` of the family's
+bridge `t : ∀ ps dy dx, Prod.snd (qv ps) dy dx = tape ps dy dx` (`EmitState.tFams`, the reverse
+engine's `forceFam`) where the twin body zeta-reduces to `Prod.snd (qv ps) a₁ a₂`, and `Eq.refl`
+where it is the primal `(qv ps).1` (the kernel unfolds the family's own bindings only). A run with a
+paired lambda always gets a twin run, a rewrite or not.
 -/
 
 public meta section
@@ -81,6 +95,12 @@ inductive Value where
   | atom (e : Expr)
   | pair (mk : Expr) (fst snd : Value) (term? : Option Expr := none)
   | closure (params : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
+  deriving Inhabited
+
+/-- A family's bridge (`Fwd.famOut`, reverse mode): the head `t` of `t : ∀ ps dy dx, Prod.snd
+(qv ps) dy dx = tape ps dy dx`, the family's primal type `Y` and cotangent type `X`. -/
+structure FamInfo where
+  (t Y X : Expr)
   deriving Inhabited
 
 structure EmitState where
@@ -114,6 +134,15 @@ structure EmitState where
   /-- While the tier is on in the current scope, the local context with the emitter's variables
   declared (`Sym.simp` infers the type of a variable in head position); else `none`. -/
   lctx? : Option LocalContext := none
+  /-- The families' bridges by the family's head (the module doc). -/
+  tFams : Std.HashMap FVarId FamInfo := {}
+  /-- The twin run of an emission (also in its child scopes): a family is not replayed. -/
+  opaqueFams : Bool := false
+  /-- A family was met (replayed or kept opaque) in the current materialization. -/
+  famHit : Bool := false
+  /-- The indices of `results` that are materialized lambdas which met a family, with the lambda's
+  type: the twin run binds the lambda as a twin of that type, bridged by `lamBridge`. -/
+  lamResults : Std.HashMap Nat Expr := {}
 
 abbrev EmitM := StateRefT EmitState SymM
 
@@ -194,6 +223,18 @@ def lamTelescope (e : Expr) : Array (Name × BinderInfo × Expr) × Expr := Id.r
 def strictHead (h : Expr) : Bool := (projOf? h).isSome || h.isAppOfArity ``ite 5
 
 def countVisit : EmitM Unit := modify fun s => { s with visits := s.visits + 1 }
+
+/-- A family with a bridge (`tFams`) was met: noted for the pairing of the enclosing lambda. -/
+def noteFam (h : Expr) : EmitM Unit := do
+  if (← get).tFams.contains h.fvarId! then modify fun s => { s with famHit := true }
+
+/-- The closure of a family head `h` (a free variable registered with a closure), noting the hit. -/
+def famClosure? (h : Expr) :
+    EmitM (Option (Array (Name × BinderInfo × Expr) × Expr × Array Value)) := do
+  unless h.isFVar do return none
+  let some (.closure ps b env) := (← get).pairs[(⟨h⟩ : ExprPtr)]? | return none
+  noteFam h
+  return some (ps, b, env)
 
 /-- The arguments of an application, each a template under its own environment. -/
 abbrev Args := Array (Expr × Array Value)
@@ -284,11 +325,27 @@ partial def inScope (lams : Array Binder) (k : EmitM Expr) (share : Bool) : Emit
   return r
 
 /-- The closure `fun ps => body` under `env` as a lambda: a child scope in which the parameters
-are lambda binders whose atoms extend the environment. -/
+are lambda binders whose atoms extend the environment. A lambda that met a family is paired
+(the module doc): recorded with its type by the real run with the tier on, bound as a twin by the
+twin run. -/
 partial def materialize (ps : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
     (share := false) : EmitM Expr := do
+  let s0 ← get
+  modify fun s => { s with famHit := false }
   let (lams, env) ← lamBinders ps env
-  inScope lams (emitTerm body env) share
+  let r ← inScope lams (emitTerm body env) share
+  let hit := (← get).famHit
+  modify fun s => { s with famHit := s0.famHit || hit }
+  unless hit do return r
+  if s0.twin then
+    let some T := s0.lamResults[s0.binders.size]?
+      | throwError "data_synth: the twin emission diverged at a lambda{indentExpr r}"
+    return ← (← bindTerm `lam T r).toExpr
+  if s0.simp?.isSome then
+    let T ← withLCtx (s0.lctx?.getD (← getLCtx)) (← getLocalInstances) (Meta.inferType r)
+    modify fun s => { s with
+      lamResults := s.lamResults.insert s.results.size T, results := s.results.push (r, none) }
+  return r
 
 /-- `@ite α c inst a b`: `α`, `c`, `inst` strict, the branches child scopes closed as let
 telescopes. -/
@@ -309,8 +366,14 @@ partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
     let some v := lookup? i env | throwError "data_synth: loose bound variable {e}"
     v.toExpr
   | .fvar _ =>
-    -- a registered variable in term position: its tuple, rebuilt from the components
-    if let some v := (← get).pairs[(⟨e⟩ : ExprPtr)]? then v.toExpr else pure e
+    -- a registered variable in term position: its tuple, rebuilt from the components (a family
+    -- stays opaque in the twin run)
+    match (← get).pairs[(⟨e⟩ : ExprPtr)]? with
+    | some v@(.closure ..) =>
+      noteFam e
+      if (← get).opaqueFams then pure e else v.toExpr
+    | some v => v.toExpr
+    | none => pure e
   | .letE n t v b _ => emitTerm b (env.push (← emitValue n t v env))
   | .mdata _ e => emitTerm e env
   | .lam .. => let (ps, b) := lamTelescope e; materialize ps b env
@@ -328,6 +391,14 @@ normalizes to a tuple, else `rebuild` applied to the normalized `p`. -/
 partial def projTerm (i : Nat) (p : Expr) (env : Array Value) (rebuild : Expr → EmitM Expr) :
     EmitM Expr := do
   if let some c := (resolve? p env (← get).pairs).bind (·.proj? i) then return ← c.toExpr
+  -- a projection of a family's application: the component of the replayed pair (opaque in the
+  -- twin run)
+  if p.isApp then
+    let (h, args) := splitApp p env
+    if let some (ps, b, cenv) ← famClosure? h then
+      unless (← get).opaqueFams do
+        if let some c := (← replayV `p (.sort .zero) ps b cenv args).proj? i then
+          return ← c.toExpr
   let p' ← emitTerm p env
   if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i) else rebuild p'
 
@@ -344,6 +415,9 @@ partial def emitApp (h : Expr) (henv : Array Value) (args : Args) : EmitM Expr :
   | .mdata _ h => emitApp h henv args
   | .lam .. => let (ps, b) := lamTelescope h; replay ps b henv args
   | _ =>
+    -- a family: replayed, or opaque in the twin run
+    if let some (ps, b, env) ← famClosure? h then
+      if (← get).opaqueFams then return mkAppN h (← emitArgs args) else return ← replay ps b env args
     match resolve? h henv (← get).pairs with
     | some (.closure ps b env) => replay ps b env args
     | some v => return mkAppN (← v.toExpr) (← emitArgs args)
@@ -364,6 +438,9 @@ partial def emitAppV (n : Name) (t : Expr) (h : Expr) (henv : Array Value) (args
   | .mdata _ h => emitAppV n t h henv args
   | .lam .. => let (ps, b) := lamTelescope h; replayV n t ps b henv args
   | _ =>
+    if let some (ps, b, env) ← famClosure? h then
+      if (← get).opaqueFams then return ← ofTerm n t (mkAppN h (← emitArgs args))
+      else return ← replayV n t ps b env args
     match resolve? h henv (← get).pairs with
     | some (.closure ps b env) => replayV n t ps b env args
     | some v => ofTerm n t (mkAppN (← v.toExpr) (← emitArgs args))
@@ -421,8 +498,13 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
     emitValue n t b (env.push (← emitValue n' t' v' env))
   | .lam .. => let (ps, b) := lamTelescope v; return .closure ps b env
   | _ =>
-    -- a registered variable is its value (a pair, or an atom)
-    if v.isFVar then if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
+    -- a registered variable is its value (a pair, or an atom; a family stays opaque in the twin
+    -- run)
+    if v.isFVar then if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then
+      if let .closure .. := r then
+        noteFam v
+        if (← get).opaqueFams then return .atom v
+      return r
     if isAtom v then return .atom (← inst v env)
     if v.isAppOfArity ``Prod.mk 4 then
       if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
@@ -485,24 +567,68 @@ def congrTwins (twins eqs : Array Binder) (results : Array (Expr × Option Expr)
     cur := next
   return (cur, proof?)
 
+/-- The lets of `e` zeta-reduced (`mdata` stripped). -/
+partial def zetaAll (e : Expr) : Expr :=
+  match e with
+  | .letE _ _ v b _ => zetaAll (b.instantiate1 v)
+  | .mdata _ e => zetaAll e
+  | e => e
+
+/-- The twin's equation of a paired lambda (the module doc): `cur` the twin run's lambda (the
+families opaque, the outer twins already replaced), `res` the real run's, `cur = res` by `funext`
+over the binders of the body's equation: `t ps a₁ a₂` when the twin body zeta-reduces to
+`Prod.snd (qv ps) a₁ a₂` of a family `qv` with the bridge `t` (`tFams`), `Eq.refl` for the primal
+`(qv ps).1`; the kernel identifies the bodies with the equation's sides by beta, zeta and the
+family's own bindings. -/
+partial def lamBridge (cur res : Expr) : EmitM Expr := do
+  let lctx := (← get).lctx?.getD (← getLCtx)
+  let rec go (cur res : Expr) (lctx : LocalContext) : EmitM Expr := do
+    match cur, res with
+    | .lam n T b _, .lam _ _ b' _ =>
+      let x ← EmitM.newVar
+      let lctx := lctx.mkLocalDecl x.fvarId! n T
+      let inner ← go (b.instantiate1 x) (b'.instantiate1 x) lctx
+      -- `funext {T} {fun _ => Tb} cur res (fun x => inner)`, `Tb` the body's type
+      let Tb ← withLCtx lctx (← getLocalInstances) (Meta.inferType (b.instantiate1 x))
+      let (uT, uTb) ← withLCtx lctx (← getLocalInstances) do
+        pure (← Sym.getLevel T, ← Sym.getLevel Tb)
+      return mkApp5 (mkConst ``funext [uT, uTb]) T (.lam n T (Tb.abstract #[x]) .default) cur res
+        (.lam n T (inner.abstract #[x]) .default)
+    | _, _ =>
+      let b := zetaAll cur
+      let (q, rest, isSnd) ← match b with
+        | .app (.app (.app (.app (.app (.const ``Prod.snd _) _) _) q) a₁) a₂ => pure (q, #[a₁, a₂], true)
+        | .app (.app (.proj ``Prod 1 q) a₁) a₂ => pure (q, #[a₁, a₂], true)
+        | .app (.app (.app (.const ``Prod.fst _) _) _) q => pure (q, #[], false)
+        | .proj ``Prod 0 q => pure (q, #[], false)
+        | _ => throwError "data_synth: a family in an unexpected position{indentExpr cur}"
+      let some info := q.getAppFn.fvarId?.bind ((← get).tFams[·]?)
+        | throwError "data_synth: not a family{indentExpr q}"
+      if isSnd then return mkAppN info.t (q.getAppArgs ++ rest)
+      let u ← withLCtx lctx (← getLocalInstances) (Sym.getLevel info.Y)
+      return mkApp2 (mkConst ``Eq.refl [u]) info.Y res
+  go cur res lctx
+
 /-- The emission `k` (its output and the output's term, of type `t`) with the tier on; if a rewrite
-fired, once more with the tier off into the twins, and the equalities built (the module doc).
-Returns the first run's output and term, the bindings it added, and the equalities. -/
+fired or a lambda was paired, once more with the tier off and the families opaque into the twins,
+and the equalities built (the module doc). Returns the first run's output and term, the bindings
+it added, and the equalities. -/
 def withTwins (t : EmitM Expr) (k : EmitM (α × Expr)) :
     EmitM (α × Expr × Array Binder × Option NodeEqs) := do
   let s0 ← get
   let lctx ← getLCtx
   let lctx? := if s0.simp?.isSome then some (s0.lctx?.getD lctx) else none
-  set { s0 with results := #[], twin := false, lctx? }
+  set { s0 with results := #[], lamResults := {}, twin := false, lctx? }
   let (a, p) ← k
   let s1 ← get
   let binders := s1.binders.extract s0.binders.size
-  if s1.rewrites == s0.rewrites then return (a, p, binders, none)
-  set { s1 with binders := #[], simp? := none, twin := true, lctx? := none }
+  if s1.rewrites == s0.rewrites && s1.lamResults.isEmpty then return (a, p, binders, none)
+  set { s1 with binders := #[], simp? := none, twin := true, opaqueFams := true, lctx? := none }
   let (_, praw) ← k
   let twins := (← get).binders
   modify fun s => { s with
-    binders := s1.binders, simp? := s1.simp?, twin := false, pairs := s1.pairs, lctx? := s1.lctx? }
+    binders := s1.binders, simp? := s1.simp?, twin := false, opaqueFams := false, pairs := s1.pairs
+    lctx? := s1.lctx? }
   withLCtx (s1.lctx?.getD (← getLCtx)) (← getLocalInstances) do
     unless twins.size == s1.results.size do
       throwError "data_synth: the twin emission diverged: {twins.size} twins, \
@@ -514,6 +640,8 @@ def withTwins (t : EmitM Expr) (k : EmitM (α × Expr)) :
       let (res, h?) := s1.results[j]!
       let u ← Sym.getLevel tw.type
       let (cur, c?) ← congrTwins twins eqs s1.results idx tw.type u tw.value?.get!
+      -- a paired lambda's equation is the `funext` bridge
+      let h? ← if s1.lamResults.contains j then some <$> lamBridge cur res else pure h?
       let proof := match c?, h? with
         | none, none => mkApp2 (mkConst ``Eq.refl [u]) tw.type res
         | some c, none => c | none, some h => h

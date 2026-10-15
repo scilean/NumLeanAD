@@ -34,6 +34,13 @@ example : HasFwdFDeriv ℝ (fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ))
     (fun x dx => ∑ i : Fin 3, (x * ((i : ℕ) : ℝ), ((i : ℕ) : ℝ) * dx)) := by
   data_synth
 
+-- reverse mode: the sum and the pi rule, the family's pullback forced once into the fold
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ)) f' :=
+  ⟨_, by data_synth⟩
+
+example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)) f' :=
+  ⟨_, by data_synth⟩
+
 -- the debug option checks the proof
 set_option data_synth.check true in
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x * x) f' := ⟨_, by data_synth⟩

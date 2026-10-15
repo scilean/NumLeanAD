@@ -90,6 +90,22 @@ root `Eq.refl` is one linear def-eq of the output chain, and the telescope's bod
 its lets (the s3.1.2 diagnosis), which the chain's extra binders make worse. For the owner's review
 of the proof shape.
 
+Premises under binders (Phase 5, s5): a `fn` rule's binder slot (the sum) and the `pi` rule use
+the forward engine's scopes and families (`Fwd.lean`: `binderSlot`, `famNode`, `piNode`) with the
+reverse output: the child body's root `(a, D)` is forced inside its scope under fresh binders
+`dz dx` (`forceFam`, as `forceChain`'s `run` forces the body root, the tier on), the child's
+program for the emitter is `fun ps => (a-program; (a, fun dz dx => tape))` (registered under the
+family `qv`, whose replay inside the rule's pullback `fun dy dx => Fin.foldl n (fun dx i => let
+ydf := qv i; ydf.2 (dy i) dx) dx` gives the fold with the tape inlined), and `B` holds the
+families `tape := fun ps dz dx => <tape>` and `t : ∀ ps dz dx, Prod.snd (qv ps) dz dx = tape ps dz
+dx` (`Eq.refl` at `Prod.snd qv = D` and the child's twins' proof). When a level's pullback with
+such a fold is forced, the emitter pairs the fold's lambda (the real run replays the family, the
+twin run keeps `qv i` opaque, so `Eq.refl D` identifies `D dz dc` with the twin's output by beta
+and zeta) and bridges the two lambdas by `funext` of `t ps (dy i) dx` (`Emit.lean`, `lamBridge`):
+no kernel comparison goes through a child's chain. The rules' primal `∑ i, f x i` / `fun i => f x
+i` is the family's primal `(qv i).1` for the emitter, bridged to `F x i` by the relation's `val`
+(`nodePieces`' `hA`, `piNode`). Lets inside a sum's lambda stay unsupported (`visit`).
+
 Raw output (`normalize := false`, the oracle's input): every node's and level's output is bound
 as `let p := <the rule's output body over the slots' p>` (`outputRaw`, the forward engine's raw
 path), the context tuples `c_k` are bound in `f'` too, nothing is forced, `f' = fun x => <raw
@@ -133,19 +149,19 @@ def convNode (cr : ConvRule) (goalPre : Expr) (nu : Node) : FwdM Node := do
   let raw := G.bindingBody!.instantiate1 nu.qv
   let eB ← mkAppNS (← congrSlots [nu.pre.uP, pre.uP] #[nu.pre.P, pre.P])
     #[G, nu.F'xdx, nu.qv, nu.e']
-  let (p, qv, bs, bsB, e'v) ← if c.normalize then
+  let (p, qv, D, bs, bsB, e'v) ← if c.normalize then
       let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVar nu.qv nu.p)
-      let (qv, _, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
-      pure (p, qv, bs, bsB, e'v)
+      let (qv, D, bsB, e'v) ← outputRev pre F'x raw a eB #[nu] bs eqs?
+      pure (p, qv, D, bs, bsB, e'v)
     else
       let (p, bs, e'v) ← outputRaw pre raw eB
-      pure (p, p, bs, bs, e'v)
+      pure (p, p, p, bs, bs, e'v)
   let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
   let dh := bind h `h (← mkAppS₂ pre.pre nu.F F') (← mkAppNS t.thm args) true
   let de' := bind e' `e (← mkAppS₂ pre.eqP F'x qv) e'v true
   modify fun s => { s with
     decls := s.decls.push dF' |>.push dh, outs := s.outs ++ bs, eqB := s.eqB ++ bsB |>.push de' }
-  return { nu with p, qv, F', h, F'xdx := F'x, e', pre }
+  return { nu with p, qv, F', h, F'xdx := F'x, e', pre, D }
 
 /-! ## The data side: the let telescope -/
 
@@ -258,15 +274,6 @@ def abstractLet (e : Expr) : Expr :=
     .lam `q ty (.letE nm ty (.bvar 0) (rest.liftLooseBVars 1 1) nd) .default
   | e => e
 
-/-- `@congrArg α β a₁ a₂ f h`, `@Eq.trans α a b c h₁ h₂` and `@Eq.refl α a` (kernel-only terms). -/
-def congrAt (u v : Level) (α β a₁ a₂ f h : Expr) : Expr :=
-  mkApp6 (mkConst ``congrArg [u, v]) α β a₁ a₂ f h
-
-def transAt (u : Level) (α a b c h₁ h₂ : Expr) : Expr :=
-  mkApp6 (mkConst ``Eq.trans [u]) α a b c h₁ h₂
-
-def reflAt (u : Level) (α a : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [u]) α a
-
 /-- The primal of a reverse node's output: the emitted primal `a` of `p = (a, d)`, or in raw mode
 (`p` the variable bound to the raw pair) its `Prod.fst`. -/
 def primalOf (n : Node) : FwdM Expr := do
@@ -362,19 +369,19 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     (congrAt uT cur.pre.uP T₁ P₁ F'p₁x.appArg! c₁ cur.F' (reflAt uT T₁ c₁))
   let h₂ := congrAt cur.pre.uP pre.uP P₁ P'' cur.F'xdx cur.qv Cp cur.e'
   let eB := transAt pre.uP P'' (mkApp Cp F'p₁x) (mkApp Cp cur.F'xdx) (mkApp Cp cur.qv) h₁ h₂
-  let (p, qv, bs, bsB, e''v) ← if c.normalize then
+  let (p, qv, D, bs, bsB, e''v) ← if c.normalize then
       let (p, a', bs, eqs?) ← emitOutRev pre (raw.replaceFVar cur.qv cur.p)
-      let (qv, _, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
-      pure (p, qv, bs, bsB, e''v)
+      let (qv, D, bsB, e''v) ← outputRev pre F''x raw a' eB #[cur] bs eqs? (some Dv)
+      pure (p, qv, D, bs, bsB, e''v)
     else
       let (p, bs, e''v) ← outputRaw pre raw eB
-      pure (p, p, bs, bs, e''v)
+      pure (p, p, p, bs, bs, e''v)
   let e'' ← newVar
   let de'' := bind e'' `e (← mkAppS₂ pre.eqP F''x qv) e''v true
   modify fun s => { s with
     decls := s.decls.push dFp |>.push dF'' |>.push dh'', outs := s.outs ++ bs
     eqB := s.eqB ++ bsB |>.push de'' }
-  return ({ cur with F := Fp, F' := F'', h := h'', p, qv, pre, F'xdx := F''x, e' := e'' },
+  return ({ cur with F := Fp, F' := F'', h := h'', p, qv, pre, F'xdx := F''x, e' := e'', D },
     (p₁, p₂, q, Dv))
 
 /-- The let telescope `fun x => let y₁ := v₁; …; let yₙ := vₙ; body` as the root node over `x`
@@ -560,7 +567,7 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
       decls := s.decls.push bF |>.push bdF |>.push dF' |>.push dh, outs := s.outs ++ bs
       eqA := s.eqA.push de, eqB := s.eqB ++ bsB |>.push de' }
     lvls := lvls.push { T := Tk, T₁ := Ts[k+1]!, Gp := G.p, qv, D, Dv, PbT := pre.P.getArg! 1, lift? }
-    cur := { cur with F, F', h, p, qv, pre, e, e', Fx := Fkc, F'xdx := F'ck }
+    cur := { cur with F, F', h, p, qv, pre, e, e', Fx := Fkc, F'xdx := F'ck, D }
   -- the root's equations are `e₀`, `e'₀`
   return ({ cur with atom := N.atom, slot := N.atom }, N, lvls.reverse)
 
@@ -644,7 +651,7 @@ def forceChain (root N : Node) (lvls : Array ChainLevel) (Tn : Expr) (zero₀? :
         | none => .fvar lams[1]!.fvarId
       let (_, recs) ← forceLevel lvls N Tn dz 0 (.atom dc₀)
       return (lams, dc₀, recs)).run {
-        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
+        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?, tFams := s.tFams
         lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
@@ -670,9 +677,6 @@ def closeOut (bx : Binder) (root : Node) (tape : Tape) : FwdM (Expr × Expr) := 
 def valueOf (x : Expr) : FwdM Expr := do
   let some d := (← get).eqB.findRev? (·.fvarId == x.fvarId!) | unsupported x
   return d.value?.get!
-
-/-- `@Eq α a b` at the level of `α` (kernel-only). -/
-def eqAt (u : Level) (α a b : Expr) : Expr := mkApp3 (mkConst ``Eq [u]) α a b
 
 /-- The cotangent telescope's binders after the cotangent binders, and the proof `t_root` that
 ends it (module doc): the kernel-only `dc₀ := dc₀` (`dx` or the conversion's `0`),
