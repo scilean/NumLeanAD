@@ -676,15 +676,14 @@ def getTmpl (r : Rule) (us : List Level) : FwdM Tmpl := do
   -- lets with them by their type)
   let inst (e : Expr) := e.instantiateLevelParams r.levelParams us
   let t : Tmpl := {
-    thm := ← mkConstS r.thmName us, pre := ← shareCommonWithoutChecks (inst r.pre), fn := inst r.fn
+    thm := ← match r.thm with | .const n _ => mkConstS n us | thm => pure thm, pre := ← shareCommonWithoutChecks (inst r.pre), fn := inst r.fn
     «out» := inst r.out }
   modify fun s => { s with tmpls := s.tmpls.insert (r.thmName, us) t }
   return t
 
 /-- The types of the arguments of the theorem of `r`, over all its arguments as loose bvars. -/
 def argTypes (r : Rule) : FwdM (Array Expr) := do
-  let type := (← getAsyncConstInfo r.thmName).sig.get.type
-  return (binderTypes type r.numArgs).mapIdx fun j d => d.liftLooseBVars 0 (r.numArgs - j)
+  return (binderTypes r.type r.numArgs).mapIdx fun j d => d.liftLooseBVars 0 (r.numArgs - j)
 
 /-- Reads arguments and universe levels of a rule with `n` arguments off pairs of a template (an
 application over the arguments as loose bvars) and its value: an argument that the template states
@@ -868,7 +867,7 @@ variables, the theorem's arguments with a dummy at the other positions, and the 
 binder types over the preceding arguments. -/
 def varPlaceholders (r : Rule) (us : List Level) : FwdM (Array Expr × Array Expr × Array Expr) := do
   let type ← shareCommonWithoutChecks
-    ((← getAsyncConstInfo r.thmName).sig.get.type.instantiateLevelParams r.levelParams us)
+    (r.type.instantiateLevelParams r.levelParams us)
   let types := binderTypes type r.numArgs
   let mut vars := #[]
   let mut phs := #[]
@@ -1011,7 +1010,7 @@ def levelsFromArgs (r : Rule) (ls : List (Level × Level)) (types : Array Expr)
       if types[j]! == .sort (.succ (.param v)) then
         if let some a := args[j]! then
           if let some l := (← Sym.getLevel a).dec then return l
-    unsupported (mkConst r.thmName)
+    unsupported r.thm
 
 /-- The same for the `comp` rule `fun x => f (g x)` with the `simple` rule `r` as `f`; the slot is
 `g`, whose premise's domain is the goal's and whose codomain is the domain of `r`. The arguments
@@ -1195,6 +1194,8 @@ partial def visitOpen (v : Expr) : FwdM Node := do
     let mut rs ← getRules c.rel.name head
     if let some (fRel, _) := c.fRel? then
       rs := rs ++ (← getRules fRel head).filter (·.kind == .simple)
+    -- premises under binders (`Finset.sum`) are not synthesized yet
+    rs := rs.filter (·.slotBinders.all (· == 0))
     for r in rs do
       if let some n ← tryRule r body then
         modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }

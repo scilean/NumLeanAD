@@ -310,27 +310,98 @@ def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : M
       | .side => throwError "{thm}: side condition"
     check (mkAppN (mkConst thm (res.us.take r.levelParams.length)) args)
 
-/-! ## Higher-order premises (Phase 5): shapes the compiler does not know are kind `other` -/
+/-! ## Higher-order premises (Phase 5): premises under binders, `pi`, local hypotheses -/
 
 open NumLeanAD in
-/-- The pi, sum and fold rules of the three relations, with the relation of the conclusion. -/
-def higherOrderRules : List (Name × Name) :=
-  [(``HasFwdFDeriv, ``HasFwdFDeriv.pi_rule),
-   (``HasFwdFDeriv, ``Finset.sum.arg_f.HasFwdFDeriv_rule),
-   (``HasFwdFDeriv, ``Fin.foldl.arg_initf.HasFwdFDeriv_rule),
-   (``HasRevFDeriv, ``HasRevFDeriv.pi_rule),
-   (``HasRevFDerivUpdate, ``HasRevFDerivUpdate.pi_rule),
-   (``HasRevFDeriv, ``Finset.sum.arg_f.HasRevFDeriv_rule),
-   (``HasRevFDerivUpdate, ``Finset.sum.arg_f.HasRevFDerivUpdate_rule),
-   (``HasRevFDeriv, ``Fin.foldl.arg_initf.HasRevFDeriv_rule),
-   (``HasRevFDerivUpdate, ``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule)]
+/-- The pi, sum and fold rules of the three relations: the relation, the theorem, the kind, the
+head and the binders of the slots. -/
+def higherOrderRules : List (Name × Name × RuleKind × Name × Array Nat) :=
+  [(``HasFwdFDeriv, ``HasFwdFDeriv.pi_rule, .pi, .anonymous, #[]),
+   (``HasFwdFDeriv, ``Finset.sum.arg_f.HasFwdFDeriv_rule, .fn, ``Finset.sum, #[1]),
+   (``HasFwdFDeriv, ``Fin.foldl.arg_initf.HasFwdFDeriv_rule, .other, .anonymous, #[]),
+   (``HasRevFDeriv, ``HasRevFDeriv.pi_rule, .pi, .anonymous, #[]),
+   (``HasRevFDerivUpdate, ``HasRevFDerivUpdate.pi_rule, .pi, .anonymous, #[]),
+   (``HasRevFDeriv, ``Finset.sum.arg_f.HasRevFDeriv_rule, .fn, ``Finset.sum, #[1]),
+   (``HasRevFDerivUpdate, ``Finset.sum.arg_f.HasRevFDerivUpdate_rule, .fn, ``Finset.sum, #[1]),
+   (``HasRevFDeriv, ``Fin.foldl.arg_initf.HasRevFDeriv_rule, .other, .anonymous, #[]),
+   (``HasRevFDerivUpdate, ``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule, .other, .anonymous, #[])]
 
 #eval show MetaM Unit from do
   let decls := (dataSynthExt.getState (← getEnv)).decls
-  for (rel, thm) in higherOrderRules do
+  for (rel, thm, kind, head, binders) in higherOrderRules do
     let r ← compileRule (← getRev rel) thm 1000 decls.find?
-    unless r.kind == .other && r.relName == rel do
-      throwError "{thm}: kind {repr r.kind}, relation {r.relName}"
+    unless r.kind == kind && r.head == head && r.relName == rel && r.slotBinders == binders do
+      throwError "{thm}: kind {repr r.kind}, head {r.head}, binders {r.slotBinders}"
+    unless r.thm == .const thm (r.levelParams.map .param)
+        && r.type == (← getConstInfo thm).type do
+      throwError "{thm}: thm or type"
+    if kind == .fn then
+      unless r.numSlots == 1 && r.pattern.checkTypeMask?.isNone do throwError "{thm}: {r.numSlots}"
+  -- the registered `fn` rules are found by their head, the `pi` rules as lambda rules
+  unless (← getRules ``NumLeanAD.HasRevFDerivUpdate ``Finset.sum).size == 1 do
+    throwError "no Finset.sum rule"
+  for rel in [``NumLeanAD.HasFwdFDeriv, ``NumLeanAD.HasRevFDeriv, ``NumLeanAD.HasRevFDerivUpdate] do
+    let some r ← getLambdaRule? rel .pi | throwError "{rel}: no pi rule"
+    unless r.relName == rel do throwError "{rel}: {r.relName}"
+
+-- Local hypotheses: a bare function `f` is `fun x => f x` with the head `f`, a hypothesis under a
+-- binder is a `simple` rule with the binder as a variable.
+open Elab Term in
+#eval show TermElabM Unit from do
+  let el (stx : TSyntax `term) : TermElabM Expr := do
+    let e ← elabTerm stx none
+    synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars e
+  withLocalDeclD `f (← el (← `(ℝ → ℝ))) fun f => do
+  withLocalDeclD `f' (← el (← `(ℝ → ℝ → ℝ × ℝ))) fun _ => do
+  withLocalDeclD `g (← el (← `(ℝ → Fin 3 → ℝ))) fun g => do
+  withLocalDeclD `g' (← el (← `(Fin 3 → ℝ → ℝ × (ℝ → ℝ → ℝ)))) fun _ => do
+    let hfTy ← el (← `(NumLeanAD.HasFwdFDeriv ℝ $(mkIdent `f) $(mkIdent `f')))
+    withLocalDeclD `hf hfTy fun hf => do
+      let r ← compileHypothesis (← getFwd) hf hfTy
+      unless r.kind == .simple && r.head == f.fvarId!.name && r.thmName == hf.fvarId!.name
+          && r.levelParams.isEmpty && r.thm == hf && r.type == hfTy && r.numVars == 0
+          && r.numSlots == 0 do
+        throwError "hf: {repr r.kind}, {r.head}, {r.numVars}"
+    let hgTy ← el (← `(∀ i : Fin 3, NumLeanAD.HasRevFDerivUpdate ℝ (fun x => $(mkIdent `g) x i) ($(mkIdent `g') i)))
+    withLocalDeclD `hg hgTy fun hg => do
+      let r ← compileHypothesis (← getRev ``NumLeanAD.HasRevFDerivUpdate) hg hgTy
+      unless r.kind == .simple && r.head == g.fvarId!.name && r.numVars == 1
+          && r.args == #[.var 0] && r.numSlots == 0 do
+        throwError "hg: {repr r.kind}, {r.head}, {r.numVars}, {repr r.args}"
+      -- a global rule is unaffected by the hypotheses of the context
+      let t ← compileRule (← getRev ``NumLeanAD.HasRevFDerivUpdate)
+        ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
+      unless t.kind == .fn && t.head == ``HMul.hMul do throwError "global rule"
+
+-- The sample match of the sum rule: the key of `Finset.sum Finset.univ y` with the slot `y`,
+-- every variable assigned by the match alone, the slot variable assigned `y`.
+#eval show MetaM Unit from do
+  let thm := ``Finset.sum.arg_f.HasFwdFDeriv_rule
+  let fwd ← getFwd
+  let r ← compileRule fwd thm
+  let R := mkConst ``Real
+  let fin3 ← mkAppM ``Fin #[mkNatLit 3]
+  withSlot R R fun (_, _, _, h) => do
+  withLocalDeclD `y (← mkArrow fin3 R) fun y => do
+    let entry ← mkSlot (← fwd.instArgs) y (← inferType h).appFn!.appFn!
+    let body ← mkAppM ``Finset.sum #[← mkAppOptM ``Finset.univ #[fin3, none], y]
+    let key := mkKey (← Typed.infer body) #[entry]
+    check key
+    let res ← Sym.SymM.run do
+      let key ← Sym.shareCommon key
+      modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
+      let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
+      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+        throwError "{thm}: the match synthesized an instance"
+      unless (← getThe Sym.State).defEqI.isEmpty do
+        throwError "{thm}: the match compared instances with `isDefEq`"
+      return res
+    unless res.unresolvedInsts.isEmpty && res.args.size == r.pattern.varTypes.size
+        && res.args.all (!·.hasMVar) && res.us.all (!·.hasMVar) do
+      throwError "{thm}: the match left something open: {res.args} {res.us}"
+    unless res.args[r.numVars]? == some y do throwError "{thm}: slot {res.args[r.numVars]?}"
+    unless res.args.contains (mkNatLit 3) do throwError "{thm}: n is not assigned: {res.args}"
 
 open NumLeanAD in
 section
