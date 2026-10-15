@@ -107,4 +107,39 @@ info: fun x =>
     unless insts.all (· == insts[0]!) do throwError "composition chain: instance syntheses {insts}"
     unless tmpls[2]! == tmpls[3]! && 0 < tmpls[3]! do throwError "composition chain: templates {tmpls}"
 
+-- let telescopes over the full context (s5.1): the primal lets, then the root pair whose lambda
+-- has no tuple, no trivial binding and no `0 + _`
+/--
+info: fun x =>
+  let y₁ := x * x;
+  let y₁ := y₁ + x;
+  (y₁, fun dy =>
+    let dy₁ := (starRingEnd ℝ) x • dy;
+    let dy₂ := (starRingEnd ℝ) x • dy;
+    let dx := dy + dy₁;
+    let dx := dx + dy₂;
+    dx)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  let r ← revCheck (← elabFn (← `(fun x : ℝ => let y := x * x; y + x)))
+  logInfo m!"{r.out}"
+
+-- the same for an Update goal; a product input with a let and a tuple result, for both
+-- relations; the let chain, the diamond and repeated squaring at n ∈ {2, 4} for both relations
+-- (kernel checks; no count assertion: the full context has tuple sums at n = 4)
+#eval show MetaM Unit from do
+  let r ← revCheck (← elabFn (← `(fun x : ℝ => let y := x * x; y + x)))
+    ``NumLeanAD.HasRevFDerivUpdate
+  unless Bench.countTrivialLets r.out == 0 do
+    throwError "let, update: a trivial binding in{indentExpr r.out}"
+  for rel in rels do
+    discard <| revCheck
+      (← elabFn (← `(fun x : ℝ × ℝ × ℝ => let y := x.2.1 • x.2.2; (-y, x.1 - y, (3 : ℝ))))) rel
+  for name in ["let chain", "diamond", "repeated squaring"] do
+    let some fam := Bench.families.find? (·.name == name) | throwError "no family"
+    for n in [2, 4] do
+      for rel in rels do
+        discard <| revCheck (← fam.gen n) rel
+
 end

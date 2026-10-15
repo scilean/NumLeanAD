@@ -120,6 +120,44 @@ def checkSimp (name : String) (stx : TSyntax `term) (bindings rewrites : Nat) : 
   discard <| check "numeral" (← `(fun x : ℝ => let c : ℝ := 2; x * c + c)) 0
   discard <| check "variable" (← `(fun x y : ℝ => let a := y; a * x)) 0
 
+-- a registered variable (the reverse engine's context tuples, `EmitState.pairs`): a projection
+-- chain of it is the component, a bare use in an opaque position is the tuple rebuilt from the
+-- components, and nothing is bound for it
+open Sym Sym.Internal in
+#eval show MetaM Unit from do
+  let o ← Bench.Ops.make
+  Sym.SymM.run do
+    let emitReg (regs : Array (Expr × Value)) (tmpl : Expr) : SymM (Expr × Nat) := do
+      let ((p, bs), _) ← (show EmitM (Expr × Array Binder) from do
+          let p ← emitTerm tmpl #[]
+          return (p, (← get).binders)).run
+        { varBase := ← mkFreshId, nextVar := 0
+          pairs := regs.foldl (fun m (e, v) => m.insert ⟨e⟩ v) {} }
+      return (← closeTelescope bs p (share := false), bs.size)
+    let R ← mkConstS ``Real []
+    let RR ← mkAppNS (← mkConstS ``Prod [0, 0]) #[R, R]
+    let mkRR ← mkAppNS (← mkConstS ``Prod.mk [0, 0]) #[R, R]
+    let mkRRR ← mkAppNS (← mkConstS ``Prod.mk [0, 0]) #[R, RR]
+    let fv : SymM Expr := do mkFVarS ⟨← mkFreshId⟩
+    let (c, u, v, w) := (← fv, ← fv, ← fv, ← fv)
+    let mul ← shareCommon o.mul
+    -- `let a := c.1 * c.2; a` with `c ↦ (u, v)`: `let a := u * v; a`
+    let fst ← mkAppNS (← mkConstS ``Prod.fst [0, 0]) #[R, R, c]
+    let snd ← mkAppNS (← mkConstS ``Prod.snd [0, 0]) #[R, R, c]
+    let (r, n) ← emitReg #[(c, .pair mkRR (.atom u) (.atom v))]
+      (.letE `a R (mkApp2 mul fst snd) (.bvar 0) false)
+    unless n == 1 && r == .letE `a R (mkApp2 mul u v) (.bvar 0) false do
+      throwError "registered pair:{indentExpr r}"
+    -- `c.2.1` with `c ↦ (u, (v, w))`: `v`, nothing bound
+    let c21 ← mkAppNS (← mkConstS ``Prod.fst [0, 0])
+      #[R, R, ← mkAppNS (← mkConstS ``Prod.snd [0, 0]) #[R, RR, c]]
+    let (r, n) ← emitReg #[(c, .pair mkRRR (.atom u) (.pair mkRR (.atom v) (.atom w)))] c21
+    unless n == 0 && r == v do throwError "nested registration:{indentExpr r}"
+    -- a bare `c` under an opaque head: `id (u, v)`
+    let idc := mkApp (mkConst ``id [1]) RR
+    let (r, n) ← emitReg #[(c, .pair mkRR (.atom u) (.atom v))] (mkApp idc c)
+    unless n == 0 && r == mkApp idc (mkApp2 mkRR u v) do throwError "bare use:{indentExpr r}"
+
 -- projections of a computation stay applied to the bound variable; a projection bound as a
 -- value is a computation of its own
 #eval show MetaM Unit from do

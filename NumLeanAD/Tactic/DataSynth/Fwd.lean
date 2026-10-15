@@ -177,8 +177,9 @@ node replace the construction. -/
 structure InstTmpl where
   /-- `pack pre fT f'T Y P eqY eqP β insts` over the variables. -/
   instPack : Expr
-  /-- `pack F.value F'.value h.value Fx F'xdx e.value e'.value p.value` over the variables and
-  the inputs. -/
+  /-- `pack F.value F'.value h.value Fx F'xdx e.value e'.value p.value` over the variables, the
+  inputs and the engine's variables `xs` (`x`, `dx`), so that a template serves every domain
+  variable. -/
   nodePack : Expr
   numSlots : Nat
   (uY uP uβ : Level)
@@ -229,6 +230,14 @@ structure CompRule where
   (fRel gRel : Name)
   (pf pg : Expr)
 
+/-- The `let` rule `fun x => let y := g x; f y x` of a relation, read once: the rule, the positions
+of `g f g' f' hg hf` and the prefixes of the two premises (`hg : S K g g'`,
+`hf : S K (fun yx => f yx.1 yx.2) f'`) over the arguments as loose bvars. -/
+structure LetRule where
+  rule : Rule
+  (g f g' f' hg hf : Nat)
+  (pg pf : Expr)
+
 /-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
 of `f'`, then `nt` twins, then the `Hₖ`; `rewrites` fired in it. -/
 structure Compiled where
@@ -248,16 +257,21 @@ structure State where
   memo : Std.HashMap ExprPtr Node := {}
   atoms : Std.HashMap FVarId Node := {}
   pres : Std.HashMap ExprPtr Pre := {}
-  /-- The prefix of a codomain, by the type: the first one that occurs (the goal's, a rule's
-  conclusion) or else the one with synthesized instances. -/
-  types : Std.HashMap ExprPtr Pre := {}
+  /-- The prefix of a codomain, by the domain and the codomain (reverse mode synthesizes under
+  several domains in one run): the first one that occurs (the goal's, a rule's conclusion) or else
+  the one with synthesized instances. -/
+  types : Std.HashMap (ExprPtr × ExprPtr) Pre := {}
+  /-- The synthesized instances by the pointer of their (shared) type. -/
+  instCache : Std.HashMap ExprPtr Expr := {}
   tmpls : Std.HashMap (Name × List Level) Tmpl := {}
-  /-- The instance templates by theorem (`thm ++ comp` for a `simple` rule through `comp`) and
-  levels. -/
-  instTmpls : Std.HashMap (Name × List Level) InstTmpl := {}
+  /-- The instance templates by theorem (`thm ++ comp` for a `simple` rule through `comp`), levels
+  and the prefix of the domain they were built under (`Ctx.goalPre`: reverse mode synthesizes
+  under several domains in one run; the forward engine has one). -/
+  instTmpls : Std.HashMap (Name × List Level × ExprPtr) InstTmpl := {}
   comp? : Option CompRule := none
+  letR? : Option LetRule := none
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
-  values are the same pointer). -/
+  values are the same pointer), followed by the domain's prefix (`Ctx.goalPre`). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
   /-- The emission of a rule instance's output body for the shape of its slots' outputs
   (`emitNode`). -/
@@ -471,39 +485,50 @@ def emitOutRev (pre : Pre) (v : Expr) : FwdM (Expr × Expr × Array Binder × Op
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
     stats.emitVisits := s.stats.emitVisits + es.visits
     stats.rewrites := s.stats.rewrites + es.rewrites }
-  let .pair mk _ _ _ := val | unsupported v
+  let .pair mk av b _ := val | unsupported v
+  -- the primal's value knows its term, so the next node's `nameOut` finds it by pointer
+  let av := match av with | .pair m f s none => .pair m f s (some a) | av => av
   let p := mkApp2 mk a (← newVar)
-  modify fun s => { s with pairs := s.pairs.insert ⟨p⟩ val }
+  modify fun s => { s with pairs := s.pairs.insert ⟨p⟩ (.pair mk av b none) }
   return (p, a, bs, eqs?)
 
-/-- The reverse output side of a node with the raw output `raw : P` over the slots' `qv` and
-`eB : F' x = G qv₁ …` (`Eq.refl P raw` without slots), whose primal `a` was emitted with the
-bindings `bs` and the equalities `eqs?`: binds in `B` the kernel-only `D := raw.2` (the pullback
-over the slots' `qv`, the lets of `raw` inlined) and `qv := (nameOut a ns, D)`, and gives
-`e' : F' x = qv`: `eB` itself, or through the primal's rewrite proof `s : praw = a` as
-`Eq.trans eB (congrArg (·, D) s)` (the kernel identifies `G qv₁ …` with `(praw, D)` by zeta of
-the twins and `D`). Returns `qv`, the bindings for `B` and the proof. -/
-def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Binder)
-    (eqs? : Option NodeEqs) : FwdM (Expr × Array Binder × Expr) := do
+/-- The reverse output side of a node with the raw output `raw : P` over the slots' `qv`, whose
+primal `a` was emitted with the bindings `bs` and the equalities `eqs?`: binds in `B` the
+kernel-only `D := raw.2` (the pullback over the slots' `qv`, the lets of `raw` inlined) and
+`qv := (nameOut a ns, D)`. Returns `qv`, `D`, the pair's head and the bindings for `B` (`bs`, the
+twins and the `H`s, `D`, `qv`). -/
+def bindOut (pre : Pre) (raw a : Expr) (ns : Array Node) (bs : Array Binder)
+    (eqs? : Option NodeEqs) : FwdM (Expr × Expr × Expr × Array Binder) := do
   let some (mk, _, Dv) := zetaPair raw | unsupported raw
   let (q, D) := (← newVar, ← newVar)
   let dD := bind D `D (pre.P.getArg! 1) Dv
   let dq := bind q `q pre.P (mkApp2 mk (nameOut a ns) D)
+  return (q, D, mk, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) ++ #[dD, dq])
+
+/-- `bindOut` with the proof `e' : F' x = qv`: `eB` itself, or through the primal's rewrite proof
+`s : praw = a` as `Eq.trans eB (congrArg (·, D) s)` (the kernel identifies `G qv₁ …` with
+`(praw, D)` by zeta of the twins and `D`). Returns `qv`, the bindings for `B` and the proof. -/
+def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Binder)
+    (eqs? : Option NodeEqs) : FwdM (Expr × Array Binder × Expr) := do
+  let (q, D, mk, bsB) ← bindOut pre raw a ns bs eqs?
   let e'v := match eqs? with
     | none => eB
     | some e =>
       let cong := mkApp6 (mkConst ``congrArg [pre.uY, pre.uP]) pre.Y pre.P e.praw a
         (.lam `z pre.Y (mkApp2 mk (.bvar 0) D) .default) e.proof
       mkApp6 (mkConst ``Eq.trans [pre.uP]) pre.P F'x (mkApp2 mk e.praw D) q eB cong
-  return (q, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) ++ #[dD, dq], e'v)
+  return (q, bsB, e'v)
 
 /-- The only place the engine synthesizes instances; `preOf` calls it once per type and class
 (the tier's rewrites synthesize their lemmas' instances through `Meta`'s cache as well: all are
 counted by `Stats.instSyntheses` at the end of the run). -/
 def synthInst (type : Expr) : FwdM Expr := do
+  if let some i := (← get).instCache[(⟨type⟩ : ExprPtr)]? then return i
   let some i ← Sym.synthInstance? type
     | throwError "data_synth: failed to synthesize{indentExpr type}"
-  shareCommon i
+  let i ← shareCommon i
+  modify fun s => { s with instCache := s.instCache.insert ⟨type⟩ i }
+  return i
 
 /-- The number of entries of `Meta`'s instance cache. -/
 def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
@@ -573,16 +598,17 @@ states other instances for this type (`K` as a normed space over itself) then pr
 the kernel's instance def-eq, and every later use of the node is syntactic; the instances of a
 nested product stay those of the goal, which the kernel has checked with the statement. -/
 def canon (p : Pre) : FwdM Pre := do
-  if let some q := (← get).types[(⟨p.Y⟩ : ExprPtr)]? then return q
-  modify fun s => { s with types := s.types.insert ⟨p.Y⟩ p }
+  let key : ExprPtr × ExprPtr := (⟨p.fT.bindingDomain!⟩, ⟨p.Y⟩)
+  if let some q := (← get).types[key]? then return q
+  modify fun s => { s with types := s.types.insert key p }
   return p
 
 /-- The prefix `@R K _ X _ _ Y _ _` for the codomain `Y` of a constant. If none has occurred, the
 arguments before `Y` are the goal's and the ones after it are instances and are synthesized: at
 most one synthesis per type and class. -/
 def preOf (Y : Expr) : FwdM Pre := do
-  if let some p := (← get).types[(⟨Y⟩ : ExprPtr)]? then return p
   let c ← read
+  if let some p := (← get).types[((⟨c.X⟩ : ExprPtr), (⟨Y⟩ : ExprPtr))]? then return p
   let sig ← getConstInfo c.rel.name
   -- the position of the codomain of `f : X → Y` in the signature and its universe parameter
   let tys := binderTypes sig.type c.rel.nargs
@@ -739,6 +765,17 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
     eqA := s.eqA.push de, eqB := s.eqB ++ bsB |>.push de' }
   addNode { atom, p, qv, F, F', h, Fx, e, F'xdx, e', pre, slot := atom } atom
 
+/-- Runs `k` with `c : X` as the engine's variable (reverse mode: one level of a let telescope,
+`Rev.lean`): `pre`, the relation's `id` rule conclusion prefix at `X` (whose domain block the
+level's prefixes take: `preOf`, `compPieces`), as `goalPre`; `c` declared in the context, and its
+`id` leaf created first, so that `isConst` and `atoms` see it. -/
+def withDomain (c X pre : Expr) (k : FwdM α) : FwdM α := do
+  modify fun s => { s with
+    lctx := if s.lctx.contains c.fvarId! then s.lctx else s.lctx.mkLocalDecl c.fvarId! `c X }
+  withReader (fun ctx => { ctx with x := c, X, xs := #[c], goalPre := pre }) do
+    discard <| leafNode .id pre c
+    k
+
 /-- `args` with the side conditions discharged. -/
 def withSides (sides : Array (Nat × Expr)) (args : Array Expr) : FwdM (Array Expr) := do
   let mut args := args
@@ -848,6 +885,40 @@ def compRule : FwdM CompRule := do
   modify fun s => { s with comp? := some r }
   return r
 
+/-- The `let` rule of the relation `rel` (`LetRule`): `g` and `f` from the function
+`fun x => let y := g x; f y x`, the premises by their function argument (`g` bare, `f` under
+`fun yx => …`), `g'`/`f'` their outputs. -/
+def letRuleOf (rel : RelDecl) : FwdM LetRule := do
+  let some c ← getLambdaRule? rel.name .letE
+    | throwError "data_synth: {rel.name} has no let rule"
+  let n := c.numArgs
+  let .lam _ _ (.letE _ _ (.app (.bvar kg) _) (.app (.app (.bvar kf) _) _) _) _ := c.fn
+    | unsupported c.fn
+  let (g, f) := (n - kg, n + 1 - kf)
+  let types ← argTypes c
+  let mut hg? : Option (Nat × Nat × Expr) := none
+  let mut hf? : Option (Nat × Nat × Expr) := none
+  for h in [0:n] do
+    let ty := types[h]!
+    let some S := ty.getAppFn.constName? | continue
+    let some d ← getRelDecl? S | continue
+    unless ty.isAppOfArity S d.nargs do continue
+    let .bvar k := ty.getArg! d.outArg | continue
+    let prem := (h, n - 1 - k, ty.appFn!.appFn!)
+    match ty.getArg! d.fnArg with
+    | .bvar kg' => if kg' == n - 1 - g then hg? := some prem
+    | .lam .. => hf? := some prem
+    | _ => pure ()
+  let (some (hg, g', pg), some (hf, f', pf)) := (hg?, hf?) | unsupported c.fn
+  return { rule := c, g, f, g', f', hg, hf, pg, pf }
+
+/-- The `let` rule of the engine's relation, read once per run. -/
+def letRule : FwdM LetRule := do
+  if let some r := (← get).letR? then return r
+  let r ← letRuleOf (← read).rel
+  modify fun s => { s with letR? := some r }
+  return r
+
 /-- The same for the `comp` rule `fun x => f (g x)` with the `simple` rule `r` as `f`; the slot is
 `g`, whose premise's domain is the goal's and whose codomain is the domain of `r`. The arguments
 of `comp` are read off the prefixes of its two premises. -/
@@ -904,7 +975,8 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
 /-- The template of the rule `r` at the levels `us` (`comp`: through the `comp` rule), built once
 per run on placeholders and abstracted over them. -/
 def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
-  let key := (if comp then r.thmName ++ `comp else r.thmName, us)
+  let c ← read
+  let key := (if comp then r.thmName ++ `comp else r.thmName, us, (⟨c.goalPre⟩ : ExprPtr))
   if let some t := (← get).instTmpls[key]? then return t
   let lctx := (← get).lctx
   let (vars, phs, types) ← varPlaceholders r us
@@ -918,7 +990,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
   let t : InstTmpl := {
     instPack := pack #[pre.pre, pre.fT, pre.f'T, pre.Y, pre.P, pre.eqY, pre.eqP, pre.preT.ty,
       pre.insts] vars
-    nodePack := pack pieces (vars ++ inputs)
+    nodePack := pack pieces (vars ++ inputs ++ c.xs)
     numSlots := slots.size, uY := pre.uY, uP := pre.uP, uβ := pre.preT.lvl }
   modify fun s => { s with instTmpls := s.instTmpls.insert key t }
   return t
@@ -940,14 +1012,14 @@ def instantiateInst (key : Name × Array Expr) (t : InstTmpl) (vars : Array Expr
 /-- The rule `r` at the match `res` (`fn`, or `simple` at `x`). -/
 def ruleInst (r : Rule) (res : MatchUnifyResult) : FwdM RuleInst := do
   let vars := res.args.extract 0 r.numVars
-  let key := (r.thmName, vars)
+  let key := (r.thmName, vars.push (← read).goalPre)
   if let some i := (← get).insts[key]? then return i
   instantiateInst key (← mkInstTmpl r (res.us.take r.levelParams.length) false) vars
 
 /-- The `comp` rule with the `simple` rule `r` at the match `res` for `f`; the slot is `g`. -/
 def compInst (r : Rule) (res : MatchUnifyResult) : FwdM RuleInst := do
   let vars := res.args.extract 0 r.numVars
-  let key := (r.thmName ++ `comp, vars)
+  let key := (r.thmName ++ `comp, vars.push (← read).goalPre)
   if let some i := (← get).insts[key]? then return i
   instantiateInst key (← mkInstTmpl r (res.us.take r.levelParams.length) true) vars
 
@@ -960,11 +1032,11 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
     as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.qv, n.e']
   -- plain instantiation: these terms are only closed, never matched or memoized, and the closing
   -- pass hash-conses them once
-  let ps := (i.tmpl.nodePack.instantiateRev (inputs ++ #[F, F', h, y, e, e', S])).getAppArgs
+  let c ← read
+  let ps := (i.tmpl.nodePack.instantiateRev (inputs ++ #[F, F', h, y, e, e', S] ++ c.xs)).getAppArgs
   let (Fx, F'xdx) := (ps[3]!, ps[4]!)
   -- the output: the raw body `ps[7]`, over the slots' `qv`, with their tuples in place of these
   -- (the emitter knows them), through the smart constructor; the proof side names it `qv`
-  let c ← read
   let olds := ns.filter (·.qv.isFVar)
   let raw := ps[7]!
   let body := if c.normalize && !olds.isEmpty then

@@ -94,7 +94,10 @@ structure EmitState where
   the templates. -/
   visits : Nat := 0
   /-- The pairs the caller has built as terms, by the pointer of the term: a template that is such
-  a term (a tuple in the next rule's output) is the pair itself, with its term, in O(1). -/
+  a term (a tuple in the next rule's output) is the pair itself, with its term, in O(1). A free
+  variable registered here (a context variable of the reverse engine) stands for its value: a
+  projection chain of it is the component, a bare use in term position is the tuple rebuilt from
+  the components, and nothing is bound for it. -/
   pairs : Std.HashMap ExprPtr Value := {}
   /-- The tier's simp set; `none`: the tier is off (Phase 2, child scopes, the twin run). -/
   simp? : Option Sym.Simp.Theorems := none
@@ -158,16 +161,19 @@ def projOf? (e : Expr) : Option (Nat × Expr) :=
   | .app (.app (.app (.const ``Prod.snd _) _) _) p => some (1, p)
   | _ => none
 
-/-- The value of a template that is a bound variable or a projection chain of one over pairs:
-known without emitting anything. -/
-partial def resolve? (e : Expr) (env : Array Value) : Option Value :=
+/-- The value of a template that is a bound variable, a registered free variable (`pairs`: a
+context variable standing for the virtual tuple of its components, by the pointer of its shared
+`Expr`) or a projection chain of one over pairs: known without emitting anything. -/
+partial def resolve? (e : Expr) (env : Array Value) (pairs : Std.HashMap ExprPtr Value) :
+    Option Value :=
   match e with
   | .bvar i => lookup? i env
-  | .mdata _ e => resolve? e env
+  | .fvar _ => pairs[(⟨e⟩ : ExprPtr)]?
+  | .mdata _ e => resolve? e env pairs
   | e =>
     match projOf? e with
     | some (i, p) =>
-      (resolve? p env).bind (·.proj? i)
+      (resolve? p env pairs).bind (·.proj? i)
     | none => none
 
 /-- The leading lambdas of `e` as closure parameters, and the body under them. -/
@@ -298,6 +304,9 @@ partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
   | .bvar i =>
     let some v := lookup? i env | throwError "data_synth: loose bound variable {e}"
     v.toExpr
+  | .fvar _ =>
+    -- a registered variable in term position: its tuple, rebuilt from the components
+    if let some v := (← get).pairs[(⟨e⟩ : ExprPtr)]? then v.toExpr else pure e
   | .letE n t v b _ => emitTerm b (env.push (← emitValue n t v env))
   | .mdata _ e => emitTerm e env
   | .lam .. => let (ps, b) := lamTelescope e; materialize ps b env
@@ -314,7 +323,7 @@ partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
 normalizes to a tuple, else `rebuild` applied to the normalized `p`. -/
 partial def projTerm (i : Nat) (p : Expr) (env : Array Value) (rebuild : Expr → EmitM Expr) :
     EmitM Expr := do
-  if let some c := (resolve? p env).bind (·.proj? i) then return ← c.toExpr
+  if let some c := (resolve? p env (← get).pairs).bind (·.proj? i) then return ← c.toExpr
   let p' ← emitTerm p env
   if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i) else rebuild p'
 
@@ -331,7 +340,7 @@ partial def emitApp (h : Expr) (henv : Array Value) (args : Args) : EmitM Expr :
   | .mdata _ h => emitApp h henv args
   | .lam .. => let (ps, b) := lamTelescope h; replay ps b henv args
   | _ =>
-    match resolve? h henv with
+    match resolve? h henv (← get).pairs with
     | some (.closure ps b env) => replay ps b env args
     | some v => return mkAppN (← v.toExpr) (← emitArgs args)
     | none =>
@@ -351,7 +360,7 @@ partial def emitAppV (n : Name) (t : Expr) (h : Expr) (henv : Array Value) (args
   | .mdata _ h => emitAppV n t h henv args
   | .lam .. => let (ps, b) := lamTelescope h; replayV n t ps b henv args
   | _ =>
-    match resolve? h henv with
+    match resolve? h henv (← get).pairs with
     | some (.closure ps b env) => replayV n t ps b env args
     | some v => ofTerm n t (mkAppN (← v.toExpr) (← emitArgs args))
     | none =>
@@ -408,6 +417,8 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
     emitValue n t b (env.push (← emitValue n' t' v' env))
   | .lam .. => let (ps, b) := lamTelescope v; return .closure ps b env
   | _ =>
+    -- a registered variable is its value (a pair, or an atom)
+    if v.isFVar then if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
     if isAtom v then return .atom (← inst v env)
     if v.isAppOfArity ``Prod.mk 4 then
       if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
@@ -416,7 +427,7 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
         (← emitValue (n.appendAfter "₂") (v.getArg! 1) (v.getArg! 3) env)
     if v.isAppOfArity ``ite 5 then return ← ofTerm n (← inst t env) (← emitIte v env)
     if let some (i, p) := projOf? v then
-      if let some c := (resolve? p env).bind (·.proj? i) then return c
+      if let some c := (resolve? p env (← get).pairs).bind (·.proj? i) then return c
       return ← ofTerm n (← inst t env) (← emitTerm v env)
     if v.isApp then
       let (h, args) := splitApp v env
@@ -428,6 +439,7 @@ is a closure (closed: an empty environment), a tuple is a pair of the values of 
 anything else is a computation, bound; with the tier on, it is rewritten first and the result
 classified with the tier off (a lambda bound), the result and proof recorded in `results`. -/
 partial def ofTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
+  if r.isFVar then if let some v := (← get).pairs[(⟨r⟩ : ExprPtr)]? then return v
   if isAtom r then return .atom r
   if r.isLambda then let (ps, b) := lamTelescope r; return .closure ps b #[]
   if r.isAppOfArity ``Prod.mk 4 then
