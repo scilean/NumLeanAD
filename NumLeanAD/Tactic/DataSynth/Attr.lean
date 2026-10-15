@@ -9,7 +9,7 @@ public meta import NumLeanAD.Tactic.DataSynth.Rule
 `@[data_synth out f' in f] structure R …` registers the relation `R` (one output argument, the
 function argument, both last). `@[data_synth (prio)?] theorem …` on a theorem whose conclusion is a
 registered relation compiles the rule once, here (`compileRule`), and stores it. A relation keeps
-its lambda rules (`id`, `const`, `comp`, `letE`, `pi`, `proj`, `conv`) and its `fn`/`simple` rules by head constant, each
+its lambda rules (`id`, `const`, `comp`, `letE`, `proj`, `conv`) and its `fn`/`simple` rules by head constant, each
 list ordered by priority (higher first), then by the number of function arguments (fewer first),
 then by declaration order. Rules of kind `other` are kept apart and never selected.
 -/
@@ -22,7 +22,7 @@ open Lean Meta
 
 /-- The rules of one relation. -/
 structure RelRules where
-  /-- `id`, `const`, `comp`, `letE`, `pi`, `proj` and `conv` rules. -/
+  /-- `id`, `const`, `comp`, `letE`, `proj` and `conv` rules. -/
   lambda : Array Rule := #[]
   /-- `fn` and `simple` rules by head constant. -/
   fn : NameMap (Array Rule) := {}
