@@ -2,6 +2,7 @@ module
 
 import NumLeanAD
 meta import NumLeanADTests.Bench.Harness
+meta import NumLeanADTests.Spike.Rev
 
 /-!
 # The reverse engine on bodies without lets
@@ -141,5 +142,47 @@ info: fun x =>
     for n in [2, 4] do
       for rel in rels do
         discard <| revCheck (← fam.gen n) rel
+
+/-- The number of subterms of `e` satisfying `p`. -/
+partial def countSub (p : Expr → Bool) (e : Expr) : Nat :=
+  (if p e then 1 else 0) + match e with
+    | .app f a => countSub p f + countSub p a
+    | .lam _ t b _ | .forallE _ t b _ => countSub p t + countSub p b
+    | .letE _ t v b _ => countSub p t + countSub p v + countSub p b
+    | .mdata _ e | .proj _ _ e => countSub p e
+    | _ => 0
+
+/-- `0 + _` (the numeral `0`). -/
+def isZeroAdd (e : Expr) : Bool :=
+  e.isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 4).isAppOfArity ``OfNat.ofNat 3
+    && (e.getArg! 4).getArg! 1 == mkRawNatLit 0
+
+-- the live restriction (s5.2): on the let chain, the diamond and repeated squaring at
+-- n ∈ {2, 4, 8}, `f'` is the spike's zeros-removed tape (`Spike.Rev.expectedLets`: let chain and
+-- diamond `3n + n % 2`, repeated squaring `4n`), with no trivial binding, exactly one `Prod.mk`
+-- (the root pair) and no `0 + _`; for the Update goal one binding more (`x`'s first update is
+-- `dx + v`); instance syntheses and templates are the same at n = 4 and 8 (the context types are
+-- `ℝ` and `ℝ × ℝ` only); every output kernel-checked
+#eval show MetaM Unit from do
+  for name in ["let chain", "diamond", "repeated squaring"] do
+    let some fam := Bench.families.find? (·.name == name) | throwError "no family"
+    let mut counters := #[]
+    for n in [2, 4, 8] do
+      let r ← revCheck (← fam.gen n)
+      let lets := Bench.countLets r.out
+      unless lets == Spike.Rev.expectedLets name n do
+        throwError "{name} {n}: {lets} bindings, the tape has {Spike.Rev.expectedLets name n}:\
+          {indentExpr r.out}"
+      unless Bench.countTrivialLets r.out == 0 do
+        throwError "{name} {n}: a trivial binding in{indentExpr r.out}"
+      unless countSub (·.isAppOfArity ``Prod.mk 4) r.out == 1 && countSub isZeroAdd r.out == 0 do
+        throwError "{name} {n}: a tuple or a `0 + _` in{indentExpr r.out}"
+      let ru ← revCheck (← fam.gen n) ``NumLeanAD.HasRevFDerivUpdate
+      let letsU := Bench.countLets ru.out
+      unless letsU == Spike.Rev.expectedLets name n + 1 && Bench.countTrivialLets ru.out == 0 do
+        throwError "{name} {n}, update: {letsU} bindings in{indentExpr ru.out}"
+      counters := counters.push
+        (r.stats.instSyntheses, r.stats.templates, ru.stats.instSyntheses, ru.stats.templates)
+    unless counters[1]! == counters[2]! do throwError "{name}: counters at 4 and 8: {counters}"
 
 end

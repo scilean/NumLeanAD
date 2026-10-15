@@ -44,13 +44,16 @@ revisited before Phase 5):
   dy …` by zeta, and the proof ends in `revTransport R h A B`, `A` as in forward and `B` ending
   in `e''`.
 
-A let telescope (`letChain`) is the chain of the Update `let_rule` over the full context, the
-value of each `let` and the body synthesized by the node machinery over the context tuple
-(`withDomain`; the context variables are registered with the emitter as virtual pairs, so the
-primal bindings are emitted over the atoms and the pullback chain stays lazy until the root is
-forced); the chain's declarations are let-bound and the root's `e`, `e'` are `Eq.refl`, so the
-kernel identifies the two chains by δβζ (quadratic in n: the per-level equalities and the live
-restriction of the context come in the next steps).
+A let telescope (`letChain`) is the chain of the Update `let_rule` over the live context of
+each level (`liveSets`: the variables the rest of the program uses, the plan's domain
+restriction), the value of each `let` and the body synthesized by the node machinery over the
+context tuple (`withDomain`; the context variables are registered with the emitter as virtual
+tuples, so the primal bindings are emitted over the atoms and the pullback chain stays lazy until
+the root is forced), the continuation lifted from its live context to `Y × T(L_k)` by the
+`proj_rule` where they differ (`liftCont`: `p₁`, `p₂`, `q` closed lambdas the emitter replays on
+virtual tuples, `hp₁` discharged with `sorry` as a side condition); the chain's declarations are
+let-bound and the root's `e`, `e'` are `Eq.refl`, so the kernel identifies the two chains by δβζ
+(quadratic in n: the per-level equalities come in the next steps).
 
 There is no raw output (`normalize := false`): a node's output is a closure value, not a term.
 `Stats` as forward; `emitNanos` includes the cotangent scope. A reverse node's emission is not
@@ -114,67 +117,219 @@ partial def peelLets (e : Expr) (acc : Array Expr := #[]) : Array Expr × Expr :
   | .mdata _ e => peelLets e acc
   | e => (acc, e)
 
+/-- The right-nested tuple types of the suffixes of `tys`: `tails[i] = T(tys[i:])`
+(`tails[m-1] = tys[m-1]`, `tails[i] = tys[i] × tails[i+1]`). -/
+def tails (tys : Array Expr) : FwdM (Array Expr) := do
+  let m := tys.size
+  let mut ts := Array.replicate m tys.back!
+  for i in [1:m] do
+    let j := m - 1 - i
+    ts := ts.set! j (← mkProd tys[j]! ts[j+1]!).1
+  return ts
+
+/-- `T(tys)`: the right-nested tuple type of `tys`, `tys[0]` when there is one. -/
+def tupleTy (tys : Array Expr) : FwdM Expr := return (← tails tys)[0]!
+
+/-- The right-nested tuple of `es : tys` (plain `Prod.mk` applications; `es[0]` when there is
+one). -/
+def tupleTerm (tys es : Array Expr) : FwdM Expr := do
+  let ts ← tails tys
+  let mut t := es.back!
+  for i in [1:es.size] do
+    let j := es.size - 1 - i
+    t := mkApp2 (← mkProd tys[j]! ts[j+1]!).2 es[j]! t
+  return t
+
+/-- The value of the right-nested tuple of `vs : tys` (`vs[0]` when there is one). -/
+def tupleVal (tys : Array Expr) (vs : Array Value) : FwdM Value := do
+  let ts ← tails tys
+  let mut v := vs.back!
+  for i in [1:vs.size] do
+    let j := vs.size - 1 - i
+    v := .pair (← mkProd tys[j]! ts[j+1]!).2 vs[j]! v
+  return v
+
+/-- The projection chains of the entries of `e : T(tys)` (shared open terms; `e` itself when
+there is one entry). -/
+def chains (tys : Array Expr) (e : Expr) : FwdM (Array Expr) := do
+  let ts ← tails tys
+  let mut res := #[]
+  let mut t := e
+  for j in [0:tys.size - 1] do
+    res := res.push (← mkProj tys[j]! ts[j+1]! t 0)
+    t ← mkProj tys[j]! ts[j+1]! t 1
+  return res.push t
+
+/-- The positions (`d - i` for the loose bound variable `i`: `0` is `x`, `j` the `j`-th `let`) of
+the source variables that `e`, under `x` and `d` lets, uses. -/
+partial def usedPositions (e : Expr) (d : Nat) : Std.HashSet Nat := go e 0 {}
+where
+  go (e : Expr) (under : Nat) (acc : Std.HashSet Nat) : Std.HashSet Nat :=
+    if !e.hasLooseBVars then acc else
+    match e with
+    | .bvar i => if under ≤ i then acc.insert (d - (i - under)) else acc
+    | .app f a => go a under (go f under acc)
+    | .lam _ t b _ | .forallE _ t b _ => go b (under + 1) (go t under acc)
+    | .letE _ t v b _ => go b (under + 1) (go v under (go t under acc))
+    | .mdata _ e | .proj _ _ e => go e under acc
+    | _ => acc
+
+/-- The live sets `L₀ … Lₙ` of a telescope (module doc): `Lₙ` the body's variables, `L_k` those
+of `v_{k+1}, …, body` among `x, y₁ … y_k` (`(L_{k+1} \ {k+1}) ∪ used(v_{k+1})`), each in decreasing
+position, never empty (`{x}` then), `L₀ = {x}`. -/
+def liveSets (vals : Array Expr) (body : Expr) : Array (Array Nat) := Id.run do
+  let n := vals.size
+  let mut Ls : Array (Array Nat) := Array.replicate (n + 1) #[]
+  let mut live := usedPositions body n
+  for i in [0:n+1] do
+    let k := n - i
+    if k < n then
+      live := live.erase (k + 1)
+      for j in usedPositions vals[k]! k do live := live.insert j
+    let L := if k == 0 || live.isEmpty then #[0] else live.toArray.qsort (· > ·)
+    Ls := Ls.set! k L
+    live := Std.HashSet.ofArray L
+  return Ls
+
+/-- The continuation `cur` over `T(L_{k+1})` lifted to `Y_{k+1} × T(L_k)` by the `proj` rule
+(module doc): `p₁`, `p₂` select the live and the dead entries by projection chains, `q`
+reassembles them; `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`, `h''` its
+instance (`hf := Eq.refl Fp`, `hp₁` discharged, the instances of `X₂ := T(dead)` synthesized);
+the output is the rule's output body at `x := (a, c_k)` (registered as a pair) over the
+continuation's pair. `Ys[j]` is the type of position `j`, `preXX` the prefix at
+`(Y_{k+1} × T(L_k), Y_p)`. -/
+def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
+    (a ck TYT mkYT preXX : Expr) : FwdM Node := do
+  let pr ← projRule
+  let (Lk, L₁) := (Ls[k]!, Ls[k+1]!)
+  let full := #[k + 1] ++ Lk
+  let dead := full.filter (!L₁.contains ·)
+  let (tysF, tys₁, tysD) := (full.map (Ys[·]!), L₁.map (Ys[·]!), dead.map (Ys[·]!))
+  let (T₁, TD) := (← tupleTy tys₁, ← tupleTy tysD)
+  let chF ← chains tysF (.bvar 0)
+  let at_ (j : Nat) := chF[(full.idxOf? j).getD 0]!
+  let p₁ ← shareCommon (.lam `yc TYT (← tupleTerm tys₁ (L₁.map at_)) .default)
+  let p₂ ← shareCommon (.lam `yc TYT (← tupleTerm tysD (dead.map at_)) .default)
+  let (ch₁, chD) := (← chains tys₁ (.bvar 1), ← chains tysD (.bvar 0))
+  let q ← shareCommon (.lam `a T₁ (.lam `b TD (← tupleTerm tysF (full.map fun j =>
+    match L₁.idxOf? j with
+    | some i => ch₁[i]!
+    | none => chD[(dead.idxOf? j).getD 0]!)) .default) .default)
+  -- the rule's arguments: the blocks of `X`, `Y` from `preXX`, of `X₁` from the continuation's
+  -- prefix, then `f g p₁ p₂ q g' hg X₂`, and in binder order the rest: `hf`, `hp₁`, the instances
+  let (args₀, ls) := bare pr.rule.numArgs #[(pr.rule.pre, preXX), (pr.pg, cur.pre.pre)]
+  let types ← argTypes pr.rule
+  let Fp ← newVar
+  let mut args := args₀.set! pr.f Fp |>.set! pr.g cur.F |>.set! pr.p₁ p₁ |>.set! pr.p₂ p₂
+    |>.set! pr.q q |>.set! pr.g' cur.F' |>.set! pr.hg cur.h |>.set! pr.X₂ TD
+  let us ← levelsFromArgs pr.rule ls types args
+  let t ← getTmpl pr.rule us
+  for h in [0:pr.rule.numArgs] do
+    if args[h]!.isSome then continue
+    let ty := ((types[h]!.instantiateLevelParams pr.rule.levelParams us).instantiateRev
+      (args.map (·.getD default))).consumeTypeAnnotations
+    let v ← if h == pr.hf then
+        pure (mkApp2 (mkConst ``Eq.refl [← Sym.getLevel (ty.getArg! 0)]) (ty.getArg! 0) Fp)
+      else if h == pr.hp₁ then discharge (← shareCommon ty)
+      else synthInst (← shareCommon ty)
+    args := args.set! h v
+  let args' := args.map (·.getD default)
+  let pre ← getPre (← instantiateRevS t.pre args')
+  let (F'', h'') := (← newVar, ← newVar)
+  let dFp := bind Fp `Fp pre.fT (.lam `yc TYT (mkApp cur.F (mkApp p₁ (.bvar 0))) .default)
+  let dF'' := bind F'' `F' pre.f'T (t.out.instantiateRev args')
+  let dh'' := bind h'' `h (← mkAppS₂ pre.pre Fp F'') (← mkAppNS t.thm args') true
+  -- the output at `(a, c_k)`, registered as the pair of their values; the continuation's pair
+  -- stands for `g' x₁`
+  let x := mkApp2 mkYT a ck
+  let s ← get
+  let va := s.pairs[(⟨a⟩ : ExprPtr)]?.getD (.atom a)
+  let vc := s.pairs[(⟨ck⟩ : ExprPtr)]?.getD (.atom ck)
+  modify fun s => { s with pairs := s.pairs.insert ⟨x⟩ (.pair mkYT va vc) }
+  let margs := args'.set! pr.g' (.lam `_ T₁ cur.qv .default)
+  let raw := instBeta (outBody t.out 1) (margs ++ #[x])
+  let (p, a', bs, eqs?) ← emitOutRev pre (raw.replaceFVar cur.qv cur.p)
+  let (qv, _, _, bsB) ← bindOut pre raw a' #[cur] bs eqs?
+  modify fun s => { s with
+    decls := s.decls.push dFp |>.push dF'' |>.push dh'', outs := s.outs ++ bs, eqB := s.eqB ++ bsB }
+  return { cur with F := Fp, F' := F'', h := h'', p, qv, pre }
+
 /-- The let telescope `fun x => let y₁ := v₁; …; let yₙ := vₙ; body` as the root node over `x`
-(module doc). Levels k = 0…n over the full context `c_k : T_k` (`c₀ := x`, `T_{k+1} := Y_{k+1} ×
-T_k`): `v_{k+1}` with its source variables replaced by projection chains of `c_k` is synthesized
-by the node machinery under `withDomain` (the node `G_k`), the body the same way over `c_n` (the
-node `N`); `c_{k+1}` is let-bound in `A` to `(y_{k+1}, c_k)` over the atoms, in `B` to
-`(a_{k+1}, c_k)` over the emitted primals, and registered with the emitter as the virtual pair of
-their values. Then the chain of Update `let_rule` instances is let-bound from `N` outward:
-`F_k := fun c => let y := F^G_k c; F_{k+1} (y, c)`, `F'_k` the rule's output, `h_k` its instance
-(the kernel identifies the premise with the let-bound `F_{k+1}`), and the level's output is the
-rule's output body at `c_k` over the slots' pairs, through `emitOutRev` (a registered pair whose
-closure is the pullback chain) and `bindOut` (`D_k`, `qv_k` in `B`). The root's `e`, `e'` are
-`Eq.refl`: the kernel identifies both chains by δβζ and projection reduction. -/
+(module doc). Levels k = 0…n over the live context `c_k : T(L_k)` (`liveSets`; `c₀ := x`):
+`v_{k+1}` with its source variables replaced by projection chains of `c_k` is synthesized by the
+node machinery under `withDomain` (the node `G_k`), the body the same way over `c_n` (the node
+`N`); `c_{k+1}` is let-bound in `A` to the tuple of the live atoms, in `B` to the tuple of the
+live emitted primals, and registered with the emitter as the virtual tuple of their values (the
+value itself when one variable is live). Then the chain of Update `let_rule` instances is
+let-bound from `N` outward, the continuation lifted by `liftCont` whenever `L_{k+1}` is not
+`y_{k+1} :: L_k`: `F_k := fun c => let y := F^G_k c; Fp_{k+1} (y, c)`, `F'_k` the rule's output,
+`h_k` its instance (the kernel identifies the premise with the let-bound `Fp_{k+1}`), and the
+level's output is the rule's output body at `c_k` over the slots' pairs, through `emitOutRev` (a
+registered pair whose closure is the pullback chain) and `bindOut` (`D_k`, `qv_k` in `B`). The
+root's `e`, `e'` are `Eq.refl`: the kernel identifies both chains by δβζ and projection
+reduction. -/
 def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
   let c ← read
   let n := vals.size
   let lr ← letRule
   let some idR ← getLambdaRule? c.rel.name .id
     | throwError "data_synth: {c.rel.name} has no rule of the kind id"
+  let Ls := liveSets vals body
   let mut cs := #[x]
   let mut Ts := #[X]
-  let mut Ys : Array Expr := #[]
-  let mut mks : Array Expr := #[]
+  let mut Ys : Array Expr := #[X]
   let mut pres := #[c.goalPre]
   let mut Gs : Array Node := #[]
   let mut env := #[x]
   for k in [0:n] do
     let G ← withDomain cs[k]! Ts[k]! pres[k]! (visit vals[k]! env)
     Gs := Gs.push G
-    let Y := G.pre.Y
-    let (T', mk) ← mkProd Y Ts[k]!
+    Ys := Ys.push G.pre.Y
+    let L' := Ls[k+1]!
+    let tys' := L'.map (Ys[·]!)
+    let T' ← tupleTy tys'
     let c' ← newVar
     let s ← get
-    let some valA := (s.pairs[(⟨G.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported G.p
-    let valC := if k == 0 then .atom x else s.pairs[(⟨cs[k]!⟩ : ExprPtr)]!
+    -- the live entries' values, atoms (`A`) and emitted primals (`B`)
+    let mut vs : Array Value := #[]
+    let mut as : Array Expr := #[]
+    let mut ps : Array Expr := #[]
+    for j in L' do
+      if j == 0 then
+        vs := vs.push (.atom x)
+        as := as.push x
+        ps := ps.push x
+      else
+        let G' := Gs[j-1]!
+        let some v := (s.pairs[(⟨G'.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported G'.p
+        vs := vs.push v
+        as := as.push G'.atom
+        ps := ps.push (G'.p.getArg! 2)
+    let valC ← tupleVal tys' vs
+    let (lA, lB) := (← tupleTerm tys' as, ← tupleTerm tys' ps)
     modify fun s => { s with
       lctx := s.lctx.mkLocalDecl c'.fvarId! `c T'
-      eqA := s.eqA.push (bind c' `c T' (mkApp2 mk G.atom cs[k]!))
-      eqB := s.eqB.push (bind c' `c T' (mkApp2 mk (G.p.getArg! 2) cs[k]!))
-      pairs := s.pairs.insert ⟨c'⟩ (.pair mk valA valC) }
-    -- the next level's `id` prefix: its domain block (`T'` with the instances the let rule
-    -- states for `Y × X`) read off the rule's `hf` premise prefix at the arguments of `hg`
-    let (args, ls) := bare lr.rule.numArgs #[(lr.pg, G.pre.pre)]
-    let lps := lr.rule.levelParams.map fun v => (ls.lookup (.param v)).getD (.param v)
-    let pfInst := (lr.pf.instantiateLevelParams lr.rule.levelParams lps).instantiateRev
-      (args.map (·.getD default))
-    let (iargs, ils) := bare idR.numArgs #[(idR.pre, pfInst)]
-    let (some ius, some iargs) := (levelsOf idR ils, iargs.mapM id) | unsupported pfInst
-    let it ← getTmpl idR (ius.map (·.normalize))
-    pres := pres.push (← instantiateRevS it.pre iargs)
+      eqA := s.eqA.push (bind c' `c T' lA), eqB := s.eqB.push (bind c' `c T' lB)
+      pairs := s.pairs.insert ⟨c'⟩ valC }
+    -- the next level's `id` prefix: when the continuation is lifted, `T'` with synthesized
+    -- instances; else `T' = Y × T(L_k)` with the instances the let rule states for `Y × X`, read
+    -- off the rule's `hf` premise prefix at the arguments of `hg`
+    let pre' ← if L' != #[k + 1] ++ Ls[k]! then idPreOf T' else do
+      let (args, ls) := bare lr.rule.numArgs #[(lr.pg, G.pre.pre)]
+      let lps := lr.rule.levelParams.map fun v => (ls.lookup (.param v)).getD (.param v)
+      let pfInst := (lr.pf.instantiateLevelParams lr.rule.levelParams lps).instantiateRev
+        (args.map (·.getD default))
+      let (iargs, ils) := bare idR.numArgs #[(idR.pre, pfInst)]
+      let (some ius, some iargs) := (levelsOf idR ils, iargs.mapM id) | unsupported pfInst
+      let it ← getTmpl idR (ius.map (·.normalize))
+      instantiateRevS it.pre iargs
+    pres := pres.push pre'
     cs := cs.push c'
     Ts := Ts.push T'
-    Ys := Ys.push Y
-    mks := mks.push mk
-    -- the chains over `c'`: `y_{k+1} = c'.1`, `y_j = c'.2 … .1`, `x` the innermost
-    let mut t := c'
+    -- the chains of the live variables over `c'`; a dead position is never substituted
+    let chs ← chains tys' c'
     env := Array.replicate (k + 2) x
-    for i in [0:k+1] do
-      let j := k + 1 - i
-      env := env.set! j (← mkProj Ys[j-1]! Ts[j-1]! t 0)
-      t ← mkProj Ys[j-1]! Ts[j-1]! t 1
-    env := env.set! 0 t
+    for i in [0:L'.size] do env := env.set! L'[i]! chs[i]!
   let N ← withDomain cs[n]! Ts[n]! pres[n]! (visit body env)
   if n == 0 then return N
   -- the chain, from the body outward; `zPre` the goal-domain prefix of the result type (the
@@ -184,13 +339,19 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
   let mut cur := N
   for i in [0:n] do
     let k := n - 1 - i
-    let (G, ck, Tk, Y, mk) := (Gs[k]!, cs[k]!, Ts[k]!, Ys[k]!, mks[k]!)
+    let (G, ck, Tk, Y) := (Gs[k]!, cs[k]!, Ts[k]!, Ys[k+1]!)
+    let (TYT, mkYT) ← mkProd Y Tk
     let (args, ls) := bare lr.rule.numArgs #[(lr.pg, G.pre.pre), (lr.pf, zPre)]
     let some us := levelsOf lr.rule ls | unsupported zPre
     let t ← getTmpl lr.rule us
+    -- the prefix of the continuation premise, at `(Y × T(L_k), Y_p)`
+    let preXX ← instantiateRevS (lr.pf.instantiateLevelParams lr.rule.levelParams us)
+      (args.map (·.getD default))
+    if Ls[k+1]! != #[k + 1] ++ Ls[k]! then
+      cur ← liftCont cur k Ls Ys (G.p.getArg! 2) ck TYT mkYT preXX
     let (F, F', h) := (← newVar, ← newVar, ← newVar)
     let fArg := Expr.lam `y Y
-      (.lam `c Tk (mkApp cur.F (mkApp2 mk (.bvar 1) (.bvar 0))) .default) .default
+      (.lam `c Tk (mkApp cur.F (mkApp2 mkYT (.bvar 1) (.bvar 0))) .default) .default
     let args := (args.map (·.getD default)).set! lr.g G.F |>.set! lr.f fArg |>.set! lr.g' G.F'
       |>.set! lr.f' cur.F' |>.set! lr.hg G.h |>.set! lr.hf cur.h
     let pre ← getPre (← instantiateRevS t.pre args)
@@ -200,7 +361,7 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM Node := do
     -- the output: the rule's output body at `c_k` with the slots' `qv` as markers, emitted over
     -- their registered pairs
     let margs := args.set! lr.g' (.lam `_ Tk G.qv .default)
-      |>.set! lr.f' (.lam `_ Ts[k+1]! cur.qv .default)
+      |>.set! lr.f' (.lam `_ TYT cur.qv .default)
     let raw := instBeta (outBody t.out 1) (margs ++ #[ck])
     let (p, a, bs, eqs?) ← emitOutRev pre (raw.replaceFVars #[G.qv, cur.qv] #[G.p, cur.p])
     let (qv, _, _, bsB) ← bindOut pre raw a #[G, cur] bs eqs?

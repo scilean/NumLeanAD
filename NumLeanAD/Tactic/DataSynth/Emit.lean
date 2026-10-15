@@ -161,9 +161,10 @@ def projOf? (e : Expr) : Option (Nat × Expr) :=
   | .app (.app (.app (.const ``Prod.snd _) _) _) p => some (1, p)
   | _ => none
 
-/-- The value of a template that is a bound variable, a registered free variable (`pairs`: a
-context variable standing for the virtual tuple of its components, by the pointer of its shared
-`Expr`) or a projection chain of one over pairs: known without emitting anything. -/
+/-- The value of a template that is a bound variable, a registered free variable or tuple term
+(`pairs`: a context variable standing for the virtual tuple of its components, a tuple the caller
+built, by the pointer of the shared `Expr`) or a projection chain of one over pairs: known without
+emitting anything. -/
 partial def resolve? (e : Expr) (env : Array Value) (pairs : Std.HashMap ExprPtr Value) :
     Option Value :=
   match e with
@@ -171,10 +172,11 @@ partial def resolve? (e : Expr) (env : Array Value) (pairs : Std.HashMap ExprPtr
   | .fvar _ => pairs[(⟨e⟩ : ExprPtr)]?
   | .mdata _ e => resolve? e env pairs
   | e =>
-    match projOf? e with
-    | some (i, p) =>
-      (resolve? p env pairs).bind (·.proj? i)
-    | none => none
+    if e.isAppOfArity ``Prod.mk 4 then pairs[(⟨e⟩ : ExprPtr)]?
+    else match projOf? e with
+      | some (i, p) =>
+        (resolve? p env pairs).bind (·.proj? i)
+      | none => none
 
 /-- The leading lambdas of `e` as closure parameters, and the body under them. -/
 def lamTelescope (e : Expr) : Array (Name × BinderInfo × Expr) × Expr := Id.run do

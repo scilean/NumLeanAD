@@ -238,6 +238,15 @@ structure LetRule where
   (g f g' f' hg hf : Nat)
   (pg pf : Expr)
 
+/-- The `proj` rule of a relation (`HasRevFDerivUpdate.proj_rule`: `f = fun x => g (p₁ x)` with
+`p₂`, `q` decomposing `X` into `X₁ × X₂`), read once: the rule, the positions of
+`f g p₁ p₂ q g' hg hf hp₁` and of the type `X₂`, and the prefix of the premise `hg : S K g g'`
+over the arguments as loose bvars. -/
+structure ProjRule where
+  rule : Rule
+  (f g p₁ p₂ q g' hg hf hp₁ X₂ : Nat)
+  pg : Expr
+
 /-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
 of `f'`, then `nt` twins, then the `Hₖ`; `rewrites` fired in it. -/
 structure Compiled where
@@ -270,6 +279,7 @@ structure State where
   instTmpls : Std.HashMap (Name × List Level × ExprPtr) InstTmpl := {}
   comp? : Option CompRule := none
   letR? : Option LetRule := none
+  proj? : Option ProjRule := none
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
   values are the same pointer), followed by the domain's prefix (`Ctx.goalPre`). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
@@ -603,33 +613,57 @@ def canon (p : Pre) : FwdM Pre := do
   modify fun s => { s with types := s.types.insert key p }
   return p
 
+/-- The prefix `@R K _ X _ _ Y _ _` of the engine's relation with the codomain `Y` and, if `X?` is
+given, the domain `X`: the arguments before the domain (before the codomain without `X?`) are the
+goal's, the types' instances are synthesized (at most one synthesis per type and class,
+`synthInst`), the universe parameters are set from the types. Shared. -/
+def mkPre (X? : Option Expr) (Y : Expr) : FwdM Expr := do
+  let c ← read
+  let sig ← getConstInfo c.rel.name
+  -- the positions of the domain and the codomain of `f : X → Y` in the signature
+  let tys := binderTypes sig.type c.rel.nargs
+  let .forallE _ (.bvar bX) (.bvar bY) _ := tys[c.rel.fnArg]! | unsupported Y
+  let (iX, iY) := (c.rel.fnArg - 1 - bX, c.rel.fnArg - bY)
+  let .const _ ls := c.goalPre.getAppFn | unsupported Y
+  -- the universe parameter of the type at position `i` and its value for `T`
+  let levelOf (i : Nat) (T : Expr) : FwdM (Name × Level) := do
+    let .sort u := tys[i]! | unsupported Y
+    let .param nm := u.getLevelOffset | unsupported Y
+    let mut v ← Sym.getLevel T
+    for _ in [0:u.getOffset] do
+      let some v' := v.dec | unsupported Y
+      v := v'
+    return (nm, v)
+  let (nY, vY) ← levelOf iY Y
+  let mut ls := ls.set (sig.levelParams.idxOf nY) vY
+  if let some X := X? then
+    let (nX, vX) ← levelOf iX X
+    ls := ls.set (sig.levelParams.idxOf nX) vX
+  let mut ty := sig.type.instantiateLevelParams sig.levelParams ls
+  let mut args := #[]
+  for j in [0:c.rel.nargs - 2] do
+    let .forallE _ d b _ := ty | unsupported Y
+    let a ← if j == iY then pure Y
+      else match X? with
+        | some X =>
+          if j < iX then pure (c.goalPre.getArg! j) else if j == iX then pure X
+          else synthInst (← shareCommon d)
+        | none => if j < iY then pure (c.goalPre.getArg! j) else synthInst (← shareCommon d)
+    args := args.push a
+    ty := b.instantiate1 a
+  shareCommon (mkAppN (.const c.rel.name ls) args)
+
 /-- The prefix `@R K _ X _ _ Y _ _` for the codomain `Y` of a constant. If none has occurred, the
 arguments before `Y` are the goal's and the ones after it are instances and are synthesized: at
 most one synthesis per type and class. -/
 def preOf (Y : Expr) : FwdM Pre := do
   let c ← read
   if let some p := (← get).types[((⟨c.X⟩ : ExprPtr), (⟨Y⟩ : ExprPtr))]? then return p
-  let sig ← getConstInfo c.rel.name
-  -- the position of the codomain of `f : X → Y` in the signature and its universe parameter
-  let tys := binderTypes sig.type c.rel.nargs
-  let .forallE _ _ (.bvar b) _ := tys[c.rel.fnArg]! | unsupported Y
-  let iY := c.rel.fnArg - b
-  let (.sort u, .const _ ls) := (tys[iY]!, c.goalPre.getAppFn) | unsupported Y
-  let .param nY := u.getLevelOffset | unsupported Y
-  let mut v ← Sym.getLevel Y
-  for _ in [0:u.getOffset] do
-    let some v' := v.dec | unsupported Y
-    v := v'
-  let ls := ls.set (sig.levelParams.idxOf nY) v
-  let mut ty := sig.type.instantiateLevelParams sig.levelParams ls
-  let mut args := #[]
-  for j in [0:c.rel.nargs - 2] do
-    let .forallE _ d b _ := ty | unsupported Y
-    let a ← if j < iY then pure (c.goalPre.getArg! j) else if j == iY then pure Y
-      else synthInst (← shareCommon d)
-    args := args.push a
-    ty := b.instantiate1 a
-  canon (← getPre (← shareCommon (mkAppN (.const c.rel.name ls) args)))
+  canon (← getPre (← mkPre none Y))
+
+/-- The relation's `id` conclusion prefix at `T` (`@R K _ T _ _ T _ _`, `T`'s instances
+synthesized): the prefix of a let telescope level over the context `T` (`withDomain`). -/
+def idPreOf (T : Expr) : FwdM Expr := mkPre (some T) T
 
 def getTmpl (r : Rule) (us : List Level) : FwdM Tmpl := do
   if let some t := (← get).tmpls[(r.thmName, us)]? then return t
@@ -918,6 +952,62 @@ def letRule : FwdM LetRule := do
   let r ← letRuleOf (← read).rel
   modify fun s => { s with letR? := some r }
   return r
+
+/-- The `proj` rule of the relation `rel` (`ProjRule`): `f` the bare function, `g` and `p₁` from
+the hypothesis `hf : f = fun x => g (p₁ x)`, `g'`, `hg` from the premise, `p₂ : X → X₂`,
+`q : X₁ → X₂ → X` by their types, `hp₁` the remaining hypothesis about `p₁`. -/
+def projRuleOf (rel : RelDecl) : FwdM ProjRule := do
+  let some c ← getLambdaRule? rel.name .proj
+    | throwError "data_synth: {rel.name} has no proj rule"
+  let n := c.numArgs
+  let .bvar kf := c.fn | unsupported c.fn
+  let f := n - 1 - kf
+  let types ← argTypes c
+  let mut hf? : Option (Nat × Nat × Nat) := none
+  let mut hg? : Option (Nat × Nat × Expr) := none
+  for h in [0:n] do
+    let ty := types[h]!.consumeTypeAnnotations
+    if ty.isAppOfArity ``Eq 3 && ty.getArg! 1 == .bvar (n - 1 - f) then
+      let .lam _ _ (.app (.bvar kg) (.app (.bvar kp) (.bvar 0))) _ := ty.getArg! 2
+        | unsupported c.fn
+      hf? := some (h, n - kg, n - kp)
+    else if let some S := ty.getAppFn.constName? then
+      if let some d ← getRelDecl? S then
+        if ty.isAppOfArity S d.nargs then
+          if let .bvar k := ty.getArg! d.outArg then hg? := some (h, n - 1 - k, ty.appFn!.appFn!)
+  let (some (hf, g, p₁), some (hg, g', pg)) := (hf?, hg?) | unsupported c.fn
+  let .forallE _ (.bvar kX) _ _ := types[f]! | unsupported c.fn
+  let .forallE _ (.bvar kX₁) _ _ := types[g]! | unsupported c.fn
+  let mut p₂? : Option (Nat × Nat) := none
+  let mut q? : Option Nat := none
+  let mut hp₁? : Option Nat := none
+  for h in [0:n] do
+    if h == f || h == g || h == p₁ || h == hf || h == hg || h == g' then continue
+    match types[h]! with
+    | .forallE _ (.bvar a) (.bvar b) _ => if a == kX then p₂? := some (h, n - b)
+    | .forallE _ (.bvar a) (.forallE _ _ (.bvar b) _) _ => if a == kX₁ && b == kX + 2 then q? := some h
+    | ty => if ty.hasLooseBVar (n - 1 - p₁) then hp₁? := some h
+  let (some (p₂, X₂), some q, some hp₁) := (p₂?, q?, hp₁?) | unsupported c.fn
+  return { rule := c, f, g, p₁, p₂, q, g', hg, hf, hp₁, X₂, pg }
+
+/-- The `proj` rule of the engine's relation, read once per run. -/
+def projRule : FwdM ProjRule := do
+  if let some r := (← get).proj? then return r
+  let r ← projRuleOf (← read).rel
+  modify fun s => { s with proj? := some r }
+  return r
+
+/-- `levelsOf`, with a level parameter that no prefix pairs (the `X₂` of the `proj` rule) read off
+the sort of the type argument it types, among the assigned `args`. -/
+def levelsFromArgs (r : Rule) (ls : List (Level × Level)) (types : Array Expr)
+    (args : Array (Option Expr)) : FwdM (List Level) :=
+  r.levelParams.mapM fun v => do
+    if let some l := ls.lookup (.param v) then return l
+    for j in [0:r.numArgs] do
+      if types[j]! == .sort (.succ (.param v)) then
+        if let some a := args[j]! then
+          if let some l := (← Sym.getLevel a).dec then return l
+    unsupported (mkConst r.thmName)
 
 /-- The same for the `comp` rule `fun x => f (g x)` with the `simple` rule `r` as `f`; the slot is
 `g`, whose premise's domain is the goal's and whose codomain is the domain of `r`. The arguments
