@@ -36,7 +36,7 @@ zero accumulator binds nothing), a constant contributes no `* 0` and no `0 +`, a
 are inlined where they are applied. The output is `fun x => <primal lets>; (y, fun dy => <cotangent lets>)` with
 about `3n` bindings for `n` source `let`s. The proof side is kept behind one interface (`Tape`, `revProof`):
 opaque continuation binders, per-level equalities of the output and the cotangent telescope; its shape is
-provisional and under the owner's review before Phase 5.
+provisional, and its review by the owner is deferred until all phases are done (decision 2026-10-15).
 `NumLeanADTests/DataSynth/RevFixturesTest.lean` has the canonical case `fun x => let y := Real.exp x; y * y` and
 five more, with their exact outputs.
 
@@ -112,9 +112,9 @@ Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/benc
 forward and four reverse families, n = 64…512, median of three, on 2026-10-15). **The machine was loaded** (load
 average 6.11 at the start, 4.1 at the end, other processes running), so this run gives no verdict against the
 budgets (forward: exponent ≤ 1.2, ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5; reverse,
-provisional: exponent ≤ 1.5, ≤ 21 ms per binding net); the verdict is deferred under rule 8 (`loaded, verdict owed`).
-Read against the budgets anyway, the reverse rows are 29–37 ms per binding, above the 21 ms of the provisional
-budget by far more than load explains (the kernel check dominates: `net` is 15–19 s at n = 512). Per row, on the
+provisional, set by the owner on 2026-10-15: exponent ≤ 2.0, ≤ 40 ms per source binding net); the verdict is deferred
+under rule 8 (`loaded, verdict owed`). Read against the budgets anyway, the reverse rows are 11–37 ms per binding and
+exponents 1.25–1.71, within the reverse budget (the kernel check dominates: `net` is 15–19 s at n = 512). Per row, on the
 gated quantity (`normalization` is the last size's emitter time, which includes the rewriting; rewrites are asserted
 linear-or-constant by `FwdTest` and `RevTest`, not tabulated):
 
@@ -147,8 +147,8 @@ simp lemmas' instance arguments), independent of n; the other rows have none. Th
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
 are discharged with `sorry` by the engine until there is a discharger, and so is the `hp₁` side condition of
-the reverse `proj` rule, which every lifted `let` level of a reverse proof uses (`p₁ ∘ q = id` on the live
-context: a theorem that holds by construction and has no discharger yet). The engine itself and the
+the reverse `proj` rule, which every lifted `let` level of a reverse proof uses (`hp₁ : IsContinuousLinearMap K p₁`
+for the projection onto the live context: it holds by construction and has no discharger yet). The engine itself and the
 closing pass contain no `sorry`.
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).
