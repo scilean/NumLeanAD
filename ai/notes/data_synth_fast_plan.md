@@ -371,7 +371,7 @@ Open: the quiet-machine re-run of the gate (rule 8; the loaded run is within the
 
 The index type is `Fin n` with `Finset.sum` and `Fin.foldl`, because Mathlib has no `IndexType` (SciLean's `IndexType.fold r` becomes `Fin.foldl n`, the accumulator
 before the index). The pi rule concludes the eta-expanded `fun x i => f x i` (SciLean states it for bare `f`), the shape the compiler recognizes. The reverse sum rules are
-premise rules, `hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)` under the binder, not SciLean's simple rules over `f : I → X`, so one mechanism serves all three relations.
+premise rules, `hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)` under the binder, not SciLean's simple rules over `f : I → X`, so one mechanism serves all three relations. Premises under binders are *families* (s3): a lambda body is visited in a scope with the binder as a parameter, every declaration created inside is abstracted over the scope's parameters once (`∀ i, …` / `fun i => …`, `Expr.abstract`, the size of the declaration) and the node's fields are its application, so the context stays one flat telescope, the pi rule gets `fun x i => Fᵢ x`, `F'ᵢ`, `hᵢ` and the equations go through `funext`; the child's data program is a closure the emitter replays, `B`'s copy of its bindings is renamed to families, and a node is never reused outside its scope.
 
 ### Work
 

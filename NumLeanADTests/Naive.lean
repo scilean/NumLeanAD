@@ -8,7 +8,9 @@ import NumLeanAD
 
 A deliberately naive, plain `MetaM`, `apply`-style synthesizer for the relations `rel K f f'`. It is
 the timing baseline of the benchmarks and the correctness oracle on small inputs. There is no
-caching, no normalization of the output and no checking: the consumer checks the proof once.
+caching, no normalization of the output and no checking: the consumer checks the proof once. A
+premise under binders (`∀ i, R …`) is synthesized under `forallTelescope` and closed with
+`mkLambdaFVars`; a lambda body goes through the relation's `pi` rule.
 -/
 
 namespace NumLeanADTests.Naive
@@ -22,6 +24,7 @@ structure Rules where
   const : Name
   comp : Name
   let_ : Name
+  pi : Name
   fn : List (Name × List Name)
 
 def fwdRules : Rules where
@@ -29,6 +32,7 @@ def fwdRules : Rules where
   const := ``NumLeanAD.HasFwdFDeriv.const_rule
   comp := ``NumLeanAD.HasFwdFDeriv.comp_rule
   let_ := ``NumLeanAD.HasFwdFDeriv.let_rule
+  pi := ``NumLeanAD.HasFwdFDeriv.pi_rule
   fn := [
     (``Prod.mk, [``Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule]),
     (``Prod.fst, [``Prod.fst.arg_self.HasFwdFDeriv_proj_rule]),
@@ -50,6 +54,7 @@ def revRules : Rules where
   const := ``NumLeanAD.HasRevFDeriv.const_rule
   comp := ``NumLeanAD.HasRevFDeriv.comp_rule
   let_ := ``NumLeanAD.HasRevFDeriv.let_rule
+  pi := ``NumLeanAD.HasRevFDeriv.pi_rule
   fn := [
     (``Prod.mk, [``Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule]),
     (``Prod.fst, [``Prod.fst.arg_self.HasRevFDeriv_simple_rule]),
@@ -69,6 +74,7 @@ def updRules : Rules where
   const := ``NumLeanAD.HasRevFDerivUpdate.const_rule
   comp := ``NumLeanAD.HasRevFDerivUpdate.comp_rule
   let_ := ``NumLeanAD.HasRevFDerivUpdate.let_rule
+  pi := ``NumLeanAD.HasRevFDerivUpdate.pi_rule
   fn := [
     (``Prod.mk, [``Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule]),
     (``Prod.fst, [``Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule]),
@@ -110,8 +116,9 @@ def synthInstances (xs : Array Expr) (bis : Array BinderInfo) : MetaM Unit := do
 mutual
 
 /-- Applies the theorem `thm` to `goal`: unifies its conclusion with the goal, then solves every
-hypothesis that is one of the relations recursively and closes the other propositions (side
-conditions) with `sorry`. Restores the state and returns `none` if the conclusion does not unify. -/
+hypothesis that is one of the relations (under its binders, if any) recursively and closes the
+other propositions (side conditions) with `sorry`. Restores the state and returns `none` if the
+conclusion does not unify. -/
 partial def applyRule (thm : Name) (goal : Expr) (named : List (Name × Expr) := []) :
     MetaM (Option Expr) := do
   let s ← saveState
@@ -120,11 +127,14 @@ partial def applyRule (thm : Name) (goal : Expr) (named : List (Name × Expr) :=
     s.restore
     return none
   synthInstances xs bis
+  let isRel (t : Expr) := (t.getAppFn.constName?.bind (List.lookup · rules)).isSome
   for x in xs do
     unless ← x.mvarId!.isAssigned do
       let type ← instantiateMVars (← inferType x)
-      if (type.getAppFn.constName?.bind (List.lookup · rules)).isSome then
+      if isRel type then
         x.mvarId!.assign (← solve type)
+      else if isRel type.getForallBody then
+        x.mvarId!.assign (← forallTelescope type fun is t => do mkLambdaFVars is (← solve t))
       else if ← isProp type then
         x.mvarId!.assign (← mkSorry type false)
   return proof
@@ -154,6 +164,9 @@ partial def solve (goal : Expr) : MetaM Expr := do
     -- `#1`; in the body of `f := fun y x => b` it is the other way round.
     let b := b.instantiate #[.bvar 1, .bvar 0]
     apply rs.let_ [(`g, .lam x X v bi), (`f, .lam y Y (.lam x X b bi) .default)]
+  else if body.isLambda then
+    -- `fun x i => body` is `fun x i => f x i`; unification assigns `f`
+    apply rs.pi
   else
     for thm in (body.getAppFn.constName?.bind (List.lookup · rs.fn)).getD [] do
       if let some h ← applyRule thm goal then return h

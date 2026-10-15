@@ -193,4 +193,74 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
 #eval show MetaM Unit from do
   discard <| fwdCheck (← elabFn (← `(fun x : ℝ => Real.sqrt x + x))) false
 
+/-! ## Premises under binders: the `pi` rule on a lambda body (scopes and families) -/
+
+/-- A pi fixture: `fwdCheck` with the tier off (one kernel check, no `isDefEq` fallback at all,
+the oracle on the raw output and, with `naive`, the naive synthesizer's `f'` up to defeq), then
+with the tier on (a kernel check, the oracle, fallbacks only from a firing rewrite's instance
+comparisons, as on the constant families), both entering `scopes` scopes. Returns the tier-on
+`f'`. -/
+def piOut (stx : TSyntax `term) (naive : Bool) (scopes : Nat) : MetaM Expr := do
+  let f ← elabFn stx
+  let r₀ ← fwdCheck f naive (simp := false)
+  let r ← fwdCheck f false (fallbacks := true)
+  unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do
+    throwError "pi: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
+  unless r₀.stats.scopes == scopes && r.stats.scopes == scopes do
+    throwError "pi: {r₀.stats.scopes} / {r.stats.scopes} scopes"
+  return r.out
+
+-- (1) a body under one binder: the child's bindings land inside the materialized lambda (the
+-- constant `↑↑i` bound once, as a non-atomic constant is), the tangent `x * 0 + ↑↑i * x'` is
+-- simplified by the tier inside the scope, the equiv's application is the result (not bound)
+/--
+info: fun x x' =>
+  (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i =>
+    let y₁ := ↑↑i;
+    let y₁_1 := x * y₁;
+    let y₂ := y₁ * x';
+    (y₁_1, y₂)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← piOut (← `(fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ))) true 1}"
+
+-- (2) nested binders are nested scopes: the inner pi node is the outer scope's child; `↑↑i` is a
+-- constant of the inner scope, `x * x` a node of the inner scope over the outer `x`; the inner
+-- equiv's application is the inner lambda's result (not bound), as the oracle has it
+/--
+info: fun x x' =>
+  (Equiv.arrowProdEquivProdArrow (Fin 2) (fun i => Fin 2 → ℝ) fun i => Fin 2 → ℝ) fun i =>
+    (Equiv.arrowProdEquivProdArrow (Fin 2) (fun j => ℝ) fun j => ℝ) fun j =>
+      let y₁ := x * x;
+      let y₂ := x * x' + x * x';
+      let y₁_1 := ↑↑i;
+      let y₁ := y₁ + y₁_1;
+      (y₁, y₂)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← piOut (← `(fun x : ℝ => fun i j : Fin 2 => x * x + ((i : ℕ) : ℝ))) true 2}"
+
+-- (3) an outer node as the family: the body `fun i => x` is the `id` leaf, the equiv is applied
+-- to `fun i => (x, x')`
+/-- info: fun x x' => (Equiv.arrowProdEquivProdArrow (Fin 3) (fun i => ℝ) fun i => ℝ) fun i => (x, x') -/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← piOut (← `(fun x : ℝ => fun i : Fin 3 => x)) false 1}"
+
+-- (4) a product domain: the projections of `x` are nodes of the scope
+#eval show MetaM Unit from do
+  let o ← piOut (← `(fun x : ℝ × ℝ => fun i : Fin 2 => x.1 * x.2)) false 1
+  unless Bench.countLets o == 6 do throwError "pi, product: {Bench.countLets o} bindings in{indentExpr o}"
+
+-- a binder of another type than the rule's `Fin n` is reported
+/--
+error: data_synth: the pi rule of NumLeanAD.HasFwdFDeriv needs a binder of type Fin, in
+  fun b => x✝ * x✝
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  discard <| fwdCheck (← elabFn (← `(fun x : ℝ => fun b : Bool => x * x))) false
+
 end

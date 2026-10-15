@@ -24,6 +24,10 @@ example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ × ℝ => let y := (x.2, x.1); y
 -- an outer variable
 example (c : ℝ) : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => c * x) f' := ⟨_, by data_synth⟩
 
+-- a premise under a binder: the `pi` rule on a lambda body
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)) f' :=
+  ⟨_, by data_synth⟩
+
 -- the debug option checks the proof
 set_option data_synth.check true in
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x * x) f' := ⟨_, by data_synth⟩

@@ -97,7 +97,9 @@ structure EmitState where
   a term (a tuple in the next rule's output) is the pair itself, with its term, in O(1). A free
   variable registered here (a context variable of the reverse engine) stands for its value: a
   projection chain of it is the component, a bare use in term position is the tuple rebuilt from
-  the components, and nothing is bound for it. -/
+  the components, and nothing is bound for it. A free variable registered with a closure (the
+  forward engine's family of a scope's output, the child's program over the scope's parameters)
+  is replayed where it is applied (`emitApp`, `emitAppV` through `resolve?`). -/
   pairs : Std.HashMap ExprPtr Value := {}
   /-- The tier's simp set; `none`: the tier is off (Phase 2, child scopes, the twin run). -/
   simp? : Option Sym.Simp.Theorems := none
