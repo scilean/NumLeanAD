@@ -55,7 +55,7 @@ globally or scoped:
 ```lean
 section
 attribute [local data_synth_simp] Real.sin_zero   -- or `@[data_synth_simp] theorem …`
--- here `fun x : ℝ => Real.sin (x * 0) + x` has derivative `fun x dx => (x, dx)`;
+-- here `fun x : ℝ => Real.sin (x * 0) + x` has derivative `fun x x' => (x, x')`;
 end                                                -- outside the section the `Real.sin 0` binding is back
 ```
 
