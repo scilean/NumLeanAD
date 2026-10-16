@@ -73,12 +73,15 @@ pullback up to beta and zeta, and a materialized lambda that met a family with a
 real run replayed it, the twin run kept it; a forward family, without a bridge, needs no pairing,
 `Eq.refl` identifying the opaque application with the replay through the family's bindings) is
 paired: the real run records the lambda with its type
-(`lamResults`), the twin run binds its lambda as a twin, and the twin's equation is the `funext`
-bridge over the lambda's binders (`lamBridge`): the body's equation is `t ps a₁ a₂` of the family's
-bridge `t : ∀ ps dy dx, Prod.snd (qv ps) dy dx = tape ps dy dx` (`EmitState.tFams`, the reverse
-engine's `forceFam`) where the twin body zeta-reduces to `Prod.snd (qv ps) a₁ a₂`, and `Eq.refl`
-where it is the primal `(qv ps).1` (the kernel unfolds the family's own bindings only). A run with a
-paired lambda always gets a twin run, a rewrite or not.
+(`lamResults`), the twin run binds its lambda as a twin, and the twin's equation (`lamBridge`) is
+`cur = rhs` for the twin's lambda `cur` and `rhs` with every pullback application
+`Prod.snd (qv ps) a₁ a₂` of a bridged family replaced by its tape `tape ps a₁ a₂` through the bridge
+`t : ∀ ps dy dx, Prod.snd (qv ps) dy dx = tape ps dy dx` (`EmitState.tFams`, the reverse engine's
+`forceFam`): `funext` over lambdas, `congrArg` over the components of a pair and at a `let` whose
+value is such an application (the fold rules' `let' (b, dfᵢ) := f' i (x, a)`), other lets
+zeta-reduced, `Eq.refl` where only the primal `(qv ps).1` occurs; the kernel identifies `rhs` with
+the real run's lambda by beta, zeta and the families' own bindings. A run with a paired lambda
+always gets a twin run, a rewrite or not.
 -/
 
 public meta section
@@ -97,10 +100,10 @@ inductive Value where
   | closure (params : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
   deriving Inhabited
 
-/-- A family's bridge (`Fwd.famOut`, reverse mode): the head `t` of `t : ∀ ps dy dx, Prod.snd
-(qv ps) dy dx = tape ps dy dx`, the family's primal type `Y` and cotangent type `X`. -/
+/-- A family's bridge (`Fwd.famOut`, reverse mode): the heads `t` and `tape` of `t : ∀ ps dy dx,
+Prod.snd (qv ps) dy dx = tape ps dy dx`, the family's primal type `Y` and cotangent type `X`. -/
 structure FamInfo where
-  (t Y X : Expr)
+  (t tape Y X : Expr)
   deriving Inhabited
 
 structure EmitState where
@@ -574,40 +577,88 @@ partial def zetaAll (e : Expr) : Expr :=
   | .mdata _ e => zetaAll e
   | e => e
 
-/-- The twin's equation of a paired lambda (the module doc): `cur` the twin run's lambda (the
-families opaque, the outer twins already replaced), `res` the real run's, `cur = res` by `funext`
-over the binders of the body's equation: `t ps a₁ a₂` when the twin body zeta-reduces to
-`Prod.snd (qv ps) a₁ a₂` of a family `qv` with the bridge `t` (`tFams`), `Eq.refl` for the primal
-`(qv ps).1`; the kernel identifies the bodies with the equation's sides by beta, zeta and the
-family's own bindings. -/
-partial def lamBridge (cur res : Expr) : EmitM Expr := do
+/-- `Prod.snd (q ps) a₁ a₂` (the pullback of a bridged family `q`, `tFams`) as the family's
+application and the arguments. -/
+def famPullback? (tFams : Std.HashMap FVarId FamInfo) (v : Expr) : Option (Expr × Array Expr × FamInfo) := do
+  let (q, args) ← match v with
+    | .app (.app (.app (.app (.app (.const ``Prod.snd _) _) _) q) a₁) a₂ => some (q, #[a₁, a₂])
+    | .app (.app (.proj ``Prod 1 q) a₁) a₂ => some (q, #[a₁, a₂])
+    | _ => none
+  let info ← q.getAppFn.fvarId?.bind (tFams[·]?)
+  return (q, args, info)
+
+/-- The twin's equation of a paired lambda (the module doc): for the twin run's term `cur` (the
+families opaque, the outer twins already replaced) a proof of `cur = rhs`, where `rhs` is `cur`
+with every application `Prod.snd (qv ps) a₁ a₂` of a bridged family's pullback replaced by its
+tape `tape ps a₁ a₂`, by the family's bridge `t ps a₁ a₂` (`tFams`); the kernel identifies `rhs`
+with the real run's term `res` by beta, zeta and the families' own bindings. Structurally:
+`funext` over a lambda, `congrArg` over the components of a pair, at a `let r := V; rest` whose
+value is such an application `congrArg (fun r => rest) (t ps a₁ a₂)` and then the rest at the tape
+(`Eq.trans`), any other let zeta-reduced, the application itself at the end of a body, and nothing
+elsewhere (the primal `(qv ps).1`: `Eq.refl`). Returns `none` when nothing was bridged (the proof
+is `Eq.refl`). -/
+partial def lamBridge (cur : Expr) : EmitM (Option Expr) := do
   let lctx := (← get).lctx?.getD (← getLCtx)
-  let rec go (cur res : Expr) (lctx : LocalContext) : EmitM Expr := do
-    match cur, res with
-    | .lam n T b _, .lam _ _ b' _ =>
+  let tFams := (← get).tFams
+  let level (lctx : LocalContext) (e : Expr) : EmitM Level := do
+    withLCtx lctx (← getLocalInstances) (Sym.getLevel e)
+  let infer (lctx : LocalContext) (e : Expr) : EmitM Expr := do
+    withLCtx lctx (← getLocalInstances) (Meta.inferType e)
+  let congr (lctx : LocalContext) (α β a₁ a₂ f h : Expr) : EmitM Expr := do
+    return mkApp6 (mkConst ``congrArg [← level lctx α, ← level lctx β]) α β a₁ a₂ f h
+  -- `(rhs, proof?)` for `cur`, a term without loose bound variables under `lctx`
+  let rec go (cur : Expr) (lctx : LocalContext) : EmitM (Expr × Option Expr) := do
+    match cur with
+    | .mdata _ e => go e lctx
+    | .lam n T b bi =>
       let x ← EmitM.newVar
-      let lctx := lctx.mkLocalDecl x.fvarId! n T
-      let inner ← go (b.instantiate1 x) (b'.instantiate1 x) lctx
-      -- `funext {T} {fun _ => Tb} cur res (fun x => inner)`, `Tb` the body's type
-      let Tb ← withLCtx lctx (← getLocalInstances) (Meta.inferType (b.instantiate1 x))
-      let (uT, uTb) ← withLCtx lctx (← getLocalInstances) do
-        pure (← Sym.getLevel T, ← Sym.getLevel Tb)
-      return mkApp5 (mkConst ``funext [uT, uTb]) T (.lam n T (Tb.abstract #[x]) .default) cur res
-        (.lam n T (inner.abstract #[x]) .default)
-    | _, _ =>
-      let b := zetaAll cur
-      let (q, rest, isSnd) ← match b with
-        | .app (.app (.app (.app (.app (.const ``Prod.snd _) _) _) q) a₁) a₂ => pure (q, #[a₁, a₂], true)
-        | .app (.app (.proj ``Prod 1 q) a₁) a₂ => pure (q, #[a₁, a₂], true)
-        | .app (.app (.app (.const ``Prod.fst _) _) _) q => pure (q, #[], false)
-        | .proj ``Prod 0 q => pure (q, #[], false)
-        | _ => throwError "data_synth: a family in an unexpected position{indentExpr cur}"
-      let some info := q.getAppFn.fvarId?.bind ((← get).tFams[·]?)
-        | throwError "data_synth: not a family{indentExpr q}"
-      if isSnd then return mkAppN info.t (q.getAppArgs ++ rest)
-      let u ← withLCtx lctx (← getLocalInstances) (Sym.getLevel info.Y)
-      return mkApp2 (mkConst ``Eq.refl [u]) info.Y res
-  go cur res lctx
+      let lctx' := lctx.mkLocalDecl x.fvarId! n T
+      let bx := b.instantiate1 x
+      let (rb, p?) ← go bx lctx'
+      let some p := p? | return (cur, none)
+      let rhs := Expr.lam n T (rb.abstract #[x]) bi
+      -- `funext {T} {fun _ => Tb} cur rhs (fun x => p)`, `Tb` the body's type
+      let Tb ← infer lctx' bx
+      let (uT, uTb) := (← level lctx' T, ← level lctx' Tb)
+      return (rhs, some (mkApp5 (mkConst ``funext [uT, uTb]) T
+        (.lam n T (Tb.abstract #[x]) .default) cur rhs (.lam n T (p.abstract #[x]) .default)))
+    | .letE n T v b _ =>
+      let some (q, args, info) := famPullback? tFams v | go (b.instantiate1 v) lctx
+      let v' := mkAppN info.tape (q.getAppArgs ++ args)
+      let h := mkAppN info.t (q.getAppArgs ++ args)
+      let C := Expr.lam n T b .default
+      let β ← infer lctx (b.instantiate1 v)
+      let cong ← congr lctx T β v v' C h
+      let (rhs₂, p₂?) ← go (b.instantiate1 v') lctx
+      let mid := mkApp C v'
+      match p₂? with
+      | none => return (mid, some cong)
+      | some p₂ =>
+        return (rhs₂, some (mkApp6 (mkConst ``Eq.trans [← level lctx β]) β cur mid rhs₂ cong p₂))
+    | _ =>
+      if let some (q, args, info) := famPullback? tFams cur then
+        return (mkAppN info.tape (q.getAppArgs ++ args), some (mkAppN info.t (q.getAppArgs ++ args)))
+      if cur.isAppOfArity ``Prod.mk 4 then
+        let (α, β, a, b) := (cur.getArg! 0, cur.getArg! 1, cur.getArg! 2, cur.getArg! 3)
+        let (ra, pa?) ← go a lctx
+        let (rb, pb?) ← go b lctx
+        if pa?.isNone && pb?.isNone then return (cur, none)
+        let mk := cur.appFn!.appFn!
+        let P ← infer lctx cur
+        -- `(a, b) = (a', b)` by `congrArg (fun z => (z, b))`, then `(a', b) = (a', b')`
+        let mid := mkApp2 mk ra b
+        let rhs := mkApp2 mk ra rb
+        let p₁ ← pa?.mapM fun pa => congr lctx α P a ra (.lam `z α (mkApp2 mk (.bvar 0) b) .default) pa
+        let p₂ ← pb?.mapM fun pb => congr lctx β P b rb (mkApp mk ra) pb
+        let proof ← match p₁, p₂ with
+          | some p₁, none => pure p₁
+          | none, some p₂ => pure p₂
+          | some p₁, some p₂ =>
+            pure (mkApp6 (mkConst ``Eq.trans [← level lctx P]) P cur mid rhs p₁ p₂)
+          | none, none => unreachable!
+        return (rhs, some proof)
+      return (cur, none)
+  return (← go cur lctx).2
 
 /-- The emission `k` (its output and the output's term, of type `t`) with the tier on; if a rewrite
 fired or a lambda was paired, once more with the tier off and the families opaque into the twins,
@@ -641,7 +692,7 @@ def withTwins (t : EmitM Expr) (k : EmitM (α × Expr)) :
       let u ← Sym.getLevel tw.type
       let (cur, c?) ← congrTwins twins eqs s1.results idx tw.type u tw.value?.get!
       -- a paired lambda's equation is the `funext` bridge
-      let h? ← if s1.lamResults.contains j then some <$> lamBridge cur res else pure h?
+      let h? ← if s1.lamResults.contains j then lamBridge cur else pure h?
       let proof := match c?, h? with
         | none, none => mkApp2 (mkConst ``Eq.refl [u]) tw.type res
         | some c, none => c | none, some h => h

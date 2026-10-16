@@ -329,9 +329,10 @@ def revTime (name : String) (n : Nat) : MetaM Float := do
     logInfo m!"{name}: emitter visits {vs[0]!} at n = 64, {vs[1]!} at n = 512"
 
 -- premises under binders (s5): the sum, the pi rule, a sum under a let, nested sums and an outer
--- node as the family, for both relations, kernel-checked (`revCheck`: 0 `isDefEq` fallbacks unless
--- a rewrite fired, which the let level's cotangent has), at most 2 fallbacks, no trivial binding;
--- the counters do not depend on the size of the sum's body (2 and 8 nodes)
+-- node as the family, and (s7) folds, whose packed premise is over the domain `ℝ × ℝ`, for both
+-- relations, kernel-checked (`revCheck`: 0 `isDefEq` fallbacks unless a rewrite fired, which the
+-- let level's cotangent has), at most 2 fallbacks, no trivial binding; the counters do not depend
+-- on the size of the sum's body (2 and 8 nodes)
 #eval show MetaM Unit from do
   for stx in [
       ← `(fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ) : ℝ)),
@@ -339,7 +340,10 @@ def revTime (name : String) (n : Nat) : MetaM Float := do
       ← `(fun x : ℝ => let y := Real.exp x; ∑ i : Fin 2, y * ((i : ℕ) : ℝ)),
       ← `(fun x : ℝ => ∑ i : Fin 2, ∑ j : Fin 2, x * ((i : ℕ) : ℝ) * ((j : ℕ) : ℝ)),
       ← `(fun x : ℝ => ∑ i : Fin 3, x),
-      ← `(fun x : ℝ => (∑ i : Fin 3, x * ((i : ℕ) : ℝ)) * x)] do
+      ← `(fun x : ℝ => (∑ i : Fin 3, x * ((i : ℕ) : ℝ)) * x),
+      ← `(fun x : ℝ => Fin.foldl 3 (fun acc i => acc * x + ((i : ℕ) : ℝ)) x),
+      ← `(fun x : ℝ => Fin.foldl 2 (fun acc i => acc + x * x) (x * 2)),
+      ← `(fun x : ℝ => let y := Real.exp x; Fin.foldl 2 (fun acc i => acc * y) x)] do
     for rel in rels do
       let r ← revCheck (← elabFn stx) rel
       unless r.stats.isDefEqFallbacks ≤ 2 && Bench.countTrivialLets r.out == 0 do

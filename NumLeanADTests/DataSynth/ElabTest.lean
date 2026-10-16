@@ -41,6 +41,13 @@ example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => ∑ i : Fin 3, x * ((i : ℕ)
 example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => fun i : Fin 3 => x * ((i : ℕ) : ℝ)) f' :=
   ⟨_, by data_synth⟩
 
+-- a packed slot: the fold rule's premise `∀ i, R ℝ (fun xa : ℝ × ℝ => f xa.1 xa.2 i) (f' i)`
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Fin.foldl 3 (fun acc i => acc * x + ((i : ℕ) : ℝ)) x) f' :=
+  ⟨_, by data_synth⟩
+
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => Fin.foldl 2 (fun acc _i => acc + x * x) (x * 2)) f' :=
+  ⟨_, by data_synth⟩
+
 -- the debug option checks the proof
 set_option data_synth.check true in
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x * x) f' := ⟨_, by data_synth⟩

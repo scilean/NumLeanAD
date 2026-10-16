@@ -378,4 +378,58 @@ info: fun x x' =>
     counts := counts.push (r₀.stats.instSyntheses, r.stats.instSyntheses, r.stats.isDefEqFallbacks)
   unless counts[0]! == counts[1]! && counts[0]!.1 == 0 do throwError "sum body: counters {counts}"
 
+/-! ## Packed slots: the fold rule's premise `∀ i, HasFwdFDeriv K (fun xa : X×A => f xa.1 xa.2 i) (f' i)` -/
+
+-- (1) a fold whose body uses the accumulator, `x` and the index: the body is visited over the
+-- packed domain `xa : ℝ × ℝ` (its projections resolve to `x` and the accumulator `a` where the
+-- rule's output applies the family to the pair `(x, a)`), the fold's lambda carries the body's
+-- primal and tangent, the fold is a computation bound once (the `let'` of the rule names it `x`),
+-- the tangent `y₂ + 0` of the constant is simplified by the tier; the naive synthesizer agrees
+/--
+info: fun x x' =>
+  let x :=
+    Fin.foldl 3
+      (fun ada i =>
+        let a := ada.1;
+        let da := ada.2;
+        let y₁ := a * x;
+        let y₂ := a * x' + x * da;
+        let y₁_1 := ↑↑i;
+        let y₁ := y₁ + y₁_1;
+        (y₁, y₂))
+      (x, x');
+  let a := x.1;
+  let da := x.2;
+  (a, da)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => Fin.foldl 3 (fun acc i => acc * x + ((i : ℕ) : ℝ)) x))
+    true 1}"
+
+-- (2) a fold with a non-trivial `init` (a node of the outer scope, its pair the fold's initial
+-- accumulator) and a body that does not use the index: `x * x` is a node of the fold's scope
+/--
+info: fun x x' =>
+  let y₁ := x * 2;
+  let y₂ := 2 * x';
+  let x :=
+    Fin.foldl 2
+      (fun ada i =>
+        let a := ada.1;
+        let da := ada.2;
+        let y₁ := x * x;
+        let y₂ := x * x' + x * x';
+        let y₁ := a + y₁;
+        let y₂ := da + y₂;
+        (y₁, y₂))
+      (y₁, y₂);
+  let a := x.1;
+  let da := x.2;
+  (a, da)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  logInfo m!"{← binderOut (← `(fun x : ℝ => Fin.foldl 2 (fun acc i => acc + x * x) (x * 2))) true 1}"
+
 end

@@ -104,7 +104,12 @@ twin run keeps `qv i` opaque, so `Eq.refl D` identifies `D dz dc` with the twin'
 and zeta) and bridges the two lambdas by `funext` of `t ps (dy i) dx` (`Emit.lean`, `lamBridge`):
 no kernel comparison goes through a child's chain. The rules' primal `∑ i, f x i` / `fun i => f x
 i` is the family's primal `(qv i).1` for the emitter, bridged to `F x i` by the relation's `val`
-(`nodePieces`' `hA`, `piNode`). Lets inside a sum's lambda stay unsupported (`visit`).
+(`nodePieces`' `hA`, `piNode`). Lets inside a sum's lambda stay unsupported (`visit`). A fold (s7,
+a packed slot, `Fwd.packedSlot`) forces the body's pullback over the packed domain `X × A`
+(`forceFam` inside the scope: the tape takes `dz : A` and `dxa : X × A`, whose projections it
+binds), the rule's fold lambda replays it at `(dx, 0)` (the tier is off inside the materialized
+lambda, so a `0 + …` of the accumulator's first update stays), and the twin lambda is bridged
+through the pair and the `let` whose value is the family's pullback (`lamBridge`).
 
 Raw output (`normalize := false`, the oracle's input): every node's and level's output is bound
 as `let p := <the rule's output body over the slots' p>` (`outputRaw`, the forward engine's raw
@@ -164,17 +169,6 @@ def convNode (cr : ConvRule) (goalPre : Expr) (nu : Node) : FwdM Node := do
   return { nu with p, qv, F', h, F'xdx := F'x, e', pre, D }
 
 /-! ## The data side: the let telescope -/
-
-/-- `α × β` and its `Prod.mk` head, shared, at the levels of `α` and `β`. -/
-def mkProd (α β : Expr) : FwdM (Expr × Expr) := do
-  let (some u, some v) := ((← Sym.getLevel α).dec, (← Sym.getLevel β).dec) | unsupported α
-  return (← mkAppNS (← mkConstS ``Prod [u, v]) #[α, β],
-    ← mkAppNS (← mkConstS ``Prod.mk [u, v]) #[α, β])
-
-/-- `Prod.fst`/`Prod.snd` (`i = 0`/`1`) of `e : α × β`, a shared open term. -/
-def mkProj (α β e : Expr) (i : Nat) : FwdM Expr := do
-  let (some u, some v) := ((← Sym.getLevel α).dec, (← Sym.getLevel β).dec) | unsupported α
-  mkAppNS (← mkConstS (if i == 0 then ``Prod.fst else ``Prod.snd) [u, v]) #[α, β, e]
 
 /-- The top-level `let`s of a body (`mdata` too): their values, and the body after them. -/
 partial def peelLets (e : Expr) (acc : Array Expr := #[]) : Array Expr × Expr :=
@@ -417,7 +411,7 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
   let mut Gs : Array Node := #[]
   let mut env := #[x]
   for k in [0:n] do
-    let G ← withDomain cs[k]! Ts[k]! pres[k]! (visit vals[k]! env)
+    let G ← withDomain #[cs[k]!] Ts[k]! pres[k]! (visit vals[k]! env)
     Gs := Gs.push G
     Ys := Ys.push G.pre.Y
     let L' := Ls[k+1]!
@@ -472,7 +466,7 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     let chs ← chains tys' c'
     env := Array.replicate (k + 2) x
     for i in [0:L'.size] do env := env.set! L'[i]! chs[i]!
-  let N ← withDomain cs[n]! Ts[n]! pres[n]! (visit body env)
+  let N ← withDomain #[cs[n]!] Ts[n]! pres[n]! (visit body env)
   if n == 0 then return (N, N, #[])
   let mut lvls : Array ChainLevel := #[]
   -- the chain, from the body outward; `zPre` the goal-domain prefix of the result type (the

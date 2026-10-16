@@ -10,7 +10,8 @@ A deliberately naive, plain `MetaM`, `apply`-style synthesizer for the relations
 the timing baseline of the benchmarks and the correctness oracle on small inputs. There is no
 caching, no normalization of the output and no checking: the consumer checks the proof once. A
 premise under binders (`∀ i, R …`) is synthesized under `forallTelescope` and closed with
-`mkLambdaFVars`; a lambda body goes through the relation's `pi` rule, a sum through the sum rule.
+`mkLambdaFVars`; a lambda body goes through the relation's `pi` rule, a sum through the sum rule,
+a fold through the fold rule (unification assigns its packed premise's function).
 -/
 
 namespace NumLeanADTests.Naive
@@ -48,7 +49,8 @@ def fwdRules : Rules where
     (``Real.exp, [``Real.exp.arg_x.HasFwdFDeriv_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasFwdFDeriv_simple_rule]),
     (``Real.cos, [``Real.cos.arg_x.HasFwdFDeriv_simple_rule]),
-    (``Finset.sum, [``Finset.sum.arg_f.HasFwdFDeriv_rule])]
+    (``Finset.sum, [``Finset.sum.arg_f.HasFwdFDeriv_rule]),
+    (``Fin.foldl, [``Fin.foldl.arg_initf.HasFwdFDeriv_rule])]
 
 def revRules : Rules where
   id := ``NumLeanAD.HasRevFDeriv.id_rule
@@ -69,7 +71,8 @@ def revRules : Rules where
     (``Real.exp, [``Real.exp.arg_x.HasRevFDeriv_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasRevFDeriv_simple_rule]),
     (``Real.cos, [``Real.cos.arg_x.HasRevFDeriv_simple_rule]),
-    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDeriv_rule])]
+    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDeriv_rule]),
+    (``Fin.foldl, [``Fin.foldl.arg_initf.HasRevFDeriv_rule])]
 
 def updRules : Rules where
   id := ``NumLeanAD.HasRevFDerivUpdate.id_rule
@@ -91,7 +94,8 @@ def updRules : Rules where
     (``Real.exp, [``Real.exp.arg_x.HasRevFDerivUpdate_simple_rule]),
     (``Real.sin, [``Real.sin.arg_x.HasRevFDerivUpdate_simple_rule]),
     (``Real.cos, [``Real.cos.arg_x.HasRevFDerivUpdate_simple_rule]),
-    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDerivUpdate_rule])]
+    (``Finset.sum, [``Finset.sum.arg_f.HasRevFDerivUpdate_rule]),
+    (``Fin.foldl, [``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule])]
 
 /-- The rule table of every supported relation. -/
 def rules : List (Name × Rules) :=

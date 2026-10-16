@@ -314,29 +314,37 @@ def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : M
 
 open NumLeanAD in
 /-- The pi, sum and fold rules of the three relations: the relation, the theorem, the kind, the
-head and the binders of the slots. -/
-def higherOrderRules : List (Name × Name × RuleKind × Name × Array Nat) :=
-  [(``HasFwdFDeriv, ``HasFwdFDeriv.pi_rule, .pi, .anonymous, #[]),
-   (``HasFwdFDeriv, ``Finset.sum.arg_f.HasFwdFDeriv_rule, .fn, ``Finset.sum, #[1]),
-   (``HasFwdFDeriv, ``Fin.foldl.arg_initf.HasFwdFDeriv_rule, .other, .anonymous, #[]),
-   (``HasRevFDeriv, ``HasRevFDeriv.pi_rule, .pi, .anonymous, #[]),
-   (``HasRevFDerivUpdate, ``HasRevFDerivUpdate.pi_rule, .pi, .anonymous, #[]),
-   (``HasRevFDeriv, ``Finset.sum.arg_f.HasRevFDeriv_rule, .fn, ``Finset.sum, #[1]),
-   (``HasRevFDerivUpdate, ``Finset.sum.arg_f.HasRevFDerivUpdate_rule, .fn, ``Finset.sum, #[1]),
-   (``HasRevFDeriv, ``Fin.foldl.arg_initf.HasRevFDeriv_rule, .other, .anonymous, #[]),
-   (``HasRevFDerivUpdate, ``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule, .other, .anonymous, #[])]
+head, the binders of the slots and whether each is packed. The fold rules' slots are in the order
+of the body `Fin.foldl n (f x) (init x)`: the packed `f` (one binder) first, then `init`. -/
+def higherOrderRules : List (Name × Name × RuleKind × Name × Array Nat × Array Bool) :=
+  [(``HasFwdFDeriv, ``HasFwdFDeriv.pi_rule, .pi, .anonymous, #[], #[]),
+   (``HasFwdFDeriv, ``Finset.sum.arg_f.HasFwdFDeriv_rule, .fn, ``Finset.sum, #[1], #[false]),
+   (``HasFwdFDeriv, ``Fin.foldl.arg_initf.HasFwdFDeriv_rule, .fn, ``Fin.foldl, #[1, 0],
+    #[true, false]),
+   (``HasRevFDeriv, ``HasRevFDeriv.pi_rule, .pi, .anonymous, #[], #[]),
+   (``HasRevFDerivUpdate, ``HasRevFDerivUpdate.pi_rule, .pi, .anonymous, #[], #[]),
+   (``HasRevFDeriv, ``Finset.sum.arg_f.HasRevFDeriv_rule, .fn, ``Finset.sum, #[1], #[false]),
+   (``HasRevFDerivUpdate, ``Finset.sum.arg_f.HasRevFDerivUpdate_rule, .fn, ``Finset.sum, #[1],
+    #[false]),
+   (``HasRevFDeriv, ``Fin.foldl.arg_initf.HasRevFDeriv_rule, .fn, ``Fin.foldl, #[1, 0],
+    #[true, false]),
+   (``HasRevFDerivUpdate, ``Fin.foldl.arg_initf.HasRevFDerivUpdate_rule, .fn, ``Fin.foldl, #[1, 0],
+    #[true, false])]
 
 #eval show MetaM Unit from do
   let decls := (dataSynthExt.getState (← getEnv)).decls
-  for (rel, thm, kind, head, binders) in higherOrderRules do
+  for (rel, thm, kind, head, binders, packed) in higherOrderRules do
     let r ← compileRule (← getRev rel) thm 1000 decls.find?
-    unless r.kind == kind && r.head == head && r.relName == rel && r.slotBinders == binders do
-      throwError "{thm}: kind {repr r.kind}, head {r.head}, binders {r.slotBinders}"
+    unless r.kind == kind && r.head == head && r.relName == rel && r.slotBinders == binders
+        && r.slotPacked == packed do
+      throwError "{thm}: kind {repr r.kind}, head {r.head}, binders {r.slotBinders}, \
+        packed {r.slotPacked}"
     unless r.thm == .const thm (r.levelParams.map .param)
         && r.type == (← getConstInfo thm).type do
       throwError "{thm}: thm or type"
     if kind == .fn then
-      unless r.numSlots == 1 && r.pattern.checkTypeMask?.isNone do throwError "{thm}: {r.numSlots}"
+      unless r.numSlots == binders.size && r.pattern.checkTypeMask?.isNone do
+        throwError "{thm}: {r.numSlots}"
   -- the registered `fn` rules are found by their head, the `pi` rules as lambda rules
   unless (← getRules ``NumLeanAD.HasRevFDerivUpdate ``Finset.sum).size == 1 do
     throwError "no Finset.sum rule"
@@ -401,6 +409,41 @@ open Elab Term in
         && res.args.all (!·.hasMVar) && res.us.all (!·.hasMVar) do
       throwError "{thm}: the match left something open: {res.args} {res.us}"
     unless res.args[r.numVars]? == some y do throwError "{thm}: slot {res.args[r.numVars]?}"
+    unless res.args.contains (mkNatLit 3) do throwError "{thm}: n is not assigned: {res.args}"
+
+-- The sample match of the fold rule: the key of `Fin.foldl 3 g a` with the packed slot
+-- `g : ℝ → Fin 3 → ℝ` (its entry's prefix at the domain `ℝ × ℝ`) and the slot `a : ℝ`, every
+-- variable assigned by the match alone, no instance synthesized or compared.
+#eval show MetaM Unit from do
+  let thm := ``Fin.foldl.arg_initf.HasFwdFDeriv_rule
+  let fwd ← getFwd
+  let r ← compileRule fwd thm
+  let R := mkConst ``Real
+  let RR ← mkAppM ``Prod #[R, R]
+  let fin3 ← mkAppM ``Fin #[mkNatLit 3]
+  withSlot RR R fun (_, _, _, hg) => do
+  withSlot R R fun (a, _, _, ha) => do
+  withLocalDeclD `g (← mkArrow R (← mkArrow fin3 R)) fun g => do
+    let instArgs ← fwd.instArgs
+    let eg ← mkSlot instArgs g (← inferType hg).appFn!.appFn!
+    let ea ← mkSlot instArgs a (← inferType ha).appFn!.appFn!
+    let body ← mkAppM ``Fin.foldl #[mkNatLit 3, g, a]
+    let key := mkKey (← Typed.infer body) #[eg, ea]
+    check key
+    let res ← Sym.SymM.run do
+      let key ← Sym.shareCommon key
+      modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
+      let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
+      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+        throwError "{thm}: the match synthesized an instance"
+      unless (← getThe Sym.State).defEqI.isEmpty do
+        throwError "{thm}: the match compared instances with `isDefEq`"
+      return res
+    unless res.unresolvedInsts.isEmpty && res.args.size == r.pattern.varTypes.size
+        && res.args.all (!·.hasMVar) && res.us.all (!·.hasMVar) do
+      throwError "{thm}: the match left something open: {res.args} {res.us}"
+    unless res.args[r.numVars]? == some g && res.args[r.numVars + 1]? == some a do
+      throwError "{thm}: slots {res.args.extract r.numVars}"
     unless res.args.contains (mkNatLit 3) do throwError "{thm}: n is not assigned: {res.args}"
 
 open NumLeanAD in

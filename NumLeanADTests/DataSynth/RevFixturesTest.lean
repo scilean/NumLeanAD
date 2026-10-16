@@ -269,4 +269,116 @@ info: fun x =>
   logInfo m!"{← revOut
     (← `(fun x : ℝ => ∑ i : Fin 2, ∑ j : Fin 2, x * ((i : ℕ) : ℝ) * ((j : ℕ) : ℝ)))}"
 
+/-! ## Packed slots (s7): folds, the body's pullback over the packed domain `ℝ × ℝ` -/
+
+-- (12) a fold: the primal is the fold of the body's primal program paired with the accumulated
+-- pullback (the rule's `(b, fun da dx => …)`), the body's tape (over the packed domain, forced
+-- once) inlined in the fold's lambda at the pair `(dx, 0)`, so the contribution to `x` is
+-- accumulated into `dx` and the one to the accumulator starts from `0` (the tier is off inside
+-- the materialized lambda, so `0 + dy₂` stays); the final pullback runs the fold's and `init`'s
+/--
+info: fun x =>
+  let x :=
+    Fin.foldl 3
+      (fun adf i =>
+        let a := adf.1;
+        let df := adf.2;
+        let y₁ := a * x;
+        let y₁_1 := ↑↑i;
+        let y₁ := y₁ + y₁_1;
+        (y₁, fun da dx =>
+          let dy₁ := (starRingEnd ℝ) a • da;
+          let dy₂ := (starRingEnd ℝ) x • da;
+          let dx₁ := dx + dy₁;
+          let dx₂ := 0 + dy₂;
+          let x := df dx₂ dx₁;
+          let da := x.1;
+          let dx := x.2;
+          (da, dx)))
+      (x, fun da dx => (da, dx));
+  let a := x.1;
+  let df := x.2;
+  (a, fun dy =>
+    let x := df dy 0;
+    let da := x.1;
+    let dx := x.2;
+    let dx := dx + da;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => Fin.foldl 3 (fun acc i => acc * x + ((i : ℕ) : ℝ)) x))}"
+
+-- (13) the same for the accumulating relation: the final pullback starts the fold's from the
+-- accumulator `dx`
+/--
+info: fun x =>
+  let x :=
+    Fin.foldl 3
+      (fun adf i =>
+        let a := adf.1;
+        let df := adf.2;
+        let y₁ := a * x;
+        let y₁_1 := ↑↑i;
+        let y₁ := y₁ + y₁_1;
+        (y₁, fun da dx =>
+          let dy₁ := (starRingEnd ℝ) a • da;
+          let dy₂ := (starRingEnd ℝ) x • da;
+          let dx₁ := dx + dy₁;
+          let dx₂ := 0 + dy₂;
+          let x := df dx₂ dx₁;
+          let da := x.1;
+          let dx := x.2;
+          (da, dx)))
+      (x, fun da dx => (da, dx));
+  let a := x.1;
+  let df := x.2;
+  (a, fun da dx =>
+    let x := df da dx;
+    let da := x.1;
+    let dx := x.2;
+    let dx := dx + da;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => Fin.foldl 3 (fun acc i => acc * x + ((i : ℕ) : ℝ)) x))
+    ``NumLeanAD.HasRevFDerivUpdate}"
+
+-- (14) a fold with a non-trivial `init`: its pullback (`• 2`) runs after the fold's
+/--
+info: fun x =>
+  let y₁ := x * 2;
+  let x :=
+    Fin.foldl 2
+      (fun adf i =>
+        let a := adf.1;
+        let df := adf.2;
+        let y₁ := x * x;
+        let y₁ := a + y₁;
+        (y₁, fun da dx =>
+          let dx₂ := 0 + da;
+          let dy₁ := (starRingEnd ℝ) x • da;
+          let dy₂ := (starRingEnd ℝ) x • da;
+          let dx₁ := dx + dy₁;
+          let dx₁ := dx₁ + dy₂;
+          let x := df dx₂ dx₁;
+          let da := x.1;
+          let dx := x.2;
+          (da, dx)))
+      (y₁, fun da dx => (da, dx));
+  let a := x.1;
+  let df := x.2;
+  (a, fun dy =>
+    let x := df dy 0;
+    let da := x.1;
+    let dx := x.2;
+    let dy₂ := (starRingEnd ℝ) 2 • da;
+    let dx := dx + dy₂;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => Fin.foldl 2 (fun acc i => acc + x * x) (x * 2)))}"
+
 end
