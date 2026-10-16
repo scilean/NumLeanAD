@@ -176,8 +176,12 @@ def closeChain (n : Nat) (dropUnused := false) (first := false) : MetaM Float :=
 
 #eval show MetaM Unit from do
   for (drop, first) in [(false, false), (true, false), (true, true)] do
-    let t8 ← closeChain 8000 drop first
-    let t16 ← closeChain 16000 drop first
+    -- the best of three runs, so that a busy machine does not look like a superlinear one
+    let mut t8 := 1e9
+    let mut t16 := 1e9
+    for _ in [0:3] do
+      t8 := min t8 (← closeChain 8000 drop first)
+      t16 := min t16 (← closeChain 16000 drop first)
     unless t8 < 1000 do throwError "8000 lets took {t8} ms"
     unless t16 < 4 * max t8 20 do throwError "16000 lets took {t16} ms, 8000 took {t8} ms"
 
