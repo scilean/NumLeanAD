@@ -12,6 +12,7 @@ import NumLeanADTests.DataSynth.RuleTest
 import NumLeanADTests.DataSynth.ElabTest
 import NumLeanADTests.DataSynth.LocalHypTest
 import NumLeanADTests.DataSynth.SimprocTest
+import NumLeanADTests.DataSynth.PortedTest
 import NumLeanADTests.DataSynth.FwdTest
 import NumLeanADTests.DataSynth.RevTest
 import NumLeanADTests.DataSynth.RevFixturesTest

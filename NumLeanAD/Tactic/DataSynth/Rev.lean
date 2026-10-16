@@ -683,8 +683,10 @@ dc_{k+1}` (`L₀ = p₁ (0, dc_k)`), `C_k := fun L => (fun q => let p := q; let 
 Prod.snd qv_G dy dx) (q L (p₂ (0, dc_k)))` (the inner context `D_k`'s body as a function of its
 first let's value; without the lift `C_k` is that function) and `s_k : C_k r_{k+1} = r_k` the
 level's `Eq.trans (Eq.refl praw_k) proof_k` or `Eq.refl r_k`; `t_n : Prod.snd qv_N dz dc_n = r_n`
-with `s_n` at `D_N dz dc_n`. Level `0` of an Update root is stated at `D₀ dz dc₀` (nothing
-encloses it); for a conversion root `sndRoot? = some (Prod.snd qv₀)` from the conversion's `D`. -/
+with `s_n` at `D_N dz dc_n`. The bindings the forcing makes outside every level's own emission (the
+reassembly of a lifted level's cotangent from the levels below, with three or more live entries)
+stand before the next level's: a use of them in a level's binders must be bound in the proof too.
+Level `0` of an Update root is stated at `D₀ dz dc₀` (nothing encloses it); for a conversion root `sndRoot? = some (Prod.snd qv₀)` from the conversion's `D`. -/
 def cotangent (lvls : Array ChainLevel) (N : Node) (DN Tn X : Expr) (tape : Tape)
     (sndRoot? : Option Expr) : FwdM (Array Binder × Expr) := do
   let n := lvls.size
@@ -711,12 +713,30 @@ def cotangent (lvls : Array ChainLevel) (N : Node) (DN Tn X : Expr) (tape : Tape
     bs := bs.push (bind dc `dc L.T₁ L₀)
     dcs := dcs.push dc
     info := info.push (C, dom, L₀, sndNext)
+  -- the bindings the forcing made outside every level's own emission (the reassembly of a lifted
+  -- level's cotangent from the levels below): `tape.binders` is in creation order and each level's
+  -- own bindings are a contiguous run of it, so what lies between runs precedes the next run
+  let mut outer : Array (Array Binder) := Array.replicate (n + 1) #[]
+  let mut pending : Array Binder := #[]
+  let mut pos := 0
+  for i in [0:n+1] do
+    let own := tape.levels[n - i]!.binders
+    if own.isEmpty then continue
+    let ids := own.map (·.fvarId)
+    while pos < tape.binders.size && !ids.contains tape.binders[pos]!.fvarId do
+      pending := pending.push tape.binders[pos]!
+      pos := pos + 1
+    outer := outer.set! i pending
+    pending := #[]
+    pos := pos + own.size
+  pending := pending ++ tape.binders.extract pos tape.binders.size
   let mut tRoot := dz
   let mut prev : Option (Expr × Expr) := none
   for i in [0:n+1] do
     let k := n - i
     let lrec := tape.levels[k]!
-    bs := bs ++ lrec.binders ++ (lrec.eqs?.elim #[] fun e => e.twins ++ e.eqs)
+    bs := bs ++ outer[i]! ++ lrec.binders ++ (lrec.eqs?.elim #[] fun e => e.twins ++ e.eqs)
+    if i == n then bs := bs ++ pending
     let (T, qv, D, PbT) := if k == n then (Tn, N.qv, DN, N.pre.P.getArg! 1)
       else (lvls[k]!.T, lvls[k]!.qv, lvls[k]!.D, lvls[k]!.PbT)
     let uT ← Sym.getLevel T
