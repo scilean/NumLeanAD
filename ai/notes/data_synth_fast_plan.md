@@ -1,8 +1,6 @@
 # NumLeanAD: fast `data_synth` for `HasFwdFDeriv` / `HasRevFDeriv` on SymM
 
-Created: 2026-10-06. Replaces `data_synth_symm_plan.md`, whose run is archived at tag
-`archive/data-synth-arena-v1` (reviewed 2026-10-06: slow, superlinear, barely used SymM, went down
-the torsor route).
+Created: 2026-10-06. Replaces `data_synth_symm_plan.md`, whose run is archived at tag `archive/data-synth-arena-v1` (reviewed 2026-10-06: slow, superlinear, barely used SymM, went down the torsor route).
 
 Workflow-allowed-paths: NumLeanAD/, NumLeanAD.lean, NumLeanADTests/, NumLeanADTests.lean, Tests/, Tests.lean, Main.lean, README.md, benchmarks/, scripts/, ai/notes/
 Workflow-allowed-escapes: sorry
@@ -17,8 +15,7 @@ directly against Lean 4.34.1 `Lean.Meta.Sym`. The subject is the tactic, not the
 - pattern matching and def-eq that never fall back to general `MetaM` unification on the hot path,
 - let-binding normalization that is fast and still enables downstream optimization.
 
-Not goals: NumLean's `tderiv` / torsor calculus, new analysis, verified rule proofs (rule proofs may
-be `sorry`), per-step certificates, a generic framework beyond what the two relations need.
+Not goals: NumLean's `tderiv` / torsor calculus, new analysis, verified rule proofs (rule proofs may be `sorry`), per-step certificates, a generic framework beyond what the two relations need.
 
 ## What went wrong before (do not repeat)
 
@@ -30,13 +27,8 @@ be `sorry`), per-step certificates, a generic framework beyond what the two rela
 
 ## Rules for this run
 
-1. **Wall clock is the evidence.** Every phase gate is the table printed by `scripts/bench.sh`
-   (ms per size, fitted exponent between n = 64 and n = 512, counted `MetaM.isDefEq` fallbacks,
-   instance syntheses, and output binding count). Counters alone prove nothing. Time includes the
-   final kernel check and excludes imports. Run each size three times, report the median.
-2. **One kernel check**, at the end, by the declaration or tactic that consumes the result. No
-   `checkWithKernel`, `Meta.check` or validation passes in the production path. A debug option may
-   enable checks.
+1. **Wall clock is the evidence.** Every phase gate is the table printed by `scripts/bench.sh` (ms per size, fitted exponent between n = 64 and n = 512, counted `MetaM.isDefEq` fallbacks, instance syntheses, and output binding count). Counters alone prove nothing. Time includes the final kernel check and excludes imports. Run each size three times, report the median.
+2. **One kernel check**, at the end, by the declaration or tactic that consumes the result. No `checkWithKernel`, `Meta.check` or validation passes in the production path. A debug option may enable checks.
 3. **Rule proofs may be `sorry`.** Statements are ported from SciLean verbatim where possible.
 4. **Budgets.** The engine's line budget (everything under `NumLeanAD/Tactic/`: 2,500 lines until 2026-10-14, then 3,200
    through Phase 4, raised by the owner for the reverse engine) was lifted by the owner on 2026-10-15 ("there is no real
@@ -396,3 +388,6 @@ Run the full table at n up to 2,048 on a quiet machine (the owed verdict of ever
 A/B (2026-10-16, `## ab-phase4`, `scripts/ab.sh`): reference 30ce847 (Phase 4) against fe0f6e0 (HEAD's tree), `fast`, n = 64…512, the two trees run in turn per family on CPUs 0–11; load 0.95 / 1.41 at the start, 2.20 / 1.94 at the end, of which the run's own core is 1.0 (background 1–1.2, seen by both trees). Ratios current / reference at n = 512, `net` / synthesis: let chain 1.02 / 0.97, diamond 1.00 / 1.02, repeated squaring 1.02 / 1.01, wide projections 1.08 / 1.08 (synthesis-gated).
 Verdict: Phase 5 regressed neither the proof side nor the engine (every ratio at 512 below 1.1); the Phase 5 record's 42–47 ms per binding on the reverse rows and 3.48 ms on wide projections were load: in the A/B both trees are at 32–35 ms per binding (`net`, exponents 1.52–1.71) and 2.4–2.6 ms (synthesis, exponents 1.17–1.18), inside the budgets; the gate verdict itself stays with the full quiet table.
 The let chain's cells at 64 and 128 were 1.4–1.6× slower in the current tree and 0.92× at 256 (the first family run, cells of 0.5–2 s): noise of the small cells, no finding.
+Profile (s3, 2026-10-16, `benchmarks/Profile.lean`, `## profile`: one process per run pinned to a performance core, the kernel column `addDecl` as the consumer pays it, `warn.sorry` on; `perf` is blocked on this machine (`perf_event_paranoid` 4, no sudo), so the symbol profiles are gdb samples on a `SIGPROF` timer, 10 ms of CPU each, kept in `/tmp/prof`, not committed). Dominant cost, its share at 512 → 1024 and its heartbeat exponent 512→1024: reverse let chain and diamond: the kernel check of the proof, 81–82 % → 91 % (13.1 / 14.0 s at 512 against 3.0 / 4.1 s synthesis and 8 ms statement; 55,374 / 62,632 → 197,818 / 226,228 kHb, exponent 1.84 / 1.85, while the proof's `Expr` objects are linear, 1.07 M → 2.13 M, and the synthesis is linear, exponents 0.7–1.1 in ms and 1.00 in nodes, visits and bindings); sum chain: synthesis 71 → 61 % (kernel 29 → 38 %, 3,932 → 9,973 kHb, exponent 1.34; 4.3 ms per binding net at 1024); forward let chain: synthesis 60 → 58 % (kernel 38 → 41 %, 1,080 → 2,133 kHb, exponent 0.98; 0.94 ms per binding net at 1024); forward wide projections: the statement 47 % and the kernel check of the proof 52 % at 512 (synthesis under 1 %; 242 / 269 s, 1,158,682 / 1,227,858 kHb), at 1024 2,478 / 1,702 s, exponents 2.96 / 2.92, with the same profile in both: 96–99 % of the samples under the kernel, `whnf_core` → `lazy_delta_reduction`, `reduce_proj`, `reduce_recursor` on the statement's `Prod` instance tower.
+Reverse let chain at 512, kernel phase: the first 41 % of the CPU samples precede any kernel frame: `addDecl`'s `warnIfUsesSorry` (`Declaration.forEachSorryM`, a `MetaM` traversal entering every binder), triggered by the `hp₁ := sorry` of the `proj` lift; `PROF_WARN_SORRY=0` measures it: let chain 55,374 → 39,226 kHb at 512 and 197,818 → 142,919 at 1024 (29 % and 28 % of the column), diamond 62,632 → 46,465 and 226,228 → 171,291 (26 %, 24 %), sum chain and forward unchanged (no `sorry` term in their proofs), and the kernel proper keeps the exponent (1.87 / 1.88). In the kernel proper `infer_let` is the method on top (68 % of the samples that reach a type-checker frame; the recursion is deeper than the 512 sampled frames in 76 %), the self time is in `replace` / `instantiate` / `lower_loose_bvars` / `mk_let` (23 %), their `unordered_map` caches (find, rehash, emplace: 35 %) and allocation (20 %), `type_checker` itself 1 %: the kernel rebuilding the let telescopes' types (`local_ctx::mk_binding`) and instantiating the rest of the proof under each opaque binder, the s3.1.2 diagnosis; no `isDefEq`, `shareCommon` 4 %. The synthesis phase (reverse and forward) is 78–91 % under the IR interpreter (the engine's own code, interpreted), `shareCommon` 3–10 %, `Sym` 5–10 %, no `isDefEq`, no instance synthesis: no local hot spot.
+At 1024 the reverse proof is rejected at the default `maxRecDepth`: `addDecl` passes the option (default 512) to the kernel as its recursion limit (`(kernel) deep recursion detected`), the proof nests an opaque binder per level and crosses it between 512 and 1024, and no thread stack setting changes that (`-s`, `LEAN_STACK_SIZE_KB`, `ulimit -s`: Lean 4.34's frontend thread has 1 GiB); the harness now sets the option to 4096 too (s3, the 1024 rows above), and a user needs `set_option maxRecDepth` for such a program. Conclusion: reverse let chain and diamond are (b), the kernel's check of the proof's structure (the nested let telescopes of `B` and `hf'` under the opaque continuation binders, and the sorry scan the `hp₁` sorries trigger on top), with no bounded engine-side fix: a decision for the owner (s3); sum chain, forward let chain and wide projections are (c): inside the budgets, or the statement's instances; nothing to fix.
