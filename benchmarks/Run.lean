@@ -25,22 +25,37 @@ def envWords (var : String) (sep : String) : IO (Option (List String)) := do
   let runBudget ← getRunBudget
   let budget := if (← IO.getEnv "BENCH_HEARTBEATS").isSome then
     s!", {runBudget},000 heartbeats per run" else ""
-  -- the load average at the start, so a reader can judge the absolute numbers
-  let load ← (do
+  -- the load average at the start and at the end, so a reader can judge the absolute numbers
+  let loadAvg : IO String := (do
     let s ← IO.FS.readFile "/proc/loadavg"
     let ws := s.splitOn " " |>.take 3
     return if ws.length == 3 then ", ".intercalate ws else "–") <|> pure "–"
+  let load ← loadAvg
+  let governor ← (do
+    let s ← IO.FS.readFile "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+    return if s.trimAscii.isEmpty then "–" else s.trimAscii.toString) <|> pure "–"
+  let envText (var : String) : IO (Option String) := do
+    return (← IO.getEnv var).map (·.trimAscii.toString) |>.filter (· ≠ "")
+  let pinned := (← envText "BENCH_TASKSET").elim "" (s!", pinned to CPUs {·}")
+  let reps ← getReps
+  let repsNote := if reps == 3 then "" else s!", BENCH_REPS = {reps}"
+  let deepMax ← getDeepMax
+  let sectionName ← envText "BENCH_SECTION"
   let mut sections := #[]
   for name in names do
     let some synth := findSynthesizer? name
       | throwError "BENCH_SYNTH: unknown synthesizer {name} ({synthesizers.map (·.name)})"
     let sizes := sizesEnv.getD synth.defaultSizes
     let table ← runAll synth sizes modes fams
+    let loadEnd ← loadAvg
     -- the modes the synthesizer supports among the requested ones
     let ran := modes.filter fun m => (m == "forward" && synth.forward) || (m == "reverse" && synth.reverse)
-    sections := sections.push s!"## {name}\n\nLean {Lean.versionString}, sizes {sizes}, \
+    -- `BENCH_SECTION` names the section of a run of one synthesizer
+    let title := if names.length == 1 then sectionName.getD name else name
+    sections := sections.push s!"## {title}\n\nLean {Lean.versionString}, sizes {sizes}, \
       modes {", ".intercalate ran}, families {", ".intercalate (fams.getD ["all"])}{budget}, \
-      load average at start {load}. {columnsNote}.\n\n{table}"
+      load average at start {load}, at end {loadEnd}, governor {governor}{pinned}, \
+      BENCH_DEEP_MAX = {deepMax}{repsNote}. {columnsNote}.\n\n{table}"
   IO.println ("\n\n".intercalate sections.toList)
 
 end

@@ -97,6 +97,7 @@ updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesiz
 scripts/bench.sh                        # builds, runs `fast` (forward and reverse, all families, n = 64…512), updates its section (about 70 min at load 3, 94 min at load 4–14)
 BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
 BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
+BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_FAMILIES="let chain,left product" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=probe scripts/bench.sh
 ```
 
 `BENCH_MODES` (`forward`, `reverse`, default both) selects the modes; `fast` is registered for both, the reverse
@@ -127,8 +128,21 @@ The `gate` column names the quantity the `exponent` (64→512) and
 `ms/binding` (at the largest completed size) are computed on: `net`, the time minus the statement check,
 or `synthesis` for left product and wide projections, whose statement is a product of depth n (there the
 difference of the two medians is noise at n = 512). A run over the heartbeat budget (`BENCH_HEARTBEATS`,
-in thousands, default 2000000) is a `timeout`. The section's header line records the load average at
-the start of the run.
+in thousands, default 2000000) is a `timeout`; a failure that is not the budget (the kernel's deep recursion,
+`maxRecDepth`, any other exception) is an `error` cell whose first message line goes to stderr, and the larger
+sizes of such a row are skipped as after a `timeout`.
+`BENCH_REPS` (default 3) is the number of runs per cell; all medians are over it.
+`BENCH_DEEP_MAX` (default 512) is the size above which left product and wide projections are measured
+synthesis-only: `–` in the `ms` column, no kernel check, their synthesis the gate quantity.
+The column `exponent 512→max` is the exponent fitted on the gate quantity between n = 512 and the largest
+completed size above it (`–` if there is none).
+`BENCH_SECTION` names the section (`## <name>`) of a run of one synthesizer, so that a probe does not replace
+the synthesizer's section.
+`BENCH_TASKSET` is a CPU list (`taskset -c`) the driver is pinned to.
+`scripts/merge_results.sh <sections-file>` is the merge of a run's sections into `RESULTS.md` that
+`bench.sh` calls (it replaces the sections it names, appends new ones and keeps the others).
+The section's header line records the load average at the start and at the end of the run, the cpufreq
+governor of CPU 0, the pinning, `BENCH_DEEP_MAX` and `BENCH_REPS` when it is not 3.
 
 Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the thirteen
 forward and five reverse families, n = 64…512, median of three, on 2026-10-16, 70 min). **The machine was loaded** (load
