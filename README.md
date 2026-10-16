@@ -148,9 +148,14 @@ simp lemmas' instance arguments), independent of n; the other rows have none. Th
 
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
-are discharged with `sorry` by the engine until there is a discharger, and so is the `hp₁` side condition of
-the reverse `proj` rule, which every lifted `let` level of a reverse proof uses (`hp₁ : IsContinuousLinearMap K p₁`
-for the projection onto the live context: it holds by construction and has no discharger yet). The engine itself and the
-closing pass contain no `sorry`.
+are discharged with `sorry` by the engine unless the caller gives a discharger, `data_synth (disch := fun_prop)`
+(the tactic is run on each side condition in the engine's context; one it does not prove stays `sorry`, not an error), and
+so is the `hp₁` side condition of the reverse `proj` rule, which every lifted `let` level of a reverse proof uses
+(`hp₁ : IsContinuousLinearMap K p₁` for the projection onto the live context: it holds by construction, and `fun_prop`
+proves it; the benchmarks run without a discharger). The engine itself and the closing pass contain no `sorry`.
+
+A synthesis that fails reports, for the subterm no rule applies to, each rule of its head that was tried: the rule,
+the premise (`hf`, `hg`, `hf (∀ i, …)` under binders) and the subterm it failed on, with the reason, or that the body
+does not match the rule; for a local function without hypothesis, that there is none in the context.
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).

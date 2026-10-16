@@ -329,6 +329,9 @@ structure Ctx where
   normalize : Bool
   /-- The simp set of the emitter's propositional tier, if it is on. -/
   simp? : Option Sym.Simp.Theorems
+  /-- The caller's discharger for side conditions (`discharge`); none: they are closed with
+  `sorry`. -/
+  discharge? : Option (Expr → MetaM (Option Expr)) := none
 
 /-- The `comp` rule `fun x => f (g x)` of the relation, read once: the rule, the premise of `f` and
 of `g` as (function, output, proof) positions, and the prefixes of the two premises over the
@@ -419,6 +422,9 @@ structure State where
   the run (`collectLocalRules`), by `head` (the function variable's `FVarId.name`, or the head
   constant of a hypothesis about a lambda), in the order of the context. -/
   localRules : NameMap (Array Rule) := {}
+  /-- Why the visit that last threw failed, in one line (`noRule`, `tryRule`'s premise handler):
+  read and cleared by the handler of the rule loop, which reports it per rule. -/
+  failure : Option String := none
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -427,10 +433,63 @@ def inCtx (k : SymM α) : FwdM α := do withLCtx (← get).lctx (← getLocalIns
 def unsupported (e : Expr) : FwdM α :=
   inCtx <| throwError "data_synth: not supported yet{indentExpr e}"
 
-def noRule (e : Expr) : FwdM α := do
-  let rel := (← read).rel.name
-  inCtx <| throwError "data_synth: no rule for {e.getAppFn} among the rules of {rel}, in\
-    {indentExpr e}"
+/-- `s` on one line (runs of white space are one space). -/
+def flatten (s : String) : String := Id.run do
+  let mut r := ""
+  let mut sp := false
+  for c in s.toList do
+    if c.isWhitespace then sp := true
+    else
+      if sp && !r.isEmpty then r := r.push ' '
+      sp := false
+      r := r.push c
+  return r
+
+/-- `e` printed in the engine's context on one line. -/
+def ppFlat (e : Expr) : FwdM String := do
+  return flatten (toString (← inCtx (Meta.ppExpr e)))
+
+/-- No rule applies to `e`. `fails` has one line per rule that was tried (`<rule>: premise <h> on
+<subterm>: <reason>` or `<rule>: the body does not match`); with none, the head has no rule (or,
+a local function, no hypothesis). The one-line reason is kept for the enclosing premise. -/
+def noRule (e : Expr) (fails : Array String := #[]) : FwdM α := do
+  let c ← read
+  let rel := c.rel.name
+  let hd := e.getAppFn
+  if !fails.isEmpty then
+    modify fun s => { s with failure := some ("; ".intercalate fails.toList) }
+    inCtx <| throwError "data_synth: no rule of {rel} applies to{indentExpr e}\n{
+      "\n".intercalate (fails.map ("  " ++ ·)).toList}"
+  else if hd.isFVar then
+    let K := c.goalPre.getArg! 0
+    let line ← ppFlat K
+    let h ← ppFlat hd
+    let other := match c.fRel? with
+      | some (f, _) => s!" (or {f} {line} {h} _)"
+      | none => ""
+    let msg := s!"no hypothesis {rel} {line} {h} _{other} in the context"
+    modify fun s => { s with failure := some msg }
+    inCtx <| throwError "data_synth: {msg}, in{indentExpr e}"
+  else
+    let h ← ppFlat hd
+    modify fun s => { s with failure := some s!"no rule for {h}" }
+    inCtx <| throwError "data_synth: no rule for {hd} among the rules of {rel}, in{indentExpr e}"
+
+/-- The name of a rule in a message: the theorem, or the user name of a local hypothesis. -/
+def ruleName (r : Rule) : FwdM String := do
+  if let .fvar h := r.thm then
+    if let some d := (← get).lctx.find? h then return toString d.userName
+  return toString r.thmName
+
+/-- The binder names of the arguments of `r`'s theorem. -/
+def argNames (r : Rule) : Array Name := Id.run do
+  let mut t := r.type
+  let mut ns := #[]
+  for _ in [0:r.numArgs] do
+    let .forallE n _ b _ := t | break
+    ns := ns.push n
+    t := b
+  return ns
 
 def newVar : FwdM Expr := do
   let k := (← get).nextVar
@@ -773,9 +832,13 @@ def synthInst (type : Expr) : FwdM Expr := do
 /-- The number of entries of `Meta`'s instance cache. -/
 def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
 
-/-- A hypothesis that is neither a premise nor an instance: closed with `sorry` (what `mkSorry`
-gives for a proposition), as the naive synthesizer does, until there is a discharger. -/
+/-- A hypothesis that is neither a premise nor an instance: proved by the caller's discharger
+(run in the engine's context) if it gives a proof, else closed with `sorry` (what `mkSorry`
+gives for a proposition), as the naive synthesizer does: a side condition that stays `sorry` is not
+an error. -/
 def discharge (type : Expr) : FwdM Expr := do
+  if let some d := (← read).discharge? then
+    if let some p ← inCtx (do d type) then return ← shareCommon (← instantiateMVars p)
   mkAppS₂ (← mkConstS ``sorryAx [.zero]) type (← mkConstS ``Bool.false)
 
 /-- The domains of the first `n` binders of `type`, each under the binders before it. -/
@@ -1205,6 +1268,30 @@ def compRule : FwdM CompRule := do
   let r ← compRuleOf (← read).rel
   modify fun s => { s with comp? := some r }
   return r
+
+/-- The premise of the entry `q` of `r` in a message: its name in the theorem, with the binders of a
+premise under binders (`hf (∀ i, …)`). A `simple` rule's argument is the `g` premise of the `comp`
+rule. -/
+def premiseName (r : Rule) (q : Nat) : FwdM String := do
+  if r.kind == .simple then
+    let c ← compRule
+    return toString (argNames c.rule)[c.g.2.2]!
+  let some s := r.entries[q]? | return "?"
+  let some j := r.args.idxOf? (.slotProof s) | return "?"
+  let name := (argNames r)[j]!
+  let mut t := r.type
+  for _ in [0:j] do
+    let .forallE _ _ b _ := t | break
+    t := b
+  let mut bs : Array Name := #[]
+  if let .forallE _ T _ _ := t then
+    let mut u := T
+    for _ in [0:r.slotBinders[s]?.getD 0] do
+      let .forallE n _ b _ := u | break
+      bs := bs.push n
+      u := b
+  return if bs.isEmpty then toString name
+    else s!"{name} (∀ {" ".intercalate (bs.map toString).toList}, …)"
 
 /-- The `let` rule of the relation `rel` (`LetRule`): `g` and `f` from the function
 `fun x => let y := g x; f y x`, the premises by their function argument (`g` bare, `f` under
@@ -1934,10 +2021,25 @@ partial def visitOpen (v : Expr) : FwdM Node := do
     if rs.isEmpty then noRule v
     let ty ← inCtx (Sym.inferType v)
     let body : Typed := { e := v, ty, lvl := ← Sym.getLevel ty }
+    -- the rules in order; a rule that fails (a premise without a rule) or does not match is
+    -- recorded and the next one is tried: what it left behind is complete nodes and dead
+    -- declarations; the scope stack and the program of the enclosing scope are restored
+    let mut fails : Array String := #[]
     for r in rs do
-      if let some n ← tryRule r body then
-        modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
-        return n
+      let (scopes, outs) := ((← get).activeScopes, (← get).outs)
+      try
+        if let some n ← tryRule r body then
+          modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
+          return n
+        fails := fails.push s!"{← ruleName r}: the body does not match"
+      catch ex =>
+        modify fun s => { s with activeScopes := scopes, outs }
+        let reason ← match (← get).failure with
+          | some m => pure m
+          | none => pure (flatten (← ex.toMessageData.toString))
+        modify fun s => { s with failure := none }
+        fails := fails.push s!"{← ruleName r}: {reason}"
+    noRule v fails
   noRule v
 
 /-- The node of the argument `a : ∀ is, Y` at a slot with `k` binders: `a` as a lambda telescope
@@ -2026,8 +2128,18 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let es ← r.pos.zipIdx.mapM fun (j, q) => do
     let sl := if r.kind == .simple then none else r.entries[q]?
     let k := (sl.bind (r.slotBinders[·]?)).getD 0
-    if (sl.bind (r.slotPacked[·]?)).getD false then packedSlot args[j]! k
-    else if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
+    try
+      if (sl.bind (r.slotPacked[·]?)).getD false then packedSlot args[j]! k
+      else if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
+    catch ex =>
+      -- the failure names the premise and the subterm it was tried on, with the reason
+      let reason ← match (← get).failure with
+        | some m => pure m
+        | none => pure (flatten (← ex.toMessageData.toString))
+      let sub ← ppFlat args[j]!
+      let prem ← premiseName r q
+      modify fun s => { s with failure := some s!"premise {prem} on {sub}: {reason}" }
+      throw ex
   let args := (r.pos.zip es).foldl (init := args) fun args (j, n) => args.set! j n.atom
   let v ← mkAppNS body.e.getAppFn args
   if let some n := (← get).memo[(⟨v⟩ : ExprPtr)]? then
@@ -2075,8 +2187,10 @@ end
 /-- `f'` and a proof of `goal f'` for `goal = @R K _ X _ _ Y _ _ f`, the relation applied to
 everything but the output, `f'` normalized on emit unless `normalize := false` (the Phase 1
 output, each node's raw output bound as `let p := …`), with the propositional tier unless
-`simp := false`. Nothing is checked: the consumer's kernel check is the only check. -/
-def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := SymM.run do
+`simp := false`. Side conditions are proved by `discharge?` (run in the engine's context), else
+closed with `sorry`. Nothing is checked: the consumer's kernel check is the only check. -/
+def synthFwd (goal : Expr) (normalize := true) (simp := true)
+    (discharge? : Option (Expr → MetaM (Option Expr)) := none) : MetaM Result := SymM.run do
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
@@ -2096,7 +2210,7 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
     { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx := some dx, xs := #[x, dx], fRel? := none
-      varBase, normalize, simp? }
+      varBase, normalize, simp?, discharge? }
   let run : FwdM Result := do
     collectLocalRules #[rel.name]
     let g ← canon (← getPre goalPre)

@@ -186,9 +186,12 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
   let r ← fwdCheck (← elabFn (← `(fun x : ℝ => let a := x * x; x + x))) true
   unless Bench.countLets r.out == 2 do throwError "unused: {Bench.countLets r.out} bindings"
 
--- a missing rule is reported by the head of the subterm and the relation
-/-- error: data_synth: no rule for Real.sqrt among the rules of NumLeanAD.HasFwdFDeriv, in
-  √x✝ -/
+-- a missing rule is reported by the rule that was tried, its premise and the subterm
+/--
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  √x✝ + x✝
+  HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule: premise hf on √x✝: no rule for Real.sqrt
+-/
 #guard_msgs in
 #eval show MetaM Unit from do
   discard <| fwdCheck (← elabFn (← `(fun x : ℝ => Real.sqrt x + x))) false

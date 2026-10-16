@@ -97,7 +97,7 @@ example (f : ℝ → ℝ) (f') (hf : HasRevFDeriv ℝ f f') :
 
 -- a hypothesis of another relation is ignored: no rule for `f x`
 /--
-error: data_synth: no rule for f among the rules of NumLeanAD.HasRevFDerivUpdate, in
+error: data_synth: no hypothesis NumLeanAD.HasRevFDerivUpdate ℝ f _ (or NumLeanAD.HasRevFDeriv ℝ f _) in the context, in
   f x
 -/
 #guard_msgs in

@@ -801,7 +801,8 @@ module doc); `simp` is the tier. With `normalize := false` the output is raw (th
 every node's and level's output bound as `let p := <the rule's output body over the slots' p>`,
 the let levels' context tuples bound too, nothing forced, `f' = fun x => <raw lets>; p₀` and `B`
 ending in the root's `e'`. Nothing is checked: the consumer's kernel check is the only check. -/
-def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := SymM.run do
+def synthRev (goal : Expr) (normalize := true) (simp := true)
+    (discharge? : Option (Expr → MetaM (Option Expr)) := none) : MetaM Result := SymM.run do
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
@@ -819,7 +820,7 @@ def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
     { rel := goalRel, instArgs := ← goalRel.instArgs, goalPre, X, x, dx := none, xs := #[x]
-      fRel? := none, varBase, normalize, simp? }
+      fRel? := none, varBase, normalize, simp?, discharge? }
   -- under the engine's relation, with the conversion of the root if the goal is of another
   let core (conv? : Option ConvRule) (g : Pre) : FwdM Result := do
     let (vals, body) := peelLets body

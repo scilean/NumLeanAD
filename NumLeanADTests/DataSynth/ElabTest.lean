@@ -65,12 +65,67 @@ given:
 #guard_msgs in
 example : HasFwdFDeriv ℝ (fun x : ℝ => x * x) (fun x dx => (x * x, dx)) := by data_synth
 
+-- failures name the rules that were tried and the premise that had none: the rule, its premise (a
+-- premise under binders as `hf (∀ i, …)`) and the subterm it was tried on
 /--
-error: data_synth: no rule for Real.sqrt among the rules of NumLeanAD.HasFwdFDeriv, in
-  √x
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  √x + x
+  HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule: premise hf on √x: no rule for Real.sqrt
 -/
 #guard_msgs in
 example : HasFwdFDeriv ℝ (fun x : ℝ => Real.sqrt x + x) (fun x dx => (x, dx)) := by data_synth
+
+/--
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  x / √x
+  HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule: the body does not match
+  HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule: premise hg on √x: no rule for Real.sqrt
+-/
+#guard_msgs in
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => x / Real.sqrt x) f' := ⟨_, by data_synth⟩
+
+/--
+error: data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
+  x / √x
+  HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule: premise hg on √x: no rule for Real.sqrt
+-/
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / Real.sqrt x) f' := ⟨_, by data_synth⟩
+
+/--
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  ∑ i, √x
+  Finset.sum.arg_f.HasFwdFDeriv_rule: premise hf (∀ i, …) on fun i => √x: no rule for Real.sqrt
+-/
+#guard_msgs in
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => ∑ i : Fin 2, Real.sqrt x) f' := ⟨_, by data_synth⟩
+
+-- a local function without a hypothesis
+/--
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  f x + x
+  HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule: premise hf on f x: no hypothesis NumLeanAD.HasFwdFDeriv ℝ f _ in the context
+-/
+#guard_msgs in
+example (f : ℝ → ℝ) : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => f x + x) f' := ⟨_, by data_synth⟩
+
+/--
+error: data_synth: no hypothesis NumLeanAD.HasFwdFDeriv ℝ f _ in the context, in
+  f a✝
+-/
+#guard_msgs in
+example (f : ℝ → ℝ) : ∃ f', HasFwdFDeriv ℝ f f' := ⟨_, by data_synth⟩
+
+-- a discharger proves the side conditions: `fun_prop` proves every lifted level's `hp₁`, so no
+-- `sorry` is left (the same without it leaves one)
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => let y := x * x; let z := y + x; z * y) f' :=
+  ⟨_, by data_synth (disch := fun_prop)⟩
+
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => let y := x * x; let z := y + x; z * y) f' :=
+  ⟨_, by data_synth⟩
 
 -- reverse goals: `HasRevFDeriv`, `HasRevFDerivUpdate`, products, outer variables
 example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x * x) f' := ⟨_, by data_synth⟩
