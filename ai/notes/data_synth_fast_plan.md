@@ -389,9 +389,7 @@ Open: the quiet-machine run of every gate (rule 8), which also decides whether t
 
 ### Work
 
-Run the full table at n up to 2,048, profile the dominant cost and fix it if it is the engine's.
-Differentiate one GradBench-style objective end to end (forward and reverse) and report time and
-output size against SciLean on the same function.
+Run the full table at n up to 2,048 on a quiet machine (the owed verdict of every gate, rule 8; it includes an A/B against the Phase 4 commit for the reverse let chain, diamond and repeated squaring, over 40 ms per binding in the Phase 5 run, and the forward wide projections), profile the dominant cost and fix it if it is the engine's. Differentiate one GradBench-style objective end to end (forward and reverse) and report time and output size against SciLean on the same function.
 
 ### Exit criterion
 
