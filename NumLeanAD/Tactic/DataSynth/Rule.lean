@@ -457,6 +457,25 @@ def bareKind (rel : RelDecl) (rels : Name → Option RelDecl) (xs : Array Expr) 
     if S.name != rel.name && t.getArg! S.fnArg == f && others == 0 then return .conv
   return .other
 
+/-- The output `out` of a hypothesis as a lambda over the binders of its type, which the engine's
+templates take apart (`outBody`): `f' i` for `f' : Fin n → ℝ → ℝ → ℝ × ℝ` is `fun x dx => f' i x dx`.
+A reverse output (one binder, a pair whose second component is a function) is also given as a
+pair with a lambda, `fun x => let r := f' x; (r.1, fun dz dx => r.2 dz dx)`: the emitter's closure of
+the pullback, equal to `f' x` by the eta rule of the structure and of the function. -/
+def etaOutput (out : Expr) : MetaM Expr := do
+  if out.isLambda then return out
+  forallTelescopeReducing (← inferType out) fun ys _ => do
+    let app := mkAppN out ys
+    let body ← do
+      let T ← whnf (← inferType app)
+      if ys.size == 1 && T.isAppOfArity ``Prod 2 && (← whnf T.appArg!).isForall then
+        withLetDecl `r T app fun r => do
+          let snd ← mkAppM ``Prod.snd #[r]
+          let lam ← forallTelescopeReducing T.appArg! fun zs _ => mkLambdaFVars zs (mkAppN snd zs)
+          mkLetFVars #[r] (← mkAppM ``Prod.mk #[← mkAppM ``Prod.fst #[r], lam])
+      else pure app
+    mkLambdaFVars ys body
+
 /-- Compiles the proof `thm : type` (`type : ∀ args, R K (fun x => body) out`, a theorem at its
 level parameters or a hypothesis) of the relation `rel`; `rels` gives the premises' relations (by
 default `rel` only). -/
@@ -475,6 +494,10 @@ def compileRuleCore (rel : RelDecl) (thmName : Name) (thm type : Expr) (levelPar
     thmName, thm, type, relName := rel.name, prio, levelParams, numArgs := n,
     pre := concl.appFn!.appFn!, fn := concl.getArg! rel.fnArg, out := concl.getArg! rel.outArg }
   forallBoundedTelescope type n fun xs concl => do
+    -- an output that is not a lambda (a hypothesis's `f'`) is eta-expanded over the binders of its type
+    let rule ← do
+      let o := concl.getArg! rel.outArg
+      if o.isLambda then pure rule else pure { rule with out := (← etaOutput o).abstract xs }
     let fn := concl.getArg! rel.fnArg
     if xs.contains fn then
       let kind ← bareKind rel rels xs fn

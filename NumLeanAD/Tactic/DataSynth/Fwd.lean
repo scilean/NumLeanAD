@@ -415,6 +415,10 @@ structure State where
   piR? : Option PiRule := none
   /-- The families' bridges for the emitter (`EmitState.tFams`, `forceFam`). -/
   tFams : Std.HashMap FVarId FamInfo := {}
+  /-- The `fn` and `simple` rules compiled from the hypotheses of the local context at the start of
+  the run (`collectLocalRules`), by `head` (the function variable's `FVarId.name`, or the head
+  constant of a hypothesis about a lambda), in the order of the context. -/
+  localRules : NameMap (Array Rule) := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -1156,6 +1160,25 @@ def rulePieces (r : Rule) (us : List Level) (vars phs types : Array Expr) :
     Slot.ofPre pre Ts (r.slotPacked[i]?.getD false)
   return (← getTmpl r us, args, slots, ← sidesOf r us, infos)
 
+/-- The rules of the hypotheses of the local context (the caller's: the context at the call, one
+pass over it) whose conclusion is an application of one of the relations `rels`: compiled with
+`compileHypothesis` for the relation they state and kept, when `fn` or `simple`, under their `head`
+in the order of the context. The engine's lookup (`visitOpen`) filters by relation. -/
+def collectLocalRules (rels : Array Name) : FwdM Unit := do
+  let mut m : NameMap (Array Rule) := {}
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    let concl := ty.getForallBody
+    let some S := concl.getAppFn.constName? | continue
+    unless rels.contains S do continue
+    let some rel ← getRelDecl? S | continue
+    unless concl.isAppOfArity S rel.nargs do continue
+    let r ← compileHypothesis rel d.toExpr ty
+    if r.kind == .simple || r.kind == .fn then
+      m := m.insert r.head ((m.find? r.head).getD #[] |>.push r)
+  modify fun s => { s with localRules := m }
+
 /-- The `comp` rule of the relation `rel`. -/
 def compRuleOf (rel : RelDecl) : FwdM CompRule := do
   let some c ← getLambdaRule? rel.name .comp
@@ -1895,15 +1918,22 @@ partial def visitOpen (v : Expr) : FwdM Node := do
   if ← isConst v then
     return ← leafNode .const (← preOf (← inCtx (Sym.inferType v))).pre v
   if v.isLambda then return ← piNode v
-  if v.getAppFn.isConst then
+  let hd := v.getAppFn
+  if hd.isConst || hd.isFVar then
+    let c ← read
+    let head := if hd.isConst then hd.constName! else hd.fvarId!.name
+    -- the local hypotheses first (a function variable's body has no other rules), then the
+    -- engine's rules and the `simple` rules of the `comp` rule's `f` premise relation
+    let fRel := (c.fRel?.map (·.1)).getD c.rel.name
+    let mut rs := ((s.localRules.find? head).getD #[]).filter fun r =>
+      r.relName == c.rel.name || (r.relName == fRel && r.kind == .simple)
+    if hd.isConst then
+      rs := rs ++ (← getRules c.rel.name head)
+      if let some (fRel, _) := c.fRel? then
+        rs := rs ++ (← getRules fRel head).filter (·.kind == .simple)
+    if rs.isEmpty then noRule v
     let ty ← inCtx (Sym.inferType v)
     let body : Typed := { e := v, ty, lvl := ← Sym.getLevel ty }
-    let c ← read
-    let head := v.getAppFn.constName!
-    -- the engine's rules; then the `simple` rules of the `comp` rule's `f` premise relation
-    let mut rs ← getRules c.rel.name head
-    if let some (fRel, _) := c.fRel? then
-      rs := rs ++ (← getRules fRel head).filter (·.kind == .simple)
     for r in rs do
       if let some n ← tryRule r body then
         modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
@@ -2010,8 +2040,10 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let c ← read
   let own := r.relName == c.rel.name
   let atX := r.kind == .simple && es[0]!.atom == c.x
+  -- (a rule of the sibling relation at `x`, a hypothesis `hf : HasRevFDeriv K f f'` in an
+  -- accumulating synthesis, goes through `comp` with `x`'s identity node as `g`)
   if r.kind == .simple then
-    unless (atX && own) || (!atX && r.relName == (c.fRel?.map (·.1)).getD c.rel.name) do
+    unless (atX && own) || r.relName == (c.fRel?.map (·.1)).getD c.rel.name do
       return none
   else unless r.slotRels.all (· == c.rel.name) do return none
   let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
@@ -2019,7 +2051,7 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let some res ← r.pattern.match? key (zetaDelta := false) | return none
   -- the slots: of a `fn` rule; the argument of a `simple` rule, unless it is `x` itself
   let (i, ns, slotOf) ← if r.kind == .simple then
-      if atX then pure (← ruleInst r res, #[], r.entries)
+      if atX && own then pure (← ruleInst r res, #[], r.entries)
       else pure (← compInst r res, #[es[0]!], r.entries)
     else
       let ns := (Array.range r.numSlots).map fun s => es[(r.entries.idxOf? s).getD 0]!
@@ -2066,6 +2098,7 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
     { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx := some dx, xs := #[x, dx], fRel? := none
       varBase, normalize, simp? }
   let run : FwdM Result := do
+    collectLocalRules #[rel.name]
     let g ← canon (← getPre goalPre)
     discard <| leafNode .id goalPre x
     let n ← visit body #[x]

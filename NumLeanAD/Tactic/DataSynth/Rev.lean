@@ -879,6 +879,7 @@ def synthRev (goal : Expr) (normalize := true) (simp := true) : MetaM Result := 
       | none => pure goalPre
     let instArgs ← rel.instArgs
     withReader (fun c => { c with rel, instArgs, goalPre := pre, fRel? }) do
+      collectLocalRules #[rel.name, ce.fRel]
       core conv? (← canon (← getPre pre))
   (run ctx).run' { lctx }
 
