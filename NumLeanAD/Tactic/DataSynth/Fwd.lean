@@ -425,6 +425,12 @@ structure State where
   /-- Why the visit that last threw failed, in one line (`noRule`, `tryRule`'s premise handler):
   read and cleared by the handler of the rule loop, which reports it per rule. -/
   failure : Option String := none
+  /-- The lift's `hp₁` (`Rev.lean`, `clmProof`): the instances `TopologicalSpace T`,
+  `AddCommMonoid T`, `Module K T` of a tuple type by the pointer of `T`, the proofs by the pointer
+  of `p₁`, and the type-binder index of each universe parameter of a constant (`levelsOfTypes`). -/
+  clmInsts : Std.HashMap ExprPtr (Expr × Expr × Expr) := {}
+  clmProofs : Std.HashMap ExprPtr Expr := {}
+  typeLevels : NameMap (Array Nat) := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 

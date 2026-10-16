@@ -1,3 +1,15 @@
+## fix-check
+
+phase-6/s4 (2026-10-16): the check of the fix (the lift's `hp₁` proved by the engine, `clmProof`), the step's dry run merged by hand; before = the `### current` rows of `## ab-phase4` (the same tree before the fix, load 0.95 → 2.20). This is the second run, quiet (load 1.47 → 2.26); a first run of the same tree started at load 8.75 (the harness's own rebuild of the tests finishing and another project's builds, decaying to 2.47) and gave 29.67 / 29.07 / 30.02 ms per binding at 512 on the three rows, exponents 1.57 / 1.41 / 1.46.
+
+Lean 4.34.1, sizes #[64, 128, 256, 512], modes reverse, families let chain, diamond, repeated squaring, load average at start 1.47, 4.12, 6.85, at end 2.26, 3.51, 6.05, governor powersave, pinned to CPUs 0-11, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| reverse | let chain | 615.5 | 1372.3 | 5060.7 | 15380.6 | 3.3 / 4.7 / 7.8 / 8.5 | 375.0 / 722.6 / 1842.7 / 3726.7 | 131.4 / 255.5 / 652.1 / 1333.7 | net | 1.55 | – | 30.02 | 2 | 14 | 1536 |
+| reverse | diamond | 926.4 | 3444.6 | 6536.2 | 16893.6 | 5.6 / 7.2 / 9.4 / 7.6 | 547.0 / 1781.6 / 2573.6 / 3293.8 | 189.9 / 652.8 / 826.5 / 1184.2 | net | 1.40 | – | 32.98 | 2 | 14 | 1536 |
+| reverse | repeated squaring | 614.6 | 2241.9 | 4654.8 | 14251.3 | 3.5 / 6.0 / 5.7 / 11.3 | 362.8 / 1081.5 / 1899.4 / 3933.9 | 177.2 / 524.8 / 935.6 / 1915.3 | net | 1.51 | – | 27.81 | 2 | 11 | 2048 |
+
 ## profile
 
 `benchmarks/Profile.lean` (phase-6/s3, 2026-10-16), one process per run, pinned to CPU 2 of a 12th Gen i7-1280P (performance core) unless said otherwise; the kernel column is `addDecl` as the consumer pays it (with `warn.sorry` on unless said otherwise). The runs with other cores busy are marked; their heartbeats are exact, their ms about 1.5× the quiet ones.
@@ -78,6 +90,19 @@ Profile: forward, families wide projections, sizes #[512, 1024], 1 checks per ce
 
 
 load average at end 3.05 9.33 11.01
+
+### reverse at 512 after s4 (the lift's `hp₁` proved: no `sorry` term, no scan), quiet core
+
+Before (the first subsection, the same core and settings): let chain 13092.3 ms / 55373 kHb, diamond 13960.4 ms / 62631 kHb; the `warn.sorry` off rows were 39226 / 46465 kHb. Instance syntheses 4 → 8: `Semiring`, `TopologicalSpace`, `AddCommMonoid` and `Module` of `ℝ` for the lemmas' leaves, constant in n.
+
+Profile: reverse, families let chain, diamond, sizes #[512], 3 checks per cell (minimum), 2000000,000 heartbeats per run, Lean 4.34.1, load average at start 2.43 6.88 8.45, governor powersave, CPUs 2. Columns: synthesis ms, the emitter's ms and the engine's counters of one synthesis; output bindings = distinct `let` nodes of `f'`; f' objs, proof objs = distinct `Expr` objects by pointer (`Expr.numObjs`); kernel ms, kHb = the kernel check of `pre f' := proof`, minimum of 3 in ms with its thousands of heartbeats; statement ms, kHb = the check of `pre f'` alone, the same way; share = synthesis / kernel / statement in percent of their sum; an `exp n₁→n₂` row = the exponents between the family's last two completed sizes.
+
+| mode | family | n | synthesis ms | emit ms | nodes | templates | rewrites | emit visits | isDefEq fallbacks | inst. syntheses | output bindings | f' objs | proof objs | kernel ms | kernel kHb | statement ms | statement kHb | share synthesis / kernel / statement |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| reverse | let chain | 512 | 2940.2 | 1046.3 | 2047 | 5 | 513 | 367639 | 2 | 8 | 1536 | 4632 | 1053294 | 10685.0 | 39230.0 | 7.4 | 60.0 | 22 / 78 / 0 % |
+| reverse | diamond | 512 | 4455.5 | 1744.2 | 2047 | 5 | 513 | 367639 | 2 | 8 | 1536 | 3702 | 1051868 | 10080.8 | 46469.0 | 7.5 | 58.0 | 31 / 69 / 0 % |
+
+load average at end 3.27 6.07 8.03
 
 ## ab-phase4
 

@@ -58,7 +58,8 @@ context tuple (`withDomain`; the context variables are registered with the emitt
 tuples, so the primal bindings are emitted over the atoms and the pullback chain stays lazy until
 the root is forced), the continuation lifted from its live context to `Y × T(L_k)` by the
 `proj_rule` where they differ (`liftCont`: `p₁`, `p₂`, `q` closed lambdas the emitter replays on
-virtual tuples, `hp₁` discharged with `sorry` as a side condition). Proof side of the chain (the
+virtual tuples, `hp₁ : IsContinuousLinearMap K p₁` proved over the projection chains, `clmProof`).
+Proof side of the chain (the
 plan's `### Spike` choice): each continuation `F_k` is an opaque binder `(fun F dF => …) value
 (Eq.refl value)` (`Binder.opaqueLvl`; a let-bound one is beta-reduced by the kernel through the whole
 chain), `h_k` the let rule's instance at `value` transported by `Eq.mpr (congrArg _ dF_k)`, and
@@ -284,10 +285,107 @@ structure ChainLevel where
   lift? : Option (Expr × Expr × Expr × Expr)
   deriving Inhabited
 
+/-! ## The lift's `hp₁ : IsContinuousLinearMap K p₁` -/
+
+/-- The universe levels of the constant `c` at the type arguments `tys` (its `Type _`-typed
+binders, in order): each universe parameter is the level of the first type binder it is the sort
+of. The index is read once per run (`State.typeLevels`). -/
+def levelsOfTypes (c : Name) (tys : Array Expr) : FwdM (List Level) := do
+  let idx ← match (← get).typeLevels.find? c with
+    | some i => pure i
+    | none =>
+      let ci ← getConstInfo c
+      let mut ty := ci.type
+      let mut sorts : Array Name := #[]
+      while ty.isForall do
+        if let .sort (.succ (.param p)) := ty.bindingDomain! then sorts := sorts.push p
+        ty := ty.bindingBody!
+      let mut i := #[]
+      for p in ci.levelParams do
+        let some j := sorts.idxOf? p
+          | throwError "data_synth: {c}: the universe {p} is not the sort of a type binder"
+        i := i.push j
+      modify fun s => { s with typeLevels := s.typeLevels.insert c i }
+      pure i
+  idx.toList.mapM fun j => do
+    let some u := (← Sym.getLevel tys[j]!).dec | unsupported tys[j]!
+    pure u
+
+/-- The instances `TopologicalSpace T`, `AddCommMonoid T` and `Module K T` of a type of the
+lift's tuples, by the pointer of `T`: synthesized once per leaf type (`synthInst`), and for a
+`Prod` the product instances (`instTopologicalSpaceProd`, `Prod.instAddCommMonoid`,
+`Prod.instModule`) of the components', the form the lemmas' premises have, so that inside the proof
+every premise matches its hypothesis syntactically. -/
+partial def clmInsts (K semK T : Expr) : FwdM (Expr × Expr × Expr) := do
+  if let some r := (← get).clmInsts[(⟨T⟩ : ExprPtr)]? then return r
+  -- `c` at the levels of `tys`: a kernel-only instance (`mkConst`) or a shared class type
+  let inst (c : Name) (tys args : Array Expr) : FwdM Expr :=
+    return mkAppN (mkConst c (← levelsOfTypes c tys)) args
+  let cls (c : Name) (tys args : Array Expr) : FwdM Expr := do
+    mkAppNS (← mkConstS c (← levelsOfTypes c tys)) args
+  let r ← if T.isAppOfArity ``Prod 2 then
+      let (A, B) := (T.appFn!.appArg!, T.appArg!)
+      let (tA, aA, mA) ← clmInsts K semK A
+      let (tB, aB, mB) ← clmInsts K semK B
+      pure (← inst `instTopologicalSpaceProd #[A, B] #[A, B, tA, tB],
+        ← inst `Prod.instAddCommMonoid #[A, B] #[A, B, aA, aB],
+        ← inst `Prod.instModule #[K, A, B] #[K, A, B, semK, aA, aB, mA, mB])
+    else
+      let t ← synthInst (← cls `TopologicalSpace #[T] #[T])
+      let a ← synthInst (← cls `AddCommMonoid #[T] #[T])
+      let m ← synthInst (← cls `Module #[K, T] #[K, T, semK, a])
+      pure (t, a, m)
+  modify fun s => { s with clmInsts := s.clmInsts.insert ⟨T⟩ r }
+  return r
+
+/-- `IsContinuousLinearMap K (fun yc : X => b)` for the body `b` of a lift's `p₁` (`chains` and
+`tupleTerm`: `Prod.fst`/`Prod.snd` chains from the bound variable, assembled by `Prod.mk`): a
+term over `IsContinuousLinearMap.{id_rule, fst_rule, snd_rule, prod_mk_rule}` with the instances of
+`clmInsts`; `none` for a body of another shape. -/
+partial def clmBody (K semK X : Expr) (b : Expr) : FwdM (Option Expr) := do
+  let (tX, aX, mX) ← clmInsts K semK X
+  let lem (c : Name) (tys : Array Expr) : FwdM Expr := return mkConst c (← levelsOfTypes c tys)
+  if b == .bvar 0 then
+    return some (mkApp6 (← lem `NumLeanAD.IsContinuousLinearMap.id_rule #[K, X]) K semK X tX aX mX)
+  let proj := b.isAppOfArity ``Prod.fst 3 || b.isAppOfArity ``Prod.snd 3
+  unless proj || b.isAppOfArity ``Prod.mk 4 do return none
+  let (A, B) := (b.getArg! 0, b.getArg! 1)
+  let (tA, aA, mA) ← clmInsts K semK A
+  let (tB, aB, mB) ← clmInsts K semK B
+  let args := #[K, semK, X, tX, aX, mX, A, tA, aA, mA, B, tB, aB, mB]
+  let fn (e : Expr) : Expr := .lam `yc X e .default
+  if proj then
+    let some pe ← clmBody K semK X (b.getArg! 2) | return none
+    let c := if b.isAppOf ``Prod.fst then `NumLeanAD.IsContinuousLinearMap.fst_rule
+      else `NumLeanAD.IsContinuousLinearMap.snd_rule
+    return some (mkAppN (← lem c #[K, X, A, B]) (args ++ #[fn (b.getArg! 2), pe]))
+  let some pa ← clmBody K semK X (b.getArg! 2) | return none
+  let some pc ← clmBody K semK X (b.getArg! 3) | return none
+  return some (mkAppN (← lem `NumLeanAD.IsContinuousLinearMap.prod_mk_rule #[K, X, A, B])
+    (args ++ #[fn (b.getArg! 2), pa, fn (b.getArg! 3), pc]))
+
+/-- The proof of the lift's `hp₁ : IsContinuousLinearMap K p₁` at the rule's arguments (`ty`:
+`@IsContinuousLinearMap K _ X … X₁ … p₁`), built by `clmBody` once per `p₁` (by pointer: the let
+chain lifts with the same `p₁` at every level, so the kernel infers one term once). `ty`'s
+instances are the rule's, derived from the normed structures; the term's are the lemmas' (the
+leaves synthesized, the products structural): the kernel identifies the two forms once per type.
+The term has no `sorry`, so `addDecl`'s scan of the proof for one (a quarter of the kernel column
+of the Phase 6 profile) does not run. A `hp₁` of another form (another relation's `proj` rule)
+goes to `discharge` as before. -/
+def clmProof (ty : Expr) : FwdM Expr := do
+  unless ty.isAppOfArity `NumLeanAD.IsContinuousLinearMap 11 && (ty.getArg! 10).isLambda do
+    return ← discharge ty
+  let (K, X, p₁) := (ty.getArg! 0, ty.getArg! 2, ty.getArg! 10)
+  if let some p := (← get).clmProofs[(⟨p₁⟩ : ExprPtr)]? then return p
+  let semK ← synthInst (← mkAppNS (← mkConstS `Semiring (← levelsOfTypes `Semiring #[K])) #[K])
+  let some p ← clmBody K semK X p₁.bindingBody! | return ← discharge ty
+  modify fun s => { s with clmProofs := s.clmProofs.insert ⟨p₁⟩ p }
+  return p
+
 /-- The continuation `cur` over `T(L_{k+1})` lifted to `Y_{k+1} × T(L_k)` by the `proj` rule
 (module doc): `p₁`, `p₂` select the live and the dead entries by projection chains, `q`
 reassembles them; `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`, `h''` its
-instance (`hf := Eq.refl Fp`, `hp₁` discharged, the instances of `X₂ := T(dead)` synthesized);
+instance (`hf := Eq.refl Fp`, `hp₁` by `clmProof`, the instances of `X₂ := T(dead)` synthesized);
 the output is the rule's output body at `x := (a, c_k)` (registered as a pair) over the
 continuation's pair, and `e'' : F'' (a, c_k) = qv''` is `Eq.trans (congrArg Cp (congrArg F' (Eq.refl
 c_{k+1}))) (congrArg Cp e')` with `Cp` the rule's body after `let x₁ := p₁ x` as a function of
@@ -325,7 +423,7 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
       (args.map (·.getD default))).consumeTypeAnnotations
     let v ← if h == pr.hf then
         pure (mkApp2 (mkConst ``Eq.refl [← Sym.getLevel (ty.getArg! 0)]) (ty.getArg! 0) Fp)
-      else if h == pr.hp₁ then discharge (← shareCommon ty)
+      else if h == pr.hp₁ then clmProof (← shareCommon ty)
       else synthInst (← shareCommon ty)
     args := args.set! h v
   let args' := args.map (·.getD default)

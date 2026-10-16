@@ -163,6 +163,8 @@ def mulLevels (f : Expr) : Nat :=
       for n in [2, 4, 8, 32] do
         let f ← fam.gen n
         let r ← revCheck f rel
+        -- the lift's `hp₁` is proved (s4): no `sorry` term in the proof, so `addDecl` does not scan it
+        if r.proof.hasSorry then throwError "{name} {n} {rel}: a `sorry` in the proof"
         let lets := Bench.countLets r.out
         if name == "composition chain" then
           unless r.stats.nodes == n + 1 do throwError "{name} {n} {rel}: {r.stats.nodes} nodes"

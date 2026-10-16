@@ -116,13 +116,12 @@ error: data_synth: no hypothesis NumLeanAD.HasFwdFDeriv ℝ f _ in the context, 
 #guard_msgs in
 example (f : ℝ → ℝ) : ∃ f', HasFwdFDeriv ℝ f f' := ⟨_, by data_synth⟩
 
--- a discharger proves the side conditions: `fun_prop` proves every lifted level's `hp₁`, so no
--- `sorry` is left (the same without it leaves one)
+-- the lifted levels' `hp₁` are proved by the engine (`clmProof`, s4), so no `sorry` is left, with a
+-- discharger or without one (before s4 the run without a discharger left `hp₁ := sorry`)
 #guard_msgs in
 example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => let y := x * x; let z := y + x; z * y) f' :=
   ⟨_, by data_synth (disch := fun_prop)⟩
 
-/-- warning: declaration uses `sorry` -/
 #guard_msgs in
 example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => let y := x * x; let z := y + x; z * y) f' :=
   ⟨_, by data_synth⟩

@@ -194,10 +194,11 @@ simp lemmas' instance arguments), independent of n; the other rows have none. Th
 What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
 `HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
 are discharged with `sorry` by the engine unless the caller gives a discharger, `data_synth (disch := fun_prop)`
-(the tactic is run on each side condition in the engine's context; one it does not prove stays `sorry`, not an error), and
-so is the `hp₁` side condition of the reverse `proj` rule, which every lifted `let` level of a reverse proof uses
-(`hp₁ : IsContinuousLinearMap K p₁` for the projection onto the live context: it holds by construction, and `fun_prop`
-proves it; the benchmarks run without a discharger). The engine itself and the closing pass contain no `sorry`.
+(the tactic is run on each side condition in the engine's context; one it does not prove stays `sorry`, not an error).
+The `hp₁ : IsContinuousLinearMap K p₁` of the reverse `proj` rule, which every lifted `let` level of a reverse proof
+uses (the projection onto the live context), is proved by the engine itself as a term over the `fst`, `snd`, `Prod.mk`
+and identity lemmas of `IsContinuousLinearMap`, so a reverse proof of a program without other side conditions has no
+`sorry` term and `addDecl` does not scan it for one. The engine itself and the closing pass contain no `sorry`.
 
 A synthesis that fails reports, for the subterm no rule applies to, each rule of its head that was tried: the rule,
 the premise (`hf`, `hg`, `hf (∀ i, …)` under binders) and the subterm it failed on, with the reason, or that the body
