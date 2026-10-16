@@ -366,15 +366,11 @@ premise rules, `hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)` under the bind
 
 ### Work
 
-Rules with function-valued premises under binders (`∀ i, HasRevFDerivUpdate K (f · i) (f' i)`: pi,
-fold, sum), local hypotheses, a discharger for side conditions, the `data_synth` tactic and the
-simproc form (`fwdFDeriv K f` rewritten through the relation). Port a selection of SciLean's
-`data_synth` tests.
+Rules with function-valued premises under binders (`∀ i, HasRevFDerivUpdate K (f · i) (f' i)`: pi, fold, sum), local hypotheses, a discharger for side conditions, the `data_synth` tactic and the simproc form (`fwdFDeriv K f` rewritten through the relation). Port a selection of SciLean's `data_synth` tests.
 
 ### Exit criterion
 
-The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget (≤ 2.0, ≤ 40 ms per source binding, provisional, `## Performance budgets`). Failure
-messages name the rule and the unmatched premise.
+The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget (≤ 2.0, ≤ 40 ms per source binding, provisional, `## Performance budgets`). Failure messages name the rule and the unmatched premise.
 Status: met except the quiet-machine budget table. The ported tests (`PortedTest`, 23 cases) and the local-hypothesis, simproc and message tests pass; `sum chain` is far inside the reverse budget on a loaded run (rule 8: verdict owed); failures name the rule and the premise (`ElabTest`).
 
 ### Record
@@ -383,7 +379,7 @@ Modules: `NumLeanAD/Tactic/DataSynth/{Rule 559, Attr 136, Close 125, Emit 768, F
 API: rules with premises under binders (`Rule.slotBinders`, `slotPacked`; kind `pi`; sum, pi and fold rules of the three relations over `Fin n`), `synthFwd`/`synthRev goal (normalize) (simp) (discharge? : Option (Expr → MetaM (Option Expr)))`, `data_synth (disch := fun_prop)`, local hypotheses (`collectLocalRules`, compiled once per run), `fwdFDeriv_simproc`/`revFDeriv_simproc` (`Simp`'s discharger, failures logged), leading lets of `f` instantiated at the entry, failure messages `no rule of R applies to e` with `<rule>: premise <h> on <subterm>: <reason>` per rule tried.
 Design as built (`### Choices`): a lambda or binder slot is visited in a scope whose declarations are *families* over its parameters; the child's program is a closure the emitter replays (a *child template*: the child's bindings and `qv` renamed to families in `B`); in reverse mode the child's pullback is forced once inside its scope under fresh `dz dx`, and the family bridge `t : ∀ ps dz dx, Prod.snd (qv ps) dz dx = tape ps dz dx` plus a `funext` bridge of the paired lambda (`lamBridge`) connects the data tape to the kernel-only `D`, so no kernel comparison goes through a child's chain; a fold is a packed slot over `X × A`.
 Measured (`## fast`, one run 2026-10-16, 70 min, **loaded, verdict owed**: load 3.16 at the start, 2.74 at the end, another project's tests on one core; rule 8): `sum chain` forward 0.86 / 2.00 ms per binding (net), 1026 bindings (2n + 2), 4 fallbacks / 2 syntheses (the firing rewrite on `↑↑i`, constant in n); reverse 0.95 / 5.14 ms (net), 2052 bindings (4n + 4), 0 / 0, kernel check 2.6 s at n = 512: far inside ≤ 2.0 / ≤ 40. The other rows are not a regression-free record: the reverse let chain, diamond and repeated squaring are 1.57 / 1.51 / 1.41 and 45.5 / 47.1 / 42.3 ms per binding (over 40; 36.9 / 33.8 / 29.0 in the Phase 4 run at load 6.1, synthesis unchanged at 4.1 s, the kernel's share about a fifth larger; a second probe gave 47.2) and forward wide projections 1.18 / 3.48 (1.62 before, synthesis-gated, budget 1.5), the rest 0.38–1.08 exponent and 0.20–1.43 ms; no profile was taken (load above 2).
-Open: the quiet-machine run of every gate (rule 8), which also decides whether the reverse let rows and wide projections are noise or a Phase 5 regression (an A/B against the Phase 4 commit, `RevProf` heartbeats, not done here); lets under a binder in reverse mode (`peelLets` handles the top of the body only, a `let` inside a sum's or fold's body is `unsupported`); folds work in both modes but the `0 + dy` of a fold's first accumulator update stays (the tier is off in materialized lambdas) and there is no fold benchmark family; the rules' proofs, the `from_has*` theorems and `hp₁` without a discharger are `sorry`; the proof shape's review by the owner (deferred, 2026-10-15).
+Open: the quiet-machine run of every gate (rule 8), which also decides whether the reverse let rows and wide projections are noise or a Phase 5 regression (A/B: Phase 6 record, no regression); lets under a binder in reverse mode (`peelLets` handles the top of the body only, a `let` inside a sum's or fold's body is `unsupported`); folds work in both modes but the `0 + dy` of a fold's first accumulator update stays (the tier is off in materialized lambdas) and there is no fold benchmark family; the rules' proofs, the `from_has*` theorems and `hp₁` without a discharger are `sorry`; the proof shape's review by the owner (deferred, 2026-10-15).
 
 ## Phase 6: Scaling report and a realistic example
 
@@ -393,5 +389,10 @@ Run the full table at n up to 2,048 on a quiet machine (the owed verdict of ever
 
 ### Exit criterion
 
-`benchmarks/RESULTS.md` has the full table and the example. The README states what is supported,
-the measured scaling, and what is still `sorry`.
+`benchmarks/RESULTS.md` has the full table and the example. The README states what is supported, the measured scaling, and what is still `sorry`.
+
+### Record
+
+A/B (2026-10-16, `## ab-phase4`, `scripts/ab.sh`): reference 30ce847 (Phase 4) against fe0f6e0 (HEAD's tree), `fast`, n = 64…512, the two trees run in turn per family on CPUs 0–11; load 0.95 / 1.41 at the start, 2.20 / 1.94 at the end, of which the run's own core is 1.0 (background 1–1.2, seen by both trees). Ratios current / reference at n = 512, `net` / synthesis: let chain 1.02 / 0.97, diamond 1.00 / 1.02, repeated squaring 1.02 / 1.01, wide projections 1.08 / 1.08 (synthesis-gated).
+Verdict: Phase 5 regressed neither the proof side nor the engine (every ratio at 512 below 1.1); the Phase 5 record's 42–47 ms per binding on the reverse rows and 3.48 ms on wide projections were load: in the A/B both trees are at 32–35 ms per binding (`net`, exponents 1.52–1.71) and 2.4–2.6 ms (synthesis, exponents 1.17–1.18), inside the budgets; the gate verdict itself stays with the full quiet table.
+The let chain's cells at 64 and 128 were 1.4–1.6× slower in the current tree and 0.92× at 256 (the first family run, cells of 0.5–2 s): noise of the small cells, no finding.
