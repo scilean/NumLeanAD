@@ -366,11 +366,15 @@ premise rules, `hf : ∀ i, HasRevFDerivUpdate K (f · i) (f' i)` under the bind
 
 ### Work
 
-Rules with function-valued premises under binders (`∀ i, HasRevFDerivUpdate K (f · i) (f' i)`: pi, fold, sum), local hypotheses, a discharger for side conditions, the `data_synth` tactic and the simproc form (`fwdFDeriv K f` rewritten through the relation). Port a selection of SciLean's `data_synth` tests.
+Rules with function-valued premises under binders (`∀ i, HasRevFDerivUpdate K (f · i) (f' i)`: pi,
+fold, sum), local hypotheses, a discharger for side conditions, the `data_synth` tactic and the
+simproc form (`fwdFDeriv K f` rewritten through the relation). Port a selection of SciLean's
+`data_synth` tests.
 
 ### Exit criterion
 
-The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget (≤ 2.0, ≤ 40 ms per source binding, provisional, `## Performance budgets`). Failure messages name the rule and the unmatched premise.
+The ported tests pass. A sum or fold benchmark over an index type meets the reverse budget (≤ 2.0, ≤ 40 ms per source binding, provisional, `## Performance budgets`). Failure
+messages name the rule and the unmatched premise.
 Status: met except the quiet-machine budget table. The ported tests (`PortedTest`, 23 cases) and the local-hypothesis, simproc and message tests pass; `sum chain` is far inside the reverse budget on a loaded run (rule 8: verdict owed); failures name the rule and the premise (`ElabTest`).
 
 ### Record
@@ -389,4 +393,5 @@ Run the full table at n up to 2,048 on a quiet machine (the owed verdict of ever
 
 ### Exit criterion
 
-`benchmarks/RESULTS.md` has the full table and the example. The README states what is supported, the measured scaling, and what is still `sorry`.
+`benchmarks/RESULTS.md` has the full table and the example. The README states what is supported,
+the measured scaling, and what is still `sorry`.
