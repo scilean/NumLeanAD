@@ -2184,6 +2184,17 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
 
 end
 
+/-- `f` without its leading `let`s (and `mdata`): `let c := 2; fun x => c * x` is `fun x => 2 * x`.
+Shared again if it changed. -/
+def zetaLeading (f : Expr) : SymM Expr := do
+  let mut g := f
+  repeat
+    match g with
+    | .letE _ _ v b _ => g := b.instantiate1 v
+    | .mdata _ e => g := e
+    | _ => break
+  if g == f then return f else Sym.shareCommon g
+
 /-- `f'` and a proof of `goal f'` for `goal = @R K _ X _ _ Y _ _ f`, the relation applied to
 everything but the output, `f'` normalized on emit unless `normalize := false` (the Phase 1
 output, each node's raw output bound as `let p := …`), with the propositional tier unless
@@ -2196,13 +2207,15 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
   let some rel ← getRelDecl? goalPre.getAppFn.constName
     | throwError "data_synth: not a registered relation{indentExpr goal}"
-  -- `f` as `fun x => body`; an eta-reduced `f` is expanded
-  let (xn, X, body) ← match f with
+  -- `f` as `fun x => body`; an eta-reduced `f` is expanded; leading lets are instantiated (the
+  -- proof's equations identify `f x` with the body by zeta)
+  let f₀ ← zetaLeading f
+  let (xn, X, body) ← match f₀ with
     | .lam xn X body _ => pure (xn, X, body)
     | _ =>
-      let .forallE xn X _ _ ← Sym.inferType f
+      let .forallE xn X _ _ ← Sym.inferType f₀
         | throwError "data_synth: not a function{indentExpr f}"
-      pure (xn, X, ← mkAppS f (← mkBVarS 0))
+      pure (xn, X, ← mkAppS f₀ (← mkBVarS 0))
   let varBase ← mkFreshId
   let (x, dx) := (← mkFVarS ⟨.num varBase 0⟩, ← mkFVarS ⟨.num varBase 1⟩)
   let lctx := (← getLCtx).mkLocalDecl x.fvarId! xn X

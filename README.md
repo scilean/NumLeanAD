@@ -70,6 +70,20 @@ type and class). Neither grows with the size of the input.
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
 ```
 
+The simproc form (`NumLeanAD/Tactic/DataSynth/Simproc.lean`): `fwdFDeriv_simproc` and `revFDeriv_simproc` rewrite
+`fwdFDeriv K f` and `revFDeriv K f` to the engine's `f'` with the proof of `fwdFDeriv_from_hasFwdFDeriv`/
+`revFDeriv_from_hasRevFDeriv`; `simp`'s discharger proves the side conditions (those it does not prove stay
+`sorry`). An engine failure is logged with its message (the rule and the premise) and the term is left alone.
+`simp` zeta-reduces by default, so the `let`s of the function are gone before the simproc sees it; `simp -zeta only
+[…]` keeps them. The tactic takes a discharger, `data_synth (disch := fun_prop)`; a function that is a `let` telescope
+ending in a lambda has its leading `let`s instantiated at the entry of the engines.
+
+```lean
+example : fwdFDeriv ℝ (fun x : ℝ => x * x + Real.sin x) =
+    fun x dx => (x * x + Real.sin x, x * dx + x * dx + dx * Real.cos x) := by
+  simp only [fwdFDeriv_simproc]
+```
+
 Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/RESULTS.md`, which a run
 updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
 

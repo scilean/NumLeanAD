@@ -808,12 +808,13 @@ def synthRev (goal : Expr) (normalize := true) (simp := true)
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"
   let some goalRel ← getRelDecl? goalPre.getAppFn.constName
     | throwError "data_synth: not a registered relation{indentExpr goal}"
-  let (xn, X, body) ← match f with
+  let f₀ ← zetaLeading f
+  let (xn, X, body) ← match f₀ with
     | .lam xn X body _ => pure (xn, X, body)
     | _ =>
-      let .forallE xn X _ _ ← Sym.inferType f
+      let .forallE xn X _ _ ← Sym.inferType f₀
         | throwError "data_synth: not a function{indentExpr f}"
-      pure (xn, X, ← mkAppS f (← mkBVarS 0))
+      pure (xn, X, ← mkAppS f₀ (← mkBVarS 0))
   let varBase ← mkFreshId
   let x ← mkFVarS ⟨.num varBase 0⟩
   let lctx := (← getLCtx).mkLocalDecl x.fvarId! xn X
