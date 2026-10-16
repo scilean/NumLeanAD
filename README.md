@@ -130,7 +130,12 @@ or `synthesis` for left product and wide projections, whose statement is a produ
 difference of the two medians is noise at n = 512). A run over the heartbeat budget (`BENCH_HEARTBEATS`,
 in thousands, default 2000000) is a `timeout`; a failure that is not the budget (the kernel's deep recursion,
 `maxRecDepth`, any other exception) is an `error` cell whose first message line goes to stderr, and the larger
-sizes of such a row are skipped as after a `timeout`.
+sizes of such a row are skipped as after a `timeout`. The harness raises `maxRecDepth` to 4096, in `MetaM` and as
+the option `addDecl` passes to the kernel (default 512): the reverse proof at n = 1024 is deeper than that, so a
+user's `data_synth` call on such a program needs `set_option maxRecDepth`.
+`benchmarks/Profile.lean` (`lake env lean benchmarks/Profile.lean`, `PROF_MODE`, `PROF_FAMILIES`, `PROF_SIZES`,
+`PROF_REPS`, `PROF_WARN_SORRY`) splits one cell into the synthesis, the kernel check of the proof and the
+statement check, with the engine's counters, the sizes of `f'` and the proof, and the heartbeats of the checks.
 `BENCH_REPS` (default 3) is the number of runs per cell; all medians are over it.
 `BENCH_DEEP_MAX` (default 512) is the size above which left product and wide projections are measured
 synthesis-only: `–` in the `ms` column, no kernel check, their synthesis the gate quantity.

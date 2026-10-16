@@ -105,12 +105,16 @@ where
     | _ => pure ()
 
 /-- Runs `x` under the harness options and its own finite heartbeat budget. The recursion limit is
-raised too (`Core.Context.maxRecDepth`, which `withOptions` does not reach): the term of `sum chain`
-at n = 512 nests operations more than 512 levels deep, which `Sym.shareCommon` refuses at the default. -/
+raised to 4096 too, in both places: `Core.Context.maxRecDepth` (which `withOptions` does not reach),
+because the term of `sum chain` at n = 512 nests operations more than 512 levels deep, which
+`Sym.shareCommon` refuses at the default, and the option `maxRecDepth`, which `addDecl` passes to the
+kernel as its own recursion limit (default 512): the reverse proof at n = 1024 nests deeper than that
+and is rejected as `(kernel) deep recursion detected` at the default (Phase 6 record), as a user's
+`data_synth` call would be without `set_option maxRecDepth`. -/
 def withBudget (x : MetaM α) : MetaM α := do
   let budget ← getRunBudget
   -- the statement of a theorem over a wide product needs instances beyond the default size
-  withOptions (fun o => maxHeartbeats.set (synthInstance.maxSize.set o 4096) budget) do
+  withOptions (fun o => maxRecDepth.set (maxHeartbeats.set (synthInstance.maxSize.set o 4096) budget) 4096) do
     Core.withCurrHeartbeats <|
       withTheReader Core.Context
         (fun c => { c with maxHeartbeats := budget * 1000, maxRecDepth := 4096 }) x
