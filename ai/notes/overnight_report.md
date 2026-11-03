@@ -19,7 +19,9 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   and saddle need nested AD. A GradBench tool `numlean` (`lean_exe gradbench`, commits 24ee862, 4490cdb) speaks the protocol and passes
   GradBench's own evals for all ten primals (`scripts/gradbench_run.py` shim, no Docker; a scratchpad venv supplies pydantic);
   gradient requests answer `not implemented`. The compiled exe is ~100× faster than the precompiled-generic `#eval` path (ba1
-  objective 10 ms vs 1.2 s). Timing exe and particle/saddle primals in progress; gradients wait for goal 2's rules.
+  objective 10 ms vs 1.2 s). particle and saddle primals (hand-written inner gradients as marked stand-ins) complete the twelve (36/36 reference
+  values ok); `lean_exe gradbench-time` times the compiled primals (loaded sample only; quiet run still to do). Gradients
+  wait for goal 2's rules.
 
 ## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
 
