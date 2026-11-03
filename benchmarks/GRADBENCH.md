@@ -28,7 +28,7 @@ Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps); ranges
 ## Gradients
 
 `def gradient` in `NumLeanADGradBench/<Eval>.lean`: `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R :=
-rclikeOfRCOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc, ops_simp]`, a program over
+rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc, ops_simp]`, a program over
 `[RealModelOps R Rs]` only, served by the tool (`registry`/`prepare`) and checked against the reference gradients
 (`outputs.gradient` of the JSON files) by `lake build NumLeanADGradBenchTests`. Elaboration: `lake env lean --profile`
 on the eval's file (the `simp` line covers the `rewrite_by` of every definition of the file; a `gradient` is the only
@@ -47,7 +47,7 @@ grows from 20 to 243 with `m`, because each `x[j]` read pulls back as a one-hot 
 `HasRevFDeriv` form of `getElem`, so the one-entry update rule is never selected: `O(m)` per read, `O(m²)` per Horner).
 
 Blocked (recorded in `ai/notes/overnight_decisions.md`): `lse` (scalar `exp`/`log` rules at a generic `R` compile to kind
-`other`: `ToReal R` occurs only inside `rclikeOfRCOps R`, which the rule compiler cannot copy, and a side condition is
+`other`: `ToReal R` occurs only inside `rclikeOfOps R`, which the rule compiler cannot copy, and a side condition is
 discharged on the rule's template, before the match, so it cannot be synthesized either; `maxEntry` also has no honest
 global rule), `ode` (the engine takes no `let` under the fold's binder, so the four RK4 stages inline into one another;
 and a `Tensor.ofFn` rule compiles to kind `other`: the `Tensor` classes occur only in the conclusion's codomain `R^[n]`,

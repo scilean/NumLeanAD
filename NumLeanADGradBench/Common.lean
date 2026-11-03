@@ -17,7 +17,7 @@ tier `sum n f = ∑ i, f i`, so the rule can be stated on `Finset.sum` and trans
 
 The gradients are synthesized here as well (`NumLeanADNumLean`: the rules, `assuming` and the
 simprocs): `def gradient … := assuming [ToReal R] [LawfulRealModelOps R]
-(_ : RCLike R := rclikeOfRCOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc,
+(_ : RCLike R := rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc,
 ops_simp]`, a program over `[RealModelOps R Rs]` only (`-zeta`: the engine's `let`s are the
 program's sharing; `simp`'s zeta would duplicate every taped closure), with the spec theorem by
 `data_synth` at the lawful tier (`NumLeanADNumLeanTests/DotTest.lean` is the pattern).

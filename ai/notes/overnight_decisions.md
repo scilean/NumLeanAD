@@ -75,3 +75,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   condition `f x ≠ g x` per step, and the `dir` function needs a different formulation. Not started.
 - **`gradbench-time` times every served function**, so the gradient rows come with the primal's; GRADBENCH.md has the first
   quiet rows (hello, llsq) at 6c688e8.
+- **`rclikeOfOps R` (`@[instance_reducible]`, NumLeanAD) replaces `rclikeOfRCOps R` in every statement**: Sym's pattern
+  preprocessing unfolds `@[reducible]` heads, not instance-reducible ones, so the pattern compiler can copy the instance and
+  see `ToReal R`, `LawfulROps R`; the scalar rules (`ROps.exp`) now compile as `simple` and apply. `assuming`'s normalization
+  and the `rfl`s at `ℝ` (`with_reducible_and_instances`) still see through it.

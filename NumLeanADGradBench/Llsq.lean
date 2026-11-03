@@ -45,7 +45,7 @@ backward through the taped closures; each `x[j]` read pulls back as a one-hot ad
 `simp` inlines the primal's `let t`, `let r` under the sum's binder (reverse mode takes no `let`
 there), so the residual `r` is computed twice. -/
 def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
   rewrite_by
     simp only [primal, horner, NumLeanADGradBench.sum]

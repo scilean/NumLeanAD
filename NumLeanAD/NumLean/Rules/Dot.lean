@@ -18,8 +18,8 @@ The rules are `fn` rules in the shape of `HMul.hMul.arg_a0a1.*` (`fun x => (f x)
 premise per argument): the engine compiles a rule from the body `c … (fᵢ x) …`, and a pair-form
 statement `fun xy => xy.1.dot xy.2` is of no compiled kind (`Rule.lean`, `compileHead`). They are
 stated at a generic lawful real scalar `R` (its component classes, see below) and
-`letI := rclikeOfRCOps R`, which `letI` inlines: the statement is a plain application with
-`rclikeOfRCOps R` at every `RCLike R`, so a goal stated the same way matches syntactically, and
+`letI := rclikeOfOps R`, which `letI` inlines: the statement is a plain application with
+`rclikeOfOps R` at every `RCLike R`, so a goal stated the same way matches syntactically, and
 the normed-space binders of the domain `X` come after the `letI`, inside the statement. The
 witnesses use only `dot` and `•` (Ops tier); which `SMul` instance the elaborator picks under the
 lawful instances is immaterial here and is normalized by `assuming` (`Tactic/Assuming.lean`).
@@ -27,14 +27,14 @@ lawful instances is immaterial here and is normalized by `assuming` (`Tactic/Ass
 
 @[expose] public section
 
--- The proofs put `rclikeOfRCOps R` in scope with `letI`, as the statements do (the linter prefers
+-- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do (the linter prefers
 -- `let` in a proof; `letI` keeps the instance inlined, so that nothing depends on zeta-delta).
 set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps rclikeOfRCOps)
+  LawfulTensorRingOps)
 
 /- The scalar `R` with its storage `Rs` by its component classes (the section variables of
 `NumLean/Data/Tensor/Algebra/Lawful.lean`), not as `[RealModelOps R Rs] [LawfulRealModelOps R]`:
@@ -54,13 +54,13 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
 namespace Tensor
 
 /-- Conjugation is the identity on a NumLean real scalar. -/
-theorem conj_eq_self (c : R) : letI := rclikeOfRCOps R; (starRingEnd R) c = c :=
+theorem conj_eq_self (c : R) : letI := rclikeOfOps R; (starRingEnd R) c = c :=
   LawfulROps.star_eq c
 
 theorem isBoundedBilinearMap_dot :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     IsBoundedBilinearMap R (fun p : R^[n] × R^[n] => p.1.dot p.2) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   exact {
     add_left := fun x₁ x₂ y => inner_add_left x₁ x₂ y
     smul_left := fun c x y => by
@@ -76,9 +76,9 @@ theorem isBoundedBilinearMap_dot :
 
 /-- The adjoint of `v ↦ ⟪y, v⟫` is `dr ↦ dr • y`. -/
 theorem hasAdjoint_dot_right (y : R^[n]) :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasAdjoint R (fun v : R^[n] => y.dot v) (fun dr => dr • y) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   constructor
   intro v dr
   rw [inner_smul_left', RCLike.inner_apply, mul_comm]
@@ -87,9 +87,9 @@ theorem hasAdjoint_dot_right (y : R^[n]) :
 /-- The adjoint of `v ↦ ⟪v, z⟫` is `dr ↦ dr • z` (the inner product is symmetric at a real
 scalar). -/
 theorem hasAdjoint_dot_left (z : R^[n]) :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasAdjoint R (fun v : R^[n] => v.dot z) (fun dr => dr • z) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   constructor
   intro v dr
   rw [inner_smul_left', ← inner_conj_symm' z v, RCLike.inner_apply]
@@ -108,7 +108,7 @@ variable {X : Type*} [NormedAddCommGroup X]
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasFwdFDeriv_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     ∀ [NormedSpace R X] (f g : X → R^[n]) {f' g'}
       (hf : HasFwdFDeriv R f f') (hg : HasFwdFDeriv R g g'),
     HasFwdFDeriv R (fun x => (f x).dot (g x))
@@ -116,7 +116,7 @@ theorem Tensor.dot.arg_a0a1.HasFwdFDeriv_rule :
         let' (y, dy) := f' x dx
         let' (z, dz) := g' x dx
         (y.dot z, y.dot dz + dy.dot z)) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   intro _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, hfd'⟩ := hf
   obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
@@ -132,7 +132,7 @@ theorem Tensor.dot.arg_a0a1.HasFwdFDeriv_rule :
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → R^[n]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => (f x).dot (g x))
@@ -145,7 +145,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
           let dx := dg dz
           let dx := df dy dx
           dx)) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
@@ -168,7 +168,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → R^[n]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => (f x).dot (g x))
@@ -181,7 +181,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
           let dx := dg dz dx
           let dx := df dy dx
           dx)) := by
-  letI := rclikeOfRCOps R
+  letI := rclikeOfOps R
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg

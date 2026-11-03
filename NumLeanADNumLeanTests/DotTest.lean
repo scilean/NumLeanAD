@@ -9,20 +9,20 @@ meta import NumLean
 `pullbackDot` is the engine's pullback of `x ↦ ⟪x, y⟫`, synthesized under the lawful assumptions
 (`assuming … in … rewrite_by simp only [revFDeriv_simproc]`) and freed of them: a program over
 `[RealModelOps R Rs]` only (`dr • y` with `Tensor.instSMul` and the operations' `Star R`; before
-normalization the `Star R` argument was the one derived from `rclikeOfRCOps R`), which runs at
+normalization the `Star R` argument was the one derived from `rclikeOfOps R`), which runs at
 `Float64`. `gradDot_spec` is the same synthesis as a theorem at the lawful tier: the engine's
 output is definitionally the program. The `#eval`s compare `gradDot` at `Float64` with the exact
 gradient `y` and with central finite differences.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Float64)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64)
 open NumLeanAD
 
 set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪x, y⟫` at `x`, applied to `dr`: synthesized, then an Ops-tier program
 (`x` is unused: the function is linear). -/
 def pullbackDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) (dr : R) : R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => x.dot y) x).2 dr
   rewrite_by simp only [revFDeriv_simproc]
 
@@ -37,7 +37,7 @@ def gradDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) : R^[n] :=
 tier (the engine's output is definitionally `fun x => (x.dot y, fun dr => pullbackDot y x dr)`). -/
 theorem gradDot_spec {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}
     (y : R^[n]) :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasRevFDeriv R (fun x : R^[n] => x.dot y)
       (fun x => (x.dot y, fun dr => pullbackDot y x dr)) := by
   data_synth

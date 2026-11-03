@@ -54,7 +54,11 @@ NumLean.
   holds.
 - **Also hit by.** Every scalar rule at a generic `R` (`ROps.exp`, `ROps.log`): `fun x : R =>
   ROps.exp x` mentions `ToReal R` only inside `rclikeOfRCOps R`, no tensor instance exposes it, so
-  the rule compiles to `other` (`ai/notes/overnight_decisions.md`). The tensor rules are unaffected.
+  the rule compiles to `other`. **Worked around on the NumLeanAD side**: `NumLeanAD.rclikeOfOps R :=
+  rclikeOfRCOps R` with `@[instance_reducible]` (`NumLeanAD/NumLean/Basic.lean`); every rule, test
+  and `assuming` binder is stated with `letI := rclikeOfOps R`, the pattern compiler copies it and
+  reads `ToReal R`, `LawfulROps R` off its arguments, and `.instances` transparency still unfolds it.
+  NumLean's `rclikeOfRCOps` should carry `@[instance_reducible]` itself (then the wrapper goes).
 
 ## The simproc saw assigned metavariables for the instance arguments (engine side, fixed)
 
