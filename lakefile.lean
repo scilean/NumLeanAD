@@ -28,3 +28,28 @@ lean_lib «NumLeanADNumLean» where
 lean_lib «NumLeanADNumLeanTests» where
   roots := #[`NumLeanADNumLeanTests]
   globs := #[Glob.one `NumLeanADNumLeanTests]
+
+/-- GradBench primals over NumLean's `Tensor`: `hello`, `llsq`, `lse`, `ode`, `det`, `kmeans`, `gmm`,
+`lstm`, `ba`, `ht`, `particle`, `saddle`; see `benchmarks/GRADBENCH.md`. -/
+lean_lib «NumLeanADGradBench» where
+  roots := #[`NumLeanADGradBench]
+  globs := #[Glob.one `NumLeanADGradBench]
+
+/-- Reference checks of the twelve GradBench primals at `Float64` against
+`benchmarks/gradbench/reference`, pinned with `#guard_msgs`; not a default target
+(`lake build NumLeanADGradBenchTests`). -/
+lean_lib «NumLeanADGradBenchTests» where
+  roots := #[`NumLeanADGradBenchTests]
+  globs := #[Glob.one `NumLeanADGradBenchTests]
+
+/-- The GradBench tool `numlean` (JSON-lines protocol on stdin/stdout); see
+`NumLeanADGradBenchTool.lean` and `scripts/gradbench_run.py`. -/
+lean_exe «gradbench» where
+  root := `NumLeanADGradBenchTool
+  -- NumLean's native kernels are a shared library; find it from the binary's own location
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
+/-- Compiled timing of the primals on the reference inputs; see `NumLeanADGradBenchTime.lean`. -/
+lean_exe «gradbench-time» where
+  root := `NumLeanADGradBenchTime
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]

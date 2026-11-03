@@ -1,0 +1,1 @@
+{"eval": "hello", "input": 1.0, "outputs": {"square": 1.0, "double": 2.0}, "source": "tools/manual 4bac478"}

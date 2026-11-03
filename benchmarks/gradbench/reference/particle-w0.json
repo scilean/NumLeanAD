@@ -1,0 +1,1 @@
+{"eval": "particle", "input": {"w": 0.0}, "outputs": {"rr": 0.2071918746486116, "ff": 0.2071918746486116, "fr": 0.2071918746486116, "rf": 0.2071918746486116}, "source": "evals/particle/run.py expect"}
