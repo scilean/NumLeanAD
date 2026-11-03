@@ -18,3 +18,13 @@ require NumLean from git
 @[default_target] lean_lib «NumLeanADTests» where
   roots := #[`NumLeanADTests]
   globs := #[Glob.one `NumLeanADTests]
+
+/-- GradBench primals (`hello`, `llsq`, `lse`, `ode`, `det`, `kmeans`) over NumLean's `Tensor`. -/
+lean_lib «NumLeanADGradBench» where
+  roots := #[`NumLeanADGradBench]
+  globs := #[Glob.one `NumLeanADGradBench]
+
+/-- Reference checks of the GradBench primals at `Float64` against `benchmarks/gradbench/reference`. -/
+lean_lib «NumLeanADGradBenchTests» where
+  roots := #[`NumLeanADGradBenchTests]
+  globs := #[Glob.one `NumLeanADGradBenchTests]
