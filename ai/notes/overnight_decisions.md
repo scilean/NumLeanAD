@@ -37,3 +37,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   `da09582`), so the goal 2 and goal 3 agents compile in separate trees; it is merged into `ad/numlean-rules` when its primals pass.
 - **s7 started at load 2.18 / 1.80** (the tail of the bump's build). The rows are within 1 % of the s6 quiet run, so they stand; the
   loads are recorded in the section header.
+- **`lean_lib NumLeanADGradBench` has `precompileModules := true`** so the timing harness runs the primals natively; the first
+  build then compiles Mathlib's cached `.c` files into objects (1.5 min wall, 14 min CPU, no Lean module of Mathlib compiled).
+  Tomáš may prefer to drop the flag; the timing would then be interpreted.
+- **Sums in GradBench primals are `Fin.foldl`, not `∑`**: `Finset.sum` needs `AddCommMonoid R`, which `Float64` does not have.
