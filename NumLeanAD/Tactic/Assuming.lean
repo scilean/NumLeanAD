@@ -1,0 +1,198 @@
+module
+
+public meta import Lean
+
+/-!
+# `assuming … in … rewrite_by …`
+
+```
+assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  (revFDeriv R (fun x => x.dot y) x).2 1
+rewrite_by simp only [revFDeriv_simproc]
+```
+
+A term elaborator in the shape of SciLean's `rewrite_by … assuming` (`SciLean/Util/RewriteBy.lean`).
+The binders are the assumptions: hypotheses and local instances, elaborated as local variables
+(`elabBinders`), and a binder with a default value `(x : T := v)` as a *let-bound* local instance,
+which is a `letI x : T := v` around the term: inlined, so that the term is elaborated exactly as a
+statement with `letI := rclikeOfRCOps R` is (the engine matches a rule's instance arguments
+structurally, and the same class found through a local variable is another term). A let-bound
+assumption comes after the hypotheses its value uses. The term is elaborated under the
+assumptions, the `conv` sequence rewrites it (`rewrite_by` is optional), and the result is returned
+free of them:
+
+1. **instance normalization**: for every subterm in an instance position (an instance-implicit
+   argument, or an argument whose type is a class) that depends on an assumption (mentions an
+   assumed variable or the value of a let-bound one) and whose type does not, the class is
+   synthesized again *outside* the assumptions (the assumed variables removed from the local
+   context and the local instances) and the subterm replaced by the instance found when the two
+   are definitionally equal at instances transparency (the engine fills a rule's
+   `[NormedSpace K X]` with a lawful-tier instance whose `SMul` is the operations' `SMul` up to
+   unfolding instances, and only the latter is meaningful without the laws);
+2. the result must not mention any assumption; otherwise the error names the first instance
+   subterm that could not be normalized (and why) or the first assumed variable left, with its
+   type.
+
+`set_option trace.NumLeanAD.assuming true` shows the term after each step;
+`set_option NumLeanAD.assuming.check false` logs the final error instead of failing.
+-/
+
+public meta section
+
+namespace NumLeanAD.Assuming
+
+open Lean Meta Elab Term
+
+initialize registerTraceClass `NumLeanAD.assuming
+
+register_option NumLeanAD.assuming.check : Bool := {
+  defValue := true
+  descr := "`assuming`: fail when the result depends on the assumptions (off: log the error and \
+    return the result, to inspect it)" }
+
+open Lean.Parser.Tactic.Conv in
+/-- `assuming bs* in t (rewrite_by conv)?`: `t` rewritten by `conv` under the assumptions `bs`,
+then freed of them (the module docstring). -/
+syntax (name := assumingRewriteBy)
+  "assuming" (ppSpace bracketedBinder)* " in " term (" rewrite_by " convSeq)? : term
+
+/-- A binder `(x : T := v)`: a let-bound assumption. -/
+structure LetBinder where
+  id : Syntax
+  type : Syntax
+  value : Syntax
+
+/-- The hypotheses (for `elabBinders`) and the let-bound assumptions, in order. -/
+def splitBinders (bs : Array Syntax) : TermElabM (Array Syntax × Array LetBinder) := do
+  let mut hyps := #[]
+  let mut lets := #[]
+  for b in bs do
+    let b := if b.isOfKind nullKind && b.getNumArgs == 1 then b[0] else b
+    if b.isOfKind ``Lean.Parser.Term.explicitBinder && !b[3].isNone
+        && b[3][0].isOfKind ``Lean.Parser.Term.binderDefault then
+      if b[2].isNone then
+        throwErrorAt b "assuming: a let-bound assumption needs its type: `(x : T := v)`"
+      for id in b[1].getArgs do
+        lets := lets.push { id, type := b[2][1], value := b[3][0][1] }
+    else
+      hyps := hyps.push b
+  return (hyps, lets)
+
+/-- `e` rewritten by the `conv` sequence `cs` (as SciLean's `rewrite_by`). -/
+def rewriteBy (e : Expr) (cs : TSyntax ``Lean.Parser.Tactic.Conv.convSeq) : TermElabM Expr := do
+  let (rhs, eq) ← Tactic.Conv.mkConvGoalFor e
+  let goals ← Tactic.run eq.mvarId! do
+    let (lhsNew, proof) ← Tactic.Conv.convert e (Tactic.evalTactic (← `(conv| ($cs))))
+    Tactic.Conv.updateLhs lhsNew proof
+  match goals with
+  | [g] => g.refl
+  | _ => throwError "assuming: `rewrite_by` left {goals.length} goals"
+  instantiateMVars rhs
+
+/-- An instance subterm that could not be normalized, with its type and the reason. -/
+structure Failure where
+  term : Expr
+  type : Expr
+  reason : MessageData
+
+/-- The instance normalization pass of the module docstring: `assumed` are the hypotheses,
+`values` the values of the let-bound assumptions. The failures are collected for the error
+message. -/
+partial def normalizeInstances (assumed : Array FVarId) (values : Array Expr) (e : Expr) :
+    StateRefT (Array Failure) MetaM Expr :=
+  go e
+where
+  depends (e : Expr) : Bool := e.hasAnyFVar (assumed.contains ·) || values.any (·.occurs e)
+  /-- The instance of the type of `a` outside the assumptions, if it is definitionally `a`. -/
+  synthOutside (a : Expr) : StateRefT (Array Failure) MetaM (Option Expr) := do
+    let ty ← instantiateMVars (← inferType a)
+    if depends ty then return none
+    let lctx := assumed.foldl (fun (l : LocalContext) x => l.erase x) (← getLCtx)
+    let insts := (← getLocalInstances).filter fun li => !assumed.contains li.fvar.fvarId!
+    let inst? ← withLCtx lctx insts do
+      try synthInstance? ty catch _ => pure none
+    match inst? with
+    | none =>
+      modify (·.push { term := a, type := ty, reason := m!"no instance outside the assumptions" })
+      return none
+    | some inst =>
+      if ← withTransparency .instances (isDefEq inst a) then return some inst
+      let reason := m!"not definitionally equal (at instances transparency) to the instance \
+        found outside the assumptions" ++ indentExpr inst
+      modify (·.push { term := a, type := ty, reason })
+      return none
+  go (e : Expr) : StateRefT (Array Failure) MetaM Expr := do
+    unless depends e do return e
+    match e with
+    | .app .. =>
+      let f := e.getAppFn
+      let mut args := e.getAppArgs
+      let finfo ← getFunInfoNArgs f args.size
+      for i in [0:args.size] do
+        let a := args[i]!
+        unless depends a do continue
+        let isInst ← pure (finfo.paramInfo[i]?.any (·.isInstImplicit))
+          <||> (return (← isClass? (← inferType a)).isSome)
+        if isInst then
+          if let some a' ← synthOutside a then
+            args := args.set! i a'
+            continue
+        args := args.set! i (← go a)
+      return mkAppN (← go f) args
+    | .lam n t b bi =>
+      withLocalDecl n bi (← go t) fun x => do
+        mkLambdaFVars #[x] (← go (b.instantiate1 x))
+    | .forallE n t b bi =>
+      withLocalDecl n bi (← go t) fun x => do
+        mkForallFVars #[x] (← go (b.instantiate1 x))
+    | .letE n t v b _ =>
+      withLetDecl n (← go t) (← go v) fun x => do
+        mkLetFVars #[x] (← go (b.instantiate1 x))
+    | .mdata _ b => return e.updateMData! (← go b)
+    | .proj _ _ b => return e.updateProj! (← go b)
+    | _ => return e
+
+/-- Elaborates `t` under the assumptions, rewrites it and frees the result of them. -/
+def elabAssumingCore (bs : Array Syntax) (t : Syntax)
+    (cs? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)) (expectedType? : Option Expr) :
+    TermElabM Expr := do
+  let (hyps, lets) ← splitBinders bs
+  elabBinders hyps fun xs => do
+    -- the let-bound assumptions, as `letI`s around the term
+    let mut t : Term := ⟨t⟩
+    for l in lets.reverse do
+      let id : Ident := if l.id.isIdent then ⟨l.id⟩ else mkIdent `inst
+      t ← `(letI $id : $(⟨l.type⟩) := $(⟨l.value⟩); $t)
+    let values ← lets.mapM fun l => do
+      let v ← elabTermEnsuringType l.value (← elabType l.type)
+      synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars v
+    let e ← elabTerm t expectedType?
+    synthesizeSyntheticMVarsNoPostponing
+    let e ← instantiateMVars e
+    trace[NumLeanAD.assuming] "elaborated (mvars {e.hasMVar}, fvars \
+      {(collectFVars {} e).fvarIds.map mkFVar}){indentExpr e}"
+    let e ← match cs? with
+      | some cs => rewriteBy e cs
+      | none => pure e
+    trace[NumLeanAD.assuming] "rewritten{indentExpr e}"
+    let assumed := xs.map (·.fvarId!)
+    let (r, failures) ← (normalizeInstances assumed values e).run #[]
+    trace[NumLeanAD.assuming] "normalized{indentExpr r}"
+    if r.hasAnyFVar (assumed.contains ·) then
+      let mut msg := m!"assuming: the result depends on the assumptions{indentExpr r}"
+      if let some f := failures[0]? then
+        msg := msg ++ m!"\nthe instance subterm{indentExpr f.term}\nof type{indentExpr f.type}"
+          ++ m!"\ncould not be normalized: {f.reason}"
+      else if let some x := r.find? fun s => s.isFVar && assumed.contains s.fvarId! then
+        msg := msg ++ m!"\nthe assumption {x} : {← inferType x} is left"
+      if NumLeanAD.assuming.check.get (← getOptions) then throwError msg else logError msg
+    return r
+
+@[term_elab assumingRewriteBy] def elabAssuming : TermElab := fun stx expectedType? => do
+  match stx with
+  | `(assuming $bs* in $t $[rewrite_by $cs?]?) =>
+    elabAssumingCore (bs.map (·.raw)) t cs? expectedType?
+  | _ => throwUnsupportedSyntax
+
+end NumLeanAD.Assuming
