@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+meta import NumLeanADNumLeanTests.FiniteDifference
 meta import NumLean
 
 /-!
@@ -15,7 +16,7 @@ in sequence), synthesized under the lawful assumptions and freed of them: a prog
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Float64)
 open scoped NumLean
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪A *ᵥ x, y⟫` at `x`, applied to `dr`: an Ops-tier program. -/
@@ -67,30 +68,6 @@ def x3 : Float64^[3] := ⊞[0.5, -1.0, 2.0]
 /-- `⟪A *ᵥ x, y⟫`. -/
 def objective (A : Float64^[2, 3]) (x : Float64^[3]) (y : Float64^[2]) : Float64 := (A *ᵥ x).dot y
 
-/-- Central finite differences in `x` with the step `h`. -/
-def fdGradX (A : Float64^[2, 3]) (y : Float64^[2]) (x : Float64^[3]) (h : Float64) :
-    Float64^[3] :=
-  Tensor.ofFn fun i =>
-    let e : Float64^[3] := Tensor.ofFn fun j => if j = i then h else 0
-    (objective A (x + e) y - objective A (x - e) y) / (2 * h)
-
-/-- Central finite differences in `A` with the step `h`. -/
-def fdGradA (x : Float64^[3]) (y : Float64^[2]) (A : Float64^[2, 3]) (h : Float64) :
-    Float64^[2, 3] :=
-  Tensor.ofFn fun ij =>
-    let E : Float64^[2, 3] := Tensor.ofFn fun kl => if kl = ij then h else 0
-    (objective (A + E) x y - objective (A - E) x y) / (2 * h)
-
-/-- `max |aᵢ - bᵢ|` over the entries. -/
-def maxAbsDiff {I : Type} {nI : ℕ} [NumLean.IndexType I nI] (a b : Float64^[I]) : Float64 :=
-  Id.run do
-    let mut m : Float64 := 0
-    for k in List.finRange nI do
-      let i := NumLean.IndexType.fromFin (I := I) k
-      let d := Float.abs (a[i] - b[i])
-      if d > m then m := d
-    return m
-
 /-- info: [-3.500000,-4.000000,-4.500000] -/
 #guard_msgs in
 #eval pullbackMatVecMul A23 y2 x3 1
@@ -106,8 +83,10 @@ def maxAbsDiff {I : Type} {nI : ℕ} [NumLean.IndexType I nI] (a b : Float64^[I]
 
 /-- info: true -/
 #guard_msgs in
-#eval maxAbsDiff (pullbackMatVecMul A23 y2 x3 1) (fdGradX A23 y2 x3 1e-6) ≤ 1e-6
+#eval maxAbsDiff (pullbackMatVecMul A23 y2 x3 1)
+  (fdGrad (fun x => objective A23 x y2) x3 1e-6) ≤ 1e-6
 
 /-- info: true -/
 #guard_msgs in
-#eval maxAbsDiff (pullbackMatVecMulMat x3 y2 A23 1) (fdGradA x3 y2 A23 1e-6) ≤ 1e-6
+#eval maxAbsDiff (pullbackMatVecMulMat x3 y2 A23 1)
+  (fdGrad (fun A => objective A x3 y2) A23 1e-6) ≤ 1e-6
