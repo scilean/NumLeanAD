@@ -1,0 +1,27 @@
+# Overnight decisions
+
+Each entry is a choice made during the overnight run, with its reason. All can be reversed.
+
+- **Pinning `BENCH_TASKSET=0-7`.** Ryzen 9 9950X3D: CPUs 0-7 are one core group with the 96 MB V-cache and no
+  hyper-thread siblings (16-23 are their siblings). The laptop's default `0-11` would span both core groups here.
+- **Goal 1 unchanged.** The engine's `sorry` fallback stays during goal 1, so the tables measure the current engine
+  and stay comparable with the earlier phases.
+- **Unproved side conditions become an error by default (owner agreed, 2026-11-03).** First change on
+  `ad/numlean-rules`. `discharge` in `Fwd.lean` closes a side condition with `sorryAx` silently today.
+- **Goal 2 proves the core rules first (owner agreed, 2026-11-03).** `id`, `const`, `comp`, products, projections,
+  `add`, `sum`, `from_has*` come before new NumLean rules, because new rules would otherwise sit on an unproved base.
+  Costs breadth by morning. A rule statement that turns out false is reported, not patched over.
+- **s5 runs at n = 64…1024, not 2048 (owner, 2026-11-03: 2048 "seems too large for any reasonable code").** The
+  scaling column is 512→1024; the budgets are stated at 512, so no verdict changes. Saves about an hour.
+- **Goal 2 design (owner, 2026-11-03).** Rules are Mathlib-typed theorems over `RCLike K`, no Ops/Lawful split in
+  statements. Everything is generic over `R`; nothing special for ℝ or `Float64`. The derivative program is a `def`
+  over `[RealModelOps R Rs]` only, produced under temporarily assumed `[ToReal R] [LawfulRealModelOps R]` by an
+  `assuming [...] <tactic>` elaborator that checks the result is free of the assumptions. Instance normalization
+  (replace Lawful-tier instance subterms by the defeq Ops-tier instance) lives in that elaborator, not in the engine.
+  If `dot` does not run at `Float64` end to end after about 3 hours: prove rules generic over `R` anyway, measure at
+  the Lean level, write the crux up.
+- **Red CI on `ad/numlean-rules` is accepted.** `lean-action` cannot fetch the private NumLean over SSH.
+- **GradBench is cloned to `~/Documents/gradbench`** (read-only), `tools/manual` built there with `make` for
+  reference values; inputs regenerated with GradBench's own Python (`np.random.seed(31337)`), no Docker.
+- **Git identity set repo-locally** to the author of the branch's existing commits (`Tomas Skrivan <skrivantomas@seznam.cz>`),
+  because this machine had none configured; nothing global was changed.
