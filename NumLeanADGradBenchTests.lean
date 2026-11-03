@@ -11,3 +11,5 @@ import NumLeanADGradBenchTests.GmmTest
 import NumLeanADGradBenchTests.LstmTest
 import NumLeanADGradBenchTests.BaTest
 import NumLeanADGradBenchTests.HtTest
+import NumLeanADGradBenchTests.SaddleTest
+import NumLeanADGradBenchTests.ParticleTest

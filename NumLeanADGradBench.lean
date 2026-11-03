@@ -12,3 +12,6 @@ public import NumLeanADGradBench.Lstm
 public import NumLeanADGradBench.Ba
 public import NumLeanADGradBench.Ht
 public import NumLeanADGradBench.Json
+public import NumLeanADGradBench.GradientDescent
+public import NumLeanADGradBench.Saddle
+public import NumLeanADGradBench.Particle

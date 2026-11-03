@@ -10,6 +10,8 @@ public import NumLeanADGradBench.Gmm
 public import NumLeanADGradBench.Lstm
 public import NumLeanADGradBench.Ba
 public import NumLeanADGradBench.Ht
+public import NumLeanADGradBench.Saddle
+public import NumLeanADGradBench.Particle
 public import Lean.Data.Json
 
 @[expose] public section
@@ -114,13 +116,14 @@ abbrev Prepared := Unit → Json
 
 /-- The GradBench modules this library implements. -/
 def modules : List String :=
-  ["hello", "llsq", "lse", "ode", "det", "kmeans", "gmm", "lstm", "ba", "ht"]
+  ["hello", "llsq", "lse", "ode", "det", "kmeans", "gmm", "lstm", "ba", "ht", "particle", "saddle"]
 
 /-- The primal function of each module (the one `prepare` implements, besides `hello/double`). -/
 def primalFunction : String → String
   | "hello" => "square"
   | "kmeans" => "cost"
   | "gmm" | "lstm" | "ba" | "ht" => "objective"
+  | "particle" | "saddle" => "rr"
   | _ => "primal"
 
 def getField (input : Json) (name : String) : Except String Json := input.getObjVal? name
@@ -255,6 +258,15 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let usT := ofArrayMatD us np 2
       return some fun _ =>
         toJson (toArrayMat (Ht.objectiveComplicated thetaT usT hmodel corrMap points))
+  | "particle", "ff" | "particle", "fr" | "particle", "rf" | "particle", "rr" =>
+    let w ← ofExcept (getField input "w" >>= getFloat)
+    return some fun _ => toJson (Particle.primal (R := Float64) w)
+  | "saddle", "ff" | "saddle", "fr" | "saddle", "rf" | "saddle", "rr" =>
+    let start ← ofExcept (getField input "start" >>= getFloats)
+    let s := ofArrayVecD start 2
+    return some fun _ =>
+      let r := Saddle.primal s
+      toJson (toArray r.1 ++ toArray r.2)
   | _, _ => return none
 
 end NumLeanADGradBench
