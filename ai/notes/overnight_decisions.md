@@ -30,3 +30,6 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   the loop versions are kept where they are the faster primal, and both are checked against the C++ reference.
 - **`kmeans` `dir` is `centroid − mean`, the gradient over the Hessian diagonal, not a gradient.** It needs nested AD and
   goes after `ode`, `det` and `gmm`'s gradient work, with `particle` and `saddle`.
+- **The v4.35.0 bump runs in a separate worktree, `~/Documents/NumLeanAD-rules` on `ad/numlean-rules`** (branched from
+  `c6c14b0`, the s5 commit), so the goal 1 tree keeps its Mathlib 4.34.1 cache for re-runs and the two lines of work do
+  not block each other. The remaining goal 1 commits (s6–s8) are merged into `ad/numlean-rules` when s8 lands.
