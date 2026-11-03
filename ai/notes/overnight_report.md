@@ -14,7 +14,11 @@ Status at the last update: goal 1 done; goal 2 rules in progress on two branches
 - **Goal 2: the crux answered positively; rules in progress.** `Tensor.dot` end to end at `Float64` (`08390e3`, see §3), three
   proved rules, zero `sorry`. Fan-out running: eval-driven rules on `ad/numlean-rules` (`getElem`, `ofFn`, scalar `ROps.*`,
   `ite`, then the gradients of hello, llsq, lse, ode, kmeans, det, gmm, lstm) and `matVecMul`/`vecMatMul`/`matMul`/`sumExp`/
-  `logSumExp` on `ad/rules-linear`. Results of the fan-out: see the bottom of this file (added as they land).
+  `logSumExp` on `ad/rules-linear`. `ad/rules-linear` landed (a3da3e7, e1914dc, 75 min): `matVecMul`, `vecMatMul`, `matMul`, `Tensor.sumExp`,
+  `Tensor.logSumExp` (gradient `softmax`), all proved, zero `sorry`, each with pinned engine output and a Float64
+  finite-difference check (≤ 1e-6; `logSumExp` gradient = `softmax` to 1e-12); `FiniteDimensional` of `R^[n]` proved via
+  `linearEquivFun`; witnesses use `vecMatMul`/`matVecMul` kernels, with `ofFn` where NumLean has no outer product or transpose.
+  That agent now proves the ported rules in `NumLeanAD/AD/*`. The eval loop's results: see the bottom of this file.
 - **Goal 3: primals done, tool done, gradients pending.** All twelve evals' primals, generic over `R`, in the engine's surface
   (`gradbench/primals`, merged into `ad/numlean-rules` at `25aa479`); 36/36 reference values from GradBench's C++
   `tools/manual` match at 1e-4 at `Float64`; the tool `numlean` (`lean_exe gradbench`) passes GradBench's own evals for every
@@ -53,7 +57,7 @@ pattern variables and instance copies never through a `@[reducible]` head (`Rule
 |---|---|---|---|---|---|
 | hello | yes | yes | in progress | | 0.1 |
 | llsq | yes (Horner fold) | yes, 12 inputs | in progress | | 0.2–8.5 |
-| lse | yes (`maxEntry` shift) | yes | pending `logSumExp` rule | | 0.1–0.7 |
+| lse | yes (`maxEntry` shift) | yes | `logSumExp` rule proved; wiring in progress | | 0.1–0.7 |
 | ode | yes (RK4 fold) | yes | in progress | | 0.6–3.5 |
 | det | yes (recursive minors) | yes | needs unrolling per `ell` | | 0.2–6.5 |
 | kmeans | yes (cost) | yes | `dir` needs J/H, min at ties | | 0.2–0.6 |
@@ -67,7 +71,7 @@ pattern variables and instance copies never through a `@[reducible]` head (`Rule
 ## 5. `sorry` count; rules
 
 `NumLeanAD/AD/*`: 65 before (20 forward, 45 reverse), 65 after (the night added NumLean rules, it did not touch the ported
-rule proofs; the README now documents exactly which are proved). NumLean rules: `dot` ×3 proved; the fan-out's rules are
+rule proofs; the README now documents exactly which are proved). NumLean rules: `dot`, `matVecMul`, `vecMatMul`, `matMul`, `sumExp`, `logSumExp` (3 relations each) proved; the fan-out's rules are
 listed at the bottom of this file as they land, each marked proved or with its one `sorry` and the missing fact.
 
 ## 6. Decisions you may want to reverse (full log: `ai/notes/overnight_decisions.md`)
