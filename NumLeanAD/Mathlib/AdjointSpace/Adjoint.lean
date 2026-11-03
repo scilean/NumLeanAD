@@ -189,3 +189,50 @@ noncomputable def HasAdjoint.toContinuousLinearMap [FiniteDimensional 𝕜 F] {f
 @[simp]
 theorem HasAdjoint.toContinuousLinearMap_apply [FiniteDimensional 𝕜 F] {f : E → F} {f'}
     (hf : HasAdjoint 𝕜 f f') (y : F) : hf.toContinuousLinearMap y = f' y := rfl
+
+open AdjointSpace in
+/-- The adjoint of a continuous linear map is continuous: `‖f' y‖² = re ⟪y, A (f' y)⟫ ≤ ‖y‖ ‖A‖ ‖f' y‖`
+in the inner-product norm of `WithLp 2`, which is equivalent to the norm. -/
+theorem HasAdjoint.continuous {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoint 𝕜 A f') :
+    Continuous f' := by
+  let G : WithLp 2 E →L[𝕜] WithLp 2 F := (toL2 𝕜) ∘L A ∘L (fromL2 𝕜)
+  let g : WithLp 2 F →ₗ[𝕜] WithLp 2 E :=
+    (toL2 𝕜).toLinearMap ∘ₗ hf.toLinearMap ∘ₗ (fromL2 𝕜).toLinearMap
+  have hadj : ∀ (y : WithLp 2 F) (x : WithLp 2 E), ⟪g y, x⟫ = ⟪y, G x⟫ := by
+    intro y x
+    simp only [g, G, LinearMap.comp_apply, ContinuousLinearMap.coe_coe,
+      HasAdjoint.toLinearMap_apply, ContinuousLinearMap.comp_apply]
+    rw [toL2_inner_left, hf.adjoint_inner_left, ← fromL2_inner_left]
+  have hb : ∀ y, ‖g y‖ ≤ ‖G‖ * ‖y‖ := by
+    intro y
+    have h1 : ‖g y‖ ^ 2 ≤ ‖y‖ * (‖G‖ * ‖g y‖) :=
+      calc ‖g y‖ ^ 2 = RCLike.re ⟪g y, g y⟫ := norm_sq_eq_re_inner (𝕜 := 𝕜) (g y)
+        _ = RCLike.re ⟪y, G (g y)⟫ := by rw [hadj]
+        _ ≤ ‖y‖ * ‖G (g y)‖ := re_inner_le_norm _ _
+        _ ≤ ‖y‖ * (‖G‖ * ‖g y‖) := by gcongr; exact G.le_opNorm _
+    by_cases h0 : ‖g y‖ = 0
+    · rw [h0]; positivity
+    · have hpos : 0 < ‖g y‖ := lt_of_le_of_ne (norm_nonneg _) (Ne.symm h0)
+      have h2 : ‖g y‖ * ‖g y‖ ≤ (‖G‖ * ‖y‖) * ‖g y‖ := by nlinarith [h1]
+      exact le_of_mul_le_mul_right h2 hpos
+  have hg : Continuous g := AddMonoidHomClass.continuous_of_bound g ‖G‖ hb
+  have e : f' = fun y => fromL2 𝕜 (g (toL2 𝕜 y)) := by funext y; rfl
+  rw [e]
+  exact (fromL2 𝕜).continuous.comp (hg.comp (toL2 𝕜).continuous)
+
+/-- The adjoint `f'` of a continuous linear map `A` as a continuous linear map. -/
+noncomputable def HasAdjoint.clm {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoint 𝕜 A f') :
+    F →L[𝕜] E :=
+  ⟨hf.toLinearMap, hf.continuous⟩
+
+@[simp]
+theorem HasAdjoint.clm_apply {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoint 𝕜 A f') (y : F) :
+    hf.clm y = f' y := rfl
+
+lemma HasAdjoint.sum {ι : Type*} [Fintype ι] {f : ι → E → F} {f' : ι → F → E}
+    (hf : ∀ i, HasAdjoint 𝕜 (f i) (f' i)) :
+    HasAdjoint 𝕜 (fun x => ∑ i, f i x) (fun y => ∑ i, f' i y) := by
+  constructor
+  intro x y
+  rw [sum_inner', inner_sum']
+  exact Finset.sum_congr rfl fun i _ => (hf i).adjoint_inner_left x y
