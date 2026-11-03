@@ -10,3 +10,5 @@ import NumLeanADNumLeanTests.VecMatMulRuleTest
 import NumLeanADNumLeanTests.VecMatMulTest
 import NumLeanADNumLeanTests.MatMulRuleTest
 import NumLeanADNumLeanTests.MatMulTest
+import NumLeanADNumLeanTests.LogSumExpRuleTest
+import NumLeanADNumLeanTests.LogSumExpTest
