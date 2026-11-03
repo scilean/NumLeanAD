@@ -20,13 +20,56 @@ Gaps: `ai/notes/numlean_gaps.md`.
 | ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]` and `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)`; `toPoseParams : R^[3, 25]` by index arithmetic, `posedRelatives`/`transforms` as `ofFn` of `sum 4`, `relativesToAbsolutes` a `Fin.foldl 22` with state `R^[22, 4, 4]` (parents `LookupMap 22 23`, `22` = root), skinning `sum 22 (w · sum 4 …)`, angle-axis/Euler matrices as `ofFn` formulas (`crossEntry`, `rotAxis`) | ok (simple_small hand1, complicated_small hand1: 100 points, 544 vertices, 22 bones) | not yet | G9 (no ordered parent map); value branch `norm < 1e-4`; 22 bones fixed by `theta : R^[26]` |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d])`: `sum n fun i => Fin.foldl k (fun m j => ROps.min m (sqDist i j.succ)) (sqDist i 0)`; `sqDist` a `sum d` of squared differences | ok (2 files, (k, n, d) ∈ {(2, 8, 2), (3, 16, 4)}) | not yet | G1, G2 (no `minEntry`; shape `k+1`) |
 
+## The GradBench tool `numlean`
+
+`lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `NumLeanADGradBenchTool.lean`;
+links `NumLeanADGradBench`, rpath to NumLean's native library so the binary runs directly). It speaks
+GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") like `tools/scilean/Main.lean`: `start` →
+`{id, tool: "numlean"}`; `define` → `{id, success}` for the ten modules of `NumLeanADGradBench.modules`;
+`evaluate` → `NumLeanADGradBench.prepare module function input` decodes the input into `Float64` tensors
+(`NumLeanADGradBench/Json.lean`, shared with the reference checks and the timing harness) and the primal runs
+`min_runs` times and until `min_seconds`, one `{"name": "evaluate", "nanoseconds"}` per run, the first
+output encoded in the eval's shape (ba: the repeated `reproj_error`/`w_err` form of `ba.hpp`; ht: flat
+residuals; ode: the vector; the rest a number); functions without an implementation (`gradient`,
+`jacobian`, `dir`) answer `{id, success: false, error: "not implemented"}`, except `hello/double`, which is
+`2x` by hand so that `hello` passes end to end. Other messages are acknowledged with `{id}`.
+
+### The shim
+
+`scripts/gradbench_run.py <eval> [eval args]` (stdlib only, `python3 -I`) replaces the `gradbench run`
+intermediary locally: it starts `python/gradbench/gradbench/evals/<eval>/run.py` in the GradBench checkout
+(`GRADBENCH`, default `/home/lecopivo/Documents/gradbench`; the evals validate against `tools/manual/bin/*`,
+built with `make -C tools/manual bin/<eval> MULTITHREADED=no`) and the tool (`TOOL`), pipes the messages line by
+line, logs them to stderr and prints a per-evaluate table with the eval's `analysis` verdict. `uv` is not
+installed here; the evals need `numpy`, `scipy`, `pydantic` and `dataclasses_json`, so `PYTHON` points at a
+venv (`python3 -m venv --system-site-packages …; pip install pydantic dataclasses-json`). No Docker needed.
+
+### Outcome (2026-11-03, smallest sizes the evals accept)
+
+| eval | eval args | define | primal evaluation | validated (`analysis`) | gradient request | wall |
+|---|---|---|---|---|---|---|
+| hello | — | ok | `square` ×4, `double` ×4 | all valid | (`double` implemented by hand) | 1 s |
+| llsq | `-n 16 -m 4` | ok | `primal` ok | valid | `gradient`: success false, "not implemented" | 6 s |
+| lse | `-n 4` | ok | `primal` ok | valid | `gradient`: not implemented | 9 s |
+| det | `-l 2` | ok | `primal` ok | valid | `gradient`: not implemented | 7 s |
+| ode | `-n 4 -s 1` | ok | `primal` ok | valid | `gradient`: not implemented | 3 s |
+| kmeans | `-k 2 -n 8 -d 2` | ok | `cost` ok | valid | `dir`: not implemented | 6 s |
+| gmm | `-d 2 -k 5 -n 10` | ok | `objective` ok | valid | `jacobian`: not implemented | 2 s |
+| lstm | `-l 2 -c 4` | ok | `objective` ok | valid | `jacobian`: not implemented | 1.5 s |
+| ba | `--min 1 --max 1` (ba1) | ok | `objective` ok | valid | `jacobian`: not implemented | 1.1 s |
+| ht | `--min 1 --max 1 --model small --variant simple` / `complicated` (hand1) | ok | `objective` ok | valid (both) | `jacobian`: not implemented | 1.2 s each |
+
+The evals' default `--min-seconds 1` makes the tool repeat each primal for a second (the wall times above
+are mostly that plus the Python validation). All ten evals exit 0.
+
 ## Timing harness
 
 `NumLeanADGradBenchTests/Timing.lean`: `BENCH_REPS=5 BENCH_INPUTS=llsq,lse lake lean NumLeanADGradBenchTests/Timing.lean`
 (`lake env lean` lacks the `--load-dynlib` flags). One warm-up, then `BENCH_REPS` (default 5) calls per
 reference input; median and minimum wall time in µs and the value, as a Markdown table, with the load
 average in the header. `NumLeanADGradBench` has `precompileModules := true`, so the primals run as
-native (generic, dictionary-passing) code; the loop around them is interpreted. No numbers are recorded
+native (generic, dictionary-passing) code; the loop around them is interpreted. Inputs are decoded by
+`NumLeanADGradBench.prepare` (as in the tool), whose closure includes the output encoding. No numbers are recorded
 here yet: the only run so far was on a loaded machine.
 
 ## Decisions
