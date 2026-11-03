@@ -334,7 +334,8 @@ def row (synth : Synthesizer) (mode : String) (rel : Name) (fam : Family) (sizes
     {if bySynthesis then "synthesis" else "net"} | {exp} | {expAbove} | {perBinding} | {defEq} | {inst} | \
     {bindings} |"
 
-/-- The families of the reverse-mode table. -/
+/-- The scaling families of the reverse-mode table (an example family runs in both modes when
+`BENCH_FAMILIES` names it). -/
 def reverseFamilies : List String :=
   ["composition chain", "let chain", "diamond", "repeated squaring", "sum chain"]
 
@@ -354,8 +355,10 @@ def columnsNote : String :=
   (`–` if there is none)"
 
 /-- A Markdown table: for each mode in `modes` (`forward`, `reverse`) the families that the
-synthesizer supports and `famFilter` admits (`none` is all). Forward mode covers all seven
-families, reverse mode `reverseFamilies`. -/
+synthesizer supports and `famFilter` admits (`none` is all of `families`). Forward mode covers all
+of `families`, reverse mode `reverseFamilies`. An example family (`exampleFamilies`) is admitted
+only when `famFilter` names it, in both modes: its sizes mean something else (coefficients, not
+bindings), so it never enters the default table. -/
 def runAll (synth : Synthesizer) (sizes : Array Nat) (modes : List String := ["forward", "reverse"])
     (famFilter : Option (List String) := none) : MetaM String := do
   let header := s!"| mode | benchmark | {" | ".intercalate (sizes.map fun n => s!"ms n={n}").toList} \
@@ -365,14 +368,20 @@ def runAll (synth : Synthesizer) (sizes : Array Nat) (modes : List String := ["f
     ++ "---:|---:|---:|---|---:|---:|---:|---:|---:|---:|"
   let admitted (fam : Family) :=
     (synth.families.all (·.contains fam.name)) && (famFilter.all (·.contains fam.name))
+  -- an example runs only on an explicit request, in both modes; with no filter the candidates
+  -- are `families`
+  let examples := exampleFamilies.filter fun fam => famFilter.any (·.contains fam.name)
+  let candidates := families ++ examples
+  let reverseAdmitted (fam : Family) :=
+    reverseFamilies.contains fam.name || examples.any (·.name == fam.name)
   let mut rows := #[header, sep]
   if synth.forward && modes.contains "forward" then
-    for fam in families do
+    for fam in candidates do
       if admitted fam then
         rows := rows.push (← row synth "forward" `NumLeanAD.HasFwdFDeriv fam sizes)
   if synth.reverse && modes.contains "reverse" then
-    for fam in families do
-      if admitted fam && reverseFamilies.contains fam.name then
+    for fam in candidates do
+      if admitted fam && reverseAdmitted fam then
         rows := rows.push (← row synth "reverse" `NumLeanAD.HasRevFDeriv fam sizes)
   return "\n".intercalate rows.toList
 

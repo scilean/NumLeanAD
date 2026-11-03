@@ -3,7 +3,7 @@ module
 import NumLeanAD
 public meta import NumLeanADTests.Bench.Generators
 
-open Lean Meta NumLeanADTests.Bench
+open Lean Meta Elab NumLeanADTests.Bench
 
 meta section
 
@@ -90,5 +90,35 @@ def checkFamily (f : Family) (n : Nat) : MetaM Unit := do
   for f in families do
     for n in [2, 3, 8] do
       checkFamily f n
+
+/-- The body of `llsq₄` (`NumLeanADTests/DataSynth/LLSQTest.lean`) as a source term, `t` written out
+at every occurrence as there; `llsq 4` must be definitionally equal to its elaboration. -/
+def llsq₄Source : String :=
+  "fun x : ℝ × ℝ × ℝ × ℝ => ∑ i : Fin 1024, (1/2 : ℝ) * \
+    ((Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - \
+        (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + \
+          x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + \
+          x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)) * \
+      (Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - \
+        (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + \
+          x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + \
+          x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)))"
+
+-- the example family: `llsq 4` type-checks, is `ℝ × ℝ × ℝ × ℝ → ℝ`, has no `let` and is the
+-- elaborated source of `llsq₄`
+#eval show MetaM Unit from do
+  unless exampleFamilies.size == 1 do throwError "expected one example family"
+  if (families.map (·.name)).contains "llsq" then throwError "`llsq` is not a scaling family"
+  let e ← llsq 4
+  Meta.check e
+  unless e.isLambda && !e.hasLooseBVars do throwError "llsq 4: not a closed lambda"
+  let ty ← inferType e
+  let expected := mkForall `x .default (wideType 4) (mkConst `Real)
+  unless ← isDefEq ty expected do throwError "llsq 4: type {ty} is not {expected}"
+  unless countLets e == 0 do throwError "llsq 4: expected no let nodes"
+  let stx ← ofExcept (Parser.runParserCategory (← getEnv) `term llsq₄Source)
+  let src ← Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
+  unless ← isDefEq e src do
+    throwError "llsq 4 is not the elaborated source{indentExpr e}\nversus{indentExpr src}"
 
 end
