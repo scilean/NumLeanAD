@@ -147,7 +147,7 @@ variants as one primal. -/
 def registry : List ModuleInfo :=
   [⟨"hello", ["square", "double"], "square"⟩,
    ⟨"llsq", ["primal", "gradient"], "primal"⟩,
-   ⟨"lse", ["primal"], "primal"⟩,
+   ⟨"lse", ["primal", "gradient"], "primal"⟩,
    ⟨"ode", ["primal"], "primal"⟩,
    ⟨"det", ["primal"], "primal"⟩,
    ⟨"kmeans", ["cost"], "cost"⟩,
@@ -193,6 +193,12 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
     if h : 0 < x.size then
       let xs := ofArrayPos x h
       return some fun _ => toJson (Lse.primal xs)
+    else throw (IO.userError "lse: empty input")
+  | "lse", "gradient" =>
+    let x ← ofExcept (getField input "x" >>= getFloats)
+    if h : 0 < x.size then
+      let xs := ofArrayPos x h
+      return some fun _ => toJson (toArray (Lse.gradient xs))
     else throw (IO.userError "lse: empty input")
   | "ode", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)

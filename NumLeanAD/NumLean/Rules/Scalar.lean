@@ -15,7 +15,7 @@ The engine's scalar rules (`HMul.hMul.arg_a0a1.*`, …) are stated over `[RCLike
 neither `starRingEnd` nor `Mul.toSMul` has an operations-tier counterpart, so `assuming` could not
 free the result of the lawful assumptions (`starRingEnd R` needs `CommSemiring R`). The `ops_simp`
 set rewrites them away inside `rewrite_by`: `simp only [revFDeriv_simproc, ops_simp]`. It also
-drops the `0 + dx` of the first update of an accumulator and the `x * 1` of the seed `dy = 1`.
+drops the `0 + dx` of the first update of an accumulator and the `x * 1`, `1 • v` of the seed `dy = 1`.
 -/
 
 @[expose] public section
@@ -35,7 +35,7 @@ variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
 theorem conj_eq_self (c : R) : letI := rclikeOfOps R; (starRingEnd R) c = c :=
   LawfulROps.star_eq c
 
-attribute [ops_simp] smul_eq_mul mul_one one_mul zero_add add_zero
+attribute [ops_simp] smul_eq_mul mul_one one_mul zero_add add_zero one_smul
 
 /-! ### Scalar derivatives at a lawful real scalar, transported along `toReal`
 
