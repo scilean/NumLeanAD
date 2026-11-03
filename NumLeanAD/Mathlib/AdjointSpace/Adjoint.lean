@@ -7,6 +7,7 @@ module
 
 public import NumLeanAD.Mathlib.AdjointSpace.Basic
 public import Mathlib.Analysis.InnerProductSpace.Adjoint
+public import Mathlib.Topology.Algebra.Module.FiniteDimension
 /-!
 
 # Adjoint of a linear map
@@ -165,3 +166,26 @@ lemma HasAdjoint.smul_right {f : E → 𝕜} {f'} (v : F)
     HasAdjoint 𝕜 (fun x : E => f x • v) (fun y => f' (conj ⟪y, v⟫)) := by
   constructor; intros
   simp[inner_smul_right', hf.adjoint_inner_left]
+
+/-- The adjoint `f'` of `f` as a linear map: `HasAdjoint` determines `f'` on the right of the inner
+product, so it is additive and homogeneous. -/
+def HasAdjoint.toLinearMap {f : E → F} {f'} (hf : HasAdjoint 𝕜 f f') : F →ₗ[𝕜] E where
+  toFun := f'
+  map_add' y z := by
+    apply ext_inner_right' 𝕜
+    intro v
+    simp only [inner_add_left', hf.adjoint_inner_left]
+  map_smul' c y := by simp only [hf.map_smul, RingHom.id_apply]
+
+@[simp]
+theorem HasAdjoint.toLinearMap_apply {f : E → F} {f'} (hf : HasAdjoint 𝕜 f f') (y : F) :
+    hf.toLinearMap y = f' y := rfl
+
+/-- The adjoint `f'` of `f` as a continuous linear map, when its domain is finite-dimensional. -/
+noncomputable def HasAdjoint.toContinuousLinearMap [FiniteDimensional 𝕜 F] {f : E → F} {f'}
+    (hf : HasAdjoint 𝕜 f f') : F →L[𝕜] E :=
+  LinearMap.toContinuousLinearMap hf.toLinearMap
+
+@[simp]
+theorem HasAdjoint.toContinuousLinearMap_apply [FiniteDimensional 𝕜 F] {f : E → F} {f'}
+    (hf : HasAdjoint 𝕜 f f') (y : F) : hf.toContinuousLinearMap y = f' y := rfl

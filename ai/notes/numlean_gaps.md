@@ -9,6 +9,38 @@ keep their own numbering until they are consolidated.
 One entry per gap: what, where hit, proposed signature. Nothing here is worked around by editing
 NumLean.
 
+## No `Tensor`-level outer product (`ger`)
+
+- **What.** `TensorRingOps.tensorGer` (`NumLean/Interfaces/TensorAlgebra.lean:72`, `A += α x yᵀ` on flat
+  buffers with layouts) has no `Tensor` wrapper the way `tensorGemv`/`tensorGemm` have `matVecMul`,
+  `vecMatMul`, `matMul` (`Data/Tensor/Algebra/VMul.lean`).
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatVecMul.lean`: the pullback of `A ↦ A *ᵥ x` is the outer
+  product `dy ⊗ x`, written `Tensor.ofFn fun ij => dy[ij.1] * x[ij.2]` (an `ofFn`, not a kernel).
+  Likewise `vecMatMul` in `A` (`x ⊗ dy`).
+- **Proposed.** `def Tensor.outer (x : Tensor R I) (y : Tensor R J) : Tensor R (I × J)` by `tensorGer`
+  with `α := 1` on `0`, and `getElem_outer : (x.outer y)[i, j] = x[i] * y[j]`; the AD rule then
+  rewrites the `ofFn` to it.
+
+## No `Tensor.transpose`
+
+- **What.** No transpose of a matrix tensor (`Tensor R (I × J) → Tensor R (J × I)`), neither as a
+  copy nor as a view with a swapped layout.
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatMul.lean`: the pullbacks of `A *ᵥ B` are `dC *ᵥ Bᵀ` and
+  `Aᵀ *ᵥ dC`; the transposes are `Tensor.ofFn fun ji => A[ji.2, ji.1]` (a copy by `ofFn`).
+- **Proposed.** `def Tensor.transpose (A : Tensor R (I × J)) : Tensor R (J × I)` with
+  `getElem_transpose : Aᵀ[j, i] = A[i, j]`, or `tensorGemm` with the transposed layout flags so the
+  pullbacks are one `gemm` call each.
+
+## No `FiniteDimensional K (Tensor X I)`
+
+- **What.** `Tensor X I` has `linearEquivFun : Tensor X I ≃ₗ[K] (I → X)` and `euclideanEquiv` but no
+  `FiniteDimensional` instance, which `LinearMap.continuous_of_finiteDimensional` and the boundedness
+  of bilinear kernels need.
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatVecMul.lean`, `Tensor.finiteDimensional` (a theorem under
+  `letI := rclikeOfRCOps R`, from `linearEquivFun.symm.finiteDimensional`), used as `haveI`.
+- **Proposed.** `instance [FiniteDimensional K X] : FiniteDimensional K (Tensor X I) :=
+  linearEquivFun.symm.finiteDimensional` next to `instModule` in `Data/Tensor/Algebra/Equiv.lean`.
+
 ## Two `AdjointSpace`, two `HasAdjoint`
 
 - **What.** `NumLean.AdjointSpace` (`NumLean/Mathlib/AdjointSpace/Basic.lean:79`, a `Prop` mixin

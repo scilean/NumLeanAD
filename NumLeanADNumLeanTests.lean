@@ -3,3 +3,5 @@ module
 import NumLeanADNumLean
 import NumLeanADNumLeanTests.DotRuleTest
 import NumLeanADNumLeanTests.DotTest
+import NumLeanADNumLeanTests.MatVecMulRuleTest
+import NumLeanADNumLeanTests.MatVecMulTest

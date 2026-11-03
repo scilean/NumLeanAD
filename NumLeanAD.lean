@@ -3,6 +3,7 @@ module
 public import Mathlib
 public import NumLeanAD.Mathlib.AdjointSpace.Basic
 public import NumLeanAD.Mathlib.AdjointSpace.Adjoint
+public import NumLeanAD.Mathlib.Analysis.BoundedBilinear
 public import NumLeanAD.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
 public import NumLeanAD.AD.HasFwdFDeriv
