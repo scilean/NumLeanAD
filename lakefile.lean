@@ -31,3 +31,10 @@ lean_lib «NumLeanADGradBench» where
 lean_lib «NumLeanADGradBenchTests» where
   roots := #[`NumLeanADGradBenchTests]
   globs := #[Glob.one `NumLeanADGradBenchTests]
+
+/-- The GradBench tool `numlean` (JSON-lines protocol on stdin/stdout); see
+`NumLeanADGradBenchTool.lean` and `scripts/gradbench_run.py`. -/
+lean_exe «gradbench» where
+  root := `NumLeanADGradBenchTool
+  -- NumLean's native kernels are a shared library; find it from the binary's own location
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
