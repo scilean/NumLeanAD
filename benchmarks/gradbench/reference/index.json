@@ -26,6 +26,11 @@
   "kmeans-k2-n8-d2.json",
   "kmeans-k3-n16-d4.json",
   "hello-x1.0.json",
-  "hello-x3.5.json"
+  "hello-x3.5.json",
+  "gmm-d2-k5-n10.json",
+  "gmm-d10-k5-n10.json",
+  "lstm-l2-c4.json",
+  "lstm-l2-c16.json",
+  "lstm-l4-c16.json"
  ]
 }
