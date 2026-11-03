@@ -20,7 +20,8 @@ SMALL = dict(
     llsq_n=[16, 64], llsq_m=[4, 8, 16, 32, 64, 128],
     lse_n=[4, 16, 128], ode_n=[4, 16], ode_s=[1, 10], det_l=[2, 3, 5],
     kmeans=[(2, 8, 2), (3, 16, 4)], hello=[1.0, 3.5],
-    gmm=[(2, 5, 10), (10, 5, 10)], lstm=[(2, 4), (2, 16), (4, 16)])
+    gmm=[(2, 5, 10), (10, 5, 10)], lstm=[(2, 4), (2, 16), (4, 16)],
+    ba=[1], ht=[("simple", "small", 1), ("complicated", "small", 1)])
 GB = dict(
     llsq_n=[16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8196, 16392], llsq_m=[128],
     lse_n=[2500, 5000, 10000, 20000, 40000, 80000, 160000, 320000, 640000, 1280000],
@@ -28,7 +29,8 @@ GB = dict(
     kmeans=[(k, n, d) for k in [10, 100, 1000] for n in [1000, 10000] for d in [8, 16]],
     hello=[1.0],
     gmm=[(d, k, 1000) for d in [2, 10, 20, 32, 64] for k in [5, 10, 25, 50, 100]],
-    lstm=[(l, c) for l in [2, 4, 6] for c in [1024, 4096, 8192]])
+    lstm=[(l, c) for l in [2, 4, 6] for c in [1024, 4096, 8192]],
+    ba=list(range(1, 15)), ht=[("complicated", "big", i) for i in range(1, 13)])
 
 def gen_gmm(*, seed, d, k, n, m, gamma):
     """As python/gradbench/gradbench/evals/gmm/run.py `generate` (same draw order)."""
@@ -42,6 +44,48 @@ def gen_gmm(*, seed, d, k, n, m, gamma):
         "q": [list(rng.normal(size=d)) for _ in range(k)],
         "l": [list(rng.normal(size=d * (d - 1) // 2)) for _ in range(k)],
     }
+
+def parse_ba(path):
+    """As python/gradbench/gradbench/evals/ba/run.py `parse`."""
+    lines = iter(open(path).read().splitlines())
+    n, m, p = [int(v) for v in next(lines).split()]
+    cam = [float(v) for v in next(lines).split()]
+    x = [float(v) for v in next(lines).split()]
+    w = float(next(lines))
+    feat = [float(v) for v in next(lines).split()]
+    return {"n": n, "m": m, "p": p, "cam": cam, "x": x, "w": w, "feat": feat}
+
+def load_ht(model_dir, fn, read_us):
+    """As python/gradbench/gradbench/evals/ht/io.py `read_hand_instance(...).to_dict()`."""
+    D = ":"
+    triangles = np.loadtxt(os.path.join(model_dir, "triangles.txt"), int, delimiter=D)
+    bones = os.path.join(model_dir, "bones.txt")
+    bone_names = [line.split(D)[0] for line in open(bones)]
+    parents = np.loadtxt(bones, int, usecols=[1], delimiter=D).flatten()
+    rel = np.loadtxt(bones, usecols=range(2, 18), delimiter=D).reshape(len(parents), 4, 4)
+    inv_abs = np.loadtxt(bones, usecols=range(18, 34), delimiter=D).reshape(len(parents), 4, 4)
+    vlines = open(os.path.join(model_dir, "vertices.txt")).read().splitlines()
+    nb, nv = len(bone_names), len(vlines)
+    positions = np.zeros((nv, 3)); weights = np.zeros((nv, nb))
+    for iv, line in enumerate(vlines):
+        atoms = line.split(D)
+        positions[iv] = [float(a) for a in atoms[:3]]
+        for i in range(int(atoms[8])):
+            weights[iv, int(atoms[9 + i * 2])] = float(atoms[9 + i * 2 + 1])
+    base_positions = np.ones((nv, 4)); base_positions[:, :3] = positions
+    fid = open(fn)
+    npts, ntheta = [int(v) for v in fid.readline().split()]
+    rows = [fid.readline().split() for _ in range(npts)]
+    correspondences = [int(r[0]) for r in rows]
+    points = [[float(v) for v in r[1:]] for r in rows]
+    us = [[float(v) for v in fid.readline().split()] for _ in range(npts)] if read_us else []
+    theta = [float(fid.readline()) for _ in range(ntheta)]
+    model = {"bone_count": nb, "bone_names": bone_names, "parents": parents.tolist(),
+             "base_relatives": rel.tolist(), "inverse_base_absolutes": inv_abs.tolist(),
+             "base_positions": base_positions.tolist(), "weights": weights.tolist(),
+             "triangles": triangles.tolist(), "is_mirrored": False}
+    return {"theta": theta, "data": {"model": model, "correspondences": correspondences,
+            "points": points}, "us": us}
 
 def gen_lstm(full_text, layer_count, char_count):
     """As python/gradbench/gradbench/evals/lstm/run.py `gen_lstm` (global np.random; run.py does
@@ -90,6 +134,8 @@ def main():
     ap.add_argument("--hello", nargs="+", type=float)
     ap.add_argument("--gmm", nargs="+", help="d,k,n triples, e.g. 2,5,10 (m = 0, gamma = 1)")
     ap.add_argument("--lstm", nargs="+", help="l,c pairs, e.g. 2,4 (b follows from the text)")
+    ap.add_argument("--ba", nargs="+", type=int, help="ADBench instance numbers (evals/ba/data/ba<i>_*.txt)")
+    ap.add_argument("--ht", nargs="+", help="variant,model,i triples, e.g. simple,small,1")
     a = ap.parse_args()
     D = GB if a.gradbench_defaults else SMALL
     def pick(v, k): return v if v is not None else D[k]
@@ -101,6 +147,8 @@ def main():
     hello = pick(a.hello, "hello")
     gmm = [tuple(map(int, t.split(","))) for t in a.gmm] if a.gmm else D["gmm"]
     lstm = [tuple(map(int, t.split(","))) for t in a.lstm] if a.lstm else D["lstm"]
+    ba = a.ba if a.ba else D["ba"]
+    ht = [(v, m, int(i)) for v, m, i in (t.split(",") for t in a.ht)] if a.ht else D["ht"]
     bindir = os.path.join(a.gradbench, "tools", "manual", "bin")
     os.makedirs(OUT, exist_ok=True)
     rand = np.random.rand
@@ -132,6 +180,18 @@ def main():
         full_text = f.read(max(c for _, c in lstm))
     for l, c in sorted(lstm, key=lambda v: v[0] * v[1]):
         jobs.append(("lstm", f"l{l}-c{c}", gen_lstm(full_text, l, c), ["objective", "jacobian"]))
+
+    import glob
+    for i in ba:
+        files = glob.glob(os.path.join(a.gradbench, "evals", "ba", "data", f"ba{i}_*.txt"))
+        if files:
+            jobs.append(("ba", f"ba{i}", parse_ba(files[0]), ["objective", "jacobian"]))
+    for variant, model, i in ht:
+        ddir = os.path.join(a.gradbench, "evals", "ht", "data", f"{variant}_{model}")
+        files = glob.glob(os.path.join(ddir, f"hand{i}_*.txt"))
+        if files:
+            inp = load_ht(os.path.join(ddir, "model"), files[0], variant == "complicated")
+            jobs.append(("ht", f"{variant}-{model}-hand{i}", inp, ["objective", "jacobian"]))
 
     index, rows, failed = [], [], []
     for ev, name, inp, fns in jobs:

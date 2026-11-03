@@ -31,6 +31,9 @@
   "gmm-d10-k5-n10.json",
   "lstm-l2-c4.json",
   "lstm-l2-c16.json",
-  "lstm-l4-c16.json"
+  "lstm-l4-c16.json",
+  "ba-ba1.json",
+  "ht-simple-small-hand1.json",
+  "ht-complicated-small-hand1.json"
  ]
 }
