@@ -18,7 +18,10 @@ Status at the last update: goal 1 done; goal 2 rules in progress on two branches
   `Tensor.logSumExp` (gradient `softmax`), all proved, zero `sorry`, each with pinned engine output and a Float64
   finite-difference check (≤ 1e-6; `logSumExp` gradient = `softmax` to 1e-12); `FiniteDimensional` of `R^[n]` proved via
   `linearEquivFun`; witnesses use `vecMatMul`/`matVecMul` kernels, with `ofFn` where NumLean has no outer product or transpose.
-  That agent now proves the ported rules in `NumLeanAD/AD/*`. Eval loop (6c688e8, 49ba79e): hello and llsq gradients synthesized and reference-checked at Float64; proved `getElem`
+  The same agent then proved the ported rules (§5) and added tensor arithmetic (`+ − neg` by the generic rules,
+  `•` by a Tensor-specific conj-free rule), `Axpy.axpy` (two-slot: the engine rejects 3-argument rules) and `reshape`/`reindex`
+  (59d8c97), `AGENTS.md` (file map) and a README section (c4af0e7); engine limits logged: 3-argument rules, a rule output cannot
+  use a `Prop` argument (`reshape`'s size proof), a constant scalar fails `NormedAddCommGroup R` synthesis inside the engine. Eval loop (6c688e8, 49ba79e): hello and llsq gradients synthesized and reference-checked at Float64; proved `getElem`
   rules and an `ops_simp` set (`star x = x` is a law, so spec theorems go through `hasRevFDeriv_from_hasRevFDeriv`); engine
   fixes: lambda arguments are holes, `assuming` runs the conv with the assumptions as let-bound instances, a throwing
   discharger counts as failing. Blockers found and being addressed: scalar rules at generic `R` compile to kind `other`
@@ -87,7 +90,8 @@ because the lemma is `sorry`. Left untouched on purpose: it is the reverse proof
 (`OVERNIGHT.md`); marked `-- FALSE/INCOMPLETE` in the file. New general helpers: `HasAdjoint.continuous/clm/sum`,
 `sum_inner'`, `pi_inner_apply'`, `Fin.foldl_add_eq_add_sum` (`NumLeanAD/Mathlib/...`).
 NumLean rules (all proved, zero `sorry`, 3 relations each): `dot`, `getElem` (`x[i]`), `matVecMul`, `vecMatMul`, `matMul`,
-`sumExp`, `logSumExp` (gradient `softmax`); scalar `ROps.*` and `Tensor.ofFn` in progress. No honest global rule exists for
+`sumExp`, `logSumExp` (gradient `softmax`), `+ − neg •` on tensors, `axpy`, `reshape`; scalar `ROps.*` and `Tensor.ofFn` in
+progress. No honest global rule exists for
 `maxEntry`/`min` (false at ties); none added.
 
 ## 6. Decisions you may want to reverse (full log: `ai/notes/overnight_decisions.md`)
