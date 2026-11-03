@@ -23,9 +23,6 @@ require NumLean from git
 lean_lib «NumLeanADGradBench» where
   roots := #[`NumLeanADGradBench]
   globs := #[Glob.one `NumLeanADGradBench]
-  -- so that `#eval` (the reference checks and `NumLeanADGradBenchTests/Timing.lean`) runs the
-  -- primals natively instead of interpreting their IR
-  precompileModules := true
 
 /-- Reference checks of the GradBench primals at `Float64` against `benchmarks/gradbench/reference`. -/
 lean_lib «NumLeanADGradBenchTests» where
@@ -37,4 +34,9 @@ lean_lib «NumLeanADGradBenchTests» where
 lean_exe «gradbench» where
   root := `NumLeanADGradBenchTool
   -- NumLean's native kernels are a shared library; find it from the binary's own location
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
+/-- Compiled timing of the primals on the reference inputs; see `NumLeanADGradBenchTime.lean`. -/
+lean_exe «gradbench-time» where
+  root := `NumLeanADGradBenchTime
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
