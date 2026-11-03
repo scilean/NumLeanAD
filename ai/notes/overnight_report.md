@@ -76,9 +76,19 @@ pattern variables and instance copies never through a `@[reducible]` head (`Rule
 
 ## 5. `sorry` count; rules
 
-`NumLeanAD/AD/*`: 65 before (20 forward, 45 reverse), 65 after (the night added NumLean rules, it did not touch the ported
-rule proofs; the README now documents exactly which are proved). NumLean rules: `dot`, `matVecMul`, `vecMatMul`, `matMul`, `sumExp`, `logSumExp` (3 relations each) proved; the fan-out's rules are
-listed at the bottom of this file as they land, each marked proved or with its one `sorry` and the missing fact.
+`NumLeanAD/AD/*`: **65 before (20 forward, 45 reverse) → 2 after** (`ad/rules-linear` 8cd849c, 6396135, 39334f6; 25 min; no
+statement changed, every engine pin unchanged). Proved: every forward rule and conversion incl. `Fin.foldl`; every reverse rule
+and conversion incl. `Fin.foldl`, except the two reverse `proj_rule`s. **Those two are false as stated**: nothing relates `q`, `p₂`
+to `p₁` (the `Decomposition p₁ p₂ q` hypothesis is commented out), so with `q := fun _ _ => 0` the claimed pullback is `0`
+while the adjoint of `dg ∘ p₁` is `p₁† ∘ dg'`. They need `∀ x, q (p₁ x) (p₂ x) = x` with `p₁, p₂` the orthogonal projections,
+and the engine's `liftCont` would then have to supply that proof as it supplies `hp₁`. The engine's reverse `let` machinery
+uses this rule at every lifted level, so every reverse proof it builds rests on a false lemma; the kernel accepts them only
+because the lemma is `sorry`. Left untouched on purpose: it is the reverse proof shape, which you review yourself
+(`OVERNIGHT.md`); marked `-- FALSE/INCOMPLETE` in the file. New general helpers: `HasAdjoint.continuous/clm/sum`,
+`sum_inner'`, `pi_inner_apply'`, `Fin.foldl_add_eq_add_sum` (`NumLeanAD/Mathlib/...`).
+NumLean rules (all proved, zero `sorry`, 3 relations each): `dot`, `getElem` (`x[i]`), `matVecMul`, `vecMatMul`, `matMul`,
+`sumExp`, `logSumExp` (gradient `softmax`); scalar `ROps.*` and `Tensor.ofFn` in progress. No honest global rule exists for
+`maxEntry`/`min` (false at ties); none added.
 
 ## 6. Decisions you may want to reverse (full log: `ai/notes/overnight_decisions.md`)
 
@@ -101,6 +111,7 @@ read-only GradBench clone; a scratchpad venv for the eval harness's Python deps.
 
 ## 8. Next
 
-Finish the eval gradients in GradBench order and record elaboration time, output size and run time per eval; merge
+**First: the reverse `proj_rule` is false (§5)** — fix the statement with the decomposition hypothesis and make `liftCont`
+prove it, as part of your proof-shape review. Then: Finish the eval gradients in GradBench order and record elaboration time, output size and run time per eval; merge
 `ad/rules-linear`; the proof-shape review (your item) with the `llsq` cubic finding as its first case; unify `AdjointSpace`;
 decide `precompileModules`-free timing vs `#eval`; `kmeans` `dir` and nested AD for particle/saddle; prove the 65 ported rules.
