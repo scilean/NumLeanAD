@@ -1,0 +1,31 @@
+{
+ "source": "tools/manual 4bac478",
+ "files": [
+  "llsq-n16-m4.json",
+  "llsq-n16-m8.json",
+  "llsq-n16-m16.json",
+  "llsq-n64-m4.json",
+  "llsq-n16-m32.json",
+  "llsq-n64-m8.json",
+  "llsq-n16-m64.json",
+  "llsq-n64-m16.json",
+  "llsq-n16-m128.json",
+  "llsq-n64-m32.json",
+  "llsq-n64-m64.json",
+  "llsq-n64-m128.json",
+  "lse-n4.json",
+  "lse-n16.json",
+  "lse-n128.json",
+  "ode-n4-s1.json",
+  "ode-n16-s1.json",
+  "ode-n4-s10.json",
+  "ode-n16-s10.json",
+  "det-l2.json",
+  "det-l3.json",
+  "det-l5.json",
+  "kmeans-k2-n8-d2.json",
+  "kmeans-k3-n16-d4.json",
+  "hello-x1.0.json",
+  "hello-x3.5.json"
+ ]
+}
