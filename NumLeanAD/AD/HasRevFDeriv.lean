@@ -276,9 +276,9 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {g' f'}
     refine HasAdjoint.congr_adj _ _ _
       (e ▸ HasAdjoint.comp (hfa (g x, x)) (HasAdjoint.prodMk (hga x) hasAdjoint_id)) ?_
     funext dz
-    simp only [ContinuousLinearMap.add_apply, ContinuousLinearMap.comp_apply,
+    simp only [add_apply, ContinuousLinearMap.comp_apply,
       ContinuousLinearMap.coe_snd', ContinuousLinearMap.coe_fst', add_comm]
-  · simp only [hgv, hgu, hfu, ContinuousLinearMap.add_apply, ContinuousLinearMap.comp_apply,
+  · simp only [hgv, hgu, hfu, add_apply, ContinuousLinearMap.comp_apply,
       ContinuousLinearMap.coe_snd', ContinuousLinearMap.coe_fst', Prod.snd_add, Prod.fst_add,
       zero_add, add_assoc]
 
@@ -354,7 +354,7 @@ theorem hasAdjoint_mul_right (c : ℝ) :
     HasAdjoint ℝ (ContinuousLinearMap.smulRight (1 : ℝ →L[ℝ] ℝ) c) (fun dy => dy * c) := by
   constructor
   intro dx dy
-  simp only [ContinuousLinearMap.smulRight_apply, ContinuousLinearMap.one_apply, smul_eq_mul,
+  simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul,
     RCLike.inner_apply, conj_trivial]
   ring
 
@@ -400,9 +400,9 @@ theorem Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule (f : X → Y) (g : X → Z
   · simp only [hfv, hgv]
   · refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.prodMk (hfa x) (hga x)) ?_
     funext dyz
-    simp only [ContinuousLinearMap.add_apply, ContinuousLinearMap.comp_apply,
+    simp only [add_apply, ContinuousLinearMap.comp_apply,
       ContinuousLinearMap.coe_fst', ContinuousLinearMap.coe_snd']
-  · simp only [hfu, hgu, ContinuousLinearMap.add_apply, ContinuousLinearMap.comp_apply,
+  · simp only [hfu, hgu, add_apply, ContinuousLinearMap.comp_apply,
       ContinuousLinearMap.coe_fst', ContinuousLinearMap.coe_snd', add_assoc]
 
 @[data_synth]
@@ -472,7 +472,7 @@ theorem HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule
   refine ⟨fun x => ?_, fun x => df x + dg x, fun x => (hfd x).add (hgd x), fun x => df' x + dg' x,
     fun x => HasAdjoint.add (hfa x) (hga x), fun x dy dx => ?_⟩
   · simp only [hfv, hgv]
-  · simp only [hfu, hgu, ContinuousLinearMap.add_apply, add_assoc]
+  · simp only [hfu, hgu, add_apply, add_assoc]
 
 @[data_synth]
 theorem HSub.hSub.arg_a0a1.HasRevFDeriv_rule
@@ -511,7 +511,7 @@ theorem HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule
   refine ⟨fun x => ?_, fun x => df x - dg x, fun x => (hfd x).sub (hgd x), fun x => df' x - dg' x,
     fun x => HasAdjoint.sub (hfa x) (hga x), fun x dy dx => ?_⟩
   · simp only [hfv, hgv]
-  · simp only [hfu, hgu, ContinuousLinearMap.add_apply, ContinuousLinearMap.neg_apply, map_neg,
+  · simp only [hfu, hgu, add_apply, neg_apply, map_neg,
       sub_eq_add_neg, add_assoc]
 
 @[data_synth]
@@ -545,7 +545,7 @@ theorem Neg.neg.arg_a0.HasRevFDerivUpdate_rule
   refine ⟨fun x => ?_, fun x => -df x, fun x => (hfd x).neg, fun x => -df' x,
     fun x => HasAdjoint.neg (hfa x), fun x dy dx => ?_⟩
   · simp only [hfv]
-  · simp only [hfu, ContinuousLinearMap.neg_apply, map_neg]
+  · simp only [hfu, neg_apply, map_neg]
 
 @[data_synth]
 theorem Neg.neg.arg_a0.HasRevFDeriv_simple_rule :
@@ -790,7 +790,7 @@ theorem Real.cos.arg_x.HasRevFDerivUpdate_simple_rule :
     fun x => ContinuousLinearMap.smulRight (1 : ℝ →L[ℝ] ℝ) (-Real.sin x),
     fun x => hasAdjoint_mul_right (-Real.sin x),
     fun _ dy dx => by simp only [ContinuousLinearMap.smulRight_apply,
-      ContinuousLinearMap.one_apply, smul_eq_mul, mul_neg, sub_eq_add_neg]⟩
+      one_apply_eq_self, smul_eq_mul, mul_neg, sub_eq_add_neg]⟩
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -815,7 +815,7 @@ theorem Finset.sum.arg_f.HasRevFDeriv_rule {n : ℕ}
       fun i => hda i x
     have e2 : (fun dx => (∑ i, df i x) dx) = fun dx => ∑ i, df i x dx := by
       funext dx
-      simp only [ContinuousLinearMap.sum_apply]
+      simp only [_root_.sum_apply]
     refine HasAdjoint.congr_adj _ _ _ (e2 ▸ h) ?_
     funext dy
     simp only [hdu, Fin.foldl_add_eq_sum']
@@ -842,7 +842,7 @@ theorem Finset.sum.arg_f.HasRevFDerivUpdate_rule {n : ℕ}
       fun i => hda i x
     have e2 : (fun dx => (∑ i, df i x) dx) = fun dx => ∑ i, df i x dx := by
       funext dx
-      simp only [ContinuousLinearMap.sum_apply]
+      simp only [_root_.sum_apply]
     exact e2 ▸ h
   refine ⟨fun x => rfl, fun x => ∑ i, df i x, fun x => ?_, fun x => (h x).clm, fun x => h x,
     fun x dy dx => ?_⟩
@@ -851,16 +851,20 @@ theorem Finset.sum.arg_f.HasRevFDerivUpdate_rule {n : ℕ}
   · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
 
 set_option linter.unusedVariables false in
-@[data_synth]
-theorem Fin.foldl.arg_initf.HasRevFDeriv_rule {n : ℕ}
+/-- The reverse update rule of `Fin.foldl` with an arbitrary initial closure `c` and final map
+`fin` (the pullback of `init` is `fin ∘ c`): the generalization the induction on `n` needs, since
+`Fin.foldl (n+1) f a = Fin.foldl n (f · ·.succ) (f a 0)` by definition, on the values and on the
+witness alike, and the step `0` moves into the closure. -/
+private theorem Fin.foldl.hasRevFDerivUpdate_aux {n : ℕ}
     {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
-    (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
+    (init : X → A) (a₀ : X → A) (c : X → A → X → A × X) (fin : X → A → X → X)
+    (hinit : HasRevFDerivUpdate K init
+      (fun x => (a₀ x, fun da dx => let' (da, dx) := c x da dx; fin x da dx)))
     (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
     (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
-    HasRevFDeriv K
+    HasRevFDerivUpdate K
       (fun x => Fin.foldl n (f x) (init x))
       (fun x =>
-        let' (a₀, dinit) := init' x
         let' (a, df) := Fin.foldl n
           (fun (adf : A × (A → X → A×X)) (i : Fin n) =>
             let' (a, df) := adf
@@ -869,12 +873,40 @@ theorem Fin.foldl.arg_initf.HasRevFDeriv_rule {n : ℕ}
               let' (dx, da) := dfᵢ da (dx, 0)
               let' (da, dx) := df da dx
               (da, dx)))
-          (a₀, fun da dx => (da, dx))
-        (a, fun da =>
-          let' (da, dx) := df da 0
-          let dx := dinit da dx
-          dx)) := by
-  sorry
+          (a₀ x, c x)
+        (a, fun da dx =>
+          let' (da, dx) := df da dx
+          fin x da dx)) := by
+  induction n generalizing init a₀ c fin with
+  | zero => exact hinit
+  | succ n ih =>
+    refine ih (fun x => f x (init x) 0) (fun x => (f' 0 (x, a₀ x)).1)
+      (fun x da dx =>
+        let' (dx, da) := (f' 0 (x, a₀ x)).2 da (dx, 0)
+        let' (da, dx) := c x da dx
+        (da, dx)) fin ?_ (fun x a i => f x a i.succ) (fun i => hf i.succ)
+    obtain ⟨hiv, di, hid, di', hia, hiu⟩ := hinit
+    obtain ⟨h0v, d0, h0d, d0', h0a, h0u⟩ := hf 0
+    have hiv' : ∀ x, a₀ x = init x := hiv
+    have hiu' : ∀ x da dx, fin x (c x da dx).1 (c x da dx).2 = dx + di' x da := hiu
+    refine ⟨fun x => ?_,
+      fun x => (d0 (x, init x)).comp ((ContinuousLinearMap.id K X).prod (di x)), fun x => ?_,
+      fun x => (ContinuousLinearMap.fst K X A).comp (d0' (x, init x))
+        + (di' x).comp ((ContinuousLinearMap.snd K X A).comp (d0' (x, init x))),
+      fun x => ?_, fun x da dx => ?_⟩
+    · simp only [h0v, hiv']
+    · exact (h0d (x, init x)).comp (f := fun x => (x, init x)) x
+        ((hasFDerivAt_id x).prodMk (hid x))
+    · have e : (fun dx => ((d0 (x, init x)).comp ((ContinuousLinearMap.id K X).prod (di x))) dx) =
+          fun dx => d0 (x, init x) (dx, di x dx) := rfl
+      refine HasAdjoint.congr_adj _ _ _
+        (e ▸ HasAdjoint.comp (h0a (x, init x)) (HasAdjoint.prodMk hasAdjoint_id (hia x))) ?_
+      funext da
+      simp only [add_apply, ContinuousLinearMap.comp_apply, ContinuousLinearMap.coe_fst',
+        ContinuousLinearMap.coe_snd']
+    · simp only [hiv', h0u, hiu', add_apply, ContinuousLinearMap.comp_apply,
+        ContinuousLinearMap.coe_fst', ContinuousLinearMap.coe_snd', Prod.fst_add, Prod.snd_add,
+        zero_add, add_assoc]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -899,5 +931,32 @@ theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_rule {n : ℕ}
         (a, fun da dx =>
           let' (da, dx) := df da dx
           let dx := dinit da dx
-          dx)) := by
-  sorry
+          dx)) :=
+  Fin.foldl.hasRevFDerivUpdate_aux init (fun x => (init' x).1) (fun _ da dx => (da, dx))
+    (fun x => (init' x).2) hinit f hf
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Fin.foldl.arg_initf.HasRevFDeriv_rule {n : ℕ}
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
+    (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
+    (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
+    HasRevFDeriv K
+      (fun x => Fin.foldl n (f x) (init x))
+      (fun x =>
+        let' (a₀, dinit) := init' x
+        let' (a, df) := Fin.foldl n
+          (fun (adf : A × (A → X → A×X)) (i : Fin n) =>
+            let' (a, df) := adf
+            let' (b, dfᵢ) := f' i (x, a)
+            (b, fun da dx =>
+              let' (dx, da) := dfᵢ da (dx, 0)
+              let' (da, dx) := df da dx
+              (da, dx)))
+          (a₀, fun da dx => (da, dx))
+        (a, fun da =>
+          let' (da, dx) := df da 0
+          let dx := dinit da dx
+          dx)) :=
+  (Fin.foldl.arg_initf.HasRevFDerivUpdate_rule init hinit f hf).toHasRevFDeriv

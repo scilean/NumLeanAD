@@ -242,7 +242,7 @@ theorem HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule
   · intro x
     exact (hfd x).add (hgd x)
   · intro x dx
-    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.add_apply]
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply]
 
 @[data_synth]
 theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -260,7 +260,7 @@ theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
   · intro x
     exact (hfd x).sub (hgd x)
   · intro x dx
-    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.sub_apply]
+    simp only [hfv, hgv, ← hfd', ← hgd', sub_apply]
 
 @[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
@@ -276,7 +276,7 @@ theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
   · intro x
     exact (hfd x).neg
   · intro x dx
-    simp only [hfv, ← hfd', ContinuousLinearMap.neg_apply]
+    simp only [hfv, ← hfd', neg_apply]
 
 @[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_simple_rule :
@@ -305,8 +305,8 @@ theorem HSMul.hSMul.arg_a0a1.HasFwdFDeriv_comp_rule
   · intro x
     exact (hfd x).smul (hgd x)
   · intro x dx
-    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.add_apply,
-      ContinuousLinearMap.smul_apply, ContinuousLinearMap.smulRight_apply]
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, ContinuousLinearMap.smulRight_apply]
 
 @[data_synth]
 theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -324,8 +324,8 @@ theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
   · intro x
     exact (hfd x).mul (hgd x)
   · intro x dx
-    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.add_apply,
-      ContinuousLinearMap.smul_apply, smul_eq_mul]
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, smul_eq_mul]
 
 @[data_synth]
 theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -348,9 +348,9 @@ theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
     rw [e]
     exact (hfd x).mul ((hasFDerivAt_inv (hg' x)).comp x (hgd x))
   · intro x dx
-    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.add_apply,
-      ContinuousLinearMap.smul_apply, ContinuousLinearMap.comp_apply,
-      ContinuousLinearMap.smulRight_apply, ContinuousLinearMap.one_apply, smul_eq_mul]
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, ContinuousLinearMap.comp_apply,
+      ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
     refine Prod.ext rfl ?_
     have hz := hg' x
     field_simp
@@ -372,7 +372,7 @@ theorem HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule
     rw [e]
     exact (hfd x).mul_const c⁻¹
   · intro x dx
-    simp only [hfv, ← hfd', ContinuousLinearMap.smul_apply, smul_eq_mul, div_eq_inv_mul]
+    simp only [hfv, ← hfd', smul_apply, smul_eq_mul, div_eq_inv_mul]
 
 @[data_synth]
 theorem Real.exp.arg_x.HasFwdFDeriv_simple_rule :
@@ -382,7 +382,7 @@ theorem Real.exp.arg_x.HasFwdFDeriv_simple_rule :
   · intro x
     exact (Real.hasDerivAt_exp x).hasFDerivAt
   · intro x dx
-    simp only [ContinuousLinearMap.smulRight_apply, ContinuousLinearMap.one_apply, smul_eq_mul]
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
 
 @[data_synth]
 theorem Real.sin.arg_x.HasFwdFDeriv_simple_rule :
@@ -392,7 +392,7 @@ theorem Real.sin.arg_x.HasFwdFDeriv_simple_rule :
   · intro x
     exact (Real.hasDerivAt_sin x).hasFDerivAt
   · intro x dx
-    simp only [ContinuousLinearMap.smulRight_apply, ContinuousLinearMap.one_apply, smul_eq_mul]
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
 
 @[data_synth]
 theorem Real.cos.arg_x.HasFwdFDeriv_simple_rule :
@@ -402,7 +402,7 @@ theorem Real.cos.arg_x.HasFwdFDeriv_simple_rule :
   · intro x
     exact (Real.hasDerivAt_cos x).hasFDerivAt
   · intro x dx
-    simp only [ContinuousLinearMap.smulRight_apply, ContinuousLinearMap.one_apply, smul_eq_mul,
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul,
       mul_neg]
 
 @[data_synth]
@@ -424,7 +424,7 @@ theorem Finset.sum.arg_f.HasFwdFDeriv_rule {n : ℕ}
   · intro x dx
     refine Prod.ext ?_ ?_
     · simp only [Prod.fst_sum, hv]
-    · simp only [Prod.snd_sum, ← hdf', ContinuousLinearMap.sum_apply]
+    · simp only [Prod.snd_sum, ← hdf', _root_.sum_apply]
 
 @[data_synth]
 theorem Fin.foldl.arg_initf.HasFwdFDeriv_rule {n : ℕ}
@@ -440,4 +440,12 @@ theorem Fin.foldl.arg_initf.HasFwdFDeriv_rule {n : ℕ}
           let' (a, da) := ada;
           f' i (x, a) (dx, da)) (a₀, da₀);
         (a, da)) := by
-  sorry
+  -- `Fin.foldl (n+1) f a = Fin.foldl n (f · ·.succ) (f a 0)` by definition, on the values and on
+  -- the witness alike, so the step `n + 1` is the step `n` from the initial value `f x (init x) 0`
+  induction n generalizing init init' with
+  | zero => exact hinit
+  | succ n ih =>
+    exact ih (fun x => f x (init x) 0)
+      (HasFwdFDeriv.comp_rule (hf 0)
+        (Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule HasFwdFDeriv.id_rule hinit))
+      (fun x a i => f x a i.succ) (fun i => hf i.succ)
