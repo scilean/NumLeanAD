@@ -86,3 +86,27 @@ def report (file : String) (got expected : Array Float) : IO Unit :=
     IO.println s!"MISMATCH  {file} at {i}: got {g}, expected {e} (sizes {got.size}/{expected.size})"
 
 end NumLeanADGradBenchTests
+
+namespace NumLeanADGradBenchTests
+
+open Lean NumLean
+
+/-! Constructors without size proofs (missing entries read as `0`), for the nested layouts of
+`gmm` and `lstm`; the sizes are checked by the tests before use. -/
+
+def ofArrayVecD (a : Array Float) (n : Nat) : Float64^[n] :=
+  Tensor.ofFn fun i => a.getD i.val 0
+
+def ofArrayMatD (a : Array Float) (r c : Nat) : Float64^[r, c] :=
+  Tensor.ofFn fun ij => a.getD (ij.1.val * c + ij.2.val) 0
+
+/-- `lstm`'s `main_params` (`2l` rows of `4b`) as `Float64^[l, 2, 4, b]`. -/
+def ofArrayMainParams (a : Array Float) (l b : Nat) : Float64^[l, 2, 4, b] :=
+  Tensor.ofFn fun idx =>
+    a.getD (((idx.1.val * 2 + idx.2.1.val) * 4 + idx.2.2.1.val) * b + idx.2.2.2.val) 0
+
+/-- `lstm`'s `state` (`2l` rows of `b`) as `Float64^[l, 2, b]`. -/
+def ofArrayState (a : Array Float) (l b : Nat) : Float64^[l, 2, b] :=
+  Tensor.ofFn fun idx => a.getD ((idx.1.val * 2 + idx.2.1.val) * b + idx.2.2.val) 0
+
+end NumLeanADGradBenchTests

@@ -55,6 +55,7 @@ never used). A constant of the sizes, not of the parameters. -/
 def logGammaHalf : Nat → R
   | 0 => 0
   | 1 => ROps.log ROps.pi / 2
+  | 2 => 0
   | s + 2 => ROps.log ((s : R) / 2) + logGammaHalf s
 
 /-- `log_gamma_distrib (nw/2) d` of `adbench/shared/matrix.h`:

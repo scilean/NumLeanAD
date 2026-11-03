@@ -7,3 +7,5 @@ import NumLeanADGradBenchTests.LseTest
 import NumLeanADGradBenchTests.OdeTest
 import NumLeanADGradBenchTests.DetTest
 import NumLeanADGradBenchTests.KMeansTest
+import NumLeanADGradBenchTests.GmmTest
+import NumLeanADGradBenchTests.LstmTest
