@@ -19,9 +19,10 @@ rule the entry of `x` has the prefix of a proof whose codomain is the rule's dom
 
 The stock matcher assigns a variable in an instance position only where the pattern is a bare
 variable; anything else goes to `isDefEqI`, and what is left unassigned is synthesized. So the
-pattern gets a fresh variable (a *hole*) for every other instance argument and for every universe
-level that is not `u + k`, and a rule is `fn` or `simple` only if the rest still determines all
-its variables and universe parameters. A variable that occurs only inside such an instance
+pattern gets a fresh variable (a *hole*) for every other instance argument, for every proof
+argument with free variables (a `Prop` hypothesis of the rule occurring inside an instance) and
+for every universe level that is not `u + k`, and a rule is `fn` or `simple` only if the rest
+still determines all its variables and universe parameters. A variable that occurs only inside such an instance
 (`Prod.normedAddCommGroup X Y iX iY` for `Prod.snd`) is read off the entry's ordinary copy. A match
 then creates no metavariable, synthesizes no instance and calls no `Meta.isDefEq`; that a hole
 agrees with the instance the rule states is left to the final kernel check.
@@ -237,9 +238,15 @@ partial def holeify (e : Expr) : HoleM Expr := do
     for i in [0:args.size] do
       let a := args[i]!
       let ai := info?.bind (·.argsInfo[i]?)
-      if ai.any (·.isInstance) then
+      if ai.any (·.isProof) then
+        -- a proof (a `Prop` class instance included) is irrelevant to the match; a bare hypothesis
+        -- of the rule is read like an instance variable, a proof with free variables is a hole
+        -- (else it would be a free variable of the pattern), a closed one stays
+        if a.isFVar then discard <| holeify a
+        else if a.hasFVar then args := args.set! i (← newHole (← inferType a))
+      else if ai.any (·.isInstance) then
         if a.isFVar then discard <| holeify a else args := args.set! i (← newHole (← inferType a))
-      else unless ai.any (·.isProof) do
+      else
         args := args.set! i (← holeify a)
     return mkAppN (← holeify f) args
   | _ => modify ({ · with bad := true }); return e
@@ -361,23 +368,19 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     let F := b.getAppFn
     let some q := (Array.range prem.size).find? fun q =>
       let (_, k', _, packed) := premInfo[q]!
-      xs[prem[q]!.1]! == F && (k == 0 || k' + (if packed then 1 else 0) == k) | return none
-    unless b == mkAppN F (#[x] ++ binderVars k) do return none
+      xs[prem[q]!.1]! == F && (k == 0 || k' + (if packed then 1 else 0) == k) | do
+        trace[Meta.debug] "compileHead: no premise for the argument {a}"; return none
+    unless b == mkAppN F (#[x] ++ binderVars k) do
+      trace[Meta.debug] "compileHead: the argument {a} is not `F x is`"; return none
     let p := prem[q]!
     unless slots.contains p do slots := slots.push p
     occ := occ.push (i, slots.idxOf? p)
   let simple := occ.all (·.2.isNone)
   if occ.isEmpty || (simple && !prem.isEmpty) || (!simple && occ.any (·.2.isNone))
-    || slots.size != prem.size then return none
-  -- pattern variables: the arguments that are neither of a slot nor hypotheses
-  let mut args : Array ArgSource := #[]
-  let mut vars : Array Expr := #[]
-  for h : j in [0:xs.size] do
-    if let some i := slots.findIdx? (·.1 == j) then args := args.push (.slotFn i)
-    else if let some i := slots.findIdx? (·.2.1 == j) then args := args.push (.slotOut i)
-    else if let some i := slots.findIdx? (·.2.2 == j) then args := args.push (.slotProof i)
-    else if ← isProp (← inferType xs[j]) then args := args.push .side
-    else args := args.push (.var vars.size); vars := vars.push xs[j]
+    || slots.size != prem.size then
+    trace[Meta.debug] "compileHead: occurrences {occ.size}, simple {simple}, premises {prem.size}, \
+      slots {slots.size}"
+    return none
   -- the slot variables `aᵢ : Yᵢ` for `fᵢ : X → Yᵢ` (`Yᵢ` is `∀ is, Y` under binders)
   let mut slotTypes := #[]
   for (f, _) in slots do
@@ -389,54 +392,130 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
   let slotRels := slotInfo.map (·.1.name)
   let slotInstArgs ← slotRels.mapM fun S => do
     (rels S).elim (pure instArgs) (·.instArgs)
-  withLocalDeclsD (slotTypes.map fun Y => (`a, fun _ => pure Y)) fun as => do
-  let body := mkAppN body.getAppFn <| occ.foldl (init := bargs) fun bargs (i, s) =>
-    bargs.set! i (s.elim x (as[·]!))
-  -- the key, with ordinary copies of the instances that `destr` selects
-  let build (destr : Expr → Bool) : HoleM (Option Expr) := do
-    let simplePre? ← if simple then argPrefix rel concl else pure none
-    let mut entries := #[]
-    for (_, s) in occ do
-      let (a, pre, instArgs) ← match s with
-        | some s => pure (as[s]!, slotInfo[s]!.2.2.1, slotInstArgs[s]!)
-        | none => let some pre := simplePre? | return none
-                  pure (x, pre, instArgs)
-      -- the copies up to the last selected one; the rest of the list is one hole
-      let pargs := pre.getAppArgs
-      let n := ((instArgs.findRev? (destr pargs[·]!)).map (· + 1)).getD 0
-      let insts ← (instArgs.filter (· < n)).mapM fun q =>
-        wrap (if destr pargs[q]! then some pargs[q]! else none)
-      entries := entries.push
-        (mkSlotCore (← wrap a) (← wrap pre) (mkInsts insts (← newHole (.sort 0))))
-    return some (← holeify (mkKey (← wrap body) entries))
-  let vars := vars ++ (if simple then #[x] else as)
-  let (some key, st) ← (build fun _ => false).run {} | return none
-  let missing := vars.filter (!st.seen.contains ·.fvarId!)
-  let (some key, st) ← (if missing.isEmpty then pure (some key, st) else
-    (build fun c => !c.isFVar && missing.any (c.containsFVar ·.fvarId!)).run {}) | return none
-  if st.bad || vars.any (!st.seen.contains ·.fvarId!)
-    || rule.levelParams.any (!st.seenLvls.contains ·) then return none
-  -- `∀ vars holes, key`, as the type of a hypothesis
-  let types := (← vars.mapM inferType) ++ st.types
-  let vars := vars ++ st.fvars
-  let mut type := key.abstract vars
-  for i in [0:vars.size] do
-    let i := vars.size - 1 - i
-    type := .forallE `v (types[i]!.abstractRange i vars) type .default
-  -- only the free variables of a local hypothesis remain, as constants of the pattern
-  if type.hasAnyFVar (!outer.contains ·) then return none
-  let pattern ← withLocalDeclD `h type fun h =>
-    Sym.mkPatternFromExpr h (rule.levelParams ++ st.lvls.toList) vars.size
-  let head ← match (pattern.pattern.getArg! 1).getAppFn with
-    | .const head _ => pure head
-    | .fvar f => pure f.name
-    | _ => return none
-  if pattern.checkTypeMask?.isSome || pattern.varTypes.size != vars.size then return none
-  return some { rule with
-    kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size, slotRels,
-    slotBinders := slotInfo.map (·.2.1), slotPacked := slotInfo.map (·.2.2.2),
-    numVars := (args.filter (· matches .var _)).size,
-    entries := occ.map (·.2.getD 0), pos := occ.map (·.1) }
+  -- the `Prop` class hypotheses (`LawfulROps R`): pattern variables when the key determines them
+  -- (a bare proof argument, read like an instance variable), else side conditions
+  let propClasses ← (Array.range xs.size).filterM fun j => do
+    let t ← inferType xs[j]!
+    return (← isProp t) && (← isClass? t).isSome
+  -- `propVars`: the `Prop` class hypotheses taken as variables; `.error` the ones of these that
+  -- the key does not see
+  let attempt (propVars : Array Nat) : MetaM (Except (Array Nat) (Option Rule)) := do
+    -- pattern variables: the arguments that are neither of a slot nor hypotheses
+    let mut args : Array ArgSource := #[]
+    let mut vars : Array Expr := #[]
+    for h : j in [0:xs.size] do
+      if let some i := slots.findIdx? (·.1 == j) then args := args.push (.slotFn i)
+      else if let some i := slots.findIdx? (·.2.1 == j) then args := args.push (.slotOut i)
+      else if let some i := slots.findIdx? (·.2.2 == j) then args := args.push (.slotProof i)
+      else if !propVars.contains j && (← isProp (← inferType xs[j])) then args := args.push .side
+      else args := args.push (.var vars.size); vars := vars.push xs[j]
+    withLocalDeclsD (slotTypes.map fun Y => (`a, fun _ => pure Y)) fun as => do
+    let body := mkAppN body.getAppFn <| occ.foldl (init := bargs) fun bargs (i, s) =>
+      bargs.set! i (s.elim x (as[·]!))
+    -- the key, with ordinary copies of the instances that `destr` selects
+    let build (destr : Expr → Bool) : HoleM (Option Expr) := do
+      let simplePre? ← if simple then argPrefix rel concl else pure none
+      let mut entries := #[]
+      for (_, s) in occ do
+        let (a, pre, instArgs) ← match s with
+          | some s => pure (as[s]!, slotInfo[s]!.2.2.1, slotInstArgs[s]!)
+          | none => let some pre := simplePre? | return none
+                    pure (x, pre, instArgs)
+        -- the copies up to the last selected one; the rest of the list is one hole
+        let pargs := pre.getAppArgs
+        let n := ((instArgs.findRev? (destr pargs[·]!)).map (· + 1)).getD 0
+        let insts ← (instArgs.filter (· < n)).mapM fun q =>
+          wrap (if destr pargs[q]! then some pargs[q]! else none)
+        entries := entries.push
+          (mkSlotCore (← wrap a) (← wrap pre) (mkInsts insts (← newHole (.sort 0))))
+      return some (← holeify (mkKey (← wrap body) entries))
+    let vars := vars ++ (if simple then #[x] else as)
+    let (some key, st) ← (build fun _ => false).run {} | return .ok none
+    let missing := vars.filter (!st.seen.contains ·.fvarId!)
+    -- the copies (`destr`): instance arguments of the entries' prefixes, from the last to the
+    -- first, each exposing a missing variable the ones before do not (`holeify` in a scratch state
+    -- says what a copy exposes); not one whose head Sym's preprocessing unfolds (`rclikeOfRCOps`,
+    -- a `@[reducible]` definition: a structure with binders would mask the types of the variables
+    -- it mentions; instances are `instanceReducible` and stay)
+    let selectCopies (missing : Array Expr) : MetaM (Array Expr) := do
+      let (simplePre?, _) ← (if simple then argPrefix rel concl else pure none).run {}
+      let mut needed := missing.map (·.fvarId!)
+      let mut selected : Array Expr := #[]
+      for (_, s) in occ do
+        let (pre?, qs) := match s with
+          | some s => (some slotInfo[s]!.2.2.1, slotInstArgs[s]!)
+          | none => (simplePre?, instArgs)
+        let some pre := pre? | continue
+        let pargs := pre.getAppArgs
+        for q in qs.reverse do
+          if needed.isEmpty then break
+          let c := pargs[q]!
+          if c.isFVar || selected.contains c then continue
+          if let .const n _ := c.getAppFn then
+            if (← getReducibilityStatus n) matches .reducible then continue
+          let (_, st) ← (holeify c).run {}
+          let gain := needed.filter st.seen.contains
+          if gain.isEmpty || st.bad then continue
+          selected := selected.push c
+          needed := needed.filter (!gain.contains ·)
+      return selected
+    let (some key, st) ← (if missing.isEmpty then pure (some key, st) else do
+      let selected ← selectCopies missing
+      (build (selected.contains ·)).run {}) | return .ok none
+    let unseenProps := propVars.filter fun j => !st.seen.contains xs[j]!.fvarId!
+    unless unseenProps.isEmpty do return .error unseenProps
+    if st.bad || vars.any (!st.seen.contains ·.fvarId!)
+      || rule.levelParams.any (!st.seenLvls.contains ·) then
+      trace[Meta.debug] "compileHead: bad {st.bad}, unseen variables \
+        {vars.filter (!st.seen.contains ·.fvarId!)}, unseen levels \
+        {rule.levelParams.filter (!st.seenLvls.contains ·)}"
+      return .ok none
+    -- the `Prop` hypotheses of the rule (`side`) that the key or the holes' types mention (a
+    -- `LawfulROps R` inside `rclikeOfRCOps R … h` inside `NormedSpace R (R^[n])`) are holes too,
+    -- so that the pattern is closed; a match does not read them (`ruleInst` reads the `var`s only)
+    -- and the engine discharges them (`discharge`)
+    let sides := (Array.range xs.size).filterMap fun j =>
+      if args[j]! == .side && (key.containsFVar xs[j]!.fvarId!
+          || st.types.any (·.containsFVar xs[j]!.fvarId!)) then some xs[j]! else none
+    -- `∀ vars sides holes, key`, as the type of a hypothesis
+    let types := (← vars.mapM inferType) ++ (← sides.mapM inferType) ++ st.types
+    let vars := vars ++ sides ++ st.fvars
+    let mut type := key.abstract vars
+    for i in [0:vars.size] do
+      let i := vars.size - 1 - i
+      type := .forallE `v (types[i]!.abstractRange i vars) type .default
+    -- only the free variables of a local hypothesis remain, as constants of the pattern
+    if type.hasAnyFVar (!outer.contains ·) then
+      let free := (collectFVars {} type).fvarIds.filter (!outer.contains ·) |>.map mkFVar
+      trace[Meta.debug] "compileHead: the pattern has the free variables {free} : \
+        {← free.mapM inferType}"
+      return .ok none
+    let pattern ← withLocalDeclD `h type fun h =>
+      Sym.mkPatternFromExpr h (rule.levelParams ++ st.lvls.toList) vars.size
+    let head ← match (pattern.pattern.getArg! 1).getAppFn with
+      | .const head _ => pure head
+      | .fvar f => pure f.name
+      | _ => return .ok none
+    if pattern.checkTypeMask?.isSome || pattern.varTypes.size != vars.size then
+      let masked := (pattern.checkTypeMask?.getD #[]).zipIdx.filterMap fun (b, i) =>
+        if b then some (vars[i]!, pattern.varTypes[i]!) else none
+      let binder := pattern.pattern.find? fun e => e.isForall || e.isLambda || e.isLet
+      trace[Meta.debug] "compileHead: type mask {pattern.checkTypeMask?.isSome}, pattern variables \
+        {pattern.varTypes.size} of {vars.size}, masked {masked}, \
+        binder {binder.map fun e => (toString e).take 600}"
+      return .ok none
+    return .ok (some { rule with
+      kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size,
+      slotRels,
+      slotBinders := slotInfo.map (·.2.1), slotPacked := slotInfo.map (·.2.2.2),
+      numVars := (args.filter (· matches .var _)).size,
+      entries := occ.map (·.2.getD 0), pos := occ.map (·.1) })
+  match ← attempt propClasses with
+  | .ok r => return r
+  | .error unseen =>
+    match ← attempt (propClasses.filter (!unseen.contains ·)) with
+    | .ok r => return r
+    | .error _ => return none
 
 /-- The kind of a rule `∀ args, R K f out` with a bare argument `f`: `proj` if an argument is
 `f = fun x => …`, `conv` if its only hypothesis is a premise `S K f f'` of another relation. -/

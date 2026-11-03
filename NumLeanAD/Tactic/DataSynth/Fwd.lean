@@ -157,6 +157,11 @@ namespace NumLeanAD.DataSynth
 
 open Lean Meta Sym Sym.Internal
 
+register_option data_synth.debugMatch : Bool := {
+  defValue := false
+  descr := "data_synth: log each rule tried on a body, the key it is matched against and why it \
+    is rejected" }
+
 structure Stats where
   isDefEqFallbacks : Nat := 0
   instSyntheses : Nat := 0
@@ -839,12 +844,16 @@ def synthInst (type : Expr) : FwdM Expr := do
 def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
 
 /-- A hypothesis that is neither a premise nor an instance: proved by the caller's discharger
-(run in the engine's context) if it gives a proof, else closed with `sorry` (what `mkSorry`
-gives for a proposition), as the naive synthesizer does: a side condition that stays `sorry` is not
-an error. -/
+(run in the engine's context) if it gives a proof, else, for a class (a `Prop` class such as
+`CompleteSpace X` or NumLean's `LawfulROps R`), by instance synthesis in the engine's context,
+else closed with `sorry` (what `mkSorry` gives for a proposition), as the naive synthesizer does: a
+side condition that stays `sorry` is not an error. -/
 def discharge (type : Expr) : FwdM Expr := do
   if let some d := (← read).discharge? then
     if let some p ← inCtx (do d type) then return ← shareCommon (← instantiateMVars p)
+  if (← inCtx (isClass? type)).isSome then
+    if let some p ← inCtx (try Meta.synthInstance? type catch _ => pure none) then
+      return ← shareCommon (← instantiateMVars p)
   mkAppS₂ (← mkConstS ``sorryAx [.zero]) type (← mkConstS ``Bool.false)
 
 /-- The domains of the first `n` binders of `type`, each under the binders before it. -/
@@ -2128,9 +2137,17 @@ the others must not depend on `x`; then the application with the atoms of these 
 matched. -/
 partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let args := body.e.getAppArgs
-  unless r.pos.all (· < args.size) do return none
+  if (← getOptions).getBool `data_synth.debugMatch then
+    logInfo m!"data_synth: tryRule {r.thmName} on{indentExpr body.e}"
+  unless r.pos.all (· < args.size) do
+    if (← getOptions).getBool `data_synth.debugMatch then
+      logInfo m!"data_synth: {r.thmName}: {args.size} arguments, positions {r.pos}"
+    return none
   for h : j in [0:args.size] do
-    unless r.pos.contains j || (← isConst args[j]) do return none
+    unless r.pos.contains j || (← isConst args[j]) do
+      if (← getOptions).getBool `data_synth.debugMatch then
+        logInfo m!"data_synth: {r.thmName}: the argument {j} is not constant{indentExpr args[j]}"
+      return none
   let es ← r.pos.zipIdx.mapM fun (j, q) => do
     let sl := if r.kind == .simple then none else r.entries[q]?
     let k := (sl.bind (r.slotBinders[·]?)).getD 0
@@ -2138,6 +2155,9 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
       if (sl.bind (r.slotPacked[·]?)).getD false then packedSlot args[j]! k
       else if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
     catch ex =>
+      if (← getOptions).getBool `data_synth.debugMatch then
+        logInfo m!"data_synth: {r.thmName}: slot {j} threw: {ex.toMessageData}; failure \
+          {(← get).failure}"
       -- the failure names the premise and the subterm it was tried on, with the reason
       let reason ← match (← get).failure with
         | some m => pure m
@@ -2162,11 +2182,20 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   -- accumulating synthesis, goes through `comp` with `x`'s identity node as `g`)
   if r.kind == .simple then
     unless (atX && own) || r.relName == (c.fRel?.map (·.1)).getD c.rel.name do
+      if (← getOptions).getBool `data_synth.debugMatch then
+        logInfo m!"data_synth: {r.thmName}: a simple rule of {r.relName} not at x"
       return none
-  else unless r.slotRels.all (· == c.rel.name) do return none
+  else unless r.slotRels.all (· == c.rel.name) do
+    if (← getOptions).getBool `data_synth.debugMatch then
+      logInfo m!"data_synth: {r.thmName}: slot relations {r.slotRels} in {c.rel.name}"
+    return none
   let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
   let key ← share (mkKey { body with e := v } slots)
-  let some res ← r.pattern.match? key (zetaDelta := false) | return none
+  if (← getOptions).getBool `data_synth.debugMatch then
+    logInfo m!"data_synth: matching {r.thmName} against{indentExpr key}"
+  let some res ← r.pattern.match? key (zetaDelta := false) | do
+    if (← getOptions).getBool `data_synth.debugMatch then logInfo m!"data_synth: no match"
+    return none
   -- the slots: of a `fn` rule; the argument of a `simple` rule, unless it is `x` itself
   let (i, ns, slotOf) ← if r.kind == .simple then
       if atX && own then pure (← ruleInst r res, #[], r.entries)
