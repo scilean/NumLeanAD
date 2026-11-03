@@ -1,3 +1,78 @@
+## example llsq
+
+GradBench's `llsq` through our `data_synth` (NumLeanAD, Lean v4.34.1, 67bff87) and through SciLean's (SciLean's own toolchain and checkout, see below), sizes m = 4 8 16 32 64 128, both runs pinned to CPUs 0-7; load average at start 2.18, 1.80, 1.29, between the runs 1.07, 1.45, 1.25, at end 1.06, 1.21, 1.19. Reference only, not a gate: the two engines differ in rules and in what the timed region contains (both: synthesis plus the kernel check of the theorem, medians over the runs each header states).
+
+Formula: y(x) = ½ ∑_{i<N} (s_i − ∑_{j<m} x_j t_i^j)² with t_i = −1 + 2i/(N−1), s_i = sign(t_i), N = 1024, m the size; x is the right-nested product ℝ × (ℝ × … × ℝ) (x_j the projection chain `x.2.….1`), the inner sum is unrolled as `x₀ + x₁ * t + x₂ * t ^ 2 + …` (left-nested `+`), the square is `d * d` with `d` repeated, `t` written in full at every occurrence.
+
+Source of llsq₄ (m = 4; NumLeanADTests/DataSynth/LLSQTest.lean, and SciLean's `llsq_4` is the same text): `noncomputable def llsq₄ (x : ℝ × ℝ × ℝ × ℝ) : ℝ := ∑ i : Fin 1024, (1/2 : ℝ) * ((Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)) * (Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)))`
+
+### NumLeanAD
+
+Lean 4.34.1, sizes #[4, 8, 16, 32, 64, 128], modes forward, reverse, families llsq, load average at start 2.08, 1.78, 1.29, at end 1.07, 1.45, 1.25, governor performance, pinned to CPUs 0-7, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
+
+| mode | benchmark | ms n=4 | ms n=8 | ms n=16 | ms n=32 | ms n=64 | ms n=128 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| forward | llsq | 24.1 | 39.3 | 72.8 | 159.9 | 446.3 | 1790.4 | 1.9 / 3.3 / 7.9 / 29.7 / 158.3 / 1031.6 | 16.1 / 25.2 / 43.2 / 79.8 / 153.2 / 304.2 | 5.6 / 8.4 / 14.0 / 25.5 / 48.6 / 96.1 | net | 1.40 | – | 5.93 | 6 | 3 | 1152 |
+| reverse | llsq | 37.1 | 78.7 | 239.4 | 1065.1 | 6553.1 | 49721.5 | 2.3 / 3.8 / 8.8 / 32.4 / 172.5 / 1127.1 | 25.3 / 52.7 / 151.1 / 632.4 / 3656.7 / 25828.8 | 12.7 / 32.4 / 114.6 / 556.1 / 3421.6 / 24206.9 | net | 2.93 | – | 379.64 | 0 | 0 | 1797 |
+
+### SciLean
+
+SciLean 95f8119a at /home/lecopivo/Documents/SciLean, toolchain leanprover/lean4:v4.28.0-rc1, local modifications: lakefile.lean, pinned to CPUs 0-7; Lean 4.28.0-rc1, SciLean data_synth, sizes 4 8 16 32 64 128, 2000000,000 heartbeats per run, median of 3, Elab.async off, synthInstance.maxSize and maxRecDepth 4096, load average at start 1.07, 1.44, 1.24; load average at end 1.06, 1.21, 1.19. ms: `elabCommand` of `theorem … : ∃ f', R ℝ llsq_m f' := ⟨_, by unfold llsq_m; data_synth⟩` (synthesis plus the declaration's kernel check), median over the runs stated above; bindings: the `letE` nodes of the witness (SciLean's `have`s), counted as our `output bindings`; `timeout`: over the budget, later sizes of that mode `skipped`.
+
+| m | forward ms | reverse ms | forward bindings | reverse bindings |
+|---:|---:|---:|---:|---:|
+| 4 | 143.4 | 184.0 | 66 | 55 |
+| 8 | 477.8 | 530.3 | 130 | 107 |
+| 16 | 2366.9 | 2549.7 | 258 | 211 |
+| 32 | 17304.3 | 19010.7 | 514 | 419 |
+| 64 | timeout | timeout | – | – |
+| 128 | error | error | – | – |
+
+At the largest m both finished, NumLeanAD vs SciLean: forward at m = 32: 159.9 ms vs 17304.3 ms (NumLeanAD / SciLean 0.01), bindings 1152 (ours at m = 128) vs 514; reverse at m = 32: 1065.1 ms vs 19010.7 ms (NumLeanAD / SciLean 0.06), bindings 1797 (ours at m = 128) vs 419.
+
+## ab-phase4
+
+Reference 30ce847 (Phase 4), current 938172a, sizes 64 128 256 512, rows: reverse let chain, diamond, repeated squaring, forward wide projections; `fast`, each tree run in turn per family, median of three; load average at start 1.42 1.28, at end 1.02 1.08, 1-minute load after each family 1.32 1.12 1.05 1.02; CPUs 0-7. Ratio: gate quantity (`net` = ms minus the statement check, `synthesis` for wide projections) and synthesis, current / reference.
+
+### reference 30ce847
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| reverse | let chain | 269.6 | 684.2 | 2018.7 | 6710.2 | 1.4 / 1.7 / 2.4 / 3.8 | 137.4 / 275.9 / 558.3 / 1162.7 | 49.8 / 101.0 / 204.1 / 419.7 | net | 1.55 | 13.10 | 2 | 10 | 1536 |
+| reverse | diamond | 275.6 | 696.2 | 2103.8 | 7006.5 | 1.4 / 1.7 / 2.4 / 3.9 | 138.1 / 275.7 / 565.0 / 1157.0 | 50.0 / 101.1 / 204.9 / 417.2 | net | 1.56 | 13.68 | 2 | 10 | 1536 |
+| reverse | repeated squaring | 264.9 | 658.7 | 1920.3 | 6433.9 | 1.5 / 1.8 / 2.6 / 4.4 | 139.8 / 282.0 / 575.8 / 1208.5 | 70.9 / 143.2 / 290.8 / 597.6 | net | 1.54 | 12.56 | 2 | 7 | 2048 |
+| forward | wide projections | 254.2 | 1276.4 | 8227.3 | 61899.4 | 156.7 / 1020.4 / 7429.5 / 60600.5 | 42.6 / 86.2 / 191.0 / 449.9 | 6.2 / 12.4 / 25.3 / 51.3 | synthesis | 1.13 | 0.88 | 0 | 0 | 3066 |
+
+### current 938172a
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| reverse | let chain | 242.4 | 564.2 | 1556.9 | 4832.8 | 1.4 / 1.7 / 2.3 / 3.5 | 147.0 / 292.0 / 592.0 / 1206.1 | 53.6 / 108.2 / 219.4 / 446.1 | net | 1.44 | – | 9.43 | 2 | 14 | 1536 |
+| reverse | diamond | 245.2 | 584.5 | 1625.3 | 5079.4 | 1.4 / 1.7 / 2.3 / 3.5 | 145.8 / 291.3 / 590.6 / 1201.3 | 52.9 / 108.2 / 219.8 / 444.6 | net | 1.46 | – | 9.91 | 2 | 14 | 1536 |
+| reverse | repeated squaring | 243.0 | 576.3 | 1599.9 | 5139.7 | 1.5 / 1.9 / 2.5 / 4.0 | 146.0 / 293.1 / 603.6 / 1244.7 | 74.9 / 151.9 / 310.1 / 631.8 | net | 1.47 | – | 10.03 | 2 | 11 | 2048 |
+| forward | wide projections | 257.6 | 1297.8 | 8252.5 | 62083.2 | 158.0 / 1032.0 / 7445.2 / 59673.0 | 45.5 / 92.6 / 203.1 / 479.5 | 6.4 / 12.8 / 26.2 / 53.7 | synthesis | 1.13 | – | 0.94 | 0 | 0 | 3066 |
+
+### ratio
+
+| mode | benchmark | n | gate | reference (ms) | current (ms) | ratio | reference synthesis (ms) | current synthesis (ms) | ratio |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| reverse | let chain | 64 | net | 268.2 | 241.0 | 0.90 | 137.4 | 147.0 | 1.07 |
+| reverse | let chain | 128 | net | 682.5 | 562.5 | 0.82 | 275.9 | 292.0 | 1.06 |
+| reverse | let chain | 256 | net | 2016.3 | 1554.6 | 0.77 | 558.3 | 592.0 | 1.06 |
+| reverse | let chain | 512 | net | 6706.4 | 4829.3 | 0.72 | 1162.7 | 1206.1 | 1.04 |
+| reverse | diamond | 64 | net | 274.2 | 243.8 | 0.89 | 138.1 | 145.8 | 1.06 |
+| reverse | diamond | 128 | net | 694.5 | 582.8 | 0.84 | 275.7 | 291.3 | 1.06 |
+| reverse | diamond | 256 | net | 2101.4 | 1623.0 | 0.77 | 565.0 | 590.6 | 1.05 |
+| reverse | diamond | 512 | net | 7002.6 | 5075.9 | 0.72 | 1157.0 | 1201.3 | 1.04 |
+| reverse | repeated squaring | 64 | net | 263.4 | 241.5 | 0.92 | 139.8 | 146.0 | 1.04 |
+| reverse | repeated squaring | 128 | net | 656.9 | 574.4 | 0.87 | 282.0 | 293.1 | 1.04 |
+| reverse | repeated squaring | 256 | net | 1917.7 | 1597.4 | 0.83 | 575.8 | 603.6 | 1.05 |
+| reverse | repeated squaring | 512 | net | 6429.5 | 5135.7 | 0.80 | 1208.5 | 1244.7 | 1.03 |
+| forward | wide projections | 64 | synthesis | 42.6 | 45.5 | 1.07 | 42.6 | 45.5 | 1.07 |
+| forward | wide projections | 128 | synthesis | 86.2 | 92.6 | 1.07 | 86.2 | 92.6 | 1.07 |
+| forward | wide projections | 256 | synthesis | 191.0 | 203.1 | 1.06 | 191.0 | 203.1 | 1.06 |
+| forward | wide projections | 512 | synthesis | 449.9 | 479.5 | 1.07 | 449.9 | 479.5 | 1.07 |
+
 ## fast
 
 Lean 4.34.1, sizes #[64, 128, 256, 512, 1024], modes forward, reverse, families all, 20000000,000 heartbeats per run, load average at start 0.16, 0.77, 1.86, at end 1.08, 1.06, 1.28, governor performance, pinned to CPUs 0-7, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
@@ -129,49 +204,6 @@ Profile: reverse, families let chain, diamond, sizes #[512], 3 checks per cell (
 | reverse | diamond | 512 | 4455.5 | 1744.2 | 2047 | 5 | 513 | 367639 | 2 | 8 | 1536 | 3702 | 1051868 | 10080.8 | 46469.0 | 7.5 | 58.0 | 31 / 69 / 0 % |
 
 load average at end 3.27 6.07 8.03
-
-## ab-phase4
-
-Reference 30ce847 (Phase 4), current fe0f6e0, sizes 64 128 256 512, rows: reverse let chain, diamond, repeated squaring, forward wide projections; `fast`, each tree run in turn per family, median of three; load average at start 0.95 1.41, at end 2.20 1.94, 1-minute load after each family 1.66 1.91 1.99 2.20; CPUs 0-11. Ratio: gate quantity (`net` = ms minus the statement check, `synthesis` for wide projections) and synthesis, current / reference.
-
-### reference 30ce847
-
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| reverse | let chain | 499.1 | 1235.5 | 5556.8 | 17419.2 | 2.4 / 3.0 / 5.4 / 8.6 | 256.7 / 514.2 / 1503.5 / 3334.8 | 89.8 / 182.6 / 528.6 / 1082.9 | net | 1.71 | 34.01 | 2 | 10 | 1536 |
-| reverse | diamond | 692.1 | 1725.6 | 5472.5 | 17845.5 | 3.4 / 4.0 / 5.3 / 8.2 | 350.2 / 707.0 / 1499.2 / 3098.0 | 122.0 / 251.4 / 520.3 / 1063.8 | net | 1.57 | 34.84 | 2 | 10 | 1536 |
-| reverse | repeated squaring | 652.6 | 1673.3 | 4601.9 | 16296.4 | 3.5 / 4.3 / 7.1 / 9.8 | 347.3 / 692.9 / 1444.0 / 3229.2 | 169.0 / 340.0 / 700.0 / 1504.1 | net | 1.55 | 31.81 | 2 | 7 | 2048 |
-| forward | wide projections | 620.2 | 3445.8 | 19858.9 | 146482.3 | 349.9 / 2306.1 / 18009.4 / 140842.2 | 107.1 / 247.4 / 482.1 / 1220.3 | 16.1 / 36.2 / 67.3 / 148.0 | synthesis | 1.17 | 2.38 | 0 | 0 | 3066 |
-
-### current fe0f6e0
-
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| reverse | let chain | 708.3 | 1984.7 | 5104.3 | 17691.9 | 3.4 / 5.2 / 5.3 / 9.4 | 372.5 / 759.5 / 1619.6 / 3239.6 | 129.5 / 266.5 / 603.0 / 1110.4 | net | 1.55 | – | 34.54 | 2 | 10 | 1536 |
-| reverse | diamond | 702.5 | 1886.8 | 5464.3 | 17785.0 | 3.7 / 4.8 / 5.5 / 10.4 | 362.3 / 766.1 / 1795.0 / 3147.5 | 127.6 / 269.4 / 606.6 / 1084.1 | net | 1.56 | – | 34.72 | 2 | 10 | 1536 |
-| reverse | repeated squaring | 709.9 | 1636.1 | 5066.5 | 16619.6 | 3.7 / 5.5 / 5.6 / 9.9 | 387.5 / 735.1 / 1712.8 / 3256.8 | 191.3 / 365.5 / 812.6 / 1607.1 | net | 1.52 | – | 32.44 | 2 | 7 | 2048 |
-| forward | wide projections | 596.1 | 3217.2 | 19894.9 | 146919.4 | 351.0 / 2413.5 / 17944.6 / 140061.6 | 113.6 / 239.0 / 534.1 / 1317.4 | 16.6 / 34.1 / 72.2 / 152.8 | synthesis | 1.18 | – | 2.57 | 0 | 0 | 3066 |
-
-### ratio
-
-| mode | benchmark | n | gate | reference (ms) | current (ms) | ratio | reference synthesis (ms) | current synthesis (ms) | ratio |
-|---|---|---:|---|---:|---:|---:|---:|---:|---:|
-| reverse | let chain | 64 | net | 496.7 | 704.9 | 1.42 | 256.7 | 372.5 | 1.45 |
-| reverse | let chain | 128 | net | 1232.5 | 1979.5 | 1.61 | 514.2 | 759.5 | 1.48 |
-| reverse | let chain | 256 | net | 5551.4 | 5099.0 | 0.92 | 1503.5 | 1619.6 | 1.08 |
-| reverse | let chain | 512 | net | 17410.6 | 17682.5 | 1.02 | 3334.8 | 3239.6 | 0.97 |
-| reverse | diamond | 64 | net | 688.7 | 698.8 | 1.01 | 350.2 | 362.3 | 1.03 |
-| reverse | diamond | 128 | net | 1721.6 | 1882.0 | 1.09 | 707.0 | 766.1 | 1.08 |
-| reverse | diamond | 256 | net | 5467.2 | 5458.8 | 1.00 | 1499.2 | 1795.0 | 1.20 |
-| reverse | diamond | 512 | net | 17837.3 | 17774.6 | 1.00 | 3098.0 | 3147.5 | 1.02 |
-| reverse | repeated squaring | 64 | net | 649.1 | 706.2 | 1.09 | 347.3 | 387.5 | 1.12 |
-| reverse | repeated squaring | 128 | net | 1669.0 | 1630.6 | 0.98 | 692.9 | 735.1 | 1.06 |
-| reverse | repeated squaring | 256 | net | 4594.8 | 5060.9 | 1.10 | 1444.0 | 1712.8 | 1.19 |
-| reverse | repeated squaring | 512 | net | 16286.6 | 16609.7 | 1.02 | 3229.2 | 3256.8 | 1.01 |
-| forward | wide projections | 64 | synthesis | 107.1 | 113.6 | 1.06 | 107.1 | 113.6 | 1.06 |
-| forward | wide projections | 128 | synthesis | 247.4 | 239.0 | 0.97 | 247.4 | 239.0 | 0.97 |
-| forward | wide projections | 256 | synthesis | 482.1 | 534.1 | 1.11 | 482.1 | 534.1 | 1.11 |
-| forward | wide projections | 512 | synthesis | 1220.3 | 1317.4 | 1.08 | 1220.3 | 1317.4 | 1.08 |
 
 ## spike-rev-full
 

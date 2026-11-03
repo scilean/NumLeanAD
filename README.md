@@ -1,88 +1,29 @@
 # NumLeanAD
 
-A fast `data_synth` tactic for SciLean's `HasFwdFDeriv` / `HasRevFDeriv`, built on
-`Lean.Meta.Sym` (Lean 4.34.1). Performance of the tactic is the subject: it synthesizes the
-derivative data of a function body with maintained sharing and a linearly growing context, and
-leaves the single kernel check to the consumer.
-
-Build (Mathlib is prebuilt and must never be compiled locally):
+A fast `data_synth` tactic for SciLean's `HasFwdFDeriv` / `HasRevFDeriv`, built on `Lean.Meta.Sym` (Lean 4.34.1). The
+tactic synthesizes the derivative data of a function body with maintained sharing and a linearly growing context and
+leaves the single kernel check to the consumer. Build (Mathlib is prebuilt and must never be compiled locally):
 
 ```bash
 lake exe cache get
 lake build NumLeanAD NumLeanADTests
 ```
 
-The `data_synth` tactic proves `HasFwdFDeriv K f f'`, `HasRevFDeriv K f f'` and
-`HasRevFDerivUpdate K f f'` for a first-order `f` over `ℝ` (products, `let`, `+ - * / •`,
-`Real.exp/sin/cos`, outer variables; rules tagged `@[data_synth]` in `NumLeanAD/AD/HasFwdFDeriv.lean` and
-`HasRevFDeriv.lean`; a goal of another relation is an error that names it). Supported beyond that:
-functions of an index (`fun x (i : Fin n) => …`, the pi rule), sums `∑ i : Fin n`, folds `Fin.foldl n`
-(premises under binders, in all three relations; `∀ i, R K (f · i) (f' i)` is a family over `i` in the proof, and a fold's
-premise is over the packed domain `X × A`), local hypotheses (`hf : HasRevFDerivUpdate K f f'`, quantified ones
-`∀ i, R K (g · i) (g' i)`, and a `HasRevFDeriv` one used inside an accumulating synthesis), a discharger
-for side conditions (`data_synth (disch := fun_prop)`), the simprocs `fwdFDeriv_simproc` / `revFDeriv_simproc`,
-and a function that is a `let` telescope ending in a lambda. If `f'` is a metavariable it is
-synthesized, else it must be definitionally equal to the synthesized one. The tactic checks nothing itself (the declaration's
-kernel check is the only one; `set_option data_synth.check true` also runs `Meta.check`). The output
-is normalized on emit, not afterwards: every binding goes through one smart constructor, variables
-have value classes (atoms, which are never bound; virtual pairs, whose projections are free; closures,
-replayed where applied; computations, bound once), `ite` branches and lambda bodies are scopes, and
-bindings nothing reaches are dropped when the telescope is closed. Not yet: `let`s below the top of the
-body in reverse mode (a `let` inside a sum's or a fold's body), `^` and `match`.
+## What is supported
 
-**Reverse mode.** Every node is synthesized in `HasRevFDerivUpdate`, the accumulating relation whose `comp` rule
-composes with itself (a `HasRevFDeriv` goal gets the conversion `toHasRevFDeriv` at the root), so a node's output
-is `(y, D)` with the pullback `D` kept as a closure value and never built by the node. The top-level `let`s of the
-body are the Update `let_rule` chain, each level over the variables the rest of the program uses (domain
-restriction: the continuation is lifted from its live context to `Y × T(L)` by the `proj_rule`, with `p₁`, `p₂`,
-`q` replayed on virtual tuples, so no context tuple is built). The primal bindings stay in the outer scope; the
-pullback chain is forced once, level by level, under the cotangent binder `dy` (`dy dx` for an Update goal), with the
-propositional tier on there: a variable used more than once is accumulated (`dx := dx + v`, the first update of a
-zero accumulator binds nothing), a constant contributes no `* 0` and no `0 +`, and the closures of the primal side
-are inlined where they are applied. The output is `fun x => <primal lets>; (y, fun dy => <cotangent lets>)` with
-about `3n` bindings for `n` source `let`s. The proof side is kept behind one interface (`Tape`, `revProof`):
-opaque continuation binders, per-level equalities of the output and the cotangent telescope; its shape is
-provisional, and its review by the owner is deferred until all phases are done (decision 2026-10-15).
-`NumLeanADTests/DataSynth/RevFixturesTest.lean` has the canonical case `fun x => let y := Real.exp x; y * y` and
-five more, with their exact outputs.
-
-**Propositional tier.** Constants make the tangent program full of zeros (`x * 0 + x`, `2 * 0`). The default set
-(`@[data_synth_simp]`, `NumLeanAD/Tactic/DataSynth/Simp.lean`) holds fourteen zero and identity equations
-(`zero_add`, `add_zero`, `mul_zero`, `zero_mul`, `smul_zero`, `zero_smul`, `neg_zero`, `sub_zero`, `zero_sub`,
-`zero_div`, `mul_one`, `one_mul`, `one_smul`, `div_one`). Every computation the emitter is about to bind is rewritten
-once with the set (`Sym.simp` over the value, lambdas not entered) and the result is classified again by the
-same rules as any value: it is an atom (never bound; `x * 0 + x` becomes `x`), a tuple (split into components,
-so `(a, b).1` costs nothing), or a computation bound once. A binding that becomes `0` is an atom, so it disappears
-together with the bindings that only it reached. The proof stays per node: a rewritten node carries a local
-equation `value = result` (built from the rewrite's own proof by `congrArg` and `Eq.trans`), and the one kernel
-check at the end checks them all; nothing is normalized afterwards. Users extend the set with any equation,
-globally or scoped:
-
-```lean
-section
-attribute [local data_synth_simp] Real.sin_zero   -- or `@[data_synth_simp] theorem …`
--- here `fun x : ℝ => Real.sin (x * 0) + x` has derivative `fun x x' => (x, x')`;
-end                                                -- outside the section the `Real.sin 0` binding is back
-```
-
-`NumLeanADTests/DataSynth/SimpFixturesTest.lean` has the fixtures with their exact outputs. The engine's `Stats`
-report the tier: `rewrites` is the number of values rewritten; `isDefEq fallbacks` the entries of `Sym`'s
-`isDefEq` cache, i.e. the distinct pairs of terms compared by `Meta.isDefEq` (a firing rewrite compares the
-lemma's instance with the value's; 0 on the rules without constants, a size-independent handful with them);
-`instance syntheses` the entries added to `Meta`'s instance cache (the lemmas' instance parameters, once per
-type and class). Neither grows with the size of the input.
+**Relations.** `data_synth` proves `HasFwdFDeriv K f f'`, `HasRevFDeriv K f f'` and `HasRevFDerivUpdate K f f'`
+(`NumLeanAD/Tactic/DataSynth/Elab.lean`: a forward goal goes to `synthFwd`, the two reverse ones to `synthRev`, a goal of
+any other relation is an error that names it). If `f'` is a metavariable it is synthesized, else it must be definitionally
+equal to the synthesized one; this `isDefEq` and the declaration's kernel check are the only checks (`set_option
+data_synth.check true` also runs `Meta.check` on the proof). The simproc form (`Simproc.lean`): `fwdFDeriv_simproc` and
+`revFDeriv_simproc` rewrite `fwdFDeriv K f` and `revFDeriv K f` to the engine's `f'` with the proof of
+`fwdFDeriv_from_hasFwdFDeriv` / `revFDeriv_from_hasRevFDeriv`, `simp`'s discharger proving the side conditions; an engine
+failure is logged with its message (the rule and the premise) and the term is left alone. `simp` zeta-reduces by default,
+so the function's `let`s are gone before the simproc sees them; `simp -zeta only […]` keeps them.
 
 ```lean
 example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
 ```
-
-The simproc form (`NumLeanAD/Tactic/DataSynth/Simproc.lean`): `fwdFDeriv_simproc` and `revFDeriv_simproc` rewrite
-`fwdFDeriv K f` and `revFDeriv K f` to the engine's `f'` with the proof of `fwdFDeriv_from_hasFwdFDeriv`/
-`revFDeriv_from_hasRevFDeriv`; `simp`'s discharger proves the side conditions (those it does not prove stay
-`sorry`). An engine failure is logged with its message (the rule and the premise) and the term is left alone.
-`simp` zeta-reduces by default, so the `let`s of the function are gone before the simproc sees it; `simp -zeta only
-[…]` keeps them. The tactic takes a discharger, `data_synth (disch := fun_prop)`; a function that is a `let` telescope
-ending in a lambda has its leading `let`s instantiated at the entry of the engines.
 
 ```lean
 example : fwdFDeriv ℝ (fun x : ℝ => x * x + Real.sin x) =
@@ -90,84 +31,125 @@ example : fwdFDeriv ℝ (fun x : ℝ => x * x + Real.sin x) =
   simp only [fwdFDeriv_simproc]
 ```
 
-Benchmarks (wall clock; one synthesizer per `## <name>` section of `benchmarks/RESULTS.md`, which a run
-updates for the synthesizers it ran; registry in `NumLeanADTests/Bench/Synthesizers.lean`):
+**Operations with a rule** (the `@[data_synth]` theorems of `NumLeanAD/AD/HasFwdFDeriv.lean` and `HasRevFDeriv.lean`,
+statements ported from SciLean, one set per relation, 22 forward and 44 reverse): the structural rules `id`, `const`,
+`comp`, `let`, `pi` (`fun x (i : Fin n) => …`) and `proj`; `Prod.mk`, `Prod.fst`, `Prod.snd`; `+`, `-`, `*`, `/`
+(`x / y`, and in forward mode also `x / c` with `c` constant, `HDiv.hDiv.arg_a0`), unary `-`, `•`; `Real.exp`, `Real.sin`,
+`Real.cos`; `Finset.sum` over `Fin n` (`∑ i, f x i`) and `Fin.foldl n (f x) (init x)`; in reverse mode the conversions
+`HasRevFDeriv.toHasRevFDerivUpdate` / `HasRevFDerivUpdate.toHasRevFDeriv`. Hence first-order bodies over `ℝ` and
+products of it: tuples and projections, outer variables (`fun x => c * x`), `let`s at the top of the body (a `let`
+telescope ending in the body; the output keeps them), premises under binders in all three relations (the pi rule on a
+lambda body, the sum rule's `∀ i, R K (f · i) (f' i)`, a fold's premise over the packed domain `X × A`), local
+hypotheses (`hf : R K f f'`, quantified ones `∀ i, R K (g · i) (g' i)`, and a `HasRevFDeriv` hypothesis used inside an
+accumulating synthesis through `comp`; hypotheses of unrelated relations are ignored; `LocalHypTest`), a discharger
+for side conditions (`data_synth (disch := fun_prop)`, run on each side condition in the engine's context), and a
+function that is a `let` telescope ending in a lambda (`let c : ℝ := 42; fun x => c * x`: the leading `let`s are
+instantiated at the entry of both engines and of the simprocs).
+
+**Output.** Every binding goes through one smart constructor: atoms are never bound, tuples are split into components
+(`(a, b).1` costs nothing), closures are replayed where applied, computations are bound once, and bindings nothing
+reaches are dropped. The propositional tier (`@[data_synth_simp]`, `Tactic/DataSynth/Simp.lean`: fourteen zero and
+identity equations, `zero_add` … `div_one`) rewrites each value once on emit, so a constant leaves no `* 0` and no
+`0 +`; a binding that becomes `0` disappears with everything only it reached; the set is extended by `attribute
+[local data_synth_simp] Real.sin_zero` or `@[data_synth_simp] theorem …`, globally or in a section
+(`SimpFixturesTest`). Forward: about `2n` bindings for `n` source `let`s. Reverse: every node is synthesized in
+`HasRevFDerivUpdate` (whose `comp` rule composes with itself; a `HasRevFDeriv` goal gets the conversion at the root), a
+node's output is `(y, D)` with the pullback `D` a closure, the top-level `let`s form the Update `let_rule` chain, each
+level over the variables the rest of the program uses (the continuation lifted by the `proj_rule`, no context tuple
+built), and the pullback chain is forced once under the cotangent binder: `fun x => <primal lets>; (y, fun dy =>
+<cotangent lets>)`, about `3n` bindings, a variable used more than once accumulated (`dx := dx + v`), with the exact
+outputs pinned in `RevFixturesTest` (canonical case `fun x => let y := Real.exp x; y * y`). A failed synthesis
+reports, for the subterm no rule applies to, each rule of its head that was tried, its premise and the subterm it
+failed on (`no rule for Real.sqrt`), or that the body does not match; for a local function without a hypothesis, that
+there is none (`ElabTest`).
+
+**Not supported** (the pinned errors are in `ElabTest`, `FwdTest`, the header of `PortedTest`): `^` (no `HPow` rule),
+`match`, `Real.log`, `Real.sqrt` and every other function without a rule, a `let` of a non-vector type in the body
+(`let _ : Nat := 42; x`, no `let_skip_rule`), inputs of a function type (`fun x : Fin n → ℝ => …`: no rule takes `x i`
+apart), a `let` under a binder in reverse mode (inside a sum's or a fold's body: `unsupported`; `Rev.lean` takes
+top-level `let`s only), and tuple-valued sums in the tape of a product-domain input (`(0, dz) + (ds, 0)`: no
+`Prod.mk_add_mk` in the tier). The tier is off inside a materialized lambda, so the `0 + dy` of a fold's first
+accumulator update stays (`RevFixturesTest`, case 12). The reverse proof nests one opaque binder per `let` level and
+the kernel's recursion limit is `maxRecDepth` (default 512): a program of about a thousand `let`s needs `set_option
+maxRecDepth 4096`.
+
+## Example: GradBench `llsq`
+
+`NumLeanADTests/DataSynth/LLSQTest.lean` differentiates GradBench's least-squares objective: `llsq₄ : ℝ × ℝ × ℝ × ℝ →
+ℝ`, `∑ i : Fin 1024` of `½ (sign tᵢ − (x₀ + x₁ tᵢ + x₂ tᵢ² + x₃ tᵢ³))²` with the square written `d * d` (no `^`),
+`HasFwdFDeriv` and `HasRevFDeriv` both synthesized by `data_synth` and pinned to their exact outputs, and the simproc
+form. The timed rows are `## example llsq` of `benchmarks/RESULTS.md`, m = 4 … 128, against SciLean's `data_synth` on
+the same function (`benchmarks/scilean/LLSQ.lean`): forward 24 → 1,790 ms at m = 4 → 128 (net exponent 1.40; statement
+check 1,032 ms at 128), reverse 37 → 49,722 ms, of which the normalizer 24,207 ms (exponent 2.93): near-cubic in m on the
+nested-product input, the tuple-valued cotangent accumulation `(0, dz) + (ds, 0)`, a finding for the proof-shape review
+and an argument for tensor-typed inputs.
+
+## Benchmarks and scripts
+
+`benchmarks/RESULTS.md` has one `## <name>` section per synthesizer or probe; a run replaces the sections it produced
+and keeps the others (`scripts/merge_results.sh <sections-file>`). The driver (`benchmarks/Run.lean`, registry
+`NumLeanADTests/Bench/Synthesizers.lean`) runs thirteen forward families (`NumLeanADTests/Bench/Generators.lean`: `let
+chain`, `left product`, `balanced product`, `diamond`, `repeated squaring`, `wide projections`, `composition chain`, the
+constant variants `let chain const`, `diamond const`, `repeated squaring const`, `balanced product const`, `zero chain`,
+and `sum chain`, `fun x : ℝ => ∑ i : Fin 4, vₙ`) and five reverse ones (`let chain`, `diamond`, `repeated squaring`,
+`composition chain`, `sum chain`). The `ms` columns are the timed region, the synthesizer call, `mkApp pre f'` and the
+kernel check of the theorem, median of `BENCH_REPS`; `statement check` (the kernel check of `pre f'` alone),
+`synthesis` and `normalization` (the emitter's share of it) are measured outside it; `gate` names the quantity the
+`exponent` (64→512), `exponent 512→max` and `ms/binding` are fitted on: `net`, the time minus the statement check, or
+`synthesis` for left product and wide projections, whose statement is a product of depth n. The harness runs with
+`maxRecDepth` 4096 and counts the output's trivial bindings (value zero or an atom), which must be none.
 
 ```bash
-scripts/bench.sh                        # builds, runs `fast` (forward and reverse, all families, n = 64…512), updates its section (about 70 min at load 3, 94 min at load 4–14)
+scripts/bench.sh                        # builds, runs `fast` (both modes, all families, n = 64…512), updates `## fast`
 BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
-BENCH_DRY=1 scripts/bench.sh            # print the sections, leave RESULTS.md alone
-BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_FAMILIES="let chain,left product" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=probe scripts/bench.sh
+BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=probe scripts/bench.sh
 ```
 
-`BENCH_MODES` (`forward`, `reverse`, default both) selects the modes; `fast` is registered for both, the reverse
-rows being the five families of `Bench.reverseFamilies` (`let chain`, `diamond`, `repeated squaring`,
-`composition chain`, `sum chain`).
+- `scripts/bench.sh`: `BENCH_SYNTH` (`fast`, `fast-raw`, `naive`, the spikes; default `fast`), `BENCH_SIZES` (default
+  the synthesizer's `defaultSizes`, `fast`: 64 128 256 512), `BENCH_FAMILIES` (comma-separated), `BENCH_MODES`
+  (`forward`, `reverse`, default both), `BENCH_HEARTBEATS` (thousands, default 2000000; over it is a `timeout`),
+  `BENCH_REPS` (default 3), `BENCH_DEEP_MAX` (default 512: above it the two deep-product families are synthesis-only, `–`
+  in `ms`), `BENCH_SECTION` (the section of a one-synthesizer run), `BENCH_TASKSET` (CPU list for `taskset -c`),
+  `BENCH_DRY=1` (print, leave `RESULTS.md` alone). The section header records the load average at the start and the end,
+  the governor, the pinning, `BENCH_DEEP_MAX` and a `BENCH_REPS` other than 3.
+- `scripts/ab.sh`: A/B of the checkout against a reference commit, interleaved per family, into `## ab-phase4`
+  (reference rows, current rows, `### ratio`, current / reference on the gate quantity and the synthesis). `AB_REF`
+  (default `30ce847`, Phase 4), `AB_DIR` (the `git archive` export and its build, `.lake/packages` symlinked), `AB_SIZES`
+  (default `64 128 256 512`), `AB_WAIT` / `AB_MAX_LOAD` (wait up to 1800 s for the load to fall under 1.5, else abort),
+  `BENCH_TASKSET` (default `0-11`), `AB_DRY=1`.
+- `scripts/example_llsq.sh`: runs the driver dry with `BENCH_SECTION="example llsq"` and `scilean_llsq.sh`, composes the
+  `## example llsq` section (both toolchains, loads, pinning, formula, source, `### NumLeanAD` and `### SciLean` tables,
+  one comparison line) and merges it. `scripts/scilean_llsq.sh`: runs `benchmarks/scilean/LLSQ.lean` against the
+  read-only SciLean checkout with `lake +leanprover/lean4:v4.28.0-rc1 -d "$SCILEAN_DIR" env lean`, checking `git status
+  --porcelain` before and after. Variables: `SCILEAN_DIR`, `BENCH_TASKSET`, `LLSQ_SIZES` (default `4 8 16 32 64 128`),
+  `LLSQ_HEARTBEATS` (thousands), `LLSQ_REPS` (default 3), `EX_DRY=1`.
+- `benchmarks/Profile.lean` (`lake env lean benchmarks/Profile.lean`): splits one cell into the synthesis (with the
+  engine's counters and the sizes of `f'` and the proof), the kernel check of the proof and the statement check, in ms
+  and heartbeats, with the exponents between the last two sizes. `PROF_MODE` (default `reverse`), `PROF_FAMILIES`,
+  `PROF_SIZES` (default `512 1024`), `PROF_REPS` (default 3), `PROF_WARN_SORRY` (`0` turns `warn.sorry` off, so `addDecl`'s
+  scan for a `sorry` is excluded), `BENCH_HEARTBEATS`.
+- `benchmarks/RevProf.lean`: kernel-only decomposition of the reverse proof, per part a variant that replaces it by
+  `sorryOf` and the cost attributed to it. `REV_FAMS`, `REV_SIZES` (default `128 256 512`), `REV_CAND` (`proj` or `full`),
+  `REV_VARIANTS` (`;`-separated skip lists), `REV_REPS` (default 3), `BENCH_HEARTBEATS`.
 
-`BENCH_SYNTH` selects among `naive`, `spike-packing`, `spike-fnvars`, `spike-fnvars-eq`, `fast`, `fast-raw`
-(`fast` without let normalization, the Phase 1 output of about 5n bindings forward, the oracle's raw output
-in reverse, for comparison) and `spike-final`
-(the final-pass candidate of Phase 3, kept for the comparison in the plan).
+## Measured scaling
 
-The benchmark has thirteen families (`NumLeanADTests/Bench/Generators.lean`, `BENCH_FAMILIES` selects by name): the
-seven of the table below, `let chain`, `left product`, `balanced product`, `diamond`, `repeated squaring`,
-`wide projections` and `composition chain`, and five with numerals mixed in for the propositional tier: `let chain const`,
-`diamond const`, `repeated squaring const`, `balanced product const` and `zero chain` (`x * 0` followed by
-products with `x`, so everything is zero and the whole output collapses), and `sum chain`
-(`fun x : ℝ => ∑ i : Fin 4, vₙ` with the let-free chain `v₁ := x * ↑↑i`, `vₖ₊₁ := vₖ ⊙ x`, `*` and `+`
-alternating: a function-valued premise under a binder, forward and reverse). The benchmark also counts the output's trivial bindings (value
-zero or an atom), which must be none.
-`BENCH_SIZES` defaults to the synthesizer's `defaultSizes` (`fast`: 64 128 256 512; `naive`: 8 16 32 64).
-The `ms` columns are the timed region: the synthesizer call, `mkApp pre f'` and the kernel check of the
-theorem, median of three; the statement prefix `pre` is built outside it. Two quantities are measured
-outside the timed region, per size, median of three: `statement check`, the kernel check of the statement
-`pre f'` alone, as a declaration without a proof (the cost of the statement's own instances, not charged to the synthesizer), and
-`synthesis`, the synthesizer call alone, and `normalization`, the part of it a synthesizer reports as
-spent in let normalization on emit (`–` for one that reports none; `fast` reports its emitter time).
-The `gate` column names the quantity the `exponent` (64→512) and
-`ms/binding` (at the largest completed size) are computed on: `net`, the time minus the statement check,
-or `synthesis` for left product and wide projections, whose statement is a product of depth n (there the
-difference of the two medians is noise at n = 512). A run over the heartbeat budget (`BENCH_HEARTBEATS`,
-in thousands, default 2000000) is a `timeout`; a failure that is not the budget (the kernel's deep recursion,
-`maxRecDepth`, any other exception) is an `error` cell whose first message line goes to stderr, and the larger
-sizes of such a row are skipped as after a `timeout`. The harness raises `maxRecDepth` to 4096, in `MetaM` and as
-the option `addDecl` passes to the kernel (default 512): the reverse proof at n = 1024 is deeper than that, so a
-user's `data_synth` call on such a program needs `set_option maxRecDepth`.
-`benchmarks/Profile.lean` (`lake env lean benchmarks/Profile.lean`, `PROF_MODE`, `PROF_FAMILIES`, `PROF_SIZES`,
-`PROF_REPS`, `PROF_WARN_SORRY`) splits one cell into the synthesis, the kernel check of the proof and the
-statement check, with the engine's counters, the sizes of `f'` and the proof, and the heartbeats of the checks.
-`BENCH_REPS` (default 3) is the number of runs per cell; all medians are over it.
-`BENCH_DEEP_MAX` (default 512) is the size above which left product and wide projections are measured
-synthesis-only: `–` in the `ms` column, no kernel check, their synthesis the gate quantity.
-The column `exponent 512→max` is the exponent fitted on the gate quantity between n = 512 and the largest
-completed size above it (`–` if there is none).
-`BENCH_SECTION` names the section (`## <name>`) of a run of one synthesizer, so that a probe does not replace
-the synthesizer's section.
-`BENCH_TASKSET` is a CPU list (`taskset -c`) the driver is pinned to.
-`scripts/merge_results.sh <sections-file>` is the merge of a run's sections into `RESULTS.md` that
-`bench.sh` calls (it replaces the sections it names, appends new ones and keeps the others).
-The section's header line records the load average at the start and at the end of the run, the cpufreq
-governor of CPU 0, the pinning, `BENCH_DEEP_MAX` and `BENCH_REPS` when it is not 3.
-
-Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the thirteen
-forward and five reverse families, n = 64…1024, median of three, on 2026-11-03, 16:57–17:16, 19 min). The machine was
-quiet: an AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM), the run pinned to CPUs 0-7 (one core complex with the
-96 MB V-cache, no hyper-thread siblings), governor performance, load average 0.16 at the start and 1.08 at the end (the
-run's own core is about 1.0), nothing else running; the owner dropped n = 2048 as unrealistically large, so the second
-exponent column is 512→1024. This run is the verdict of every gate (rule 8 of the plan note) and supersedes the loaded run
-of 2026-10-16: all five are met. Forward (exponent 64→512 ≤ 1.2 and ≤ 1 ms per source binding at n = 512 on `net`, wide
-projections ≤ 1.5 on `synthesis`): every row, 0.33–1.12 and 0.06–0.93 ms, with normalization on and its cost growing
-linearly; the constant families (no trivial binding, asserted by `FwdTest`) 0.89–0.98 and 0.15–0.39 ms; reverse
-(provisional budget, set by the owner on 2026-10-15: exponent ≤ 2.0, ≤ 40 ms per source binding net) let chain, diamond,
-repeated squaring and composition chain 1.44–1.73 and 3.5–10.1 ms; `sum chain` 0.94 / 0.61 ms forward (2050 bindings =
-2n + 2) and 1.02 / 1.53 ms reverse (4100 = 4n + 4). Caveat: the budgets were set on the owner's laptop, where every earlier
-table was run, and this CPU is roughly 3× faster on these cells; exponents carry over between machines, ms per binding does
-not, so the ms verdicts hold on this machine and are indicative for the laptop. The kernel check dominates the reverse rows
-(`net` 4.8–5.2 s at n = 512 and 17.5–19.2 s at 1024 on the three let families, exponent 512→1024 1.86–1.98: the proof
-shape under the owner's deferred review; the forward rows and the reverse sum chain stay linear there). Per row, on the
-gated quantity (`ms/binding at 512` is `net`, or `synthesis` for the two deep-product rows, divided by 512; `normalization`
-is the emitter time at n = 512, which includes the rewriting; rewrites are asserted linear-or-constant by `FwdTest` and
-`RevTest`, not tabulated; output bindings are counted at the largest size, n = 1024):
+`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the thirteen forward and five reverse
+families, n = 64…1024, median of three, 2026-11-03, 16:57–17:16, on a quiet AMD Ryzen 9 9950X3D (16 cores / 32
+threads, 91 GB RAM), pinned to CPUs 0-7 (one core complex with the 96 MB V-cache, no hyper-thread siblings), governor
+performance, load 0.16 at the start and 1.08 at the end (the run's own core is about 1.0), nothing else running. It is
+the verdict of every gate of the plan note (rule 8), and all are met. Forward (exponent 64→512 ≤ 1.2 and ≤ 1 ms per
+source binding at n = 512 on `net`, wide projections ≤ 1.5 on `synthesis`): every row, 0.33–1.12 and 0.06–0.93 ms, with
+normalization on and its cost linear; the constant families (no trivial binding, asserted by `FwdTest`) 0.89–0.98 and
+0.15–0.39 ms. Reverse (provisional budget: exponent ≤ 2.0, ≤ 40 ms per source binding on `net`): let chain, diamond,
+repeated squaring and composition chain 1.44–1.73 and 3.5–10.1 ms; `sum chain` 0.94 / 0.61 ms forward (2050 bindings = 2n
++ 2) and 1.02 / 1.53 ms reverse (4100 = 4n + 4). The budgets were set on the owner's laptop, which this CPU beats by
+about 3× on these cells: exponents carry over between machines, ms per binding does not. The kernel check dominates
+the reverse rows (`net` 4.8–5.2 s at n = 512 and 17.5–19.2 s at 1024 on the three let families, exponent 512→1024
+1.86–1.98: the proof shape under the owner's deferred review; the forward rows and the reverse sum chain stay linear).
+Per row (`ms/binding at 512` is the gate quantity divided by 512; `normalization` is the emitter time at 512; output
+bindings are counted at 1024; the `isDefEq` fallbacks and instance syntheses are constants from the simp lemmas'
+instance arguments on the families with constants and none elsewhere, independent of n):
 
 | mode | benchmark | gate | exponent 64→512 | exponent 512→1024 | ms/binding at 512 | normalization at 512 (ms) | output bindings at 1024 | fallbacks / syntheses |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -190,24 +172,48 @@ is the emitter time at n = 512, which includes the rewriting; rewrites are asser
 | reverse | composition chain | net | 1.73 | 1.98 | 3.51 | 53.5 | 2048 | 2 / 1 |
 | reverse | sum chain | net | 1.02 | 1.22 | 1.53 | 342.3 | 4100 | 0 / 0 |
 
-The emission of a rule instance's output body is compiled once per shape of its inputs and instantiated by
-each node. The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod`
-instances, which the proof repeats; it is reported in `statement check` and not charged to the synthesizer.
-On the families with constants the isDefEq fallbacks and instance syntheses are constants (they come from the
-simp lemmas' instance arguments), independent of n; the other rows have none. Those with constants and
-`zero chain` end with no atom-valued binding (`FwdTest`); `zero chain` collapses to `(0, 0)`.
+The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod` instances, which the
+proof repeats; it is reported in `statement check` and not charged to the synthesizer. `zero chain` collapses to
+`(0, 0)`.
 
-What is still `sorry`: the proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and
-`HasRevFDeriv.lean` (statements ported from SciLean); side conditions of rules (the `x ≠ 0` of `/`)
-are discharged with `sorry` by the engine unless the caller gives a discharger, `data_synth (disch := fun_prop)`
-(the tactic is run on each side condition in the engine's context; one it does not prove stays `sorry`, not an error).
-The `hp₁ : IsContinuousLinearMap K p₁` of the reverse `proj` rule, which every lifted `let` level of a reverse proof
-uses (the projection onto the live context), is proved by the engine itself as a term over the `fst`, `snd`, `Prod.mk`
-and identity lemmas of `IsContinuousLinearMap`, so a reverse proof of a program without other side conditions has no
-`sorry` term and `addDecl` does not scan it for one. The engine itself and the closing pass contain no `sorry`.
+**A/B against Phase 4** (`## ab-phase4`, `scripts/ab.sh`: reverse let chain, diamond, repeated squaring and forward wide
+projections, n = 64…512, current / reference on the gate quantity). The A/B of 2026-10-16 found no regression, ratios
+1.00–1.08 at n = 512. The A/B of 2026-11-03 (reference `30ce847` = Phase 4 against `938172a`, CPUs 0-7, load 1.42 → 1.02):
+at n = 512 the current tree is 0.72 / 0.72 / 0.80 of the reference on `net` for reverse let chain, diamond and repeated
+squaring (the s4 `hp₁` proof removed the kernel's sorry scan, which the reference still pays) and 1.03–1.07 on synthesis;
+forward wide projections 1.07 on synthesis. No regression.
 
-A synthesis that fails reports, for the subterm no rule applies to, each rule of its head that was tried: the rule,
-the premise (`hf`, `hg`, `hf (∀ i, …)` under binders) and the subterm it failed on, with the reason, or that the body
-does not match the rule; for a local function without hypothesis, that there is none in the context.
+**Profile** (`## profile`, `benchmarks/Profile.lean`, the Phase 6 record of the plan note): on the reverse let families
+the kernel check of the proof dominates, 81–82 % of the cell at n = 512 and 91 % at 1024, with heartbeat exponent
+512→1024 1.84–1.88, while the proof's `Expr` objects and the synthesis are linear (exponents 0.7–1.1 in ms, 1.00 in
+nodes, visits and bindings); inside the kernel the time is `infer_let` rebuilding the let telescopes' types under each
+opaque continuation binder, no `isDefEq`. The `hp₁` of every lifted level is a proof term (s4 of Phase 6), so the
+proof of a program without other side conditions has no `sorry` and `addDecl`'s scan for one (26–29 % of the kernel
+column when it ran) does not run. The forward let chain is 58–60 % synthesis with a linear kernel check (exponent
+0.98); on wide projections the statement's `Prod` instance tower is the whole cost (synthesis under 1 %).
 
-The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor, `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).
+**SciLean** (`## example llsq`, SciLean 95f8119a, Lean 4.28.0-rc1): at m = 32, its largest completed size, NumLeanAD / SciLean
+is 0.01 forward (160 vs 17,304 ms) and 0.06 reverse (1,065 vs 19,011 ms); it times out at m = 64 in both modes, and at 128 the
+definition `llsq_128` fails to elaborate at the default 200,000 heartbeats. Binding counts (1152 / 1797 vs 514 / 419) are
+skewed (ours at m = 128, theirs at 32); its exponent 16→32 is 2.9: both are superlinear in m on this encoding.
+
+## What is still `sorry`
+
+- The proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and `HasRevFDeriv.lean` (statements ported from SciLean):
+  `grep -c sorry` gives 20 and 45. Forward, every rule except `id_rule`, `const_rule` and `comp_rule`; reverse, every
+  rule and both conversions. Of the `from_has*` theorems, `hasFwdFDeriv_from_hasFDerivAt`, `hasFwdFDeriv_from_hasFwdFDeriv`,
+  `hasRevFDeriv_from_hasRevFDeriv` and `hasRevFDerivUpdate_from_hasRevFDerivUpdate` are proved; the simprocs'
+  `fwdFDeriv_from_hasFwdFDeriv` and `revFDeriv_from_hasRevFDeriv` are `sorry`.
+- Side conditions of rules without a discharger (the `x ≠ 0` of `/`): `discharge` in `NumLeanAD/Tactic/DataSynth/Fwd.lean`
+  (line 845) runs the caller's discharger if there is one and otherwise closes the condition with `sorryAx`, so a
+  synthesized proof can contain `sorry` (the declaration gets the `declaration uses sorry` warning; the simproc form
+  uses `simp`'s discharger the same way). The engine's and the closer's source contain no `sorry` term (grep finds only
+  comments), but that is a statement about the source, not about every proof it produces.
+- The `hp₁ : IsContinuousLinearMap K p₁` of the reverse `proj` rule, which every lifted `let` level of a reverse proof
+  uses: `clmProof` (`Rev.lean`) proves it as a term over `IsContinuousLinearMap.{id_rule, fst_rule, snd_rule, prod_mk_rule}`
+  when `p₁` is a lambda of projection chains into a tuple (every lift the engine builds; `RevTest` asserts the reverse
+  families' proofs have no `sorry` term), and goes to `discharge` for a `hp₁` of any other form, so without a
+  discharger such a one is `sorry`.
+
+The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor,
+`data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).
