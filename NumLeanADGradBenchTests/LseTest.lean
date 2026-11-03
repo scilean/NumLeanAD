@@ -2,23 +2,16 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-open Lean NumLean NumLeanADGradBench
+/-! GradBench `lse`: the reference checks (`NumLeanADGradBenchTests.check`). -/
 
-meta section
+/-- The reference files of `lse`. -/
+meta def NumLeanADGradBenchTests.Lse.files : List String :=
+  ["lse-n4.json", "lse-n16.json", "lse-n128.json"]
 
-namespace NumLeanADGradBenchTests.Lse
-
-def run (file : String) : IO Unit := do
-  let j ← loadJson file
-  let x ← ofExcept (getInput j "x" >>= getFloats)
-  let expected ← ofExcept (getOutput j "primal" >>= getFloat)
-  if h : 0 < x.size then
-    report file #[Lse.primal (ofArrayPos x h)] #[expected]
-  else
-    IO.println s!"MISMATCH  {file}: empty input"
-
-def files : List String := ["lse-n4.json", "lse-n16.json", "lse-n128.json"]
-
-end NumLeanADGradBenchTests.Lse
-
-#eval NumLeanADGradBenchTests.Lse.files.forM NumLeanADGradBenchTests.Lse.run
+/--
+info: ok lse-n4.json
+ok lse-n16.json
+ok lse-n128.json
+-/
+#guard_msgs in
+#eval NumLeanADGradBenchTests.checkAll "lse" NumLeanADGradBenchTests.Lse.files

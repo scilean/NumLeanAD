@@ -2,20 +2,14 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-open Lean NumLean NumLeanADGradBench
+/-! GradBench `particle`: the reference checks (`NumLeanADGradBenchTests.check`). -/
 
-meta section
+/-- The reference files of `particle`. -/
+meta def NumLeanADGradBenchTests.Particle.files : List String :=
+  ["particle-w0.json"]
 
-namespace NumLeanADGradBenchTests.Particle
-
-def run (file : String) : IO Unit := do
-  let j ← loadJson file
-  let w ← ofExcept (getInput j "w" >>= getFloat)
-  let expected ← ofExcept (getOutput j "rr" >>= getFloat)
-  report file #[NumLeanADGradBench.Particle.primal (R := Float64) w] #[expected]
-
-def files : List String := ["particle-w0.json"]
-
-end NumLeanADGradBenchTests.Particle
-
-#eval NumLeanADGradBenchTests.Particle.files.forM NumLeanADGradBenchTests.Particle.run
+/--
+info: ok particle-w0.json
+-/
+#guard_msgs in
+#eval NumLeanADGradBenchTests.checkAll "particle" NumLeanADGradBenchTests.Particle.files

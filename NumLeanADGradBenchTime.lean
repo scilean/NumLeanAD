@@ -14,19 +14,19 @@ output encoding (a few scalars except for `ode`, `ht`).
 
 open Lean NumLeanADGradBench
 
+/-- The reference directory, relative to the package root. -/
 def refDir : String := "benchmarks/gradbench/reference"
 
+/-- A parsed reference file. -/
 def loadJson (file : String) : IO Json := do
   NumLeanADGradBench.ofExcept (Json.parse (← IO.FS.readFile (refDir ++ "/" ++ file)))
 
+/-- The median of the samples (upper median for an even count). -/
 def median (xs : Array Nat) : Nat :=
   let s := xs.qsort (· < ·)
   if s.isEmpty then 0 else s[s.size / 2]!
 
-/-- The timed call, behind an opaque `IO` boundary so that the compiler neither drops nor shares the
-pure `p ()` across iterations. -/
-@[noinline] def call (p : Prepared) : IO Json := pure (p ())
-
+/-- Nanoseconds as `µs` with one decimal. -/
 def micros (ns : Nat) : String := s!"{ns / 1000}.{(ns % 1000) / 100}"
 
 /-- `--inputs a,b` (substrings of the file names) and `--reps N`. -/
@@ -40,6 +40,7 @@ partial def parseArgs (args : List String) (sel : List String) (reps : Option Na
   | _ :: rest => parseArgs rest sel reps
   | [] => (sel, reps)
 
+/-- The driver: the table for the selected reference inputs. -/
 def main (args : List String) : IO Unit := do
   let (sel, repsArg) := parseArgs args [] none
   let reps := repsArg.getD (((← IO.getEnv "BENCH_REPS").bind String.toNat?).getD 20)
@@ -58,7 +59,9 @@ def main (args : List String) : IO Unit := do
     let j ← loadJson file
     let ev ← NumLeanADGradBench.ofExcept (j.getObjVal? "eval" >>= Json.getStr?)
     let input ← NumLeanADGradBench.ofExcept (j.getObjVal? "input")
-    let some p ← prepare ev (primalFunction ev) input
+    let some info := findModule ev
+      | IO.println s!"| {ev} | {file} | — | — | unknown module |"; continue
+    let some p ← prepare ev info.primal input
       | IO.println s!"| {ev} | {file} | — | — | unsupported |"; continue
     let v ← call p
     let mut times : Array Nat := #[]

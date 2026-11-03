@@ -2,20 +2,15 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-open Lean NumLean NumLeanADGradBench
+/-! GradBench `hello`: the reference checks (`NumLeanADGradBenchTests.check`). -/
 
-meta section
+/-- The reference files of `hello`. -/
+meta def NumLeanADGradBenchTests.Hello.files : List String :=
+  ["hello-x1.0.json", "hello-x3.5.json"]
 
-namespace NumLeanADGradBenchTests.Hello
-
-def run (file : String) : IO Unit := do
-  let j ← loadJson file
-  let x ← ofExcept (j.getObjVal? "input" >>= getFloat)
-  let expected ← ofExcept (getOutput j "square" >>= getFloat)
-  report file #[Hello.square (R := Float64) x] #[expected]
-
-def files : List String := ["hello-x1.0.json", "hello-x3.5.json"]
-
-end NumLeanADGradBenchTests.Hello
-
-#eval NumLeanADGradBenchTests.Hello.files.forM NumLeanADGradBenchTests.Hello.run
+/--
+info: ok hello-x1.0.json
+ok hello-x3.5.json
+-/
+#guard_msgs in
+#eval NumLeanADGradBenchTests.checkAll "hello" NumLeanADGradBenchTests.Hello.files

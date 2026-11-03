@@ -2,24 +2,16 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-open Lean NumLean NumLeanADGradBench
+/-! GradBench `det`: the reference checks (`NumLeanADGradBenchTests.check`). -/
 
-meta section
+/-- The reference files of `det`. -/
+meta def NumLeanADGradBenchTests.Det.files : List String :=
+  ["det-l2.json", "det-l3.json", "det-l5.json"]
 
-namespace NumLeanADGradBenchTests.Det
-
-def run (file : String) : IO Unit := do
-  let j ← loadJson file
-  let a ← ofExcept (getInput j "A" >>= getFloats)
-  let ell ← ofExcept (getInput j "ell" >>= Json.getNat?)
-  let expected ← ofExcept (getOutput j "primal" >>= getFloat)
-  if h : a.size = ell * ell then
-    report file #[Det.primal ell (ofArrayMatrix a ell ell h)] #[expected]
-  else
-    IO.println s!"MISMATCH  {file}: A has {a.size} entries, ell = {ell}"
-
-def files : List String := ["det-l2.json", "det-l3.json", "det-l5.json"]
-
-end NumLeanADGradBenchTests.Det
-
-#eval NumLeanADGradBenchTests.Det.files.forM NumLeanADGradBenchTests.Det.run
+/--
+info: ok det-l2.json
+ok det-l3.json
+ok det-l5.json
+-/
+#guard_msgs in
+#eval NumLeanADGradBenchTests.checkAll "det" NumLeanADGradBenchTests.Det.files

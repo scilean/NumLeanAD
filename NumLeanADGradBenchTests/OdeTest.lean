@@ -2,22 +2,17 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-open Lean NumLean NumLeanADGradBench
+/-! GradBench `ode`: the reference checks (`NumLeanADGradBenchTests.check`). -/
 
-meta section
-
-namespace NumLeanADGradBenchTests.Ode
-
-def run (file : String) : IO Unit := do
-  let j ← loadJson file
-  let x ← ofExcept (getInput j "x" >>= getFloats)
-  let s ← ofExcept (getInput j "s" >>= Json.getNat?)
-  let expected ← ofExcept (getOutput j "primal" >>= getFloats)
-  report file (toArray (Ode.primal (ofArray x) s)) expected
-
-def files : List String :=
+/-- The reference files of `ode`. -/
+meta def NumLeanADGradBenchTests.Ode.files : List String :=
   ["ode-n4-s1.json", "ode-n16-s1.json", "ode-n4-s10.json", "ode-n16-s10.json"]
 
-end NumLeanADGradBenchTests.Ode
-
-#eval NumLeanADGradBenchTests.Ode.files.forM NumLeanADGradBenchTests.Ode.run
+/--
+info: ok ode-n4-s1.json
+ok ode-n16-s1.json
+ok ode-n4-s10.json
+ok ode-n16-s10.json
+-/
+#guard_msgs in
+#eval NumLeanADGradBenchTests.checkAll "ode" NumLeanADGradBenchTests.Ode.files
