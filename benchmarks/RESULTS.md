@@ -1,14 +1,34 @@
 ## example llsq
 
-Lean 4.34.1, sizes #[4, 8, 16, 32, 64, 128], modes forward, reverse, families llsq, load average at start 1.05, 0.95, 1.07, at end 1.00, 0.99, 1.05, governor performance, pinned to CPUs 0-7, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
+GradBench's `llsq` through our `data_synth` (NumLeanAD, Lean v4.34.1, 67bff87) and through SciLean's (SciLean's own toolchain and checkout, see below), sizes m = 4 8 16 32 64 128, both runs pinned to CPUs 0-7; load average at start 2.18, 1.80, 1.29, between the runs 1.07, 1.45, 1.25, at end 1.06, 1.21, 1.19. Reference only, not a gate: the two engines differ in rules and in what the timed region contains (both: synthesis plus the kernel check of the theorem, medians over the runs each header states).
 
-Formula: y(x) = ½ ∑_{i<1024} (sign tᵢ − ∑_{j<m} xⱼ tᵢʲ)², tᵢ = −1 + 2i/1023; x is the right-nested product ℝ × (ℝ × … × ℝ) of m reals, the size m is the number of coefficients (GradBench's default is 128), the inner sum is unrolled, the square is `d * d`.
-Source at m = 4 (`NumLeanADTests/DataSynth/LLSQTest.lean`): `def llsq₄ (x : ℝ × ℝ × ℝ × ℝ) : ℝ := ∑ i : Fin 1024, (1/2 : ℝ) * ((Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)) * (Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)))`
+Formula: y(x) = ½ ∑_{i<N} (s_i − ∑_{j<m} x_j t_i^j)² with t_i = −1 + 2i/(N−1), s_i = sign(t_i), N = 1024, m the size; x is the right-nested product ℝ × (ℝ × … × ℝ) (x_j the projection chain `x.2.….1`), the inner sum is unrolled as `x₀ + x₁ * t + x₂ * t ^ 2 + …` (left-nested `+`), the square is `d * d` with `d` repeated, `t` written in full at every occurrence.
+
+Source of llsq₄ (m = 4; NumLeanADTests/DataSynth/LLSQTest.lean, and SciLean's `llsq_4` is the same text): `noncomputable def llsq₄ (x : ℝ × ℝ × ℝ × ℝ) : ℝ := ∑ i : Fin 1024, (1/2 : ℝ) * ((Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)) * (Real.sign (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) - (x.1 + x.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) + x.2.2.1 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 2 + x.2.2.2 * (-1 + 2 * ((i : ℕ) : ℝ) / (1024 - 1 : ℝ)) ^ 3)))`
+
+### NumLeanAD
+
+Lean 4.34.1, sizes #[4, 8, 16, 32, 64, 128], modes forward, reverse, families llsq, load average at start 2.08, 1.78, 1.29, at end 1.07, 1.45, 1.25, governor performance, pinned to CPUs 0-7, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
 
 | mode | benchmark | ms n=4 | ms n=8 | ms n=16 | ms n=32 | ms n=64 | ms n=128 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| forward | llsq | 24.3 | 39.4 | 73.1 | 160.4 | 447.7 | 1802.9 | 1.9 / 3.3 / 7.9 / 30.0 / 159.9 / 1041.0 | 16.2 / 25.3 / 43.5 / 80.3 / 153.4 / 307.2 | 5.6 / 8.5 / 14.2 / 25.7 / 48.7 / 96.9 | net | 1.40 | – | 5.95 | 6 | 3 | 1152 |
-| reverse | llsq | 37.2 | 78.7 | 240.3 | 1066.7 | 6626.3 | 49798.2 | 2.3 / 3.8 / 8.8 / 32.4 / 173.9 / 1135.0 | 25.4 / 52.7 / 152.0 / 634.5 / 3712.8 / 25960.2 | 12.8 / 32.5 / 115.2 / 557.2 / 3472.3 / 24314.0 | net | 2.91 | – | 380.18 | 0 | 0 | 1797 |
+| forward | llsq | 24.1 | 39.3 | 72.8 | 159.9 | 446.3 | 1790.4 | 1.9 / 3.3 / 7.9 / 29.7 / 158.3 / 1031.6 | 16.1 / 25.2 / 43.2 / 79.8 / 153.2 / 304.2 | 5.6 / 8.4 / 14.0 / 25.5 / 48.6 / 96.1 | net | 1.40 | – | 5.93 | 6 | 3 | 1152 |
+| reverse | llsq | 37.1 | 78.7 | 239.4 | 1065.1 | 6553.1 | 49721.5 | 2.3 / 3.8 / 8.8 / 32.4 / 172.5 / 1127.1 | 25.3 / 52.7 / 151.1 / 632.4 / 3656.7 / 25828.8 | 12.7 / 32.4 / 114.6 / 556.1 / 3421.6 / 24206.9 | net | 2.93 | – | 379.64 | 0 | 0 | 1797 |
+
+### SciLean
+
+SciLean 95f8119a at /home/lecopivo/Documents/SciLean, toolchain leanprover/lean4:v4.28.0-rc1, local modifications: lakefile.lean, pinned to CPUs 0-7; Lean 4.28.0-rc1, SciLean data_synth, sizes 4 8 16 32 64 128, 2000000,000 heartbeats per run, median of 3, Elab.async off, synthInstance.maxSize and maxRecDepth 4096, load average at start 1.07, 1.44, 1.24; load average at end 1.06, 1.21, 1.19. ms: `elabCommand` of `theorem … : ∃ f', R ℝ llsq_m f' := ⟨_, by unfold llsq_m; data_synth⟩` (synthesis plus the declaration's kernel check), median over the runs stated above; bindings: the `letE` nodes of the witness (SciLean's `have`s), counted as our `output bindings`; `timeout`: over the budget, later sizes of that mode `skipped`.
+
+| m | forward ms | reverse ms | forward bindings | reverse bindings |
+|---:|---:|---:|---:|---:|
+| 4 | 143.4 | 184.0 | 66 | 55 |
+| 8 | 477.8 | 530.3 | 130 | 107 |
+| 16 | 2366.9 | 2549.7 | 258 | 211 |
+| 32 | 17304.3 | 19010.7 | 514 | 419 |
+| 64 | timeout | timeout | – | – |
+| 128 | error | error | – | – |
+
+At the largest m both finished, NumLeanAD vs SciLean: forward at m = 32: 159.9 ms vs 17304.3 ms (NumLeanAD / SciLean 0.01), bindings 1152 (ours at m = 128) vs 514; reverse at m = 32: 1065.1 ms vs 19010.7 ms (NumLeanAD / SciLean 0.06), bindings 1797 (ours at m = 128) vs 419.
 
 ## ab-phase4
 
