@@ -64,6 +64,14 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   and the `sorry` is ill-typed. Fix options: `rclikeOfRCOps` instance-reducible (NumLean gap, logged) or discharging class sides
   at `instantiateInst`. The side branch's `NumLeanAD.Scalar.hasDerivAt_exp/log` are the proofs to use when it is unblocked;
   the transport written here (`norm_eq_abs_toReal`, `hasDerivAt_ofReal_comp`) was dropped as a duplicate.
-- **`ode` is blocked by the same `let`-under-binder limit**: `rk4Step`'s four stages are `let`s in the fold's body, inlined
-  into one another by the unfolding `simp`; the `dite` on the index was moved into index constants (`shiftWeight`,
-  `shiftConst`; reverted with the rest). Its `Tensor.ofFn` rule (pi form, premise per entry, `sorry`) is shelved.
+- **`ode` is blocked by the same `let`-under-binder limit and by the rule compiler**: `rk4Step`'s four stages are `let`s
+  in the fold's body, inlined into one another by the unfolding `simp`; the `dite` on the index was moved into index
+  constants (`shiftWeight`, `shiftConst`; reverted with the rest). Its `Tensor.ofFn` rule (pi form, premise per entry,
+  `sorry`) compiles to `other`: `ArrayType Rs R`, `HasDefaultFlatRepr R Rs`, `ToReal R` occur only in the conclusion's
+  codomain `R^[n]` (`Tensor.instNormedAddCommGroup`), and `compileHead` copies instances only from the premises' prefixes
+  (`selectCopies` over `occ`); the next engine step is a `Key.inst` list for the conclusion's codomain, on both the
+  pattern and the target side of `mkKey`. The rule is shelved, not committed.
+- **`kmeans`**: `Fin.foldl` of `ROps.min` has no global `HasRevFDeriv` rule (false at ties); an honest rule needs the side
+  condition `f x ≠ g x` per step, and the `dir` function needs a different formulation. Not started.
+- **`gradbench-time` times every served function**, so the gradient rows come with the primal's; GRADBENCH.md has the first
+  quiet rows (hello, llsq) at 6c688e8.

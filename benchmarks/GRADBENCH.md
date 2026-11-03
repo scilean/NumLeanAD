@@ -40,12 +40,20 @@ quiet `gradbench-time` run (the gradients are registered there with the primals)
 | hello | `ops_simp` set (`conj x = x`, `a • b = a * b`, units) | `x + x` | ok, 2 files (`double`) | 18 ms whole file | 0 lets | |
 | llsq | `getElem` (`x[i]`, proved: one-hot adjoint, `set` update), engine: lambda arguments as holes, `assuming` runs the conv under the let-bound instance, a throwing discharger is a failing one | two `Fin.foldl` tapes (sum over `n`, Horner over `m`); each `x[j]` read pulls back as `dx + (0).set j da`; `(sign t − horner)` computed twice (no `let` under the sum's binder) | ok, 12 files | 17 ms simp, 29 ms sym typeclass (whole file 0.15 s) | 44 `have`s (60 lines of `#print`) | |
 
+Run time, quiet machine (`BENCH_REPS=50 taskset -c 3 .lake/build/bin/gradbench-time`, load 0.34 0.79 0.97, 2026-11-03 20:39,
+the driver now times every served function; commit 6c688e8): `hello/double` 0.1 µs; `llsq/gradient` 6.0 µs (n16 m4), 23.5
+(n16 m16), 82.5 (n64 m16), 552 (n16 m128), 2136 (n64 m128) against the primal's 0.3 / 0.5 / 1.2 / 2.4 / 8.8 µs: the ratio
+grows from 20 to 243 with `m`, because each `x[j]` read pulls back as a one-hot vector add (`comp` takes the
+`HasRevFDeriv` form of `getElem`, so the one-entry update rule is never selected: `O(m)` per read, `O(m²)` per Horner).
+
 Blocked (recorded in `ai/notes/overnight_decisions.md`): `lse` (scalar `exp`/`log` rules at a generic `R` compile to kind
 `other`: `ToReal R` occurs only inside `rclikeOfRCOps R`, which the rule compiler cannot copy, and a side condition is
 discharged on the rule's template, before the match, so it cannot be synthesized either; `maxEntry` also has no honest
-global rule), `ode` (the engine takes no `let` under the fold's binder, so the four RK4 stages inline into one another,
-and `(fold …)[Fin.last m]` on `R^[m + 1]` does not match the `getElem` rule), hence `det`, `kmeans`, `gmm`, `lstm` not
-started. The `Tensor.ofFn` rule written for `ode` (pi form, `sorry`) is not committed.
+global rule), `ode` (the engine takes no `let` under the fold's binder, so the four RK4 stages inline into one another;
+and a `Tensor.ofFn` rule compiles to kind `other`: the `Tensor` classes occur only in the conclusion's codomain `R^[n]`,
+which the rule compiler never copies into the key, only the premises' prefixes), hence `det`, `kmeans`, `gmm`, `lstm` not
+started. The `Tensor.ofFn` rule written for `ode` (pi form, `sorry`) is not committed. `x[Fin.last m]` on `R^[m + 1]`
+does match (`Tensor.set 0 (Fin.last m) 1`).
 
 ## Primal run time at Float64, quiet machine
 
