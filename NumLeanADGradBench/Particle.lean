@@ -34,7 +34,14 @@ def accel (w : R) (x : R × R) : R × R :=
   let b := term (10, 0)
   (a.1 + b.1, a.2 + b.2)
 
+/-- The Euler step `Δt`. -/
 def dt : R := 0.1
+
+/-- The iteration bound of the Euler loop (the reference's `while` has none; never reached here). -/
+def eulerFuel : Nat := 100000000
+
+/-- The iteration bound of the outer descent (never reached here). -/
+def solverFuel : Nat := 100000000
 
 /-- The Euler loop: `x_f₀²` at the crossing of the `x`-axis (fuel-bounded; `0` if exhausted). -/
 def euler (w : R) : Nat → R × R → R × R → R
@@ -49,7 +56,7 @@ def euler (w : R) : Nat → R × R → R × R → R
     else euler w fuel x' (v.1 + dt * a.1, v.2 + dt * a.2)
 
 /-- `x_f₀(w)²`. -/
-def objective (w : R) : R := euler w defaultFuel (0, 8) (0.75, 0)
+def objective (w : R) : R := euler w eulerFuel (0, 8) (0.75, 0)
 
 /-! Hand-written derivatives: stand-ins until `data_synth` provides them (nested AD) -/
 
@@ -85,13 +92,13 @@ def eulerD (w : R) : Nat → R × R → R × R → R × R → R × R → R × R
       eulerD w fuel x' dx' (v.1 + dt * ad.1.1, v.2 + dt * ad.1.2) (dv.1 + dt * ad.2.1, dv.2 + dt * ad.2.2)
 
 /-- `d/dw x_f₀(w)²`. -/
-def objectiveGrad (w : R) : R := (eulerD w defaultFuel (0, 8) (0, 0) (0.75, 0) (0, 0)).2
+def objectiveGrad (w : R) : R := (eulerD w eulerFuel (0, 8) (0, 0) (0.75, 0) (0, 0)).2
 
 /-! The primal -/
 
 /-- GradBench `particle/{ff,fr,rf,rr}`: `argmin_w x_f₀(w)²` from `w₀`. -/
 def primal (w₀ : R) : R :=
-  (argmin (n := 1) (fun w => objective w[0]) (fun w => Tensor.ofFn fun _ => objectiveGrad w[0])
+  (argmin (n := 1) solverFuel (fun w => objective w[0]) (fun w => Tensor.ofFn fun _ => objectiveGrad w[0])
     (Tensor.ofFn fun _ => w₀))[0]
 
 -- AD rules the eventual nested-AD version needs: the gradient of the potential (`ROps.sqrt`,

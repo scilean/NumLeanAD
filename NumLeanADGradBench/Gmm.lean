@@ -72,17 +72,15 @@ def qTimesX {k d : Nat} (qdiag : R^[k, d]) (l : R^[k, triSize d]) (ik : Fin k) (
         let i' : Fin d := ⟨i.val, Nat.lt_trans i.isLt j.isLt⟩
         l[ik, triIdx i' j i.isLt] * xc[i']
 
-/-- `‖v‖²`. -/
-def sqnorm {d : Nat} (v : R^[d]) : R := sum d fun i => v[i] * v[i]
-
 /-- `log_wishart_prior` of `gmm.hpp`. -/
 def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R^[k, d])
     (l : R^[k, triSize d]) : R :=
   let nw := d + m + 1
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
   let out := sum k fun ik =>
-    let frob := (sum d fun j => qdiag[ik, j] * qdiag[ik, j]) +
-      sum (triSize d) fun p => l[ik, p] * l[ik, p]
+    let qrow : R^[d] := Tensor.ofFn fun j => qdiag[ik, j]
+    let lrow : R^[triSize d] := Tensor.ofFn fun p => l[ik, p]
+    let frob := qrow.dot qrow + lrow.dot lrow
     gamma * gamma / 2 * frob - (m : R) * sumQs[ik]
   (k : R) * C - out
 
@@ -97,13 +95,13 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
     let mainTerm : R^[k + 1] := Tensor.ofFn fun ik =>
       let xc : R^[d] := Tensor.ofFn fun j => x[ix, j] - mu[ik, j]
       let qx := qTimesX qdiag l ik xc
-      alpha[ik] + sumQs[ik] - sqnorm qx / 2
+      alpha[ik] + sumQs[ik] - qx.dot qx / 2
     Lse.primal mainTerm
   constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma sumQs qdiag l
 
 -- AD rules the jacobian (w.r.t. `alpha`, `mu`, `q`, `l`) needs: `Tensor.ofFn`, `getElem` (pair
 -- index, and the constant index `triIdx`), `sum` (also with the bound `j.val` depending on the
--- `ofFn` index), `ROps.exp`, `ROps.log` and `Tensor.maxEntry` through `Lse.primal`, `HMul.hMul`,
+-- `ofFn` index), `Tensor.dot` (squared norms), `ROps.exp`, `ROps.log` and `Tensor.maxEntry` through `Lse.primal`, `HMul.hMul`,
 -- `HSub.hSub`, `HAdd.hAdd`, `Neg.neg`, division by constants; `logGammaHalf`/`logGammaDistrib`
 -- and `ROps.pi` are constants.
 

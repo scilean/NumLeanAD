@@ -19,6 +19,9 @@ open NumLean GradientDescent
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+/-- The iteration bound of both descents (the reference has none; never reached here). -/
+def solverFuel : Nat := 100000000
+
 /-- `f(x, y) = (x₀² + x₁²) − (y₀² + y₁²)`. -/
 def objective (x y : R^[2]) : R :=
   (x[0] * x[0] + x[1] * x[1]) - (y[0] * y[0] + y[1] * y[1])
@@ -35,7 +38,8 @@ def gradX (x _y : R^[2]) : R^[2] := Tensor.ofFn fun j => 2 * x[j]
 /-! The primal -/
 
 /-- `argmax_y f(x, y)` from `s`. -/
-def innerArgmax (s x : R^[2]) : R^[2] := argmax (fun y => objective x y) (fun y => gradY x y) s
+def innerArgmax (s x : R^[2]) : R^[2] :=
+  argmax solverFuel (fun y => objective x y) (fun y => gradY x y) s
 
 /-- `max_y f(x, y)` (`multivariate_max`). -/
 def outer (s x : R^[2]) : R := objective x (innerArgmax s x)
@@ -45,7 +49,7 @@ def outerGrad (s x : R^[2]) : R^[2] := gradX x (innerArgmax s x)
 
 /-- GradBench `saddle/{ff,fr,rf,rr}`: `(x*, y*)`. -/
 def primal (s : R^[2]) : R^[2] × R^[2] :=
-  let x := argmin (outer s) (outerGrad s) s
+  let x := argmin solverFuel (outer s) (outerGrad s) s
   (x, innerArgmax s x)
 
 -- AD rules the eventual nested-AD version needs: the gradient of `objective` in `y` (inner) and of

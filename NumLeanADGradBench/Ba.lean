@@ -36,7 +36,7 @@ def cross (a b : R^[3]) : R^[3] :=
 
 /-- `rodrigues_rotate_point`. -/
 def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
-  let sqtheta := sum 3 fun i => rot[i] * rot[i]
+  let sqtheta := rot.dot rot
   if 0 < sqtheta then
     let theta := ROps.sqrt sqtheta
     let costheta := ROps.cos theta
@@ -44,7 +44,7 @@ def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
     let thetaInv := 1 / theta
     let w : R^[3] := Tensor.ofFn fun i => rot[i] * thetaInv
     let wxp := cross w pt
-    let tmp := (sum 3 fun i => w[i] * pt[i]) * (1 - costheta)
+    let tmp := w.dot pt * (1 - costheta)
     Tensor.ofFn fun i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp
   else
     let rxp := cross rot pt
@@ -52,7 +52,7 @@ def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
 
 /-- `radial_distort`: `proj (1 + k₁ r² + k₂ r⁴)`. -/
 def radialDistort (rad proj : R^[2]) : R^[2] :=
-  let rsq := sum 2 fun i => proj[i] * proj[i]
+  let rsq := proj.dot proj
   let L := 1 + rad[0] * rsq + rad[1] * rsq * rsq
   Tensor.ofFn fun i => proj[i] * L
 
@@ -85,7 +85,7 @@ def objective {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats
   (reprojErr cams X w feats obs, wErr w)
 
 -- AD rules the (sparse) jacobian needs: `Tensor.ofFn` (rows gathered through `LookupMap.get`,
--- a constant index), `getElem` with constant and pair indices, `sum`, `ROps.sqrt`, `ROps.sin`,
+-- a constant index), `getElem` with constant and pair indices, `Tensor.dot`, `ROps.sqrt`, `ROps.sin`,
 -- `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`, `ite` on the value condition
 -- `0 < sqtheta` (the reference's branch; the derivative rule for `ite` with the same condition),
 -- `Prod.mk`. Note `project` is evaluated once per output component (`ofFn` over `R^[p, 2]`), i.e.

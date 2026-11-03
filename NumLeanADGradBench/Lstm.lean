@@ -11,7 +11,7 @@ public import NumLeanADGradBench.Common
 reference: `W : R^[l, 2, 4, b]` is `main_params` as `[layer, weight|bias, forget|ingate|outgate|change, j]`,
 `E : R^[3, b]` is `extra_params` as `[in_weight|out_weight|out_bias, j]`, the state is
 `R^[l, 2, b]` as `[layer, hidden|cell, j]`, and the sequence is `R^[c + 1, b]` (`c + 1` characters,
-`c` prediction steps). Per step `t`: `ypred = predict(seq[t])`, `lse = log(Σ_j exp ypred_j + 2)`
+`c` prediction steps). Per step `t`: `ypred = predict(seq[t])`, `lse = log(Tensor.sumExp ypred + 2)`
 (the reference's unshifted form, with its `+ 2`), `total −= Σ_j seq[t+1]_j (ypred_j − lse)` (the sign folded into the
 accumulation); `loss = total / (b c)`. The `c` steps are a `Fin.foldl` with state `(total, state)`; the `l`
 layers are a `Fin.foldl` with state `(layer input, state)`; the state tensor of a layer is
@@ -76,15 +76,18 @@ def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 
   let r := Fin.foldl c (fun (acc : R × R^[l, 2, b]) t =>
       let p := predict W E acc.2 (Tensor.ofFn fun j => seq[t.castSucc, j])
       let ypred := p.1
-      let lse := ROps.log ((sum b fun j => ROps.exp ypred[j]) + 2)
-      let total := acc.1 - sum b fun j => seq[t.succ, j] * (ypred[j] - lse)
+      let lse := ROps.log (Tensor.sumExp ypred + 2)
+      let ynorm : R^[b] := Tensor.ofFn fun j => ypred[j] - lse
+      let gold : R^[b] := Tensor.ofFn fun j => seq[t.succ, j]
+      let total := acc.1 - gold.dot ynorm
       (total, p.2))
     (0, state0)
   r.1 / ((b * c : Nat) : R)
 
 -- AD rules the jacobian (w.r.t. `W`, `E`) needs: `Fin.foldl` with product states
 -- `R × R^[l, 2, b]` (the tape of `c` steps) and `R^[b] × R^[l, 2, b]` (the layers), `Tensor.ofFn`
--- (with an `ite` on the index), `getElem` with 2-, 3- and 4-component indices, `sum`, `ROps.exp`,
+-- (with an `ite` on the index), `getElem` with 2-, 3- and 4-component indices, `Tensor.sumExp`,
+-- `Tensor.dot`, `ROps.exp`,
 -- `ROps.log`, `ROps.tanh`, `sigmoid` (division, `exp`, `Neg.neg`), `HMul.hMul`, `HAdd.hAdd`,
 -- `HSub.hSub`, `Prod.fst`/`Prod.snd`/`Prod.mk`.
 

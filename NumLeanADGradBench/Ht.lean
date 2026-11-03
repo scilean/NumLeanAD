@@ -46,12 +46,7 @@ structure Model (R Rs : Type) [RealModelOps R Rs] (nv nt : Nat) where
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
-def mat3Mul (A B : R^[3, 3]) : R^[3, 3] :=
-  Tensor.ofFn fun ij => sum 3 fun k => A[ij.1, k] * B[k, ij.2]
-
-def mat4Mul (A B : R^[4, 4]) : R^[4, 4] :=
-  Tensor.ofFn fun ij => sum 4 fun k => A[ij.1, k] * B[k, ij.2]
-
+/-- The `3 × 3` identity. -/
 def identity3 : R^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 
 /-- Entry `(i, j)` of the cross-product matrix `[n]ₓ`. -/
@@ -81,7 +76,7 @@ def rotAxis (axis : Fin 3) (t : R) : R^[3, 3] :=
 
 /-- `euler_angles_to_rotation_matrix`: `Rz(xzy₁) · Ry(xzy₂) · Rx(xzy₀)`. -/
 def eulerAnglesToRotationMatrix (xzy : R^[3]) : R^[3, 3] :=
-  mat3Mul (mat3Mul (rotAxis 2 xzy[1]) (rotAxis 1 xzy[2])) (rotAxis 0 xzy[0])
+  Tensor.matMul (Tensor.matMul (rotAxis 2 xzy[1]) (rotAxis 1 xzy[2])) (rotAxis 0 xzy[0])
 
 /-- `to_pose_params`: `R^[3, 25]`; column 0 rotation, 1 scale (`1`), 2 translation, 3–4 zero
 (wrist), then for finger `f` the columns `5 + 4f + k`: `k = 0` rows `(θ₆₊₄f, θ₇₊₄f, 0)`, `k = 1`
@@ -129,7 +124,7 @@ def relativesToAbsolutes (parents : Tensor.LookupMap nBones (nBones + 1))
       let relB : R^[4, 4] := Tensor.ofFn fun ij => rel[b, ij.1, ij.2]
       let absB : R^[4, 4] :=
         if h : par.val < nBones then
-          mat4Mul (Tensor.ofFn fun ij => acc[(⟨par.val, h⟩ : Fin nBones), ij.1, ij.2]) relB
+          Tensor.matMul (Tensor.ofFn fun ij => acc[(⟨par.val, h⟩ : Fin nBones), ij.1, ij.2]) relB
         else relB
       Tensor.ofFn fun bij => if bij.1 = b then absB[bij.2] else acc[bij])
     (Tensor.replicate 0)
@@ -152,8 +147,10 @@ def skinnedVertexPositions {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3
   let mirrored : R^[nv, 3] := Tensor.ofFn fun vj =>
     if model.isMirrored ∧ vj.2.val = 0 then -positions[vj] else positions[vj]
   let Rg := angleAxisToRotationMatrix (Tensor.ofFn fun r => pose[r, (0 : Fin 25)])
-  Tensor.ofFn fun vj =>
-    (sum 3 fun k => Rg[vj.2, k] * pose[k, (1 : Fin 25)] * mirrored[vj.1, k]) + pose[vj.2, (2 : Fin 25)]
+  -- `(Rg · diag(scale))ᵀ`, so that all vertices rotate in one `Tensor.matMul`
+  let RgT : R^[3, 3] := Tensor.ofFn fun ij => Rg[ij.2, ij.1] * pose[ij.1, (1 : Fin 25)]
+  let rotated := Tensor.matMul mirrored RgT
+  Tensor.ofFn fun vj => rotated[vj] + pose[vj.2, (2 : Fin 25)]
 
 /-- GradBench `ht/objective`, simple variant (`us` empty): `points_i − pos_{corr i}`. The
 differentiated input is `theta`. -/
@@ -176,8 +173,8 @@ def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
 
 -- AD rules the jacobian (w.r.t. `theta`, and `us` in the complicated variant) needs:
 -- `Tensor.ofFn` (with `ite`/`dite` on indices and `LookupMap.get` constant indices), `getElem`
--- with pair and triple indices, `sum`, `Fin.foldl` with tensor state `R^[22, 4, 4]` (the skeleton
--- fold), `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
+-- with pair and triple indices, `sum`, `Tensor.matMul` (`3 × 3`, `4 × 4`, and `nv × 3` by `3 × 3`),
+-- `Fin.foldl` with tensor state `R^[22, 4, 4]` (the skeleton fold), `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
 -- `Neg.neg`, `Tensor.replicate` (constant), `ite` on the value condition `norm < 0.0001` (the
 -- reference's branch), and the model's tensors as constants.
 
