@@ -2,4 +2,6 @@ module
 
 import NumLeanADNumLean
 import NumLeanADNumLeanTests.DotRuleTest
+import NumLeanADNumLeanTests.ScalarRuleTest
+import NumLeanADNumLeanTests.GetElemRuleTest
 import NumLeanADNumLeanTests.DotTest

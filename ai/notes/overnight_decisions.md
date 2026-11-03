@@ -41,3 +41,29 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   build then compiles Mathlib's cached `.c` files into objects (1.5 min wall, 14 min CPU, no Lean module of Mathlib compiled).
   Tomáš may prefer to drop the flag; the timing would then be interpreted.
 - **Sums in GradBench primals are `Fin.foldl`, not `∑`**: `Finset.sum` needs `AddCommMonoid R`, which `Float64` does not have.
+- **Scalar rules at a NumLean real scalar leave `conj y • dy`; an `ops_simp` set rewrites it** (`NumLeanAD/NumLean/Rules/Scalar.lean`:
+  `conj_eq_self`, `smul_eq_mul`, `mul_one`, `one_mul`, `zero_add`, `add_zero`) inside the `rewrite_by` of every gradient
+  (`simp only [f, revFDeriv_simproc, ops_simp]`). `starRingEnd R` has no operations-tier counterpart, so `assuming` cannot
+  normalize it, and `star x = x` is a law (`LawfulROps.star_eq`), not a `rfl`: the spec theorems therefore go through
+  `hasRevFDeriv_from_hasRevFDeriv (by data_synth) (by funext; simp only [ops_simp])`, not `data_synth` against the program.
+- **The rule compiler takes a closed lambda argument as a hole** (`Rule.lean`, `holeify`): `GetElem.getElem`'s
+  `valid := fun _ _ => True` made every `x[i]` rule `other`. A lambda with variables of the rule is still rejected.
+- **`NumLeanADGradBench.Common` imports `NumLeanADNumLean`**, so each eval's file holds its `gradient` next to its primal
+  (the tool and the timing driver import the rules library and `Mathlib` through it; `lean_exe gradbench` still builds).
+  `data_synth`'s attribute syntax makes `out` a keyword, so `let out` in `Gmm.lean` and the tool became `prior`/`result`.
+- **Gradients are synthesized with `simp -zeta`** after a zeta `simp` that unfolds the primal: the engine's `let`s are the
+  program's sharing (a zeta pass turns `let' (a, b) := p` into two copies of `p`, exponential in the fold nesting); the
+  primal's own `let`s under a fold binder must go (reverse mode takes no `let` there), so `llsq` computes its residual twice.
+  `hello` keeps zeta (`x + x`); with `-zeta` a program is `(have …; (y, fun dy => …)).2 1`, the seed never reduced.
+- **A `simple` rule is used through `comp`, which takes `HasRevFDeriv` of the outer function**, so the `getElem` update rule
+  (`dx.set i (dx[i] + dr)`, one entry) is never selected; each entry read pulls back as `dx + (0).set i dr`, a vector add.
+- **Scalar function rules at a generic `R` (`exp`, `log`, …) are blocked**: `fun x : R => ROps.exp x` has no tensor instance
+  whose copy exposes `ToReal R`, which occurs only inside `rclikeOfRCOps R` (reducible, uncopyable), so the rule compiles to
+  `other`. Making such an argument a side condition synthesized by the engine was tried and reverted: sides are discharged on
+  the rule's template over placeholder variables (`mkInstTmpl`/`withSides`), before the match, so `ToReal v` has no instance
+  and the `sorry` is ill-typed. Fix options: `rclikeOfRCOps` instance-reducible (NumLean gap, logged) or discharging class sides
+  at `instantiateInst`. The side branch's `NumLeanAD.Scalar.hasDerivAt_exp/log` are the proofs to use when it is unblocked;
+  the transport written here (`norm_eq_abs_toReal`, `hasDerivAt_ofReal_comp`) was dropped as a duplicate.
+- **`ode` is blocked by the same `let`-under-binder limit**: `rk4Step`'s four stages are `let`s in the fold's body, inlined
+  into one another by the unfolding `simp`; the `dite` on the index was moved into index constants (`shiftWeight`,
+  `shiftConst`; reverted with the rest). Its `Tensor.ofFn` rule (pi form, premise per entry, `sorry`) is shelved.

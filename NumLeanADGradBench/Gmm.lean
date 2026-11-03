@@ -77,12 +77,12 @@ def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R
     (l : R^[k, triSize d]) : R :=
   let nw := d + m + 1
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
-  let out := sum k fun ik =>
+  let prior := sum k fun ik =>
     let qrow : R^[d] := Tensor.ofFn fun j => qdiag[ik, j]
     let lrow : R^[triSize d] := Tensor.ofFn fun p => l[ik, p]
     let frob := qrow.dot qrow + lrow.dot lrow
     gamma * gamma / 2 * frob - (m : R) * sumQs[ik]
-  (k : R) * C - out
+  (k : R) * C - prior
 
 /-- GradBench `gmm/objective`: the log posterior of the mixture with a Wishart prior. The
 differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. -/

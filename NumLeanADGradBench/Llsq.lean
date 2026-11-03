@@ -14,7 +14,7 @@ as a `Fin.foldl` (no `^` on scalars); `t_i` and `s_i` are constants of the data,
 
 namespace NumLeanADGradBench.Llsq
 
-open NumLean
+open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
@@ -39,5 +39,16 @@ def primal {m : Nat} (x : R^[m]) (n : Nat) : R :=
 
 -- AD rules the gradient needs: `sum` (`Fin.foldl` of `+`), `Fin.foldl` (Horner, state `R`),
 -- `getElem` (`x[j]`, constant index), `HMul.hMul`, `HSub.hSub`, `HAdd.hAdd`, division by a constant.
+
+/-- GradBench `llsq/gradient`: `∇_x y(x)`, synthesized (the two folds run forward, their pullbacks
+backward through the taped closures; each `x[j]` read pulls back as a one-hot added). The first
+`simp` inlines the primal's `let t`, `let r` under the sum's binder (reverse mode takes no `let`
+there), so the residual `r` is computed twice. -/
+def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+    (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
+  rewrite_by
+    simp only [primal, horner, NumLeanADGradBench.sum]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
 
 end NumLeanADGradBench.Llsq

@@ -850,7 +850,10 @@ else closed with `sorry` (what `mkSorry` gives for a proposition), as the naive 
 side condition that stays `sorry` is not an error. -/
 def discharge (type : Expr) : FwdM Expr := do
   if let some d := (← read).discharge? then
-    if let some p ← inCtx (do d type) then return ← shareCommon (← instantiateMVars p)
+    -- a discharger that throws has not proved it (`Simp`'s meets the engine's own variables in a
+    -- side condition under a binder, `∀ x, g x ≠ 0`, and fails with an unknown free variable)
+    if let some p ← inCtx (try d type catch _ => pure none) then
+      return ← shareCommon (← instantiateMVars p)
   if (← inCtx (isClass? type)).isSome then
     if let some p ← inCtx (try Meta.synthInstance? type catch _ => pure none) then
       return ← shareCommon (← instantiateMVars p)

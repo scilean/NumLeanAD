@@ -250,6 +250,10 @@ partial def holeify (e : Expr) : HoleM Expr := do
       else
         args := args.set! i (← holeify a)
     return mkAppN (← holeify f) args
+  | .lam .. =>
+    -- a function argument (`GetElem.getElem`'s `valid := fun _ _ => True`) is a hole, which the
+    -- match assigns; a variable of the rule that occurs only inside it stays unseen
+    newHole (← inferType e)
   | _ => modify ({ · with bad := true }); return e
 
 /-- For a `simple` rule with the conclusion `@R K _ D _ _ C _ _ f out`: the prefix

@@ -141,11 +141,12 @@ structure ModuleInfo where
   functions : List String
   primal : String
 
-/-- The twelve modules the tool implements. `hello/double` is the tool's only gradient (`2x` by
-hand); `particle` and `saddle` offer their four AD-mode variants as one primal. -/
+/-- The twelve modules the tool implements, with the functions each serves (the primal and, where
+the gradient is synthesized, the gradient); `particle` and `saddle` offer their four AD-mode
+variants as one primal. -/
 def registry : List ModuleInfo :=
   [⟨"hello", ["square", "double"], "square"⟩,
-   ⟨"llsq", ["primal"], "primal"⟩,
+   ⟨"llsq", ["primal", "gradient"], "primal"⟩,
    ⟨"lse", ["primal"], "primal"⟩,
    ⟨"ode", ["primal"], "primal"⟩,
    ⟨"det", ["primal"], "primal"⟩,
@@ -175,14 +176,18 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
     let x ← ofExcept (getFloat input)
     return some fun _ => toJson (Hello.square (R := Float64) x)
   | "hello", "double" =>
-    -- the gradient of `square`, by hand (until the engine produces it)
     let x ← ofExcept (getFloat input)
-    return some fun _ => toJson ((2 : Float64) * x)
+    return some fun _ => toJson (Hello.gradient (R := Float64) x)
   | "llsq", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let xs := ofArray x
     return some fun _ => toJson (Llsq.primal xs n)
+  | "llsq", "gradient" =>
+    let x ← ofExcept (getField input "x" >>= getFloats)
+    let n ← ofExcept (getField input "n" >>= Json.getNat?)
+    let xs := ofArray x
+    return some fun _ => toJson (toArray (Llsq.gradient xs n))
   | "lse", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     if h : 0 < x.size then

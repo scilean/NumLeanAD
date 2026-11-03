@@ -26,17 +26,17 @@ def timed (p : Unit → Json) (minRuns : Nat) (minSeconds : Float) : IO (Json ×
   let mut runs := 0
   let mut totalNs : Nat := 0
   let mut timings : Array Json := #[]
-  let mut out : Json := Json.null
+  let mut result : Json := Json.null
   while runs < minRuns || totalNs.toFloat < 1e9 * minSeconds do
     let t0 ← IO.monoNanosNow
     let y ← call p
     let t1 ← IO.monoNanosNow
-    if runs = 0 then out := y
+    if runs = 0 then result := y
     let ns := t1 - t0
     totalNs := totalNs + ns
     runs := runs + 1
     timings := timings.push (Json.mkObj [("name", "evaluate"), ("nanoseconds", toJson ns)])
-  return (out, timings)
+  return (result, timings)
 
 /-- A string field of a message, `""` if absent. -/
 def str (j : Json) (field : String) : String := (j.getObjVal? field >>= Json.getStr?).toOption.getD ""
@@ -59,9 +59,9 @@ def respond (msg : Json) : IO Json := do
         return Json.mkObj [("id", id), ("success", false), ("error", "not implemented")]
       | some p =>
         let (minRuns, minSeconds) := runsOf input
-        let (out, timings) ← timed p minRuns minSeconds
+        let (result, timings) ← timed p minRuns minSeconds
         return Json.mkObj
-          [("id", id), ("success", true), ("output", out), ("timings", Json.arr timings)]
+          [("id", id), ("success", true), ("output", result), ("timings", Json.arr timings)]
     catch e =>
       return Json.mkObj [("id", id), ("success", false), ("error", toString e)]
   | _ => return Json.mkObj [("id", id)]

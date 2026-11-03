@@ -52,6 +52,9 @@ NumLean.
 - **Proposed.** `rclikeOfRCOps` as `instanceReducible` (`@[instance_reducible]` or a local
   instance wrapper) rather than `@[reducible]`, if `with_reducible_and_instances rfl` at `ℝ` still
   holds.
+- **Also hit by.** Every scalar rule at a generic `R` (`ROps.exp`, `ROps.log`): `fun x : R =>
+  ROps.exp x` mentions `ToReal R` only inside `rclikeOfRCOps R`, no tensor instance exposes it, so
+  the rule compiles to `other` (`ai/notes/overnight_decisions.md`). The tensor rules are unaffected.
 
 ## The simproc saw assigned metavariables for the instance arguments (engine side, fixed)
 

@@ -10,8 +10,8 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 
 | eval | primal signature | reference check | primal µs (quiet) | gradient | gaps |
 |---|---|---|---:|---|---|
-| hello | `square (x : R) : R` | ok (2 files) | 0.1 | `double = 2x` by hand in the tool | — |
-| llsq | `primal (x : R^[m]) (n : Nat) : R` | ok (12 files, n ∈ {16, 64}, m ∈ {4…128}) | 0.2 – 8.5 | not yet | G1, G4 |
+| hello | `square (x : R) : R` | ok (2 files) | 0.1 | `gradient` synthesized (`x + x`), checked | — |
+| llsq | `primal (x : R^[m]) (n : Nat) : R` | ok (12 files, n ∈ {16, 64}, m ∈ {4…128}) | 0.2 – 8.5 | `gradient` synthesized, checked (12 files) | G1, G4 |
 | lse | `primal (x : R^[n+1]) : R` | ok (3 files, n ∈ {4, 16, 128}) | 0.1 – 0.7 | not yet | G1, G2 |
 | ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.6 – 3.5 | not yet | — |
 | det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | ok (3 files, ell ∈ {2, 3, 5}) | 0.2 – 6.5 | not yet | G5 |
@@ -24,6 +24,28 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 | saddle | `primal (s : R^[2]) : R^[2] × R^[2]` | ok (s = (1, 1), the eval's constant) | 1087 | inner derivatives hand-written (stand-ins) | G10 |
 
 Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps); ranges span the files of the eval.
+
+## Gradients
+
+`def gradient` in `NumLeanADGradBench/<Eval>.lean`: `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R :=
+rclikeOfRCOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc, ops_simp]`, a program over
+`[RealModelOps R Rs]` only, served by the tool (`registry`/`prepare`) and checked against the reference gradients
+(`outputs.gradient` of the JSON files) by `lake build NumLeanADGradBenchTests`. Elaboration: `lake env lean --profile`
+on the eval's file (the `simp` line covers the `rewrite_by` of every definition of the file; a `gradient` is the only
+simp call of its file unless said otherwise). Size: the `let` bindings of `#print gradient`. Run time: owed to a
+quiet `gradbench-time` run (the gradients are registered there with the primals).
+
+| eval | rules added for it | synthesized pullback (shape) | reference check | elaboration (simp) | size | commit |
+|---|---|---|---|---:|---:|---|
+| hello | `ops_simp` set (`conj x = x`, `a • b = a * b`, units) | `x + x` | ok, 2 files (`double`) | 18 ms whole file | 0 lets | |
+| llsq | `getElem` (`x[i]`, proved: one-hot adjoint, `set` update), engine: lambda arguments as holes, `assuming` runs the conv under the let-bound instance, a throwing discharger is a failing one | two `Fin.foldl` tapes (sum over `n`, Horner over `m`); each `x[j]` read pulls back as `dx + (0).set j da`; `(sign t − horner)` computed twice (no `let` under the sum's binder) | ok, 12 files | 17 ms simp, 29 ms sym typeclass (whole file 0.15 s) | 44 `have`s (60 lines of `#print`) | |
+
+Blocked (recorded in `ai/notes/overnight_decisions.md`): `lse` (scalar `exp`/`log` rules at a generic `R` compile to kind
+`other`: `ToReal R` occurs only inside `rclikeOfRCOps R`, which the rule compiler cannot copy, and a side condition is
+discharged on the rule's template, before the match, so it cannot be synthesized either; `maxEntry` also has no honest
+global rule), `ode` (the engine takes no `let` under the fold's binder, so the four RK4 stages inline into one another,
+and `(fold …)[Fin.last m]` on `R^[m + 1]` does not match the `getElem` rule), hence `det`, `kmeans`, `gmm`, `lstm` not
+started. The `Tensor.ofFn` rule written for `ode` (pi form, `sorry`) is not committed.
 
 ## Primal run time at Float64, quiet machine
 

@@ -18,8 +18,10 @@ which is a `letI x : T := v` around the term: inlined, so that the term is elabo
 statement with `letI := rclikeOfRCOps R` is (the engine matches a rule's instance arguments
 structurally, and the same class found through a local variable is another term). A let-bound
 assumption comes after the hypotheses its value uses. The term is elaborated under the
-assumptions, the `conv` sequence rewrites it (`rewrite_by` is optional), and the result is returned
-free of them:
+assumptions, the `conv` sequence rewrites it (`rewrite_by` is optional; it runs with the let-bound
+assumptions also present as let-bound local instances, so that the engine can synthesize the
+instances of the types its rules introduce, and their occurrences are replaced by the values
+afterwards), and the result is returned free of them:
 
 1. **instance normalization**: for every subterm in an instance position (an instance-implicit
    argument, or an argument whose type is a class) that depends on an assumption (mentions an
@@ -152,6 +154,22 @@ where
     | .proj _ _ b => return e.updateProj! (← go b)
     | _ => return e
 
+/-- `k` under the let-bound assumptions as let-bound local instances, with their values: the term
+is elaborated with the values inlined (a rule's instance arguments match structurally), but the
+engine synthesizes the instances of the types a rule introduces (`NormedAddCommGroup (X × A)` for
+a fold with state `A`, through `NormedAddCommGroup R` of the assumed `RCLike R`), which needs the
+assumption as a local instance; the caller replaces the variables by their values afterwards. -/
+def withLetInstances (lets : List LetBinder) (values : List Expr)
+    (k : Array (Expr × Expr) → TermElabM α) : TermElabM α :=
+  go lets values #[]
+where
+  go : List LetBinder → List Expr → Array (Expr × Expr) → TermElabM α
+    | l :: ls, v :: vs, acc => do
+      let name := if l.id.isIdent then l.id.getId else `inst
+      withLetDecl name (← inferType v) v fun x =>
+        withNewLocalInstances #[x] 0 do go ls vs (acc.push (x, v))
+    | _, _, acc => k acc
+
 /-- Elaborates `t` under the assumptions, rewrites it and frees the result of them. -/
 def elabAssumingCore (bs : Array Syntax) (t : Syntax)
     (cs? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)) (expectedType? : Option Expr) :
@@ -173,7 +191,10 @@ def elabAssumingCore (bs : Array Syntax) (t : Syntax)
     trace[NumLeanAD.assuming] "elaborated (mvars {e.hasMVar}, fvars \
       {(collectFVars {} e).fvarIds.map mkFVar}){indentExpr e}"
     let e ← match cs? with
-      | some cs => rewriteBy e cs
+      | some cs => withLetInstances lets.toList values.toList fun insts => do
+        let r ← rewriteBy e cs
+        -- the instances the engine synthesized through the let-bound assumptions, by value
+        pure (insts.foldl (init := r) fun r (x, v) => r.replaceFVar x v)
       | none => pure e
     trace[NumLeanAD.assuming] "rewritten{indentExpr e}"
     let assumed := xs.map (·.fvarId!)
