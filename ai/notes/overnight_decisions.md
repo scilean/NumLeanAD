@@ -41,3 +41,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   build then compiles Mathlib's cached `.c` files into objects (1.5 min wall, 14 min CPU, no Lean module of Mathlib compiled).
   Tomáš may prefer to drop the flag; the timing would then be interpreted.
 - **Sums in GradBench primals are `Fin.foldl`, not `∑`**: `Finset.sum` needs `AddCommMonoid R`, which `Float64` does not have.
+- **Rules fan out on two branches**: `ad/numlean-rules` (eval-driven loop: hello, llsq, lse, ode, kmeans, det, gmm, lstm;
+  `getElem`, `ofFn`, scalar `ROps.*`, `ite`) and `ad/rules-linear` (`matVecMul`, `vecMatMul`, `matMul`, `sumExp`,
+  `logSumExp`/`softmax`), merged into `ad/numlean-rules` as needed. No sorry'd `maxEntry`/`min` rule: a global
+  `HasRevFDeriv` for them is false at ties; `logSumExp` is differentiated as one kernel instead.
+- **Rules are stated over component classes**, not the bundled `RealModelOps`, because the pattern compiler only sees its
+  projections (gap logged). `letI := rclikeOfRCOps R` sits inside each statement.
