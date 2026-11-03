@@ -1,64 +1,96 @@
-# Overnight report
+# Overnight report, 2026-11-03/04
 
-In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 threads, 91 GB RAM).
+Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
+hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
+Status at the last update: goal 1 done; goal 2 rules in progress on two branches; goal 3 primals done, gradients in progress.
 
 ## 1. Result per goal
 
-- Goal 1: **done**, branch `plan/data-synth-fast-plan-phase-6` at the s8 commit (see `git log`), pushed; build green. s5 19 min quiet
-  table, all gates met; A/B no regression; s6 llsq rows (reverse normalizer near-cubic on the nested-product input, exponent 2.93);
-  s7 SciLean comparison (m ≤ 32 only for SciLean, 0.01 / 0.06 of its time at 32); s8 README + record + Status: met.
-- Toolchain: `ad/numlean-rules` (worktree `~/Documents/NumLeanAD-rules`) is on Lean + Mathlib v4.35.0 (`b927626`) with NumLean
-  v4.35.0 required (`da09582`); the engine compiled unchanged, no pin changed, sanity rows within noise (23.9 / 237.1 ms at n = 64),
-  NumLean's 310 modules build with `-mfma -ffp-contract=off`. 5.5 min, Mathlib from the local cache.
-- Goal 2: **the crux is answered, positively** (`ad/numlean-rules` 08390e3, 100 min): `Tensor.dot` has proved
-  `HasFwdFDeriv`/`HasRevFDeriv`/`HasRevFDerivUpdate` rules (zero `sorry`), the `assuming … in … rewrite_by …` elaborator
-  (`NumLeanAD/Tactic/Assuming.lean`) normalizes instances and checks the result is free of the assumed Lawful instances, and
-  `pullbackDot : [RealModelOps R Rs] → … → dr • y` runs at `Float64` (exact gradient, matches finite differences, pinned in
-  `NumLeanADNumLeanTests/DotTest.lean`); `gradDot_spec` closes by `data_synth`. Three engine fixes were needed (`Rule.lean`:
-  Prop-class hypotheses as pattern variables; `Fwd.lean`: class-typed side conditions by `synthInstance`; `Simproc.lean`:
-  `instantiateMVars` on the input). Rules for the other operations follow. Branches merged: goal 1 tip and gradbench/primals
-  into `ad/numlean-rules` (25aa479).
-- Goal 3: primals of hello, llsq, lse, ode, det, kmeans on `gradbench/primals` (worktree `~/Documents/NumLeanAD-gradbench`,
-  commits e81e75f…b0ea016), generic over `R`, engine surface (`Fin.foldl` sums, `Tensor.ofFn`), 26/26 reference values from
-  GradBench's C++ `tools/manual` match at 1e-4 at `Float64` (`lake build NumLeanADGradBenchTests`). Finding: `Finset.sum` needs
-  `AddCommMonoid R`, which `Float64` lacks, so Float64-runnable programs sum with `Fin.foldl` (gap G1). gmm and lstm added (31/31 reference values ok, commits 073db6f…4495015); a timing harness exists
-  (`BENCH_REPS=5 lake lean NumLeanADGradBenchTests/Timing.lean`, run only loaded so far: no numbers recorded). ba and ht added (34/34 reference values ok, commits c402e5f…1b4945f): 10 of 12 evals have primals; particle
-  and saddle need nested AD. A GradBench tool `numlean` (`lean_exe gradbench`, commits 24ee862, 4490cdb) speaks the protocol and passes
-  GradBench's own evals for all ten primals (`scripts/gradbench_run.py` shim, no Docker; a scratchpad venv supplies pydantic);
-  gradient requests answer `not implemented`. The compiled exe is ~100× faster than the precompiled-generic `#eval` path (ba1
-  objective 10 ms vs 1.2 s). particle and saddle primals (hand-written inner gradients as marked stand-ins) complete the twelve (36/36 reference
-  values ok); `lean_exe gradbench-time` timed the compiled primals on the quiet machine (CPU 3, load 0.15, 50 reps; in
-  `benchmarks/GRADBENCH.md`): llsq n64·m128 8.5 µs, gmm d10 15 µs, lstm l4-c16 40 µs, ht 0.57 ms, ba1 10.3 ms, particle 5.5 ms. A style review's findings were applied (tests fail the build on a mismatch and pin the 36 `ok` lines,
-  one decoding path shared by tests, tool and timing with every size checked, `dot`/`rnorm`/`matMul`/`sumExp` kernels instead
-  of index loops, GRADBENCH.md table-first with the prose in `ai/notes/gradbench_tool.md`); branch at 7b3239a. Gradients wait
-  for goal 2's rules.
+- **Goal 1: done.** `plan/data-synth-fast-plan-phase-6` at `e6b47c8` (s8) plus report commits, pushed, build green, Phase 6
+  `Status: met`. s5 (`## fast`, 19 min, quiet, n = 64…1024, 2048 dropped on your word), A/B (no regression), s6 (`llsq` family,
+  `LLSQTest`, rows), s7 (SciLean side by side), s8 (README rewritten, record in five lines).
+- **Toolchain: done.** `ad/numlean-rules` (worktree `~/Documents/NumLeanAD-rules`) on Lean + Mathlib v4.35.0 (`b927626`) with
+  NumLean v4.35.0 (`da09582`); the engine compiled unchanged, no pin changed; Mathlib from the local cache, 5.5 min.
+- **Goal 2: the crux answered positively; rules in progress.** `Tensor.dot` end to end at `Float64` (`08390e3`, see §3), three
+  proved rules, zero `sorry`. Fan-out running: eval-driven rules on `ad/numlean-rules` (`getElem`, `ofFn`, scalar `ROps.*`,
+  `ite`, then the gradients of hello, llsq, lse, ode, kmeans, det, gmm, lstm) and `matVecMul`/`vecMatMul`/`matMul`/`sumExp`/
+  `logSumExp` on `ad/rules-linear`. Results of the fan-out: see the bottom of this file (added as they land).
+- **Goal 3: primals done, tool done, gradients pending.** All twelve evals' primals, generic over `R`, in the engine's surface
+  (`gradbench/primals`, merged into `ad/numlean-rules` at `25aa479`); 36/36 reference values from GradBench's C++
+  `tools/manual` match at 1e-4 at `Float64`; the tool `numlean` (`lean_exe gradbench`) passes GradBench's own evals for every
+  primal through `scripts/gradbench_run.py` (no Docker); `gradbench-time` gives compiled primal timings on the quiet machine.
 
-## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
+## 2. Goal 1 verdicts (load 0.16 / 0.77 at the start, 1.08 / 1.06 at the end)
 
-All met. Forward: exponent 64→512 0.33–1.12 (budget ≤ 1.2; wide projections 1.12 on synthesis, budget ≤ 1.5),
-0.06–0.61 ms per binding at 512 (budget ≤ 1; wide 0.93 on synthesis). Reverse: exponents 1.44–1.73 (≤ 2.0),
-3.5–10.1 ms per binding (≤ 40; let chain 9.44, diamond 10.02, repeated squaring 10.11, composition chain 3.51,
-sum chain 1.53). Caveat: the budgets were set on the laptop; this CPU is ~3× faster on these cells, so exponents
-carry over and the ms verdicts are for this machine. Scaling 512→1024: forward ≈ 1.0 (wide projections 1.68 on
-synthesis); reverse let chain 1.86, diamond 1.88, repeated squaring 1.89, composition chain 1.98, sum chain 1.22:
-the kernel check of the reverse proof is near-quadratic, the shape Tomáš's deferred review concerns.
+All met. Forward: exponent 64→512 0.33–1.12 (≤ 1.2; wide projections 1.12 on synthesis, ≤ 1.5), 0.06–0.61 ms per binding at
+512 (≤ 1; wide 0.93 on synthesis). Reverse: exponents 1.44–1.73 (≤ 2.0), 3.5–10.1 ms per binding (≤ 40: let chain 9.44,
+diamond 10.02, repeated squaring 10.11, composition chain 3.51, sum chain 1.53). Caveat: the budgets were set on your laptop;
+this CPU is ~3× faster on these cells, so exponents carry over and the ms verdicts are for this machine. Scaling 512→1024:
+forward ≈ 1.0; reverse let families 1.86–1.98 (the kernel check of the proof, the shape your deferred review concerns). A/B
+against Phase 4 at 512: 0.72–0.80 net (the s4 `hp₁` proof), 1.03–1.07 synthesis. `llsq`: forward 1.8 s at m = 128 (statement
+check 1.0 s), reverse 49.7 s with 24.2 s in the normalizer, exponent 2.93: near-cubic on the nested-product input (the
+tuple-valued cotangent accumulation) — a finding for the proof-shape review, and the argument for tensor-typed inputs. SciLean
+finishes m ≤ 32 (17.3 s / 19.0 s against our 0.16 s / 1.07 s), times out at 64, cannot elaborate the m = 128 definition.
 
-## 3. The crux
+## 3. The crux: does a synthesized derivative run at `Float64`?
 
-Yes: a derivative synthesized by `data_synth` runs at `Float64`. Rules are Mathlib-typed theorems at a generic lawful `R`
-(`letI := rclikeOfRCOps R` inside the statement, component classes `[ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R]
-[ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R]` rather than the bundled `RealModelOps`, which the
-pattern compiler cannot see through). The program is a `def` over `[RealModelOps R Rs]` whose body is produced under
-`assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in <term> rewrite_by simp only [revFDeriv_simproc]`;
-`assuming` re-synthesizes every instance subterm that depends on an assumption without the assumptions (defeq at instance
-transparency) and fails if any assumption survives. On `dot` the only offending subterm was the `Star R` argument of
-`Tensor.instSMul` derived from `rclikeOfRCOps`; after normalization `#print pullbackDot` is `fun … => dr • y`.
+Yes. Rules are Mathlib-typed theorems at a generic lawful `R`: `letI := rclikeOfRCOps R` inside the statement, over the
+component classes `[ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
+[LawfulTensorRingOps Rs R]` (the bundled `RealModelOps` is invisible to the pattern compiler: only its projections occur). The
+program is a `def` over `[RealModelOps R Rs]` alone whose body is produced by `assuming [ToReal R] [LawfulRealModelOps R]
+(_ : RCLike R := rclikeOfRCOps R) in <term> rewrite_by simp only [revFDeriv_simproc]` (`NumLeanAD/Tactic/Assuming.lean`):
+after the rewrite it re-synthesizes every instance subterm that depends on an assumption without the assumptions (defeq at
+instance transparency) and fails naming the first survivor. On `dot` the one offender was the `Star R` argument of
+`Tensor.instSMul` derived from `rclikeOfRCOps`; `#print pullbackDot` is `fun … [RealModelOps R Rs] … => dr • y`, checked by
+`rfl`; at `Float64` it equals the exact gradient and matches central finite differences (`DotTest.lean`), and
+`gradDot_spec : HasRevFDeriv R (fun x => x.dot y) …` closes by `data_synth`. Engine changes needed: Prop-class hypotheses as
+pattern variables and instance copies never through a `@[reducible]` head (`Rule.lean`), class-typed side conditions by
+`synthInstance` (`Fwd.lean`), `instantiateMVars` on the simproc input (`Simproc.lean`).
 
-## 5. `sorry` count
+## 4. Evals (details and timings in `benchmarks/GRADBENCH.md` on `ad/numlean-rules`)
 
-Before: 65 in `NumLeanAD/AD/*` (20 in `HasFwdFDeriv.lean`, 45 in `HasRevFDeriv.lean`). After the `dot` step: unchanged 65 in
-`NumLeanAD/AD/*`; the new NumLean rules have none (3 proved rules for `dot`).
+| eval | primal | value checked | gradient | checked | timing (primal, quiet, µs) |
+|---|---|---|---|---|---|
+| hello | yes | yes | in progress | | 0.1 |
+| llsq | yes (Horner fold) | yes, 12 inputs | in progress | | 0.2–8.5 |
+| lse | yes (`maxEntry` shift) | yes | pending `logSumExp` rule | | 0.1–0.7 |
+| ode | yes (RK4 fold) | yes | in progress | | 0.6–3.5 |
+| det | yes (recursive minors) | yes | needs unrolling per `ell` | | 0.2–6.5 |
+| kmeans | yes (cost) | yes | `dir` needs J/H, min at ties | | 0.2–0.6 |
+| gmm | yes | yes | pending | | 2.5–15 |
+| lstm | yes | yes | pending | | 3.5–40 |
+| ba | yes | yes (ba1, 95,529 values) | later | | 10,300 |
+| ht | yes (simple, complicated) | yes | later | | 570 |
+| particle | yes (hand-written inner gradient, marked) | yes | nested AD | | 5,500 |
+| saddle | yes (hand-written inner gradient, marked) | yes | nested AD | | 1,090 |
 
-## 6. Decisions
+## 5. `sorry` count; rules
 
-See `ai/notes/overnight_decisions.md`.
+`NumLeanAD/AD/*`: 65 before (20 forward, 45 reverse), 65 after (the night added NumLean rules, it did not touch the ported
+rule proofs; the README now documents exactly which are proved). NumLean rules: `dot` ×3 proved; the fan-out's rules are
+listed at the bottom of this file as they land, each marked proved or with its one `sorry` and the missing fact.
+
+## 6. Decisions you may want to reverse (full log: `ai/notes/overnight_decisions.md`)
+
+Benchmarks at n ≤ 1024 (your word); `BENCH_TASKSET=0-7`; the bump in a separate worktree; goal 3 on a sub-branch merged back;
+GradBench sums as `Fin.foldl` (forced by `Float64`); `kmeans`/`lse` centroids/vectors typed `R^[k+1]` for `maxEntry`; rules over
+component classes, `letI := rclikeOfRCOps R` in statements; `assuming` syntax `assuming binders in term rewrite_by conv`;
+`data_synth.debugMatch` diagnostics kept in the engine (timed in the fan-out's step 0); hand-written inner gradients for
+particle/saddle as marked stand-ins; red CI on `ad/numlean-rules` (private NumLean over SSH); `tools/manual` built in the
+read-only GradBench clone; a scratchpad venv for the eval harness's Python deps.
+
+## 7. NumLean gaps, most important first (`ai/notes/numlean_gaps.md` on `ad/numlean-rules`)
+
+1. Two `AdjointSpace`/`HasAdjoint` classes (NumLeanAD's with data, NumLean's a Prop mixin): unify.
+2. No Ops-tier sum: `∑` needs `AddCommMonoid R`, which `Float64` lacks → `Tensor.sum`/`Fin.sumOps` with Lawful lemmas.
+3. `RealModelOps` as a bundle is invisible to rule matching; `rclikeOfRCOps` is `@[reducible]` and gets unfolded by Sym.
+4. No `FiniteDimensional ℝ (R^[n])`, no `fun_prop`/`fderiv` lemma for any tensor op; `continuous_getElem` only.
+5. Missing kernels/functions: outer product (`dy ⊗ x`), `Tensor.minEntry`/`Fin` max-min, `ROps.sign`, `ROps.lgamma`,
+   `sigmoid`, `Tensor.ofArray`; `maxEntry` only on `R^[n+1]`; numeric literals in index tuples elaborate as `ℕ` (G7).
+6. No `DecidableEq` on a generic `R`; `LookupMap` has no ordering invariant for skeletons.
+
+## 8. Next
+
+Finish the eval gradients in GradBench order and record elaboration time, output size and run time per eval; merge
+`ad/rules-linear`; the proof-shape review (your item) with the `llsq` cubic finding as its first case; unify `AdjointSpace`;
+decide `precompileModules`-free timing vs `#eval`; `kmeans` `dir` and nested AD for particle/saddle; prove the 65 ported rules.
