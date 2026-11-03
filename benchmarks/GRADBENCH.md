@@ -14,7 +14,18 @@ Gaps: `ai/notes/numlean_gaps.md`.
 | lse | `primal (x : R^[n+1])`: `let a := x.maxEntry; a + ROps.log (sum (n+1) fun i => ROps.exp (x[i] − a))`; reuses `Tensor.maxEntry`; `Tensor.logSumExp` is the same algorithm with its own fold, written out so the engine sees the primitives | ok (3 files, n ∈ {4, 16, 128}) | not yet | G1, G2 (shape `n+1`) |
 | ode | `primal (x : R^[n]) (s : Nat) : R^[n]`: `Fin.foldl s (fun y _ => rk4Step x h y) (Tensor.replicate 0)`, `h = 2/s`; stages as `Tensor.ofFn`; `odeFun` has a `dite` on the index for `z[0] = x[0]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | not yet | fold with tensor state `R^[n]`; the `s` steps are the tape |
 | det | `primal (ell) (A : R^[ell, ell])`: structural recursion `detByMinor m : R^[m+1, m+1] → R`, expansion along row 0, minor by `Tensor.ofFn` with an index map, sign carried in the fold state `(acc, sgn) : R × R` (no `^`); `primal 0 _ = 1` | ok (3 files, ell ∈ {2, 3, 5}) | not yet | AD needs the recursion unrolled per `ell`; `match` only in the recursion equations; G5 |
+| gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R)`: `Qdiag = ofFn (exp q)`, `sumQs`, per point `mainTerm : R^[k+1] = ofFn (α + sumQs − ½‖Q(x−μ)‖²)` with `qTimesX` a `sum j.val` over the packed `l[ik, triIdx i j]` (proved index), `Lse.primal` for both log-sum-exps, Wishart prior per `gmm.hpp` with `logGammaHalf` (finite recurrence, `ROps.pi`) | ok (2 files, (d, k, n) ∈ {(2, 5, 10), (10, 5, 10)}) | not yet | G1, G2, G6 (no `lgamma`); `match` only in the constant `logGammaHalf` |
+| lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b])`: `Fin.foldl c` over steps with state `(total, state)`, `predict` a `Fin.foldl l` over layers with state `(input, state)`, gates by `ofFn` with `sigmoid`/`ROps.tanh`, layer state rebuilt by `ofFn` with an `ite` on the index, `lse = log (Σ exp + 2)` unshifted as the reference | ok (3 files, (l, c) ∈ {(2, 4), (2, 16), (4, 16)}, b = 7) | not yet | G1, G7 (`Fin` literals in index tuples) |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d])`: `sum n fun i => Fin.foldl k (fun m j => ROps.min m (sqDist i j.succ)) (sqDist i 0)`; `sqDist` a `sum d` of squared differences | ok (2 files, (k, n, d) ∈ {(2, 8, 2), (3, 16, 4)}) | not yet | G1, G2 (no `minEntry`; shape `k+1`) |
+
+## Timing harness
+
+`NumLeanADGradBenchTests/Timing.lean`: `BENCH_REPS=5 BENCH_INPUTS=llsq,lse lake lean NumLeanADGradBenchTests/Timing.lean`
+(`lake env lean` lacks the `--load-dynlib` flags). One warm-up, then `BENCH_REPS` (default 5) calls per
+reference input; median and minimum wall time in µs and the value, as a Markdown table, with the load
+average in the header. `NumLeanADGradBench` has `precompileModules := true`, so the primals run as
+native (generic, dictionary-passing) code; the loop around them is interpreted. No numbers are recorded
+here yet: the only run so far was on a loaded machine.
 
 ## Decisions
 
@@ -25,5 +36,14 @@ Gaps: `ai/notes/numlean_gaps.md`.
   (G2); the reference's `+∞` initial minimum is replaced by the distance to centroid `0`.
 - `det`: `R^[m+1, m+1]` recursion on `m` (so the base case is `A[0, 0]` without casts); `primal 0 _ = 1`.
 - No `ToReal R` anywhere.
+- `gmm` keeps GradBench's packed `l` (column-major strict lower triangle) and indexes it with
+  `triIdx i j : Fin (triSize d)` whose bound is a proved lemma (`triIdx_lt`, `nlinarith` + `omega`), so the
+  jacobian will come out in GradBench's layout; `k + 1` components for `Lse.primal`.
+- `lstm` folds the sign into the accumulation (`total −= …`, `loss = total / (b c)`), uses the reference's
+  unshifted `log(Σ exp + 2)`, and `ROps.tanh` (exists; no gap).
+- `gmm`/`lstm` reference sizes: gmm d ∈ {2, 10}, k = 5, n = 10, m = 0, γ = 1; lstm l ∈ {2, 4}, c ∈ {4, 16}
+  (b = 7 bits follows from the text); lstm's generator is seeded 31337 once (GradBench's is unseeded).
+- `precompileModules` on the primal library: first build compiles Mathlib's cached `.c` to `.o` (≈15k
+  jobs, 1.5 min wall / 14 min CPU here); without it `#eval` would interpret the primals' IR.
 - Tests are `#eval` in `meta section`s with `meta import` of the harness (the module system does not
   give the interpreter the code of a plain `import`); not default targets.

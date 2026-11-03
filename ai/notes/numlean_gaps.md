@@ -57,3 +57,23 @@ was hit, and a proposed signature.
   right surface for the engine, so this is only a convenience gap.
 - Proposed: `def Tensor.submatrix (A : R^[n, m]) (r : Fin n' → Fin n) (c : Fin m' → Fin m) : R^[n', m']`
   (Mathlib's `Matrix.submatrix`), as `ofFn`.
+
+## G6: no `log Γ` (`lgamma`)
+
+- What: `ROps` has `exp`, `log`, `pow`, `sqrt`, the trigonometric and hyperbolic functions, but no
+  `lgamma : R → R` (ADBench's `log_gamma_distrib` calls C's `lgamma`).
+- Where hit: `gmm` (`NumLeanADGradBench/Gmm.lean`), which needs `log Γ` only at half-integers `≥ 1` and
+  uses the finite recurrence `logGammaHalf` (`Γ(x + 1) = x Γ(x)`, `Γ(1/2) = √π`, `Γ(1) = 1`).
+- Proposed: `ROps.lgamma : R → R` (`Real.log (Real.Gamma x)` for ℝ, C `lgamma` for floats) with its
+  accuracy budget; or at least `NumLean.logGammaHalf (s : Nat) : R` as a library function.
+
+## G7: numeric literals in index tuples elaborate as `ℕ`
+
+- What: `x[i, 0, j]` on `R^[l, 2, b]` fails (`GetElem (R^[l, 2, b]) (Fin l × ℕ × Fin b) …`): the tuple
+  is elaborated before the index type is known, so `0 : ℕ`. The 2-D case `x[0, j]` with
+  `(0 : Fin n)` written out works.
+- Where hit: `lstm` (gates and weight/bias rows), solved with typed `abbrev`s (`weight : Fin 2`,
+  `forget : Fin 4`, …) in `NumLeanADGradBench/Lstm.lean`.
+- Proposed: an `UntypedIndex` instance (or a `GetElem` instance with coercions) accepting `ℕ`
+  components in product indices, with the bound as the `GetElem` side condition (`get_elem_tactic`),
+  as Lean's `Array` does for `ℕ` indices.
