@@ -22,7 +22,8 @@ variable; anything else goes to `isDefEqI`, and what is left unassigned is synth
 pattern gets a fresh variable (a *hole*) for every other instance argument, for every proof
 argument with free variables (a `Prop` hypothesis of the rule occurring inside an instance) and
 for every universe level that is not `u + k`, and a rule is `fn` or `simple` only if the rest
-still determines all its variables and universe parameters. A variable that occurs only inside such an instance
+still determines all its variables and universe parameters. A variable that occurs only inside
+such an instance
 (`Prod.normedAddCommGroup X Y iX iY` for `Prod.snd`) is read off the entry's ordinary copy. A match
 then creates no metavariable, synthesizes no instance and calls no `Meta.isDefEq`; that a hole
 agrees with the instance the rule states is left to the final kernel check.
