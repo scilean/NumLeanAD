@@ -21,8 +21,10 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   gradient requests answer `not implemented`. The compiled exe is ~100× faster than the precompiled-generic `#eval` path (ba1
   objective 10 ms vs 1.2 s). particle and saddle primals (hand-written inner gradients as marked stand-ins) complete the twelve (36/36 reference
   values ok); `lean_exe gradbench-time` timed the compiled primals on the quiet machine (CPU 3, load 0.15, 50 reps; in
-  `benchmarks/GRADBENCH.md`): llsq n64·m128 8.5 µs, gmm d10 15 µs, lstm l4-c16 40 µs, ht 0.57 ms, ba1 10.3 ms, particle 5.5 ms. Gradients
-  wait for goal 2's rules.
+  `benchmarks/GRADBENCH.md`): llsq n64·m128 8.5 µs, gmm d10 15 µs, lstm l4-c16 40 µs, ht 0.57 ms, ba1 10.3 ms, particle 5.5 ms. A style review's findings were applied (tests fail the build on a mismatch and pin the 36 `ok` lines,
+  one decoding path shared by tests, tool and timing with every size checked, `dot`/`rnorm`/`matMul`/`sumExp` kernels instead
+  of index loops, GRADBENCH.md table-first with the prose in `ai/notes/gradbench_tool.md`); branch at 7b3239a. Gradients wait
+  for goal 2's rules.
 
 ## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
 
