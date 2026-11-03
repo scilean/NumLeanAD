@@ -18,9 +18,9 @@ gradient `y` and with central finite differences.
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Float64)
 open NumLeanAD
 
+set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪x, y⟫` at `x`, applied to `dr`: synthesized, then an Ops-tier program
 (`x` is unused: the function is linear). -/
-set_option linter.unusedVariables false in
 def pullbackDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) (dr : R) : R^[n] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
     (revFDeriv R (fun x => x.dot y) x).2 dr
