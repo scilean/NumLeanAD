@@ -18,7 +18,13 @@ Status at the last update: goal 1 done; goal 2 rules in progress on two branches
   `Tensor.logSumExp` (gradient `softmax`), all proved, zero `sorry`, each with pinned engine output and a Float64
   finite-difference check (≤ 1e-6; `logSumExp` gradient = `softmax` to 1e-12); `FiniteDimensional` of `R^[n]` proved via
   `linearEquivFun`; witnesses use `vecMatMul`/`matVecMul` kernels, with `ofFn` where NumLean has no outer product or transpose.
-  That agent now proves the ported rules in `NumLeanAD/AD/*`. The eval loop's results: see the bottom of this file.
+  That agent now proves the ported rules in `NumLeanAD/AD/*`. Eval loop (6c688e8, 49ba79e): hello and llsq gradients synthesized and reference-checked at Float64; proved `getElem`
+  rules and an `ops_simp` set (`star x = x` is a law, so spec theorems go through `hasRevFDeriv_from_hasRevFDeriv`); engine
+  fixes: lambda arguments are holes, `assuming` runs the conv with the assumptions as let-bound instances, a throwing
+  discharger counts as failing. Blockers found and being addressed: scalar rules at generic `R` compile to kind `other`
+  (`ToReal R` hidden inside the reducible `rclikeOfRCOps`; fix: an `instance_reducible` wrapper in NumLeanAD), `Tensor.ofFn`
+  rules (Tensor classes only in the conclusion's codomain; engine `compileHead` extension), `let` under a binder in reverse
+  mode (ode), `min`/`maxEntry` have no honest global rule (kmeans `dir`).
 - **Goal 3: primals done, tool done, gradients pending.** All twelve evals' primals, generic over `R`, in the engine's surface
   (`gradbench/primals`, merged into `ad/numlean-rules` at `25aa479`); 36/36 reference values from GradBench's C++
   `tools/manual` match at 1e-4 at `Float64`; the tool `numlean` (`lean_exe gradbench`) passes GradBench's own evals for every
@@ -55,8 +61,8 @@ pattern variables and instance copies never through a `@[reducible]` head (`Rule
 
 | eval | primal | value checked | gradient | checked | timing (primal, quiet, µs) |
 |---|---|---|---|---|---|
-| hello | yes | yes | in progress | | 0.1 |
-| llsq | yes (Horner fold) | yes, 12 inputs | in progress | | 0.2–8.5 |
+| hello | yes | yes | synthesized (`x + x`) | yes, 2 inputs | 0.1 (gradient 0.1) |
+| llsq | yes (Horner fold) | yes, 12 inputs | synthesized (`getElem` rule, two taped folds, 44 bindings, 17 ms) | yes, 12 inputs | 0.3–8.8 (gradient 6–2136: ratio 20→243, one-hot per read) |
 | lse | yes (`maxEntry` shift) | yes | `logSumExp` rule proved; wiring in progress | | 0.1–0.7 |
 | ode | yes (RK4 fold) | yes | in progress | | 0.6–3.5 |
 | det | yes (recursive minors) | yes | needs unrolling per `ell` | | 0.2–6.5 |
