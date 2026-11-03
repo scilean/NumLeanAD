@@ -18,3 +18,13 @@ require NumLean from git
 @[default_target] lean_lib «NumLeanADTests» where
   roots := #[`NumLeanADTests]
   globs := #[Glob.one `NumLeanADTests]
+
+/-- The AD rules for NumLean's `Tensor`: the one library that imports NumLean. `Glob.one` on the
+root, so that `lake build NumLeanAD` never compiles NumLean. -/
+lean_lib «NumLeanADNumLean» where
+  roots := #[`NumLeanADNumLean]
+  globs := #[Glob.one `NumLeanADNumLean]
+
+lean_lib «NumLeanADNumLeanTests» where
+  roots := #[`NumLeanADNumLeanTests]
+  globs := #[Glob.one `NumLeanADNumLeanTests]
