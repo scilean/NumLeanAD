@@ -150,39 +150,45 @@ The section's header line records the load average at the start and at the end o
 governor of CPU 0, the pinning, `BENCH_DEEP_MAX` and `BENCH_REPS` when it is not 3.
 
 Measured scaling (`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the thirteen
-forward and five reverse families, n = 64…512, median of three, on 2026-10-16, 70 min). **The machine was loaded** (load
-average 3.16 at the start, 2.74 at the end, another project's tests on one core throughout), so this run gives no verdict
-against the budgets (forward: exponent ≤ 1.2, ≤ 1 ms per source binding at n = 512, wide projections ≤ 1.5; reverse,
-provisional, set by the owner on 2026-10-15: exponent ≤ 2.0, ≤ 40 ms per source binding net); the verdict is deferred
-under rule 8 (`loaded, verdict owed`). Read against the budgets anyway: `sum chain` is far inside the reverse budget
-(exponent 0.95, 5.14 ms per binding, 2052 bindings = 4n + 4; forward 0.86 / 2.00 ms, over the 1 ms of a plain forward row
-because of its constant and its scope, 2n + 2 bindings; the other forward rows are 0.20–1.43 ms except wide projections, 3.48 on `synthesis` against 1.62 in the previous run); the three let families of reverse mode are over 40 ms per
-binding at this load (42.3–47.1, exponents 1.41–1.57; 29.0–36.9 in the previous run at load 6, the kernel's share of the
-time grew by about a fifth at the same synthesis time; a second probe of the let chain gave 47.2; cause not identified,
-an A/B on a quiet machine is owed). The kernel check dominates reverse rows (`net` is 22–24 s at n = 512). Per row, on the
-gated quantity (`normalization` is the last size's emitter time, which includes the rewriting; rewrites are asserted
-linear-or-constant by `FwdTest` and `RevTest`, not tabulated):
+forward and five reverse families, n = 64…1024, median of three, on 2026-11-03, 16:57–17:16, 19 min). The machine was
+quiet: an AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM), the run pinned to CPUs 0-7 (one core complex with the
+96 MB V-cache, no hyper-thread siblings), governor performance, load average 0.16 at the start and 1.08 at the end (the
+run's own core is about 1.0), nothing else running; the owner dropped n = 2048 as unrealistically large, so the second
+exponent column is 512→1024. This run is the verdict of every gate (rule 8 of the plan note) and supersedes the loaded run
+of 2026-10-16: all five are met. Forward (exponent 64→512 ≤ 1.2 and ≤ 1 ms per source binding at n = 512 on `net`, wide
+projections ≤ 1.5 on `synthesis`): every row, 0.33–1.12 and 0.06–0.93 ms, with normalization on and its cost growing
+linearly; the constant families (no trivial binding, asserted by `FwdTest`) 0.89–0.98 and 0.15–0.39 ms; reverse
+(provisional budget, set by the owner on 2026-10-15: exponent ≤ 2.0, ≤ 40 ms per source binding net) let chain, diamond,
+repeated squaring and composition chain 1.44–1.73 and 3.5–10.1 ms; `sum chain` 0.94 / 0.61 ms forward (2050 bindings =
+2n + 2) and 1.02 / 1.53 ms reverse (4100 = 4n + 4). Caveat: the budgets were set on the owner's laptop, where every earlier
+table was run, and this CPU is roughly 3× faster on these cells; exponents carry over between machines, ms per binding does
+not, so the ms verdicts hold on this machine and are indicative for the laptop. The kernel check dominates the reverse rows
+(`net` 4.8–5.2 s at n = 512 and 17.5–19.2 s at 1024 on the three let families, exponent 512→1024 1.86–1.98: the proof
+shape under the owner's deferred review; the forward rows and the reverse sum chain stay linear there). Per row, on the
+gated quantity (`ms/binding at 512` is `net`, or `synthesis` for the two deep-product rows, divided by 512; `normalization`
+is the emitter time at n = 512, which includes the rewriting; rewrites are asserted linear-or-constant by `FwdTest` and
+`RevTest`, not tabulated; output bindings are counted at the largest size, n = 1024):
 
-| mode | benchmark | gate | exponent 64→512 | ms/binding at 512 | normalization at 512 (ms) | output bindings | fallbacks / syntheses |
-|---|---|---|---:|---:|---:|---:|---:|
-| forward | let chain | net | 1.01 | 1.06 | 10.2 | 1024 | 0 / 0 |
-| forward | left product | synthesis | 0.72 | 0.61 | 38.8 | 10 | 0 / 0 |
-| forward | balanced product | net | 0.38 | 0.20 | 5.3 | 10 | 0 / 0 |
-| forward | diamond | net | 0.84 | 0.96 | 10.1 | 1024 | 0 / 0 |
-| forward | repeated squaring | net | 0.93 | 0.82 | 7.5 | 1024 | 0 / 0 |
-| forward | wide projections | synthesis | 1.18 | 3.48 | 206.6 | 3066 | 0 / 0 |
-| forward | composition chain | net | 0.85 | 0.57 | 7.1 | 1024 | 0 / 0 |
-| forward | let chain const | net | 0.91 | 1.05 | 18.0 | 939 | 6 / 2 |
-| forward | diamond const | net | 0.92 | 1.04 | 19.0 | 939 | 6 / 2 |
-| forward | repeated squaring const | net | 0.94 | 1.19 | 19.9 | 1024 | 4 / 2 |
-| forward | balanced product const | net | 0.51 | 0.45 | 14.1 | 13 | 6 / 2 |
-| forward | zero chain | net | 1.08 | 1.43 | 20.5 | 0 | 6 / 2 |
-| forward | sum chain | net | 0.86 | 2.00 | 210.0 | 1026 | 4 / 2 |
-| reverse | let chain | net | 1.57 | 45.46 | 1421.8 | 1536 | 2 / 10 |
-| reverse | diamond | net | 1.51 | 47.09 | 1680.6 | 1536 | 2 / 10 |
-| reverse | repeated squaring | net | 1.41 | 42.29 | 2070.5 | 2048 | 2 / 7 |
-| reverse | composition chain | net | 1.63 | 11.40 | 163.0 | 1024 | 2 / 1 |
-| reverse | sum chain | net | 0.95 | 5.14 | 1041.3 | 2052 | 0 / 0 |
+| mode | benchmark | gate | exponent 64→512 | exponent 512→1024 | ms/binding at 512 | normalization at 512 (ms) | output bindings at 1024 | fallbacks / syntheses |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| forward | let chain | net | 0.94 | 1.03 | 0.29 | 2.9 | 2048 | 0 / 0 |
+| forward | left product | synthesis | 0.91 | 0.96 | 0.24 | 15.0 | 10 | 0 / 0 |
+| forward | balanced product | net | 0.33 | 0.51 | 0.06 | 1.3 | 10 | 0 / 0 |
+| forward | diamond | net | 0.93 | 1.00 | 0.28 | 2.9 | 2048 | 0 / 0 |
+| forward | repeated squaring | net | 0.95 | 1.02 | 0.27 | 2.5 | 2048 | 0 / 0 |
+| forward | wide projections | synthesis | 1.12 | 1.68 | 0.93 | 53.4 | 6138 | 0 / 0 |
+| forward | composition chain | net | 0.90 | 1.00 | 0.19 | 2.3 | 2048 | 0 / 0 |
+| forward | let chain const | net | 0.90 | 1.00 | 0.32 | 5.4 | 1878 | 6 / 2 |
+| forward | diamond const | net | 0.89 | 0.99 | 0.32 | 5.6 | 1878 | 6 / 2 |
+| forward | repeated squaring const | net | 0.92 | 1.00 | 0.31 | 4.8 | 2048 | 4 / 2 |
+| forward | balanced product const | net | 0.55 | 0.46 | 0.15 | 4.5 | 13 | 6 / 2 |
+| forward | zero chain | net | 0.98 | 1.19 | 0.39 | 6.2 | 0 | 6 / 2 |
+| forward | sum chain | net | 0.94 | 1.05 | 0.61 | 66.8 | 2050 | 4 / 2 |
+| reverse | let chain | net | 1.44 | 1.86 | 9.44 | 441.4 | 3072 | 2 / 14 |
+| reverse | diamond | net | 1.44 | 1.88 | 10.02 | 447.7 | 3072 | 2 / 14 |
+| reverse | repeated squaring | net | 1.46 | 1.89 | 10.11 | 631.5 | 4096 | 2 / 11 |
+| reverse | composition chain | net | 1.73 | 1.98 | 3.51 | 53.5 | 2048 | 2 / 1 |
+| reverse | sum chain | net | 1.02 | 1.22 | 1.53 | 342.3 | 4100 | 0 / 0 |
 
 The emission of a rule instance's output body is compiled once per shape of its inputs and instantiated by
 each node. The full time of the two deep-product rows is the kernel's check of the statement's nested-`Prod`

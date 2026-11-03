@@ -25,3 +25,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   reference values; inputs regenerated with GradBench's own Python (`np.random.seed(31337)`), no Docker.
 - **Git identity set repo-locally** to the author of the branch's existing commits (`Tomas Skrivan <skrivantomas@seznam.cz>`),
   because this machine had none configured; nothing global was changed.
+- **GradBench primals are re-expressed in the engine's surface, not only ported.** The branch's primals use `for_all_fast`
+  loops with mutation, which `data_synth` has no rule for. The AD versions use `∑ i : Fin n`, `Fin.foldl` and `Tensor.ofFn`;
+  the loop versions are kept where they are the faster primal, and both are checked against the C++ reference.
+- **`kmeans` `dir` is `centroid − mean`, the gradient over the Hessian diagonal, not a gradient.** It needs nested AD and
+  goes after `ode`, `det` and `gmm`'s gradient work, with `particle` and `saddle`.

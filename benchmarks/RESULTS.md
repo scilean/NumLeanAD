@@ -1,3 +1,29 @@
+## fast
+
+Lean 4.34.1, sizes #[64, 128, 256, 512, 1024], modes forward, reverse, families all, 20000000,000 heartbeats per run, load average at start 0.16, 0.77, 1.86, at end 1.08, 1.06, 1.28, governor performance, pinned to CPUs 0-7, BENCH_DEEP_MAX = 512. ms: the timed region (synthesis plus the kernel check of the theorem), median of `BENCH_REPS` runs (`–`: a synthesis-only cell above `BENCH_DEEP_MAX`, a deep-product family measured by its synthesis alone, with no kernel check; `error`: a failure that is not the budget, its message on stderr); statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of `BENCH_REPS`; synthesis: the synthesizer call alone, per completed size, median of `BENCH_REPS`; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of `BENCH_REPS`; gate: the quantity the exponents and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise; exponent: fitted between n = 64 and 512 (the two largest completed sizes if either is missing); exponent 512→max: fitted between n = 512 and the largest completed size above 512 (`–` if there is none).
+Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM), CPUs 0-7 = one core complex with the 96 MB V-cache and no hyper-thread siblings; run 2026-11-03 16:57–17:16 (19 min), nothing else running; sizes 64…1024 (2048 dropped by the owner as unrealistic); all cells completed.
+
+| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | ms n=1024 | statement check | synthesis | normalization | gate | exponent | exponent 512→max | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| forward | let chain | 21.9 | 39.9 | 76.1 | 150.5 | 305.6 | 1.1 / 1.3 / 1.7 / 2.5 / 4.1 | 13.0 / 24.2 / 46.0 / 91.0 / 182.7 | 0.9 / 1.2 / 1.7 / 2.9 / 5.3 | net | 0.94 | 1.03 | 0.29 | 0 | 0 | 2048 |
+| forward | left product | 197.1 | 1113.4 | 7593.3 | 59553.2 | – | 158.5 / 1016.6 / 7322.1 / 58831.2 / – | 18.1 / 31.7 / 61.7 / 121.0 / 235.4 | 2.4 / 4.1 / 7.8 / 15.0 / 29.0 | synthesis | 0.91 | 0.96 | 0.23 | 0 | 0 | 10 |
+| forward | balanced product | 20.4 | 28.1 | 43.3 | 75.7 | 153.0 | 5.9 / 11.0 / 21.8 / 47.2 / 112.3 | 8.8 / 9.9 / 11.2 / 12.4 / 13.8 | 0.9 / 1.1 / 1.2 / 1.3 / 1.5 | net | 0.33 | 0.51 | 0.04 | 0 | 0 | 10 |
+| forward | diamond | 22.0 | 39.6 | 75.5 | 147.7 | 295.4 | 1.1 / 1.2 / 1.5 / 2.2 / 3.5 | 13.2 / 24.2 / 46.4 / 90.9 / 182.2 | 0.9 / 1.2 / 1.8 / 2.9 / 5.4 | net | 0.93 | 1.00 | 0.29 | 0 | 0 | 2048 |
+| forward | repeated squaring | 20.2 | 37.1 | 71.3 | 139.9 | 282.2 | 1.0 / 1.2 / 1.5 / 2.1 / 3.4 | 11.5 / 21.9 / 42.8 / 84.3 / 170.1 | 0.5 / 0.8 / 1.4 / 2.5 / 4.8 | net | 0.95 | 1.02 | 0.27 | 0 | 0 | 2048 |
+| forward | wide projections | 259.9 | 1299.7 | 8311.3 | 62381.5 | – | 157.8 / 1038.7 / 7476.8 / 59232.8 / – | 46.7 / 94.1 / 204.0 / 476.7 / 1529.2 | 6.5 / 13.0 / 26.3 / 53.4 / 111.8 | synthesis | 1.12 | 1.68 | 1.49 | 0 | 0 | 6138 |
+| forward | composition chain | 15.7 | 27.0 | 50.4 | 98.0 | 194.7 | 1.0 / 1.1 / 1.3 / 1.7 / 2.6 | 9.6 / 17.1 / 32.2 / 63.0 / 125.2 | 0.6 / 0.8 / 1.3 / 2.3 / 4.3 | net | 0.90 | 1.00 | 0.19 | 0 | 0 | 2048 |
+| forward | let chain const | 26.3 | 45.8 | 86.0 | 166.3 | 331.9 | 1.1 / 1.3 / 1.7 / 2.4 / 3.9 | 15.7 / 27.0 / 49.9 / 95.9 / 189.0 | 2.6 / 3.0 / 3.8 / 5.4 / 8.7 | net | 0.90 | 1.00 | 0.32 | 6 | 2 | 1878 |
+| forward | diamond const | 26.6 | 45.9 | 85.3 | 164.3 | 326.0 | 1.1 / 1.2 / 1.6 / 2.2 / 3.4 | 15.9 / 27.4 / 50.3 / 96.1 / 191.0 | 2.8 / 3.2 / 4.0 / 5.6 / 9.1 | net | 0.89 | 0.99 | 0.31 | 6 | 2 | 1878 |
+| forward | repeated squaring const | 24.5 | 43.8 | 83.4 | 161.6 | 321.7 | 1.1 / 1.2 / 1.5 / 2.1 / 3.4 | 13.8 / 25.0 / 47.3 / 91.6 / 183.2 | 1.9 / 2.3 / 3.2 / 4.8 / 8.3 | net | 0.92 | 1.00 | 0.31 | 4 | 2 | 2048 |
+| forward | balanced product const | 31.0 | 48.3 | 79.7 | 126.3 | 221.6 | 6.0 / 10.9 / 22.1 / 48.0 / 114.1 | 16.0 / 22.6 / 31.7 / 39.5 / 47.3 | 2.7 / 3.0 / 3.6 / 4.5 / 5.5 | net | 0.55 | 0.46 | 0.11 | 6 | 2 | 13 |
+| forward | zero chain | 26.9 | 49.4 | 96.9 | 201.0 | 457.0 | 0.9 / 1.0 / 1.1 / 1.3 / 1.8 | 14.2 / 25.3 / 47.5 / 91.7 / 181.0 | 2.3 / 2.9 / 4.0 / 6.2 / 10.8 | net | 0.98 | 1.19 | 0.44 | 6 | 2 | 0 |
+| forward | sum chain | 45.2 | 81.9 | 158.0 | 312.2 | 644.6 | 1.1 / 1.3 / 1.6 / 2.2 / 3.6 | 31.1 / 57.1 / 109.9 / 216.7 / 439.8 | 9.9 / 17.8 / 34.1 / 66.8 / 135.1 | net | 0.94 | 1.05 | 0.63 | 4 | 2 | 2050 |
+| reverse | let chain | 243.7 | 569.6 | 1557.5 | 4835.6 | 17506.0 | 1.4 / 1.7 / 2.3 / 3.5 / 6.2 | 147.2 / 291.7 / 588.2 / 1199.9 / 2533.2 | 53.5 / 108.0 / 219.2 / 441.4 / 901.8 | net | 1.44 | 1.86 | 17.09 | 2 | 14 | 3072 |
+| reverse | diamond | 258.4 | 592.6 | 1613.3 | 5134.5 | 18936.3 | 1.4 / 1.7 / 2.3 / 3.5 / 7.2 | 148.0 / 292.4 / 593.5 / 1213.7 / 2585.5 | 53.5 / 108.1 / 219.3 / 447.7 / 912.6 | net | 1.44 | 1.88 | 18.49 | 2 | 14 | 3072 |
+| reverse | repeated squaring | 251.0 | 590.5 | 1617.0 | 5181.6 | 19214.8 | 1.5 / 1.8 / 2.5 / 4.1 / 7.7 | 150.5 / 295.2 / 600.2 / 1253.3 / 2692.9 | 75.9 / 152.2 / 308.5 / 631.5 / 1310.2 | net | 1.46 | 1.89 | 18.76 | 2 | 11 | 4096 |
+| reverse | composition chain | 49.9 | 146.6 | 484.6 | 1798.6 | 7103.1 | 1.0 / 1.2 / 1.4 / 2.1 / 3.5 | 18.8 / 35.1 / 68.5 / 141.4 / 282.3 | 7.1 / 13.5 / 26.4 / 53.5 / 106.6 | net | 1.73 | 1.98 | 6.93 | 2 | 1 | 2048 |
+| reverse | sum chain | 94.6 | 180.4 | 362.7 | 787.1 | 1830.4 | 1.5 / 1.8 / 2.3 / 3.4 / 6.1 | 70.4 / 134.4 / 263.9 / 535.0 / 1090.0 | 43.4 / 85.0 / 168.4 / 342.3 / 693.1 | net | 1.02 | 1.22 | 1.78 | 0 | 0 | 4100 |
+
 ## fix-check
 
 phase-6/s4 (2026-10-16): the check of the fix (the lift's `hp₁` proved by the engine, `clmProof`), the step's dry run merged by hand; before = the `### current` rows of `## ab-phase4` (the same tree before the fix, load 0.95 → 2.20). This is the second run, quiet (load 1.47 → 2.26); a first run of the same tree started at load 8.75 (the harness's own rebuild of the tests finishing and another project's builds, decaying to 2.47) and gave 29.67 / 29.07 / 30.02 ms per binding at 512 on the three rows, exponents 1.57 / 1.41 / 1.46.
@@ -146,31 +172,6 @@ Reference 30ce847 (Phase 4), current fe0f6e0, sizes 64 128 256 512, rows: revers
 | forward | wide projections | 128 | synthesis | 247.4 | 239.0 | 0.97 | 247.4 | 239.0 | 0.97 |
 | forward | wide projections | 256 | synthesis | 482.1 | 534.1 | 1.11 | 482.1 | 534.1 | 1.11 |
 | forward | wide projections | 512 | synthesis | 1220.3 | 1317.4 | 1.08 | 1220.3 | 1317.4 | 1.08 |
-
-## fast
-
-Lean 4.34.1, sizes #[64, 128, 256, 512], modes forward, reverse, families all, load average at start 3.16, 4.40, 4.74, at the end 2.74, 3.25, 3.44 (another project's tests ran on one core throughout: a loaded run, load average above 2, so no gate verdict; the quiet-machine run is still owed). ms: the timed region (synthesis plus the kernel check of the theorem), median of three; statement check: the kernel check of the statement alone, without a proof, outside the timed region, per completed size, median of three; synthesis: the synthesizer call alone, per completed size, median of three; normalization: the part of it spent in let normalization on emit, as the synthesizer reports it (`–` if it reports none), per completed size, median of three; gate: the quantity the exponent (64→512) and ms/binding (at the largest completed size) are computed on, `net` = ms minus the statement check, or `synthesis` for the deep-product families (left product, wide projections), where that difference is noise.
-
-| mode | benchmark | ms n=64 | ms n=128 | ms n=256 | ms n=512 | statement check | synthesis | normalization | gate | exponent | ms/binding | isDefEq fallbacks | instance syntheses | output bindings |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| forward | let chain | 70.4 | 125.2 | 238.8 | 552.0 | 3.5 / 4.3 / 5.3 / 9.4 | 42.0 / 75.5 / 144.2 / 327.1 | 2.8 / 3.6 / 5.5 / 10.2 | net | 1.01 | 1.06 | 0 | 0 | 1024 |
-| forward | left product | 717.8 | 3484.4 | 23411.6 | 181971.0 | 510.0 / 3247.0 / 17512.3 / 176776.8 | 70.3 / 103.6 / 194.5 / 313.7 | 9.3 / 13.6 / 25.2 / 38.8 | synthesis | 0.72 | 0.61 | 0 | 0 | 10 |
-| forward | balanced product | 67.2 | 98.1 | 156.2 | 283.2 | 20.6 / 39.1 / 82.8 / 181.2 | 29.4 / 35.0 / 41.4 / 49.0 | 3.2 / 3.8 / 4.6 / 5.3 | net | 0.38 | 0.20 | 0 | 0 | 10 |
-| forward | diamond | 89.8 | 157.6 | 258.8 | 498.0 | 4.2 / 4.7 / 4.8 / 6.7 | 54.1 / 95.9 / 162.8 / 309.4 | 3.5 / 4.6 / 6.3 / 10.1 | net | 0.84 | 0.96 | 0 | 0 | 1024 |
-| forward | repeated squaring | 63.4 | 112.2 | 222.3 | 423.6 | 3.3 / 3.7 / 4.4 / 6.3 | 36.3 / 66.7 / 132.7 / 253.4 | 1.8 / 2.6 / 4.3 / 7.5 | net | 0.93 | 0.82 | 0 | 0 | 1024 |
-| forward | wide projections | 819.2 | 3845.5 | 24200.1 | 193297.7 | 461.1 / 3111.9 / 22359.5 / 183351.2 | 152.5 / 326.0 / 686.7 / 1781.8 | 22.1 / 47.1 / 91.3 / 206.6 | synthesis | 1.18 | 3.48 | 0 | 0 | 3066 |
-| forward | composition chain | 52.8 | 85.8 | 155.5 | 297.9 | 3.3 / 3.4 / 4.0 / 5.1 | 31.8 / 54.8 / 99.4 / 191.2 | 2.0 / 2.7 / 4.1 / 7.1 | net | 0.85 | 0.57 | 0 | 0 | 1024 |
-| forward | let chain const | 83.7 | 145.4 | 284.9 | 543.2 | 3.6 / 4.0 / 5.9 / 7.5 | 49.9 / 85.8 / 164.6 / 310.0 | 8.3 / 9.5 / 12.7 / 18.0 | net | 0.91 | 1.05 | 6 | 2 | 939 |
-| forward | diamond const | 81.8 | 141.0 | 266.6 | 542.8 | 3.3 / 4.0 / 4.9 / 7.9 | 49.3 / 83.5 / 155.6 / 316.2 | 8.7 / 9.8 / 12.8 / 19.0 | net | 0.92 | 1.04 | 6 | 2 | 939 |
-| forward | repeated squaring const | 90.7 | 163.2 | 332.5 | 617.0 | 4.0 / 4.8 / 5.8 / 6.6 | 51.6 / 92.8 / 189.4 / 359.5 | 7.1 / 8.8 / 12.9 / 19.9 | net | 0.94 | 1.19 | 4 | 2 | 1024 |
-| forward | balanced product const | 97.6 | 145.0 | 270.0 | 363.3 | 18.3 / 35.8 / 66.4 / 131.8 | 51.2 / 69.2 / 111.8 / 120.5 | 8.8 / 9.5 / 13.0 / 14.1 | net | 0.51 | 0.45 | 6 | 2 | 13 |
-| forward | zero chain | 80.8 | 148.8 | 298.4 | 739.6 | 2.9 / 3.1 / 3.4 / 5.2 | 43.0 / 77.2 / 146.5 / 310.7 | 7.1 / 9.0 / 12.3 / 20.5 | net | 1.08 | 1.43 | 6 | 2 | 0 |
-| forward | sum chain | 177.3 | 329.3 | 538.2 | 1033.6 | 4.7 / 5.3 / 5.0 / 7.2 | 119.7 / 226.0 / 377.3 / 702.5 | 37.2 / 69.5 / 112.5 / 210.0 | net | 0.86 | 2.00 | 4 | 2 | 1026 |
-| reverse | let chain | 892.1 | 2282.2 | 7222.1 | 23288.8 | 4.9 / 6.7 / 6.9 / 11.3 | 470.5 / 955.3 / 2051.2 / 4147.0 | 163.0 / 332.7 / 733.3 / 1421.8 | net | 1.57 | 45.46 | 2 | 10 | 1536 |
-| reverse | diamond | 1044.0 | 2805.6 | 7231.9 | 24121.1 | 4.7 / 6.4 / 9.8 / 13.2 | 495.4 / 1107.5 / 2207.5 / 4758.8 | 172.2 / 385.5 / 741.8 / 1680.6 | net | 1.51 | 47.09 | 2 | 10 | 1536 |
-| reverse | repeated squaring | 1157.9 | 2472.3 | 6676.8 | 21668.4 | 6.0 / 6.0 / 7.8 / 15.5 | 585.0 / 1075.6 / 2206.6 / 4301.0 | 285.3 / 526.0 / 1044.6 / 2070.5 | net | 1.41 | 42.29 | 2 | 7 | 2048 |
-| reverse | composition chain | 201.7 | 570.0 | 1672.3 | 5844.3 | 4.6 / 4.7 / 5.3 / 8.0 | 75.0 / 139.4 / 227.8 / 441.0 | 27.9 / 52.6 / 86.4 / 163.0 | net | 1.63 | 11.40 | 2 | 1 | 1024 |
-| reverse | sum chain | 374.7 | 770.5 | 1253.5 | 2645.0 | 6.7 / 6.2 / 7.4 / 11.6 | 270.8 / 541.4 / 844.0 / 1686.5 | 164.2 / 332.7 / 516.6 / 1041.3 | net | 0.95 | 5.14 | 0 | 0 | 2052 |
 
 ## spike-rev-full
 
