@@ -2192,7 +2192,11 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
   let key ← share (mkKey { body with e := v } slots)
   if (← getOptions).getBool `data_synth.debugMatch then
-    logInfo m!"data_synth: matching {r.thmName} against{indentExpr key}"
+    let fvars ← inCtx <| (collectFVars {} key).fvarIds.mapM fun x => do
+      let d ← x.getDecl
+      pure m!"{mkFVar x} : {d.type}{if let some v := d.value? then m!" := {v}" else m!""}"
+    logInfo m!"data_synth: matching {r.thmName} against{indentExpr key}\nfree variables: {fvars}; \
+      metavariables: {key.hasMVar}"
   let some res ← r.pattern.match? key (zetaDelta := false) | do
     if (← getOptions).getBool `data_synth.debugMatch then logInfo m!"data_synth: no match"
     return none

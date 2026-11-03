@@ -47,21 +47,13 @@ NumLean.
   instance wrapper) rather than `@[reducible]`, if `with_reducible_and_instances rfl` at `ℝ` still
   holds.
 
-## `assuming … rewrite_by simp only [revFDeriv_simproc]` fails on a NumLean term (engine side)
+## The simproc saw assigned metavariables for the instance arguments (engine side, fixed)
 
-- **What.** `(revFDeriv R (fun x => x.dot y) x).2 dr`, and even `(revFDeriv R (fun x : R => x * x)
-  x).2 dr`, under `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R)`:
-  every rule fails with "the body does not match". The same term in a tactic block (`example …
-  := by simp only [revFDeriv_simproc]`, with `letI := rclikeOfRCOps R` in the statement or as a
-  `letI` in the proof) succeeds, and `assuming` with plain Mathlib terms succeeds
-  (`NumLeanADTests/AssumingTest.lean`). `data_synth.debugMatch` shows the engine's key in the
-  failing case with the `RCLike R` argument as a local variable named after the `letI` binder
-  (`inst`), where the working case has the unfolded `rclikeOfRCOps` (`let __src := …;
-  RCLike.mk …`); for the `dot` rule the constant slot `y` then fails with "no hypothesis
-  HasRevFDerivUpdate R x _". The elaborated term handed to the `conv` has no such variable
-  (trace `NumLeanAD.assuming`). Not understood tonight; `Term.runTactic` instead of `Tactic.run`
-  and `conv => lhs` instead of `Conv.convert` made no difference.
-- **Where hit.** `NumLeanADNumLeanTests/DotTest.lean`, `pullbackDotSynth` (pinned failure).
-- **Next.** Compare the engine's `pre` in both runs under `pp.explicit` right after `synthRev`'s
-  entry (`Rev.lean:938`); check `Sym.shareCommon` / `unfoldReducible` on a term that is a
-  `let`-free application in one case and reaches the engine inside a `let` body in the other.
+- **What.** Inside `assuming … rewrite_by simp only [revFDeriv_simproc]`, `Simp` handed the
+  simproc `revFDeriv R ?inst …` with an assigned metavariable `?inst : RCLike R` (a congruence
+  lemma's argument) where a tactic-mode `simp` on a statement hands the instance term; the engine
+  built its prefix from `e.getAppArgs` and matched structurally, so every rule failed with "the
+  body does not match" (for `dot`, the constant slot `y` failed with "no hypothesis …").
+- **Where hit.** `NumLeanADNumLeanTests/DotTest.lean`, `pullbackDot`.
+- **Fixed.** `Simproc.lean`: `instantiateMVars` on the simproc's input. `data_synth.debugMatch`
+  (`Fwd.lean`) logs each rule tried, the key and the free variables and metavariables of the key.

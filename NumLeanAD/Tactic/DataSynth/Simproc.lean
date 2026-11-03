@@ -27,6 +27,9 @@ open Lean Meta Simp
 in the theorem's order, `f'` and the proof last). -/
 def dataSynthSimproc (rel thm : Name) (synth : Expr → Option (Expr → MetaM (Option Expr)) →
     MetaM Result) : Simproc := fun e => do
+  -- `Simp` may hand the term with assigned metavariables for the instance arguments (a
+  -- congruence lemma's); the engine matches structurally
+  let e ← instantiateMVars e
   let .const _ ls := e.getAppFn | return .continue
   let args := e.getAppArgs
   -- `D K inst X … f`: at least `K`, `f`

@@ -6,66 +6,41 @@ meta import NumLean
 /-!
 # `dot` end to end at `Float64`
 
-`gradDot_spec`: the engine synthesizes the pullback of `x ↦ ⟪x, y⟫` at the lawful tier and finds it
-definitionally equal to the Ops-tier program `pullbackDot y x dr = dr • y` (the lawful `SMul` of
-the rule's witness unfolds to `Tensor.instSMul`). The `#eval`s run `gradDot` at `Float64` against
-the exact gradient `y` and central finite differences.
-
-`pullbackDotSynth` is the intended form, the program extracted by `assuming … rewrite_by
-simp only [revFDeriv_simproc]`: it fails today, pinned below. The same term in a tactic block
-(`DotRuleTest`, `revFDeriv_simproc` on a `letI` statement) succeeds; inside the `assuming`
-elaborator the engine's key carries the `RCLike R` instance as a local variable named after the
-`letI` binder and the rule's body does not match (`ai/notes/numlean_gaps.md`, "assuming").
+`pullbackDot` is the engine's pullback of `x ↦ ⟪x, y⟫`, synthesized under the lawful assumptions
+(`assuming … in … rewrite_by simp only [revFDeriv_simproc]`) and freed of them: a program over
+`[RealModelOps R Rs]` only (`dr • y` with `Tensor.instSMul` and the operations' `Star R`; before
+normalization the `Star R` argument was the one derived from `rclikeOfRCOps R`), which runs at
+`Float64`. `gradDot_spec` is the same synthesis as a theorem at the lawful tier: the engine's
+output is definitionally the program. The `#eval`s compare `gradDot` at `Float64` with the exact
+gradient `y` and with central finite differences.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Float64)
 open NumLeanAD
 
-/-- The pullback of `x ↦ ⟪x, y⟫` at `x`, applied to `dr`: the engine's output transcribed at the
-Ops tier (`gradDot_spec` checks it against the synthesis). -/
+/-- The pullback of `x ↦ ⟪x, y⟫` at `x`, applied to `dr`: synthesized, then an Ops-tier program
+(`x` is unused: the function is linear). -/
+set_option linter.unusedVariables false in
 def pullbackDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) (dr : R) : R^[n] :=
-  let _ := x
-  dr • y
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+    (revFDeriv R (fun x => x.dot y) x).2 dr
+  rewrite_by simp only [revFDeriv_simproc]
+
+/-- The extracted program, Ops-tier. -/
+example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) (dr : R) :
+    pullbackDot y x dr = dr • y := rfl
 
 /-- The gradient of `x ↦ ⟪x, y⟫` at `x`. -/
 def gradDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) : R^[n] := pullbackDot y x 1
 
-/-- The program `pullbackDot` is the pullback: the engine's synthesis at the lawful tier is
-definitionally `fun x => (x.dot y, fun dr => pullbackDot y x dr)`. -/
+/-- The program `pullbackDot` is the pullback: the same synthesis, as a theorem at the lawful
+tier (the engine's output is definitionally `fun x => (x.dot y, fun dr => pullbackDot y x dr)`). -/
 theorem gradDot_spec {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}
     (y : R^[n]) :
     letI := rclikeOfRCOps R
     HasRevFDeriv R (fun x : R^[n] => x.dot y)
       (fun x => (x.dot y, fun dr => pullbackDot y x dr)) := by
   data_synth
-
--- The intended extraction, failing today (see the module docstring).
-/--
-error: failed to transform
-  revFDeriv R fun x => x.dot y
-data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
-  x.dot y
-  NumLeanAD.Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule: the body does not match
----
-error: failed to transform
-  revFDeriv R fun x => x.dot y
-data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
-  x.dot y
-  NumLeanAD.Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule: the body does not match
----
-error: assuming: the result depends on the assumptions
-  (revFDeriv R (fun x => x.dot y) x).2 dr
-the instance subterm
-  rclikeOfRCOps R
-of type
-  RCLike R
-could not be normalized: no instance outside the assumptions
--/
-#guard_msgs in
-def pullbackDotSynth {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y x : R^[n]) (dr : R) : R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
-    (revFDeriv R (fun x => x.dot y) x).2 dr
-  rewrite_by simp only [revFDeriv_simproc]
 
 /-! ## At `Float64` -/
 
