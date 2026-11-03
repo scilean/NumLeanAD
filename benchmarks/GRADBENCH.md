@@ -18,6 +18,8 @@ Gaps: `ai/notes/numlean_gaps.md`.
 | lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b])`: `Fin.foldl c` over steps with state `(total, state)`, `predict` a `Fin.foldl l` over layers with state `(input, state)`, gates by `ofFn` with `sigmoid`/`ROps.tanh`, layer state rebuilt by `ofFn` with an `ite` on the index, `lse = log (Σ exp + 2)` unshifted as the reference | ok (3 files, (l, c) ∈ {(2, 4), (2, 16), (4, 16)}, b = 7) | not yet | G1, G7 (`Fin` literals in index tuples) |
 | ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]`; `Obs` = two `Tensor.LookupMap p n`/`p m`; `project` = Rodrigues (`cross` by `ofFn` with indices mod 3, branch `0 < ‖rot‖²`) → `/z` → radial distortion → `f·+(u₀,v₀)`; `reprojErr` an `ofFn` over `R^[p, 2]` (projects twice per observation), `wErr = 1 − w²` | ok (ba1: n=49, m=7776, p=31843; the reference's repeated pair and weight error expanded) | not yet | G8 (`≠` not decidable on `R`); value branch in Rodrigues |
 | ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]` and `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)`; `toPoseParams : R^[3, 25]` by index arithmetic, `posedRelatives`/`transforms` as `ofFn` of `sum 4`, `relativesToAbsolutes` a `Fin.foldl 22` with state `R^[22, 4, 4]` (parents `LookupMap 22 23`, `22` = root), skinning `sum 22 (w · sum 4 …)`, angle-axis/Euler matrices as `ofFn` formulas (`crossEntry`, `rotAxis`) | ok (simple_small hand1, complicated_small hand1: 100 points, 544 vertices, 22 bones) | not yet | G9 (no ordered parent map); value branch `norm < 1e-4`; 22 bones fixed by `theta : R^[26]` |
+| particle | `primal (w₀ : R) : R`: `argmin_w x_f₀(w)²` by the `gd.hpp` solver (`GradientDescent.argmin`, fuel-bounded); `objective w` = fuel-bounded Euler loop (`Δt = 0.1`, `accel` = `Σ_c (x − c)/‖x − c‖³` in closed form, interpolation at the crossing) on pairs `R × R`; the outer gradient `objectiveGrad` is a hand-written forward-mode pass through the loop (`accelD`, `eulerD`) | ok (w₀ = 0 → 0.2071918746486116, the eval's `expect` constant; `tools/manual` has no `particle`) | hand-written stand-in (section "Hand-written derivatives") | G10; fuel loops instead of the reference's unbounded `while`; value branches `x'₂ ≤ 0`, `f x' < fx`, `‖g‖ ≤ 1e-5` |
+| saddle | `primal (s : R^[2]) : R^[2] × R^[2]`: `x* = argmin_x max_y f(x,y)`, `y* = argmax_y f(x*, y)` with `f = ‖x‖² − ‖y‖²`, both by `GradientDescent.argmin`/`argmax` from `s`; hand-written `gradY = −2y`, and `gradX = 2x` as the envelope gradient of the inner maximum | ok (s = (1, 1) → four × 8.246324826140356e-06, the eval's `expect` constant; no `tools/manual` binary) | hand-written stand-in | G10; same solver and branches as particle |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d])`: `sum n fun i => Fin.foldl k (fun m j => ROps.min m (sqDist i j.succ)) (sqDist i 0)`; `sqDist` a `sum d` of squared differences | ok (2 files, (k, n, d) ∈ {(2, 8, 2), (3, 16, 4)}) | not yet | G1, G2 (no `minEntry`; shape `k+1`) |
 
 ## The GradBench tool `numlean`
@@ -25,7 +27,7 @@ Gaps: `ai/notes/numlean_gaps.md`.
 `lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `NumLeanADGradBenchTool.lean`;
 links `NumLeanADGradBench`, rpath to NumLean's native library so the binary runs directly). It speaks
 GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") like `tools/scilean/Main.lean`: `start` →
-`{id, tool: "numlean"}`; `define` → `{id, success}` for the ten modules of `NumLeanADGradBench.modules`;
+`{id, tool: "numlean"}`; `define` → `{id, success}` for the twelve modules of `NumLeanADGradBench.modules`;
 `evaluate` → `NumLeanADGradBench.prepare module function input` decodes the input into `Float64` tensors
 (`NumLeanADGradBench/Json.lean`, shared with the reference checks and the timing harness) and the primal runs
 `min_runs` times and until `min_seconds`, one `{"name": "evaluate", "nanoseconds"}` per run, the first
@@ -58,19 +60,23 @@ venv (`python3 -m venv --system-site-packages …; pip install pydantic dataclas
 | lstm | `-l 2 -c 4` | ok | `objective` ok | valid | `jacobian`: not implemented | 1.5 s |
 | ba | `--min 1 --max 1` (ba1) | ok | `objective` ok | valid | `jacobian`: not implemented | 1.1 s |
 | ht | `--min 1 --max 1 --model small --variant simple` / `complicated` (hand1) | ok | `objective` ok | valid (both) | `jacobian`: not implemented | 1.2 s each |
+| particle | — (w = 0) | ok | `rr`, `ff`, `fr`, `rf` ok (one primal; the inner derivative is hand-written) | all valid | — (no gradient function in this eval) | 4 s |
+| saddle | — (start = (1, 1)) | ok | `rr`, `ff`, `fr`, `rf` ok | all valid | — | 4 s |
 
 The evals' default `--min-seconds 1` makes the tool repeat each primal for a second (the wall times above
 are mostly that plus the Python validation). All ten evals exit 0.
 
-## Timing harness
+## Timing: `gradbench-time`
 
-`NumLeanADGradBenchTests/Timing.lean`: `BENCH_REPS=5 BENCH_INPUTS=llsq,lse lake lean NumLeanADGradBenchTests/Timing.lean`
-(`lake env lean` lacks the `--load-dynlib` flags). One warm-up, then `BENCH_REPS` (default 5) calls per
-reference input; median and minimum wall time in µs and the value, as a Markdown table, with the load
-average in the header. `NumLeanADGradBench` has `precompileModules := true`, so the primals run as
-native (generic, dictionary-passing) code; the loop around them is interpreted. Inputs are decoded by
-`NumLeanADGradBench.prepare` (as in the tool), whose closure includes the output encoding. No numbers are recorded
-here yet: the only run so far was on a loaded machine.
+`lake build gradbench-time && taskset -c 3 .lake/build/bin/gradbench-time [--inputs llsq,lse-n128] [--reps N]`
+(`BENCH_REPS` is the default for `--reps`, 20). A compiled, single-threaded driver: one row per reference
+input (`index.json`), the primal decoded by `NumLeanADGradBench.prepare` exactly as in the tool, one warm-up,
+then `reps` calls behind an opaque `IO` boundary (otherwise the compiler drops the pure call); median and
+minimum wall time in µs and the start of the output; header with the load average. The former `#eval`
+harness (`Timing.lean`) is gone with it, and `NumLeanADGradBench` no longer sets `precompileModules`
+(the `#eval` reference checks interpret the primals now: `ba1` takes 3 s instead of 2.5 s): the compiled
+driver measured the primals 30–100× faster than the interpreted/generic path (ba1 9.9 ms vs 1.2 s). No
+numbers are recorded here yet: the runs so far were on a loaded machine.
 
 ## Decisions
 
@@ -94,7 +100,14 @@ here yet: the only run so far was on a loaded machine.
   tensor-of-tensors `ofFn` over `Fin p` producing `R^[2]` rows in the surface); same pattern in ht's
   `posedRelatives` (the Euler matrix per entry). Correctness first; the engine's `ofFn` rule decides sharing.
 - ht fixes `nBones = 22` (an `abbrev`; `omega` needs the bound restated as `b.val < 22`).
-- `precompileModules` on the primal library: first build compiles Mathlib's cached `.c` to `.o` (≈15k
-  jobs, 1.5 min wall / 14 min CPU here); without it `#eval` would interpret the primals' IR.
+- `precompileModules` was tried on the primal library (it made `#eval` run native code at the price of a
+  Mathlib `.c` → `.o` compile on every fresh clone) and dropped again once the compiled `gradbench-time`
+  driver existed; the `#eval` reference checks interpret the primals.
+- particle/saddle: the inner derivatives are hand-written (closed-form `∇p`, a forward-mode pass through the
+  Euler loop, `∂f/∂y`, and the envelope gradient `∂f/∂x` for the outer descent) in a marked section, as
+  stand-ins until `data_synth` does nested AD; the solver and the Euler loop are fuel-bounded structural
+  recursions (`defaultFuel = 10⁸`, never reached) instead of the reference's unbounded `while`.
+- particle/saddle reference data come from the evals' own `expect` constants (`run.py`), since `tools/manual`
+  has no binaries for them (`tools/manual/evals.txt`); the four function names share one primal.
 - Tests are `#eval` in `meta section`s with `meta import` of the harness (the module system does not
   give the interpreter the code of a plain `import`); not default targets.

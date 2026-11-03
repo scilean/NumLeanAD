@@ -99,3 +99,16 @@ was hit, and a proposed signature.
 
 ## Note (not a NumLean gap): `LookupMap.mk?` + `Buffer.ofArray` worked as the checked lookup for
 ba/ht without friction; `Buffer UInt64` tables built from `Array Nat` by `(·.toUInt64)`.
+
+## G10: no forward-mode scalar (`Dual R`) or derivative stand-ins for nested AD
+
+- What: `particle` and `saddle` need gradients inside their primal (gradient descent inside gradient
+  descent, and the derivative of an Euler loop along a parameter). Until `data_synth` provides nested AD
+  these are hand-written in `NumLeanADGradBench/Particle.lean` and `Saddle.lean` (section "Hand-written
+  derivatives"). NumLean has no `Dual R` (value, tangent) scalar with `ROps`-style operations, so the
+  forward-mode pass through the Euler loop (`eulerD`, `accelD`) is written out operation by operation.
+- Where hit: `Particle.objectiveGrad` (forward mode along `w` through `euler`), `Saddle.gradY`/`gradX`.
+- Proposed: `structure NumLean.Dual (R : Type) where val : R; tan : R` with an `ROps (Dual R)` instance
+  (the chain rules for `exp`, `log`, `sqrt`, `sin`, `cos`, division, …) and `RealModelOps (Dual R) (Dual Rs)`
+  so that a generic primal can be instantiated at `Dual R` for a forward-mode derivative: the cheapest
+  nested-AD stand-in, and a checker for the engine's forward rules.
