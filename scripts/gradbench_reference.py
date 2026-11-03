@@ -209,6 +209,18 @@ def main():
         index.append(fname)
         for fn in fns:
             rows.append((ev, name, fn, shape(outs[fn]), first(outs[fn])))
+    # particle and saddle: tools/manual has no binary; the evals validate against the constants of
+    # their own run.py `expect` (python/gradbench/gradbench/evals/{particle,saddle}/run.py).
+    for ev, name, inp, val in [
+            ("particle", "w0", {"w": 0.0}, 0.2071918746486116),
+            ("saddle", "s1", {"start": [1.0, 1.0]}, [8.246324826140356e-06] * 4)]:
+        outs = {fn: val for fn in ["rr", "ff", "fr", "rf"]}
+        fname = f"{ev}-{name}.json"
+        with open(os.path.join(OUT, fname), "w") as f:
+            json.dump({"eval": ev, "input": inp, "outputs": outs,
+                       "source": f"evals/{ev}/run.py expect"}, f)
+        index.append(fname)
+        rows.append((ev, name, "rr", shape(val), first(val)))
     with open(os.path.join(OUT, "index.json"), "w") as f:
         json.dump({"source": SOURCE, "files": index}, f, indent=1)
     print(f"{'eval':8}{'size':16}{'fn':10}{'shape':10}first")

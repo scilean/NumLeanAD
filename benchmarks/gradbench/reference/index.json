@@ -34,6 +34,8 @@
   "lstm-l4-c16.json",
   "ba-ba1.json",
   "ht-simple-small-hand1.json",
-  "ht-complicated-small-hand1.json"
+  "ht-complicated-small-hand1.json",
+  "particle-w0.json",
+  "saddle-s1.json"
  ]
 }
