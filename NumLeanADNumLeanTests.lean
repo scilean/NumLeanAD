@@ -6,3 +6,12 @@ import NumLeanADNumLeanTests.ScalarRuleTest
 import NumLeanADNumLeanTests.GetElemRuleTest
 import NumLeanADNumLeanTests.RealFunRuleTest
 import NumLeanADNumLeanTests.DotTest
+import NumLeanADNumLeanTests.MatVecMulRuleTest
+import NumLeanADNumLeanTests.MatVecMulTest
+import NumLeanADNumLeanTests.FiniteDifference
+import NumLeanADNumLeanTests.VecMatMulRuleTest
+import NumLeanADNumLeanTests.VecMatMulTest
+import NumLeanADNumLeanTests.MatMulRuleTest
+import NumLeanADNumLeanTests.MatMulTest
+import NumLeanADNumLeanTests.LogSumExpRuleTest
+import NumLeanADNumLeanTests.LogSumExpTest

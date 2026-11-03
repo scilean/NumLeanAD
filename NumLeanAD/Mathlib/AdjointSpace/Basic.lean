@@ -330,6 +330,11 @@ lemma inner_sum'{ι : Type*} [Fintype ι] (x : E) (g : ι → E) :
     simp
   · rfl
 
+lemma sum_inner' {ι : Type*} [Fintype ι] (g : ι → E) (x : E) :
+    ⟪∑ i, g i, x⟫ = ∑ i, ⟪g i, x⟫ := by
+  rw [← inner_conj_symm', inner_sum', map_sum]
+  exact Finset.sum_congr rfl fun i _ => inner_conj_symm' _ _
+
 @[fun_prop]
 lemma Continuous.inner' {α} [TopologicalSpace α] (f g : α → E)
     (hf : Continuous f) (hg : Continuous g) : Continuous (fun a => ⟪f a, g a⟫) :=
@@ -581,6 +586,13 @@ instance {ι : Type*} [Fintype ι] : AdjointSpace 𝕜 (ι → E) where
       simp [norm]
       conv_rhs => rw [inner]
       simp [PiLp.inner_apply]
+
+open AdjointSpace in
+lemma pi_inner_apply' {ι : Type*} [Fintype ι] (x y : ι → E) : ⟪x, y⟫ = ∑ i, ⟪x i, y i⟫ := by
+  change (PiLp.innerProductSpace (𝕜 := 𝕜) (fun _ : ι => WithLp 2 E)).inner
+    (WithLp.toLp 2 fun i => WithLp.toLp 2 (x i)) (WithLp.toLp 2 fun i => WithLp.toLp 2 (y i)) = _
+  erw [PiLp.inner_apply]
+  exact Finset.sum_congr rfl fun i _ => toLp_inner_left _ _
 
 variable {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [hE : AdjointSpace ℝ E]
 local notation "⟪" x ", " y "⟫" => inner ℝ x y

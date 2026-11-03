@@ -58,7 +58,9 @@ def fwdFDeriv (f : X → Y) (x dx : X) : Y×Y := (f x, fderiv K f x dx)
 
 theorem fwdFDeriv_from_hasFwdFDeriv {f : X → Y} {f'}
     (hf : HasFwdFDeriv K f f') : fwdFDeriv K f = f' := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  funext x dx
+  rw [fwdFDeriv, (hfd x).fderiv, hfd', ← hfv x dx]
 
 
 ----------------------------------------------------------------------------------------------------
@@ -117,7 +119,12 @@ theorem let_rule {g : X → Y} {f : Y → X → Z} {f' g'}
   obtain ⟨hgv,dg,hgd,hgd'⟩ := hg
   have hg' : HasFwdFDeriv K
     (fun x => (g x, x))
-    (fun x dx => let' (y,dy) := g' x dx; ((y,x),(dy,dx))) := sorry
+    (fun x dx => let' (y,dy) := g' x dx; ((y,x),(dy,dx))) := by
+    apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => (dg x).prod (ContinuousLinearMap.id K X))
+    · intro x
+      exact (hgd x).prodMk (hasFDerivAt_id x)
+    · intro x dx
+      simp only [hgv, ← hgd', ContinuousLinearMap.prod_apply, ContinuousLinearMap.id_apply]
   obtain ⟨hgv',dg',hgd',hgd''⟩ := hg'
   apply hasFwdFDeriv_from_hasFDerivAt
   case deriv =>
@@ -134,7 +141,16 @@ theorem pi_rule {n : ℕ} {f : X → Fin n → Y} {f' : Fin n → X → X → Y�
     HasFwdFDeriv K (fun x i => f x i)
       (fun x dx =>
         Equiv.arrowProdEquivProdArrow (Fin n) (fun _ => Y) (fun _ => Y) (fun i => f' i x dx)) := by
-  sorry
+  have hv : ∀ i x dx, (f' i x dx).1 = f x i := fun i => (hf i).val
+  choose df hdf hdf' using fun i => (hf i).deriv
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => ContinuousLinearMap.pi fun i => df i x)
+  · intro x
+    refine hasFDerivAt_pi'.2 fun i => ?_
+    rw [ContinuousLinearMap.proj_pi]
+    exact hdf i x
+  · intro x dx
+    simp only [Equiv.arrowProdEquivProdArrow, Equiv.coe_fn_mk, hv, ← hdf']
+    rfl
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -150,7 +166,14 @@ theorem proj_rule
         let dx₁ := p₁ dx
         let ydy := g' x₁ dx₁
         ydy) := by
-  sorry
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  let P : X →L[K] X₁ := ⟨IsLinearMap.mk' p₁ hp₁.linear, hp₁.cont⟩
+  subst hf
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => (dg (p₁ x)).comp P)
+  · intro x
+    exact (hgd (p₁ x)).comp x P.hasFDerivAt
+  · intro x dx
+    exact Prod.ext (hgv _ _) (hgd' _ _).symm
 
 end HasFwdFDeriv
 end NumLeanAD
@@ -173,21 +196,35 @@ theorem Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         ((y, z), (dy, dz))) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => (df x).prod (dg x))
+  · intro x
+    exact (hfd x).prodMk (hgd x)
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.prod_apply]
 
 @[data_synth]
 theorem Prod.fst.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K
       (fun xy : X×Y => xy.1)
       (fun x dx => (x.1,dx.1)) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun _ => ContinuousLinearMap.fst K X Y)
+  · intro x
+    exact hasFDerivAt_fst
+  · intro x dx
+    rfl
 
 @[data_synth]
 theorem Prod.snd.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K
       (fun xy : X×Y => xy.2)
       (fun x dx => (x.2,dx.2)) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun _ => ContinuousLinearMap.snd K X Y)
+  · intro x
+    exact hasFDerivAt_snd
+  · intro x dx
+    rfl
 
 @[data_synth]
 theorem HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -199,7 +236,13 @@ theorem HAdd.hAdd.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         (y + z, dy + dz)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => df x + dg x)
+  · intro x
+    exact (hfd x).add (hgd x)
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply]
 
 @[data_synth]
 theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -211,7 +254,13 @@ theorem HSub.hSub.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         (y - z, dy - dz)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => df x - dg x)
+  · intro x
+    exact (hfd x).sub (hgd x)
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', sub_apply]
 
 @[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
@@ -222,14 +271,23 @@ theorem Neg.neg.arg_a0.HasFwdFDeriv_comp_rule
       (fun x dx =>
         let' (y, dy) := f' x dx;
         (- y, - dy)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => -df x)
+  · intro x
+    exact (hfd x).neg
+  · intro x dx
+    simp only [hfv, ← hfd', neg_apply]
 
 @[data_synth]
 theorem Neg.neg.arg_a0.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv K
       (fun x : X => - x)
       (fun x dx => (- x, - dx)) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun _ => -ContinuousLinearMap.id K X)
+  · intro x
+    exact (hasFDerivAt_id x).neg
+  · intro x dx
+    rfl
 
 @[data_synth]
 theorem HSMul.hSMul.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -241,7 +299,14 @@ theorem HSMul.hSMul.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         (y • z, y • dz + dy • z)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => f x • dg x + (df x).smulRight (g x))
+  · intro x
+    exact (hfd x).smul (hgd x)
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, ContinuousLinearMap.smulRight_apply]
 
 @[data_synth]
 theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -253,7 +318,14 @@ theorem HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         (y * z, y * dz + z * dy)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => f x • dg x + g x • df x)
+  · intro x
+    exact (hfd x).mul (hgd x)
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, smul_eq_mul]
 
 @[data_synth]
 theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
@@ -266,7 +338,23 @@ theorem HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule
         let' (y, dy) := f' x dx;
         let' (z, dz) := g' x dx;
         (y / z, (z * dy - y * dz) / z^2)) := by
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  have e : (fun x => f x / g x) = f * fun x => (g x)⁻¹ := funext fun x => div_eq_mul_inv _ _
+  apply hasFwdFDeriv_from_hasFDerivAt
+    (df := fun x => f x • ((ContinuousLinearMap.smulRight (1 : K →L[K] K) (-(g x ^ 2)⁻¹)).comp (dg x))
+      + (g x)⁻¹ • df x)
+  · intro x
+    rw [e]
+    exact (hfd x).mul ((hasFDerivAt_inv (hg' x)).comp x (hgd x))
+  · intro x dx
+    simp only [hfv, hgv, ← hfd', ← hgd', add_apply,
+      smul_apply, ContinuousLinearMap.comp_apply,
+      ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
+    refine Prod.ext rfl ?_
+    have hz := hg' x
+    field_simp
+    ring
 
 @[data_synth]
 theorem HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule
@@ -277,25 +365,45 @@ theorem HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule
       (fun x dx =>
         let' (y, dy) := f' x dx;
         (y / c, dy / c)) := by
-  have ⟨_,_,_,_⟩ := hf
-  -- HasFDerivAt seems to miss this variant
-  -- so the proof is not immediate
-  sorry
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  have e : (fun x => f x / c) = fun x => f x * c⁻¹ := funext fun x => div_eq_mul_inv _ _
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => c⁻¹ • df x)
+  · intro x
+    rw [e]
+    exact (hfd x).mul_const c⁻¹
+  · intro x dx
+    simp only [hfv, ← hfd', smul_apply, smul_eq_mul, div_eq_inv_mul]
 
 @[data_synth]
 theorem Real.exp.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.exp x) (fun x dx => let y := Real.exp x; (y, dx * y)) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt
+    (df := fun x => ContinuousLinearMap.smulRight (1 : ℝ →L[ℝ] ℝ) (Real.exp x))
+  · intro x
+    exact (Real.hasDerivAt_exp x).hasFDerivAt
+  · intro x dx
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
 
 @[data_synth]
 theorem Real.sin.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.sin x) (fun x dx => (Real.sin x, dx * Real.cos x)) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt
+    (df := fun x => ContinuousLinearMap.smulRight (1 : ℝ →L[ℝ] ℝ) (Real.cos x))
+  · intro x
+    exact (Real.hasDerivAt_sin x).hasFDerivAt
+  · intro x dx
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul]
 
 @[data_synth]
 theorem Real.cos.arg_x.HasFwdFDeriv_simple_rule :
     HasFwdFDeriv ℝ (fun x : ℝ => Real.cos x) (fun x dx => (Real.cos x, -(dx * Real.sin x))) := by
-  sorry
+  apply hasFwdFDeriv_from_hasFDerivAt
+    (df := fun x => ContinuousLinearMap.smulRight (1 : ℝ →L[ℝ] ℝ) (-Real.sin x))
+  · intro x
+    exact (Real.hasDerivAt_cos x).hasFDerivAt
+  · intro x dx
+    simp only [ContinuousLinearMap.smulRight_apply, one_apply_eq_self, smul_eq_mul,
+      mul_neg]
 
 @[data_synth]
 theorem Finset.sum.arg_f.HasFwdFDeriv_rule {n : ℕ}
@@ -304,7 +412,19 @@ theorem Finset.sum.arg_f.HasFwdFDeriv_rule {n : ℕ}
     HasFwdFDeriv K
       (fun x => ∑ i, f x i)
       (fun x dx => ∑ i, let ydy := f' i x dx; ydy) := by
-  sorry
+  have hv : ∀ i x dx, (f' i x dx).1 = f x i := fun i => (hf i).val
+  choose df hdf hdf' using fun i => (hf i).deriv
+  have e : (fun x => ∑ i, f x i) = ∑ i, (f · i) := by
+    funext x
+    simp only [Finset.sum_apply]
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun x => ∑ i, df i x)
+  · intro x
+    rw [e]
+    exact HasFDerivAt.sum fun i _ => hdf i x
+  · intro x dx
+    refine Prod.ext ?_ ?_
+    · simp only [Prod.fst_sum, hv]
+    · simp only [Prod.snd_sum, ← hdf', _root_.sum_apply]
 
 @[data_synth]
 theorem Fin.foldl.arg_initf.HasFwdFDeriv_rule {n : ℕ}
@@ -320,4 +440,12 @@ theorem Fin.foldl.arg_initf.HasFwdFDeriv_rule {n : ℕ}
           let' (a, da) := ada;
           f' i (x, a) (dx, da)) (a₀, da₀);
         (a, da)) := by
-  sorry
+  -- `Fin.foldl (n+1) f a = Fin.foldl n (f · ·.succ) (f a 0)` by definition, on the values and on
+  -- the witness alike, so the step `n + 1` is the step `n` from the initial value `f x (init x) 0`
+  induction n generalizing init init' with
+  | zero => exact hinit
+  | succ n ih =>
+    exact ih (fun x => f x (init x) 0)
+      (HasFwdFDeriv.comp_rule (hf 0)
+        (Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule HasFwdFDeriv.id_rule hinit))
+      (fun x a i => f x a i.succ) (fun i => hf i.succ)

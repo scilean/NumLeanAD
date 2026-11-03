@@ -9,6 +9,88 @@ keep their own numbering until they are consolidated.
 One entry per gap: what, where hit, proposed signature. Nothing here is worked around by editing
 NumLean.
 
+## No `Tensor`-level outer product (`ger`)
+
+- **What.** `TensorRingOps.tensorGer` (`NumLean/Interfaces/TensorAlgebra.lean:72`, `A += α x yᵀ` on flat
+  buffers with layouts) has no `Tensor` wrapper the way `tensorGemv`/`tensorGemm` have `matVecMul`,
+  `vecMatMul`, `matMul` (`Data/Tensor/Algebra/VMul.lean`).
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatVecMul.lean`: the pullback of `A ↦ A *ᵥ x` is the outer
+  product `dy ⊗ x`, written `Tensor.ofFn fun ij => dy[ij.1] * x[ij.2]` (an `ofFn`, not a kernel).
+  Likewise `vecMatMul` in `A` (`x ⊗ dy`).
+- **Proposed.** `def Tensor.outer (x : Tensor R I) (y : Tensor R J) : Tensor R (I × J)` by `tensorGer`
+  with `α := 1` on `0`, and `getElem_outer : (x.outer y)[i, j] = x[i] * y[j]`; the AD rule then
+  rewrites the `ofFn` to it.
+
+## No `Tensor.transpose`
+
+- **What.** No transpose of a matrix tensor (`Tensor R (I × J) → Tensor R (J × I)`), neither as a
+  copy nor as a view with a swapped layout.
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatMul.lean`: the pullbacks of `A *ᵥ B` are `dC *ᵥ Bᵀ` and
+  `Aᵀ *ᵥ dC`; the transposes are `Tensor.ofFn fun ji => A[ji.2, ji.1]` (a copy by `ofFn`).
+- **Proposed.** `def Tensor.transpose (A : Tensor R (I × J)) : Tensor R (J × I)` with
+  `getElem_transpose : Aᵀ[j, i] = A[i, j]`, or `tensorGemm` with the transposed layout flags so the
+  pullbacks are one `gemm` call each.
+
+## No `FiniteDimensional K (Tensor X I)`
+
+- **What.** `Tensor X I` has `linearEquivFun : Tensor X I ≃ₗ[K] (I → X)` and `euclideanEquiv` but no
+  `FiniteDimensional` instance, which `LinearMap.continuous_of_finiteDimensional` and the boundedness
+  of bilinear kernels need.
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatVecMul.lean`, `Tensor.finiteDimensional` (a theorem under
+  `letI := rclikeOfRCOps R`, from `linearEquivFun.symm.finiteDimensional`), used as `haveI`.
+- **Proposed.** `instance [FiniteDimensional K X] : FiniteDimensional K (Tensor X I) :=
+  linearEquivFun.symm.finiteDimensional` next to `instModule` in `Data/Tensor/Algebra/Equiv.lean`.
+
+## No elementwise `exp` (`Tensor.exp`)
+
+- **What.** No elementwise `exp` (or `log`, `sqrt`) on tensors; `sumExp` loops over `ROps.exp x[i]`.
+- **Where hit.** `NumLeanAD/NumLean/Rules/LogSumExp.lean`: the gradient of `sumExp` is the elementwise
+  exponential, written `Tensor.ofFn fun i => ROps.exp x[i]` (an `ofFn`, not a kernel).
+- **Proposed.** `def Tensor.exp (x : Tensor R I) : Tensor R I` (a `map` kernel) with
+  `getElem_exp : (exp x)[i] = ROps.exp x[i]`; the rule then rewrites the `ofFn` to it.
+
+## `logSumExp` and `softmax` have no exact (Lawful-tier) unfolding lemmas
+
+- **What.** `Algorithms/LogSumExp.lean` has rounding bounds for `logSumExp` and `softmax` but no exact
+  identities at a lawful real scalar: `sumExp x = ∑ i, exp x[i]`, `logSumExp x = log (sumExp x)` (the
+  max shift cancels), `softmax x = ofFn fun i => exp x[i] / sumExp x`.
+- **Where hit.** `NumLeanAD/NumLean/Rules/LogSumExp.lean`: `Tensor.sumExp_eq_sum` (from
+  `Fin.foldl_add_eq_sum`), `logSumExp_eq_log_sumExp`, `softmax_eq`, proved there from `LawfulROps`
+  through `toReal` (`toReal_injective`, `exp_eq_ofReal`, `log_eq_ofReal`, `Real.log_mul`); the AD rule
+  for `logSumExp` is for the smooth function `log (∑ exp)`, whose gradient is `softmax`.
+- **Proposed.** The three lemmas under `[LawfulROps R]` in `Algorithms/LogSumExp.lean`, next to
+  the bounds, so the exact algorithm is documented once.
+
+## `maxEntry` has no derivative rule: how `lse` and `kmeans` should be formulated
+
+`Tensor.maxEntry` is piecewise linear and not differentiable at ties (`x[i] = x[j]` with both maximal);
+a global rule `HasRevFDeriv R maxEntry (fun x => (maxEntry x, fun dr => dr • e_argmax))` is false there,
+and a one-sided or `sorry`'d rule would make the engine's output a theorem about a function whose
+derivative does not exist. So there is no `maxEntry` rule. The evals that use it should not
+differentiate through it: GradBench's `lse` is `logSumExp`, which NumLean computes as
+`m + log (∑ exp (x[i] - m))` with `m = maxEntry x` only for range (the shift cancels,
+`logSumExp_eq_log_sumExp`), so the primal should call `Tensor.logSumExp` as one kernel and the rule
+`Tensor.logSumExp.arg_x.*` gives `softmax` as its gradient; `gmm` likewise through `Lse.primal`. For
+`kmeans` the objective's `min` over centroids selects a cluster per point, and the derivative is taken
+with the assignment held fixed (the reference's `dir = J / H` uses the gradient and the Hessian
+diagonal of the selected terms): the assignment (`argmin`) should be computed outside the
+differentiated relation and passed in as data, and the differentiated function is the smooth sum of
+squared distances to the assigned centroids; `dir` is then formed from the engine's `J` and a diagonal
+`H` outside the relation, not as the derivative of a `min`.
+
+## (Engine) the rule compiler sees no `IndexType` instance of a product index type
+
+- **What.** A rule over `Tensor R (I × J)` and `Tensor R (J × L)` (the `matMul` rules) compiles to
+  kind `other`: the `IndexType I nI` instances occur only inside `IndexType.instProd`, an instance
+  argument of `Tensor`, which the matcher holes (`Rule.lean`, `compileHead`: "unseen variables").
+  `Tensor R J` and `Tensor R I` in the `matVecMul` rules carry their instances bare, so those rules
+  are generic.
+- **Where hit.** `NumLeanAD/NumLean/Rules/MatMul.lean`: the rules are stated over `R^[n, m]`,
+  `R^[m, k]` (`Fin` shapes, no instance variables).
+- **Proposed.** Engine side: let `holeify` read bare variables inside an instance argument whose head is
+  an instance (`instProd I J nI nJ inst_I inst_J`), as `selectCopies` does for a premise's instance
+  copies; or match product index instances structurally.
+
 ## Two `AdjointSpace`, two `HasAdjoint`
 
 - **What.** `NumLean.AdjointSpace` (`NumLean/Mathlib/AdjointSpace/Basic.lean:79`, a `Prop` mixin

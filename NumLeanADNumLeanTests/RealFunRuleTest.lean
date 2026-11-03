@@ -5,8 +5,10 @@ import NumLeanADNumLean
 /-!
 # The scalar function rules through the engine
 
-`ROps.exp` at a generic lawful real scalar `R` with `letI := rclikeOfOps R`, alone and composed
-(`exp (x * x)`); the outputs are pinned through the simproc forms.
+`ROps.exp`, `ROps.log`, `ROps.sqrt` at a generic lawful real scalar `R` with
+`letI := rclikeOfOps R`, alone and composed (`exp (x * x)`, `log (x * x)`); the outputs are pinned
+through the simproc forms. `log` and `sqrt` carry the side condition `f x ≠ 0`, which the engine
+leaves to its `sorry` fallback here.
 -/
 
 open NumLean (RealModelOps LawfulRealModelOps ToReal ROps)
@@ -40,3 +42,23 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.exp (x * x))) =
       (ROps.exp (x * x), fun dr => x * (dr * ROps.exp (x * x)) + x * (dr * ROps.exp (x * x)))) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
+
+/-- `log` under `x * x` (the side condition `x * x ≠ 0` is the engine's `sorry` fallback). -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.log (x * x))) =
+    (letI := rclikeOfOps R; fun x =>
+      (ROps.log (x * x), fun dr => x * (dr * (x * x)⁻¹) + x * (dr * (x * x)⁻¹))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+
+/-- `sqrt`. -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.sqrt x)) =
+    (letI := rclikeOfOps R; fun x =>
+      (ROps.sqrt x, fun dr => dr * (1 / (2 * ROps.sqrt x)))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+
+/-- `log`, forward. -/
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => ROps.log x)) =
+    (letI := rclikeOfOps R; fun x dx => (ROps.log x, dx * x⁻¹)) := by
+  letI := rclikeOfOps R
+  simp only [fwdFDeriv_simproc, ops_simp]
