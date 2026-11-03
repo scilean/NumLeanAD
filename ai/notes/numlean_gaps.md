@@ -1,0 +1,59 @@
+# NumLean gaps
+
+Logged while porting the GradBench primals (`NumLeanADGradBench/`, branch `gradbench/primals`,
+NumLean v4.35.0). NumLean is not edited from this repository; each entry says what is missing, where it
+was hit, and a proposed signature.
+
+## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
+
+- What: Mathlib's `∑ i, f i` (`Finset.sum`) needs `AddCommMonoid R`. NumLean gives it only through the
+  scoped `instAddCommMonoidOfOps [AddMonoidOps K] [LawfulAddMonoidOps K]`
+  (`NumLean/Interfaces/Algebra/Group/Lawful.lean:91`), and `Float64` has no `LawfulAddMonoidOps`, so no
+  primal that runs at `Float64` can contain `∑`. NumLean has `View.sum` only (`Data/Tensor/View.lean:252`);
+  no `Tensor.sum`, no `Fin`-indexed Ops-tier sum.
+- Where hit: every eval; the AD engine's sum rule is stated on `Finset.sum`
+  (`NumLeanAD/AD/HasRevFDeriv.lean:538`).
+- Workaround: `NumLeanADGradBench.sum (n : Nat) (f : Fin n → R) : R := Fin.foldl n (fun s i => s + f i) 0`
+  (`NumLeanADGradBench/Common.lean`), the fold shape of NumLean's own `Tensor.sumExp`.
+- Proposed: `def Fin.sumOps {R} [AddMonoidOps R] (n : Nat) (f : Fin n → R) : R :=
+  Fin.foldl n (fun s i => s + f i) 0` (or `Tensor.sum (x : R^[n]) : R`) in NumLean, with the Lawful-tier
+  lemma `theorem Fin.sumOps_eq_sum [AddMonoidOps R] [LawfulAddMonoidOps R] : Fin.sumOps n f = ∑ i, f i`
+  (under `open scoped` of the Mathlib instance), so one AD rule transports the `Finset.sum` rule.
+
+## G2: `Tensor.maxEntry` only on `R^[n + 1]`, and no `Tensor.minEntry`
+
+- What: `Tensor.maxEntry {n} (x : Tensor R (Fin (n + 1))) : R` (`NumLean/Data/Tensor/MaxEntry.lean`)
+  fixes the shape `n + 1`; there is no `minEntry` and no `argmax`/`argmin`.
+- Where hit: `lse` (input had to be `R^[n + 1]`), `kmeans` (centroids `R^[k + 1, d]`, and the minimum
+  over centroids is a hand-written `Fin.foldl k (fun m j => ROps.min m (d i j.succ)) (d i 0)`).
+- Proposed: `def Tensor.minEntry {n} (x : R^[n + 1]) : R := Fin.foldl n (fun m i => ROps.min m x[i.succ]) x[0]`
+  with the same spec lemmas as `maxEntry`; and a `Fin`-indexed form
+  `def Fin.maxOps [ROps R] (n : Nat) (f : Fin (n + 1) → R) : R` (likewise `minOps`) so that a reduction
+  over values that are not stored in a tensor (the `kmeans` distances) has the same surface and the same
+  AD rule as `maxEntry`.
+
+## G3: no `Tensor.ofArray` / `Tensor.toArray`
+
+- What: `Buffer.ofArray (a : Array K) : Buffer K` exists (`NumLean/Data/Buffer/Basic.lean:124`) but there
+  is no `Tensor` constructor from an `Array X` with a size proof, and no `toArray`.
+- Where hit: the reference checks (`NumLeanADGradBenchTests/Common.lean`), which build tensors with
+  `Tensor.ofFn fun i => a[i]` (a copy with bounds checks) and read them back with `Array.ofFn fun i => x[i]`.
+- Proposed: `def Tensor.ofArray {X Rs nX I nI} [...] (a : Array X) (h : a.size = nI) : Tensor X I`
+  (and `Tensor.ofArray' (a : Array X) : Tensor X (Fin a.size)`), `def Tensor.toArray (x : Tensor X I) : Array X`,
+  with `getElem_ofArray`.
+
+## G4: no scalar `sign`
+
+- What: `ROps` has `abs`, `max`, `min`, `floor`, … but no `sign : R → R`.
+- Where hit: `llsq` (`s_i = sign t_i`), written as `if 0 < t then 1 else if t < 0 then -1 else 0`
+  (`NumLeanADGradBench/Llsq.lean`).
+- Proposed: `ROps.sign : R → R` (`copysign(1, x)` convention or the three-valued one; `Real.sign` for ℝ),
+  with its rounding/lawful statement `toReal (sign x) = Real.sign (toReal x)`.
+
+## G5 (minor): no row/column deletion (`minor`) or `submatrix`
+
+- What: `det` by minors deletes row `0` and column `j`; NumLean has no submatrix/row-drop operation, so
+  the minor is a `Tensor.ofFn` with an index map (`NumLeanADGradBench/Det.lean`). `Tensor.ofFn` is the
+  right surface for the engine, so this is only a convenience gap.
+- Proposed: `def Tensor.submatrix (A : R^[n, m]) (r : Fin n' → Fin n) (c : Fin m' → Fin m) : R^[n', m']`
+  (Mathlib's `Matrix.submatrix`), as `ofFn`.
