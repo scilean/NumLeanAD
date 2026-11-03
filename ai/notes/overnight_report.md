@@ -11,7 +11,11 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   v4.35.0 required (`da09582`); the engine compiled unchanged, no pin changed, sanity rows within noise (23.9 / 237.1 ms at n = 64),
   NumLean's 310 modules build with `-mfma -ffp-contract=off`. 5.5 min, Mathlib from the local cache.
 - Goal 2: design note written (`ai/notes/numlean_ad_rules.md`); rules not started.
-- Goal 3: not started.
+- Goal 3: primals of hello, llsq, lse, ode, det, kmeans on `gradbench/primals` (worktree `~/Documents/NumLeanAD-gradbench`,
+  commits e81e75f…b0ea016), generic over `R`, engine surface (`Fin.foldl` sums, `Tensor.ofFn`), 26/26 reference values from
+  GradBench's C++ `tools/manual` match at 1e-4 at `Float64` (`lake build NumLeanADGradBenchTests`). Finding: `Finset.sum` needs
+  `AddCommMonoid R`, which `Float64` lacks, so Float64-runnable programs sum with `Fin.foldl` (gap G1). gmm/lstm in progress;
+  gradients wait for goal 2's rules.
 
 ## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
 
