@@ -111,3 +111,48 @@ numbers are recorded here yet: the runs so far were on a loaded machine.
   has no binaries for them (`tools/manual/evals.txt`); the four function names share one primal.
 - Tests are `#eval` in `meta section`s with `meta import` of the harness (the module system does not
   give the interpreter the code of a plain `import`); not default targets.
+
+## Primal run time at Float64, quiet machine
+
+AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM), `taskset -c 3`, governor performance, nothing else running, 2026-11-03 19:04, branch `gradbench/primals` at a2631e6; the compiled `gradbench-time` driver, 50 reps after one warm-up. Gradient columns are owed to goal 2.
+
+GradBench primals at Float64, compiled (`gradbench-time`), 50 reps after one warm-up, load average 0.15 0.42 0.59
+
+| eval | input | median µs | min µs | output |
+|---|---|---:|---:|---|
+| llsq | llsq-n16-m4.json | 0.2 | 0.2 | `8.076219` |
+| llsq | llsq-n16-m8.json | 0.3 | 0.3 | `14.716856` |
+| llsq | llsq-n16-m16.json | 0.4 | 0.4 | `29.902179` |
+| llsq | llsq-n64-m4.json | 0.5 | 0.5 | `47.706996` |
+| llsq | llsq-n16-m32.json | 0.6 | 0.6 | `149.462479` |
+| llsq | llsq-n64-m8.json | 0.7 | 0.7 | `21.324509` |
+| llsq | llsq-n16-m64.json | 1.2 | 1.2 | `508.648635` |
+| llsq | llsq-n64-m16.json | 1.1 | 1.1 | `101.330504` |
+| llsq | llsq-n16-m128.json | 2.3 | 2.3 | `1964.786805` |
+| llsq | llsq-n64-m32.json | 2.0 | 2.0 | `170.301454` |
+| llsq | llsq-n64-m64.json | 4.0 | 4.0 | `631.001377` |
+| llsq | llsq-n64-m128.json | 8.5 | 8.5 | `2256.215113` |
+| lse | lse-n4.json | 0.1 | 0.1 | `1.975313` |
+| lse | lse-n16.json | 0.2 | 0.2 | `3.323581` |
+| lse | lse-n128.json | 0.7 | 0.7 | `5.39698` |
+| ode | ode-n4-s1.json | 0.6 | 0.6 | `[1.443704,1.395255,0.268865,0.023034` |
+| ode | ode-n16-s1.json | 0.9 | 0.8 | `[0.743235,0.728599,0.423268,0.033598` |
+| ode | ode-n4-s10.json | 1.4 | 1.3 | `[1.343888,0.766713,0.272652,0.056707` |
+| ode | ode-n16-s10.json | 3.5 | 3.4 | `[0.095063,0.088084,0.040406,0.018032` |
+| det | det-l2.json | 0.2 | 0.2 | `-0.155662` |
+| det | det-l3.json | 0.4 | 0.4 | `0.193541` |
+| det | det-l5.json | 6.5 | 6.4 | `0.010638` |
+| kmeans | kmeans-k2-n8-d2.json | 0.2 | 0.2 | `1.484415` |
+| kmeans | kmeans-k3-n16-d4.json | 0.6 | 0.5 | `5.695885` |
+| hello | hello-x1.0.json | 0.1 | 0.1 | `1` |
+| hello | hello-x3.5.json | 0.1 | 0.1 | `12.25` |
+| gmm | gmm-d2-k5-n10.json | 2.5 | 2.5 | `-49.373687` |
+| gmm | gmm-d10-k5-n10.json | 15.3 | 15.3 | `-911.120059` |
+| lstm | lstm-l2-c4.json | 3.5 | 3.4 | `0.606077` |
+| lstm | lstm-l2-c16.json | 16.1 | 16.0 | `0.794334` |
+| lstm | lstm-l4-c16.json | 40.0 | 39.9 | `0.828537` |
+| ba | ba-ba1.json | 10267.0 | 10239.4 | `{"reproj_error":{"elements":[0.10133` |
+| ht | ht-simple-small-hand1.json | 569.0 | 565.3 | `[0.192243,0.082472,-0.236519,0.0013,` |
+| ht | ht-complicated-small-hand1.json | 569.2 | 567.6 | `[-0.106894,-0.010055,0.002153,-0.073` |
+| particle | particle-w0.json | 5478.4 | 5014.0 | `0.207192` |
+| saddle | saddle-s1.json | 1086.9 | 1080.0 | `[0.000008,0.000008,0.000008,0.000008` |
