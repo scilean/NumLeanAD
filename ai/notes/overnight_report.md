@@ -9,8 +9,14 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   reverse let families (the s4 fix is in the current tree, not in the reference), synthesis 1.03–1.07, wide projections 1.07;
   no regression. s6 done (`f6d45fd`): `llsq` family, `LLSQTest` pinned, rows at m = 4…128. Finding: reverse llsq at m = 128 takes 49.8 s,
   24.3 s of it in the normalizer, exponent 2.91 between 64 and 128: the emitter is near-cubic on an m-deep nested-product
-  input (the tuple-valued cotangent accumulation), while forward is 1.8 s with the statement check dominating. s7 running.
-- Goal 2: not started.
+  input (the tuple-valued cotangent accumulation), while forward is 1.8 s with the statement check dominating. s7 code committed and smoke-tested (SciLean's data_synth synthesizes the same llsq; at m = 8, 1 rep: 474 / 528 ms
+  against our 39 / 79 ms); the quiet run done (`## example llsq`): SciLean finishes m ≤ 32 (17.3 s / 19.0 s at 32 against our 0.16 s / 1.07 s),
+  times out at 64 and cannot even elaborate the m = 128 definition at default heartbeats; both engines are superlinear in m on
+  the nested-product encoding. s8: README rewritten, record and Status being finished.
+- Toolchain: `ad/numlean-rules` (worktree `~/Documents/NumLeanAD-rules`) is on Lean + Mathlib v4.35.0 (`b927626`) with NumLean
+  v4.35.0 required (`da09582`); the engine compiled unchanged, no pin changed, sanity rows within noise (23.9 / 237.1 ms at n = 64),
+  NumLean's 310 modules build with `-mfma -ffp-contract=off`. 5.5 min, Mathlib from the local cache.
+- Goal 2: design note written (`ai/notes/numlean_ad_rules.md`); rules not started.
 - Goal 3: not started.
 
 ## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
