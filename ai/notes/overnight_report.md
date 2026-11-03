@@ -16,7 +16,10 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   GradBench's C++ `tools/manual` match at 1e-4 at `Float64` (`lake build NumLeanADGradBenchTests`). Finding: `Finset.sum` needs
   `AddCommMonoid R`, which `Float64` lacks, so Float64-runnable programs sum with `Fin.foldl` (gap G1). gmm and lstm added (31/31 reference values ok, commits 073db6f…4495015); a timing harness exists
   (`BENCH_REPS=5 lake lean NumLeanADGradBenchTests/Timing.lean`, run only loaded so far: no numbers recorded). ba and ht added (34/34 reference values ok, commits c402e5f…1b4945f): 10 of 12 evals have primals; particle
-  and saddle need nested AD. Protocol tool wrapper in progress; gradients wait for goal 2's rules.
+  and saddle need nested AD. A GradBench tool `numlean` (`lean_exe gradbench`, commits 24ee862, 4490cdb) speaks the protocol and passes
+  GradBench's own evals for all ten primals (`scripts/gradbench_run.py` shim, no Docker; a scratchpad venv supplies pydantic);
+  gradient requests answer `not implemented`. The compiled exe is ~100× faster than the precompiled-generic `#eval` path (ba1
+  objective 10 ms vs 1.2 s). Timing exe and particle/saddle primals in progress; gradients wait for goal 2's rules.
 
 ## 2. Goal 1 verdicts (machine: Ryzen 9 9950X3D, CPUs 0-7, load 0.16/0.77 → 1.08/1.06)
 
