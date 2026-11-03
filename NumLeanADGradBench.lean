@@ -7,3 +7,5 @@ public import NumLeanADGradBench.Lse
 public import NumLeanADGradBench.Ode
 public import NumLeanADGradBench.Det
 public import NumLeanADGradBench.KMeans
+public import NumLeanADGradBench.Gmm
+public import NumLeanADGradBench.Lstm
