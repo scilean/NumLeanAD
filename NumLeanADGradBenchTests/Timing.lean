@@ -85,6 +85,60 @@ def prepare (ev : String) (j : Json) : IO (Option (Unit → Float)) := do
     let S := ofArrayState st l b
     let Q := ofArrayMatD sq (c - 1 + 1) b
     return some fun _ => Lstm.objective (c := c - 1) W E S Q
+  | "ba" =>
+    let n ← ofExcept (getInput j "n" >>= Json.getNat?)
+    let m ← ofExcept (getInput j "m" >>= Json.getNat?)
+    let p ← ofExcept (getInput j "p" >>= Json.getNat?)
+    let cam ← ofExcept (getInput j "cam" >>= getFloats)
+    let x ← ofExcept (getInput j "x" >>= getFloats)
+    let w ← ofExcept (getInput j "w" >>= getFloat)
+    let feat ← ofExcept (getInput j "feat" >>= getFloats)
+    let cams : Float64^[n, 11] := Tensor.ofFn fun ij => cam.getD ij.2.val 0
+    let X : Float64^[m, 3] := Tensor.ofFn fun ij => x.getD ij.2.val 0
+    let ws : Float64^[p] := Tensor.replicate w
+    let feats : Float64^[p, 2] := Tensor.ofFn fun ij => feat.getD ij.2.val 0
+    let obs : Ba.Obs n m p :=
+      { cam := ← mkLookup p n ((Array.range p).map (· % n))
+        pt := ← mkLookup p m ((Array.range p).map (· % m)) }
+    return some fun _ =>
+      let r := Ba.objective cams X ws feats obs
+      (toArrayMat r.1).foldl (· + ·) 0 + (toArray r.2).foldl (· + ·) 0
+  | "ht" =>
+    let theta ← ofExcept (getInput j "theta" >>= getFloats)
+    let data ← ofExcept (getInput j "data")
+    let model ← ofExcept (data.getObjVal? "model")
+    let parents ← ofExcept (model.getObjVal? "parents" >>= getInts)
+    let (rel, _, _, _) ← ofExcept (model.getObjVal? "base_relatives" >>= getFloatTensor3)
+    let (inv, _, _, _) ← ofExcept (model.getObjVal? "inverse_base_absolutes" >>= getFloatTensor3)
+    let (bp, nv, _) ← ofExcept (model.getObjVal? "base_positions" >>= getFloatMatrix)
+    let (wts, _, _) ← ofExcept (model.getObjVal? "weights" >>= getFloatMatrix)
+    let tris ← ofExcept (model.getObjVal? "triangles" >>= Json.getArr?)
+    let tris ← ofExcept (tris.mapM getInts)
+    let mirrored ← ofExcept (model.getObjVal? "is_mirrored" >>= Json.getBool?)
+    let corr ← ofExcept (data.getObjVal? "correspondences" >>= getInts)
+    let (pts, np, _) ← ofExcept (data.getObjVal? "points" >>= getFloatMatrix)
+    let (us, nus, _) ← ofExcept (getInput j "us" >>= getFloatMatrix)
+    let nt := tris.size
+    let tri := fun (k : Nat) => mkLookup nt nv (tris.map fun t => (t.getD k 0).toNat)
+    let hmodel : Ht.Model Float64 _ nv nt :=
+      { parents := ← mkLookup 22 23 (parents.map fun x => if x < 0 then 22 else x.toNat)
+        baseRelatives := ofArray3D rel 22 4 4
+        inverseBaseAbsolutes := ofArray3D inv 22 4 4
+        basePositions := ofArrayMatD bp nv 4
+        weights := ofArrayMatD wts nv 22
+        tri0 := ← tri 0, tri1 := ← tri 1, tri2 := ← tri 2
+        isMirrored := mirrored }
+    let points := ofArrayMatD pts np 3
+    let thetaT : Float64^[26] := Tensor.ofFn fun i => theta.getD i.val 0
+    let corrNat := corr.map Int.toNat
+    if nus = 0 then
+      let corrMap ← mkLookup np nv corrNat
+      return some fun _ => (toArrayMat (Ht.objectiveSimple thetaT hmodel corrMap points)).foldl (· + ·) 0
+    else
+      let corrMap ← mkLookup np nt corrNat
+      let usT := ofArrayMatD us np 2
+      return some fun _ =>
+        (toArrayMat (Ht.objectiveComplicated thetaT usT hmodel corrMap points)).foldl (· + ·) 0
   | _ => return none
 
 /-- Wall time of one call in nanoseconds, and its value. -/

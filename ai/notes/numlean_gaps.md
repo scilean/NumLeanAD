@@ -77,3 +77,25 @@ was hit, and a proposed signature.
 - Proposed: an `UntypedIndex` instance (or a `GetElem` instance with coercions) accepting `ℕ`
   components in product indices, with the bound as the `GetElem` side condition (`get_elem_tactic`),
   as Lean's `Array` does for `ℕ` indices.
+
+## G8: no decidable `≠`/`=` on a generic real scalar
+
+- What: `ROps` gives `LT`/`LE` with `DecidableRel` (`instDecidableLT`) and a `BEq`, but no
+  `DecidableEq R`, so the reference's `if (sqtheta != 0)` cannot be written as `if sqtheta ≠ 0`.
+- Where hit: `ba` Rodrigues (`NumLeanADGradBench/Ba.lean`), written `if 0 < sqtheta` (equivalent for a
+  sum of squares of finite values).
+- Proposed: either document `0 < x`/`x == 0` as the idiom, or add `ROps.decEq`/`instDecidableEq`
+  from `BEq` with a `LawfulBEq` statement under the rounding laws (IEEE equality is decidable).
+
+## G9: `Tensor.LookupMap` has no ordering invariant (parent-before-child)
+
+- What: `LookupMap m n` certifies `get i < n` only. The skeleton fold of `ht` needs
+  `parent b < b` (parents before children) for `relativesToAbsolutes` to be correct; with a bad order
+  it silently reads the fold's initial zeros.
+- Where hit: `ht` (`NumLeanADGradBench/Ht.lean`, `parents : LookupMap 22 23` with `22` = root).
+- Proposed: `structure ParentMap (b : Nat) extends LookupMap b (b + 1)` with
+  `lt : ∀ i, (get i).val < i.val ∨ (get i).val = b`, decided by the same `Nat.all` loop as `Valid`
+  (the previous attempt's `ParentMap.mk?`), so that the fold's correctness is a theorem.
+
+## Note (not a NumLean gap): `LookupMap.mk?` + `Buffer.ofArray` worked as the checked lookup for
+ba/ht without friction; `Buffer UInt64` tables built from `Array Nat` by `(·.toUInt64)`.
