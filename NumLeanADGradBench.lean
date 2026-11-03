@@ -9,3 +9,5 @@ public import NumLeanADGradBench.Det
 public import NumLeanADGradBench.KMeans
 public import NumLeanADGradBench.Gmm
 public import NumLeanADGradBench.Lstm
+public import NumLeanADGradBench.Ba
+public import NumLeanADGradBench.Ht

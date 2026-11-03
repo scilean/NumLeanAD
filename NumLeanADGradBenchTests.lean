@@ -9,3 +9,5 @@ import NumLeanADGradBenchTests.DetTest
 import NumLeanADGradBenchTests.KMeansTest
 import NumLeanADGradBenchTests.GmmTest
 import NumLeanADGradBenchTests.LstmTest
+import NumLeanADGradBenchTests.BaTest
+import NumLeanADGradBenchTests.HtTest

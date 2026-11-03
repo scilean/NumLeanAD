@@ -110,3 +110,32 @@ def ofArrayState (a : Array Float) (l b : Nat) : Float64^[l, 2, b] :=
   Tensor.ofFn fun idx => a.getD ((idx.1.val * 2 + idx.2.1.val) * b + idx.2.2.val) 0
 
 end NumLeanADGradBenchTests
+
+namespace NumLeanADGradBenchTests
+
+open Lean NumLean
+
+/-! Index maps and nested arrays, for `ba` and `ht`. -/
+
+def getInts (j : Json) : Except String (Array Int) := do (← j.getArr?).mapM Json.getInt?
+
+/-- A nested array `[[[…]]]` flattened row-major, with its three sizes. -/
+def getFloatTensor3 (j : Json) : Except String (Array Float × Nat × Nat × Nat) := do
+  let mats ← (← j.getArr?).mapM getFloatMatrix
+  let (n2, n3) := if h : 0 < mats.size then (mats[0].2.1, mats[0].2.2) else (0, 0)
+  return ((mats.map (·.1)).flatten, mats.size, n2, n3)
+
+def ofArray3D (a : Array Float) (n1 n2 n3 : Nat) : Float64^[n1, n2, n3] :=
+  Tensor.ofFn fun idx => a.getD ((idx.1.val * n2 + idx.2.1.val) * n3 + idx.2.2.val) 0
+
+/-- A checked lookup table from `Nat` entries (`Tensor.LookupMap.mk?`). -/
+def mkLookup (m n : Nat) (a : Array Nat) : IO (Tensor.LookupMap m n) := do
+  match Tensor.LookupMap.mk? m n (Buffer.ofArray (a.map (·.toUInt64))) with
+  | some map => pure map
+  | none => throw (IO.userError s!"lookup table of {a.size} entries is not a map Fin {m} → Fin {n}")
+
+/-- Row-major entries of a matrix tensor. -/
+def toArrayMat {r c : Nat} (x : Float64^[r, c]) : Array Float :=
+  (Array.ofFn fun (i : Fin r) => Array.ofFn fun (j : Fin c) => x[i, j]).flatten
+
+end NumLeanADGradBenchTests
