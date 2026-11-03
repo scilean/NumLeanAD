@@ -19,12 +19,15 @@ require NumLean from git
   roots := #[`NumLeanADTests]
   globs := #[Glob.one `NumLeanADTests]
 
-/-- GradBench primals (`hello`, `llsq`, `lse`, `ode`, `det`, `kmeans`) over NumLean's `Tensor`. -/
+/-- GradBench primals over NumLean's `Tensor`: `hello`, `llsq`, `lse`, `ode`, `det`, `kmeans`, `gmm`,
+`lstm`, `ba`, `ht`, `particle`, `saddle`; see `benchmarks/GRADBENCH.md`. -/
 lean_lib «NumLeanADGradBench» where
   roots := #[`NumLeanADGradBench]
   globs := #[Glob.one `NumLeanADGradBench]
 
-/-- Reference checks of the GradBench primals at `Float64` against `benchmarks/gradbench/reference`. -/
+/-- Reference checks of the twelve GradBench primals at `Float64` against
+`benchmarks/gradbench/reference`, pinned with `#guard_msgs`; not a default target
+(`lake build NumLeanADGradBenchTests`). -/
 lean_lib «NumLeanADGradBenchTests» where
   roots := #[`NumLeanADGradBenchTests]
   globs := #[Glob.one `NumLeanADGradBenchTests]
