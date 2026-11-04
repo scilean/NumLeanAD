@@ -191,8 +191,9 @@ theorem HasAdjoint.toContinuousLinearMap_apply [FiniteDimensional 𝕜 F] {f : E
     (hf : HasAdjoint 𝕜 f f') (y : F) : hf.toContinuousLinearMap y = f' y := rfl
 
 open AdjointSpace in
-/-- The adjoint of a continuous linear map is continuous: `‖f' y‖² = re ⟪y, A (f' y)⟫ ≤ ‖y‖ ‖A‖ ‖f' y‖`
-in the inner-product norm of `WithLp 2`, which is equivalent to the norm. -/
+/-- The adjoint of a continuous linear map is continuous:
+`‖f' y‖² = re ⟪y, A (f' y)⟫ ≤ ‖y‖ ‖A‖ ‖f' y‖` in the inner-product norm of `WithLp 2`, which is
+equivalent to the norm. -/
 theorem HasAdjoint.continuous {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoint 𝕜 A f') :
     Continuous f' := by
   let G : WithLp 2 E →L[𝕜] WithLp 2 F := (toL2 𝕜) ∘L A ∘L (fromL2 𝕜)

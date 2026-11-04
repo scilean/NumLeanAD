@@ -20,12 +20,12 @@ meta import NumLeanAD.Tactic.DataSynth.Attr
 (`logSumExp_eq_log_sum`, proved here from `LawfulROps`), one smooth function with the derivative
 `dx ↦ ⟪softmax x, dx⟫` (`softmax_eq`: the max shift cancels in `softmax` too).
 
-Scalar facts at a lawful real scalar `R`: `ROps.exp` and `ROps.log` are `ofReal ∘ Real.exp ∘ toReal`
-(`LawfulROps.exp_eq_ofReal`, `log_eq_ofReal`), and `hasDerivAt_of_toReal` transports a derivative
-along `toReal : R → ℝ` (`RCLike.re` of `rclikeOfOps R`, an `ℝ`-linear isometry with inverse
-`ofReal`): the `ℝ`-derivative of `ofReal ∘ g ∘ re` is the `R`-derivative by
-`hasFDerivAt_of_restrictScalars`. These are the facts the scalar rules of `ROps.exp`/`log` rest
-on; they live here until the scalar rules module carries them.
+The scalar facts at a lawful real scalar `R` come from `Rules/Scalar.lean`: `ROps.exp` and
+`ROps.log` are `ofReal ∘ Real.exp ∘ toReal` (`LawfulROps.exp_eq_ofReal`, `log_eq_ofReal`), and
+`Scalar.hasDerivAt_of_toReal` transports a derivative along `toReal : R → ℝ` (`RCLike.re` of
+`rclikeOfOps R`, an `ℝ`-linear isometry with inverse `ofReal`); `Scalar.hasDerivAt_exp` and
+`Scalar.hasDerivAt_log` are the two instances used here, shared with the scalar rules of
+`Rules/RealFun.lean`.
 
 The rules are `fn` rules for `fun w => (f w).sumExp` and `fun w => (f w).logSumExp` with a
 premise on `f`, at a generic lawful real scalar `R` and `letI := rclikeOfOps R`.
@@ -142,7 +142,8 @@ end Comp
 
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The left fold `sumExp` is the sum. -/
-theorem sumExp_eq_sum (x : R^[n]) : letI := rclikeOfOps R; x.sumExp = ∑ i : Fin n, ROps.exp x[i] := by
+theorem sumExp_eq_sum (x : R^[n]) :
+    letI := rclikeOfOps R; x.sumExp = ∑ i : Fin n, ROps.exp x[i] := by
   letI := rclikeOfOps R
   exact Fin.foldl_add_eq_sum n fun i => ROps.exp x[i]
 
@@ -171,7 +172,8 @@ theorem sumExp_pos (x : R^[n + 1]) : 0 < toReal x.sumExp := by
 
 theorem hasFDerivAt_sum_exp (x : R^[n]) :
     letI := rclikeOfOps R
-    HasFDerivAt (fun x : R^[n] => ∑ i : Fin n, ROps.exp x[i]) (∑ i : Fin n, ROps.exp x[i] • getElemCLM (R := R) (Rs := Rs) i) x := by
+    HasFDerivAt (fun x : R^[n] => ∑ i : Fin n, ROps.exp x[i])
+      (∑ i : Fin n, ROps.exp x[i] • getElemCLM (R := R) (Rs := Rs) i) x := by
   letI := rclikeOfOps R
   have h := HasFDerivAt.sum (u := Finset.univ) fun i _ =>
     (Scalar.hasDerivAt_exp x[i]).comp_hasFDerivAt x (hasFDerivAt_getElem (R := R) (Rs := Rs) i x)
@@ -184,7 +186,8 @@ theorem hasFDerivAt_sum_exp (x : R^[n]) :
 
 theorem sum_exp_deriv_apply (x dx : R^[n]) :
     letI := rclikeOfOps R
-    (∑ i : Fin n, ROps.exp x[i] • getElemCLM (R := R) (Rs := Rs) i) dx = (Tensor.ofFn fun i => ROps.exp x[i]).dot dx := by
+    (∑ i : Fin n, ROps.exp x[i] • getElemCLM (R := R) (Rs := Rs) i) dx =
+      (Tensor.ofFn fun i => ROps.exp x[i]).dot dx := by
   letI := rclikeOfOps R
   rw [← innerSL_apply_dot, innerSL_apply_apply, inner_eq_sum]
   simp only [sum_apply, smul_apply, getElemCLM_apply, NumLean.Tensor.getElem_ofFn,
@@ -211,8 +214,8 @@ theorem logSumExp_eq_log_sumExp (x : R^[n + 1]) : x.logSumExp = ROps.log x.sumEx
   have hpos : 0 < ∑ i : Fin (n + 1), Real.exp (toReal x[i]) :=
     Finset.sum_pos (fun i _ => Real.exp_pos _) Finset.univ_nonempty
   show toReal (x.maxEntry + ROps.log (x.sumExpSub x.maxEntry)) = toReal (ROps.log x.sumExp)
-  rw [NumLean.LawfulRCOps.toReal_add (K := R), Scalar.toReal_log, Scalar.toReal_log, sumExpSub_eq_sum,
-    toReal_sum, toReal_sumExp]
+  rw [NumLean.LawfulRCOps.toReal_add (K := R), Scalar.toReal_log, Scalar.toReal_log,
+    sumExpSub_eq_sum, toReal_sum, toReal_sumExp]
   simp only [Scalar.toReal_exp, LawfulROps.toReal_sub, Real.exp_sub, div_eq_mul_inv,
     ← Finset.sum_mul]
   rw [Real.log_mul hpos.ne' (inv_ne_zero (Real.exp_pos _).ne'), Real.log_inv, Real.log_exp]
@@ -240,7 +243,8 @@ theorem hasFDerivAt_logSumExp (x : R^[n + 1]) :
     letI := rclikeOfOps R
     HasFDerivAt (fun x : R^[n + 1] => x.logSumExp) (innerSL R x.softmax) x := by
   letI := rclikeOfOps R
-  have e : (fun x : R^[n + 1] => x.logSumExp) = fun x => ROps.log (∑ i : Fin (n + 1), ROps.exp x[i]) :=
+  have e : (fun x : R^[n + 1] => x.logSumExp) =
+      fun x => ROps.log (∑ i : Fin (n + 1), ROps.exp x[i]) :=
     funext fun x => by rw [logSumExp_eq_log_sumExp, sumExp_eq_sum]
   rw [e]
   have hS : toReal (∑ i : Fin (n + 1), ROps.exp x[i]) ≠ 0 := by
@@ -248,8 +252,8 @@ theorem hasFDerivAt_logSumExp (x : R^[n + 1]) :
   refine ((Scalar.hasDerivAt_log _ hS).comp_hasFDerivAt x (hasFDerivAt_sum_exp x)).congr_fderiv ?_
   ext dx
   rw [smul_apply, sum_exp_deriv_apply, innerSL_apply_dot, softmax_eq, sumExp_eq_sum]
-  rw [← innerSL_apply_dot, innerSL_apply_apply, inner_eq_sum, ← innerSL_apply_dot, innerSL_apply_apply,
-    inner_eq_sum]
+  rw [← innerSL_apply_dot, innerSL_apply_apply, inner_eq_sum, ← innerSL_apply_dot,
+    innerSL_apply_apply, inner_eq_sum]
   simp only [NumLean.Tensor.getElem_ofFn, smul_eq_mul, Finset.mul_sum, div_eq_inv_mul, mul_assoc]
 
 end Tensor

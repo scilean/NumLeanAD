@@ -15,7 +15,8 @@ The engine's scalar rules (`HMul.hMul.arg_a0a1.*`, …) are stated over `[RCLike
 neither `starRingEnd` nor `Mul.toSMul` has an operations-tier counterpart, so `assuming` could not
 free the result of the lawful assumptions (`starRingEnd R` needs `CommSemiring R`). The `ops_simp`
 set rewrites them away inside `rewrite_by`: `simp only [revFDeriv_simproc, ops_simp]`. It also
-drops the `0 + dx` of the first update of an accumulator and the `x * 1`, `1 • v` of the seed `dy = 1`.
+drops the `0 + dx` of the first update of an accumulator and the `x * 1`, `1 • v` of the seed
+`dy = 1`.
 -/
 
 @[expose] public section

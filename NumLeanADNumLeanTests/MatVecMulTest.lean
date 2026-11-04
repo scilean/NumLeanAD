@@ -41,7 +41,8 @@ def pullbackMatVecMulMat {R Rs : Type} [RealModelOps R Rs] {n m : ℕ} (x : R^[m
 /-- The extracted program: the outer product `(dr • y) ⊗ x`. -/
 example {R Rs : Type} [RealModelOps R Rs] {n m : ℕ} (x : R^[m]) (y : R^[n]) (A : R^[n, m])
     (dr : R) :
-    pullbackMatVecMulMat x y A dr = Tensor.ofFn fun ij : Fin n × Fin m => (dr • y)[ij.1] * x[ij.2] :=
+    pullbackMatVecMulMat x y A dr =
+      Tensor.ofFn fun ij : Fin n × Fin m => (dr • y)[ij.1] * x[ij.2] :=
   rfl
 
 /-- The programs are the pullbacks: the same synthesis as theorems at the lawful tier. -/

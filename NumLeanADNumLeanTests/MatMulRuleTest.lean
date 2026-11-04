@@ -36,7 +36,8 @@ example : letI := rclikeOfOps R
 /-- The pullback of `B ↦ A *ᵥ B` is `dC ↦ Aᵀ *ᵥ dC`. -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun B : R^[m, k] => A *ᵥ B)) =
     (letI := rclikeOfOps R;
-      fun B => (A *ᵥ B, fun dC => (Tensor.ofFn fun ji : Fin m × Fin n => A[ji.2, ji.1]) *ᵥ dC)) := by
+      fun B => (A *ᵥ B,
+        fun dC => (Tensor.ofFn fun ji : Fin m × Fin n => A[ji.2, ji.1]) *ᵥ dC)) := by
   simp only [revFDeriv_simproc]
 
 /-- The forward derivative of `B ↦ A *ᵥ B` (the constant's `0` tangent stays). -/
@@ -47,14 +48,16 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun B : R^[m, k] => A *ᵥ B)) =
 /-- The pullback of `A ↦ A *ᵥ B` is `dC ↦ dC *ᵥ Bᵀ`. -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun A : R^[n, m] => A *ᵥ B)) =
     (letI := rclikeOfOps R;
-      fun A => (A *ᵥ B, fun dC => dC *ᵥ (Tensor.ofFn fun lj : Fin k × Fin m => B[lj.2, lj.1]))) := by
+      fun A => (A *ᵥ B,
+        fun dC => dC *ᵥ (Tensor.ofFn fun lj : Fin k × Fin m => B[lj.2, lj.1]))) := by
   simp only [revFDeriv_simproc]
 
 /-- Both arguments. -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n, m] × R^[m, k] => w.1 *ᵥ w.2)) =
     (letI := rclikeOfOps R;
       fun w => (w.1 *ᵥ w.2, fun dC =>
-        ((0 : R^[n, m] × R^[m, k]).1 + dC *ᵥ (Tensor.ofFn fun lj : Fin k × Fin m => w.2[lj.2, lj.1]),
+        ((0 : R^[n, m] × R^[m, k]).1 +
+           dC *ᵥ (Tensor.ofFn fun lj : Fin k × Fin m => w.2[lj.2, lj.1]),
          (0 : R^[n, m] × R^[m, k]).2 +
            (Tensor.ofFn fun ji : Fin m × Fin n => w.1[ji.2, ji.1]) *ᵥ dC))) := by
   simp only [revFDeriv_simproc]

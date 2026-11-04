@@ -11,7 +11,7 @@ which `Float64` has). The AD relations are stated over `[RCLike K]` and Mathlib'
 which `Tensor` has only at the lawful tier `[ToReal R] [LawfulRealModelOps R]`, through NumLean's
 bridge `rclikeOfRCOps R : RCLike R` (a `def`, not an instance: `RCLike` has a `semiOutParam`).
 With `letI := rclikeOfRCOps R` in scope, `R^[n]` is a `NormedSpace R`, an `InnerProductSpace R`
-(`inner x y = x.dot y` by `rfl`) and, through NumLeanAD's generic instance, a
+(`inner x y = x.dot y` by `rfl`) and, through NumLeanAD's generic instance, an
 `AdjointSpace R` (`_root_.AdjointSpace`, NumLeanAD's). The `example`s below pin that, at a generic
 `R` and at `ℝ`, where `rclikeOfRCOps ℝ` is Mathlib's `RCLike ℝ` at instance transparency.
 

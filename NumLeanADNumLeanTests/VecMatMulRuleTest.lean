@@ -53,7 +53,8 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n] × R^[n, m] => w.1 
     (letI := rclikeOfOps R;
       fun w => (w.1 *ᵥ w.2, fun dy =>
         ((0 : R^[n] × R^[n, m]).1 + w.2 *ᵥ dy,
-         (0 : R^[n] × R^[n, m]).2 + Tensor.ofFn fun ij : Fin n × Fin m => w.1[ij.1] * dy[ij.2]))) := by
+         (0 : R^[n] × R^[n, m]).2 +
+           Tensor.ofFn fun ij : Fin n × Fin m => w.1[ij.1] * dy[ij.2]))) := by
   simp only [revFDeriv_simproc]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,

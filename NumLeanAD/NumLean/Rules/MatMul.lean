@@ -127,7 +127,8 @@ theorem Tensor.matMul.arg_a0a1.HasFwdFDeriv_rule :
   intro _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, hfd'⟩ := hf
   obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m) (L := Fin k)
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin k)
   apply hasFwdFDeriv_from_hasFDerivAt
     (df := fun w => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)))
   · intro w
@@ -157,7 +158,8 @@ theorem Tensor.matMul.arg_a0a1.HasRevFDeriv_rule :
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m) (L := Fin k)
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin k)
   refine ⟨fun w => ?_, fun w => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)),
     fun w => ?_, fun w => ?_⟩
   · simp only [hfv, hgv]
@@ -194,7 +196,8 @@ theorem Tensor.matMul.arg_a0a1.HasRevFDerivUpdate_rule :
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m) (L := Fin k)
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin k)
   haveI := Tensor.finiteDimensional (R := R) (Rs := Rs) (I := Fin n × Fin k)
   have hr := fun w => Tensor.hasAdjoint_matMul_right (R := R) (Rs := Rs) (L := Fin k) (f w)
   have hl := fun w => Tensor.hasAdjoint_matMul_left (R := R) (Rs := Rs) (I := Fin n) (g w)
