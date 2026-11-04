@@ -194,3 +194,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   undischarged side condition is closed with `sorryAx` (visible in `#print axioms`), made first-class in `autodiff`
   (`(unsafe := true)`, theorem docstring listing the assumed conditions, the engine option named for what it does, today
   `data_synth.sorrySides`). Programs unchanged (the smooth branch), `domainCheck` kept.
+- **Tomáš (16:05): the hypotheses form is acceptable as long as the proofs never exploit that the assumption implies `False`.**
+  ba/ht use `h rot`/`h X` only at the arguments where the condition arises (verification requested from the agent), so each
+  proof is pointwise the right argument; the universal quantifier is the packaging the global relation forces. ba/ht keep the
+  hypotheses form; the unsafe (`sorryAx`) mode is for conditions no hypothesis can state.
