@@ -180,3 +180,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   compiler's `Type` output and `autodiff` emitting `foo.Tape`/`foo.revDerivPrimal`/`foo.revDerivPullback`. In parallel: E15
   (the `ofFn` rule stores the components' forward values) on a rule branch; E14 as "both", the hypotheses form through
   `autodiff (assuming := …)` first so ba and ht land, the domain-restricted relation as a design note. Views lane (G22) after.
+- **ba and ht (15:40, `ad/ba-ht`):** hypotheses form via `autodiff (assuming := …)` (the facts now also reach the programs'
+  `assuming` block so the conv selects the smooth branch); `domainCheck` in `prepare` refuses degenerate inputs. Caveat
+  recorded: the universal hypotheses are false over `R^[3]`, the theorems vacuous as propositions; the proper design is the
+  domain-restricted relation (note written). E15 landed on `ad/ofFn-forward-tape`; merging it with ba broke
+  `rodriguesRotatePoint.revDeriv` (fix in progress). Engine lane (E16, E17, tape emitter mode) running.

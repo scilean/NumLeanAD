@@ -90,7 +90,8 @@ throwing discharger counts as failing (`Fwd.lean`); `instantiateMVars` on the si
 | kmeans | yes (cost) | yes | `dir = J / H` as GradBench's C++: argmin on the data, `assignedCost` through the `sqDist` primitive, `H` from the counts | yes, 2 inputs | |
 | gmm | yes | yes | `jacobian` w.r.t. `(alpha, mu, q, l)` through 8 `autodiff` primitives (`logWishartPrior`, `pointTerm`, …) | yes, 2 inputs | |
 | lstm | yes | yes | `jacobian` w.r.t. `(W, E)` through 9 primitives; the step loop calls `stepBody.revDeriv` per step | yes, 3 inputs | |
-| ba, ht | yes | yes (ba1: 95,529 values) | **blocked, E14**: divisions by data-dependent quantities (`Xcam[2]`, `1/theta`, `aa[i]/norm`) under value branches; the rules' side conditions are universal and false on degenerate inputs; needs domain-restricted relations or input hypotheses (your decision) | | |
+| ba | yes | yes | sparse `jacobian`, reverse mode, 7 `autodiff` primitives with hypotheses `0 < rot·rot`, `Xcam₂ ≠ 0` selecting the smooth branch; `domainCheck` refuses degenerate input | yes, ba1 (31,843 observations, 5.7e-14, 0.1 s) | `ad/ba-ht` |
+| ht | yes | yes | dense `jacobian`, forward mode, 26 unit directions (+2 columns complicated), 14 primitives with `¬ norm < 1e-4`, `0 < aa·aa` | yes, both files (2e-16) | `ad/ba-ht` |
 | particle, saddle | yes (hand-written inner gradient, marked) | yes | nested AD | | |
 
 ### 4b. NumLean against hand-written C++ (`tools/manual`), same inputs, CPU 3, 50 runs, quiet (08:41, commit 54fdbea)
@@ -201,8 +202,13 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 
 **Done this morning: `proj_rule` (§5), the restriction step (§4b), the `autodiff` command (ode unblocked without `let`
 under a binder: a function boundary turns the stages into top-level lets).** **Done (14:00): gmm, lstm, det, kmeans gradients through `autodiff` primitives, reference-checked; `ad/gradients` merged at
-ffefe5e + fix 65af6b5.** **First now: your decision on E14 (ba, ht: differentiability on a domain — `HasRevFDerivOn`-style
-relations, or input hypotheses through `autodiff (assuming := …)`, or both); `let` under a binder in reverse mode remains
+ffefe5e + fix 65af6b5.** **E14 landed in the hypotheses form (ba, ht on `ad/ba-ht`, 15:40): the generated theorems take `∀ rot : R^[3],
+0 < rot.dot rot`-style hypotheses that are false as universal statements over `R^[3]`, so they are vacuous as propositions
+about ℝ³ — honest only because the assumption is explicit, the program is exactly the smooth branch, the tool refuses
+degenerate data, and `ai/notes/domain_restricted_ad.md` gives the pointwise design (`HasRevFDerivOn K D f f'`, rules
+carrying `D`, `autodiff` emitting `foo.domain`); that design is the proper fix, your call when.** Also landed: E15 (the `ofFn`
+rules store each component's `(value, pullback)` once; gmm d10 1.4× smoke), pending its interaction with ba (a fix agent
+is on it). **First now: `let` under a binder in reverse mode remains
 the general fix; the tape-form engine step (§4b.4)**. `autodiff` now seals its programs irreducible (E13 fixed) and takes
 one to four named arguments (`fn_rule_of_uncurried₁…₄`); gmm's `logWishartPrior` ungrouped as the test. — it blocks `ode` (the RK4
 stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Done at 11:30 on `ad/numlean-rules`: E6 (root cause: in a file importing NumLean, `assuming bs in t rewrite_by cs`
