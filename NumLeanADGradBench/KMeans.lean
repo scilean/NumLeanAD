@@ -5,25 +5,36 @@ public import NumLeanADGradBench.Common
 @[expose] public section
 
 /-!
-# GradBench `kmeans`: the clustering cost
+# GradBench `kmeans`: the clustering cost and the Newton direction
 
 `cost(P, C) = Σ_i min_j ‖P_i − C_j‖²` (`evals/kmeans/README.md`, `cpp/gradbench/evals/kmeans.hpp`).
 Following `Tensor.maxEntry`'s convention the centroids are `R^[k+1, d]`, so the minimum starts at
 centroid `0` and folds `ROps.min` over the rest (the reference starts at `+∞`).
+
+`dir = J H⁻¹` with `J = ∇_C cost` and `H` the diagonal of the Hessian (`evals/kmeans/README.md`;
+the reference tool `tools/manual/kmeans.cpp` writes it as `C_j − mean of the cluster of j`). The
+derivative of `min` at a tie has no honest rule (G2), so, as the reference does, the closest
+centroid of every point is selected first on the primal values (`argmin`, data), and the cost with
+that assignment fixed, `Σ_i ‖P_i − C_{a i}‖²`, is differentiated (`assignedCost`, through the
+`sqDist` rule); `J` is its synthesized gradient. `H` is `2 · (size of the cluster of j)` in every
+coordinate of `C_j`: the second derivative of `‖P_i − C_j‖²` in `C_j`, written by hand from the
+cluster sizes as the reference does (`cluster_sizes`), not synthesized.
 -/
 
 namespace NumLeanADGradBench.KMeans
 
-open NumLean
-open NumLeanAD (finOfMem)
+open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `‖P_i − C_j‖²`. -/
-def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n) (j : Fin (k + 1)) :
-    R :=
-  let δ : R^[d] := Tensor.ofFn fun l => points[i, l] - centroids[j, l]
-  δ.dot δ
+def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
+    (j : Fin (k + 1)) : R :=
+  sqnorm (Tensor.ofFn fun l : Fin d => points[i, l] - centroids[j, l])
+
+autodiff sqDist in centroids
+
+attribute [irreducible] sqDist.revDeriv sqDist.fwdDeriv
 
 /-- GradBench `kmeans/cost`: `Σ_i min_j ‖P_i − C_j‖²`. -/
 def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
@@ -33,8 +44,78 @@ def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
       m := ROps.min m (sqDist points centroids i (finOfMem j h).succ)
     return m
 
--- AD rules the gradient (w.r.t. `centroids`) needs: `sum`, a `for_all_fast` loop of `ROps.min` (the
--- derivative selects the argmin, as `maxEntry`), `Tensor.ofFn` of a row difference, `Tensor.dot`,
--- `getElem` on `R^[k+1, d]` with a pair index, `HSub.hSub`.
+/-- The closest centroid of point `i` (the first at a tie), on the primal distances: data. -/
+def argmin {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n) :
+    Fin (k + 1) := Id.run do
+  let mut best : Fin (k + 1) := 0
+  let mut m := sqDist points centroids i 0
+  for_all_fast h : j in 0...k do
+    let j' := (finOfMem j h).succ
+    let dj := sqDist points centroids i j'
+    if dj < m then
+      m := dj
+      best := j'
+  return best
+
+/-- The cost with the assignment `a` fixed: `Σ_i ‖P_i − C_{a i}‖²`, differentiable (no `min`). -/
+def assignedCost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
+    (a : Fin n → Fin (k + 1)) : R :=
+  sum n fun i => sqDist points centroids i (a i)
+
+-- AD rules the direction needs: `sum`, `sqDist` (its `autodiff` rule; inside, `sqnorm`,
+-- `Tensor.ofFn`, `getElem` at a pair index, `HSub.hSub`).
+
+/-- `J = ∇_C Σ_i ‖P_i − C_{a i}‖²`, synthesized through the `sqDist` rule. -/
+def gradient {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
+    (a : Fin n → Fin (k + 1)) : R^[k + 1, d] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun C => assignedCost (Rs := Rs) points C a) centroids).2 1
+  rewrite_by
+    simp -zeta only [assignedCost, NumLeanADGradBench.sum_eq_forAllInAcc]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
+-- The synthesized program: the loop over the points calls `sqDist.revDeriv` once per point and
+-- pulls back through its tape.
+/--
+info: @[expose] def NumLeanADGradBench.KMeans.gradient : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R^[k + 1, d] :=
+fun {R Rs} [RealModelOps R Rs] {n d k} points centroids a =>
+  (have x :=
+        forAllInAcc (0...n) (0, fun da dx => (da, dx)) fun adf i h =>
+          have a_1 := adf.1;
+          have df := adf.2;
+          have x := sqDist.revDeriv points centroids (finOfMem i h) (a (finOfMem i h));
+          have w := x.1;
+          have dF := x.2;
+          have y₁ := a_1 + w;
+          (y₁, fun da dx =>
+            have dx₂ := da;
+            have da := dF da;
+            have dv₁ := dx + da;
+            have x := df dx₂ dv₁;
+            have da := x.1;
+            have dx := x.2;
+            (da, dx));
+      have a := x.1;
+      have df := x.2;
+      (a, fun dy =>
+        have x := df dy 0;
+        have dx := x.2;
+        dx)).2
+    1
+-/
+#guard_msgs in
+set_option pp.deepTerms true in
+set_option pp.maxSteps 100000 in
+#print gradient
+
+/-- GradBench `kmeans/dir`: `J H⁻¹`, the gradient of the cost at the primal's assignment over the
+Hessian's diagonal `2 · cluster size` (the module docstring). -/
+def dir {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R^[k + 1, d] :=
+  let assigned : Array (Fin (k + 1)) := Array.ofFn fun i => argmin points centroids i
+  let a : Fin n → Fin (k + 1) := fun i => assigned[i.val]'(by rw [Array.size_ofFn]; exact i.isLt)
+  let J := gradient points centroids a
+  let sizes : R^[k + 1] := Tensor.ofFn fun j => sum n fun i => if a i = j then 1 else 0
+  Tensor.ofFn fun jl => J[jl] / (2 * sizes[jl.1])
 
 end NumLeanADGradBench.KMeans

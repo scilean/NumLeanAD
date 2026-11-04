@@ -165,7 +165,7 @@ def registry : List ModuleInfo :=
    ⟨"lse", ["primal", "gradient"], "primal"⟩,
    ⟨"ode", ["primal", "gradient"], "primal"⟩,
    ⟨"det", ["primal", "gradient"], "primal"⟩,
-   ⟨"kmeans", ["cost"], "cost"⟩,
+   ⟨"kmeans", ["cost", "dir"], "cost"⟩,
    ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
    ⟨"lstm", ["objective", "jacobian"], "objective"⟩,
    ⟨"ba", ["objective"], "objective"⟩,
@@ -259,7 +259,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 4 => let A ← ofExcept (matrixOfFlat "A" a 4 4); return some (ready fun _ => Det.gradient4 A)
     | 5 => let A ← ofExcept (matrixOfFlat "A" a 5 5); return some (ready fun _ => Det.gradient5 A)
     | _ => throw (IO.userError s!"det: gradient is unrolled for ell = 1 … 5, got {ell}")
-  | "kmeans", "cost" =>
+  | "kmeans", "cost" | "kmeans", "dir" =>
     let prow ← ofExcept (getField input "points" >>= getRows)
     let crow ← ofExcept (getField input "centroids" >>= getRows)
     let d := (prow.getD 0 #[]).size
@@ -268,7 +268,10 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "kmeans: no centroids")
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
-      return some (ready fun _ => KMeans.cost P C)
+      if function = "cost" then
+        return some (ready fun _ => KMeans.cost P C)
+      else
+        return some fun _ => stage toRows (KMeans.dir P C)
   | "gmm", "objective" | "gmm", "jacobian" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
