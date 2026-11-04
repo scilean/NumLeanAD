@@ -18,8 +18,9 @@ and bounded by Cauchy–Schwarz, so it is an `IsBoundedBilinearMap R` with the d
 The rules are `fn` rules in the shape of `HMul.hMul.arg_a0a1.*` (`fun x => (f x).dot (g x)` with a
 premise per argument): the engine compiles a rule from the body `c … (fᵢ x) …`, and a pair-form
 statement `fun xy => xy.1.dot xy.2` is of no compiled kind (`Rule.lean`, `compileHead`). They are
-stated at a generic lawful real scalar `R` (its component classes, see below) and
-`letI := rclikeOfOps R`, which `letI` inlines: the statement is a plain application with
+stated over a general index type `I` (`Tensor R I`, which `R^[n]` is at `I := Fin n`), at a generic
+lawful real scalar `R` (its component classes, see below) and `letI := rclikeOfOps R`, which
+`letI` inlines: the statement is a plain application with
 `rclikeOfOps R` at every `RCLike R`, so a goal stated the same way matches syntactically, and
 the normed-space binders of the domain `X` come after the `letI`, inside the statement. The
 witnesses use only `dot` and `•` (Ops tier); which `SMul` instance the elaborator picks under the
@@ -35,7 +36,7 @@ set_option linter.style.haveILetI false
 namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps)
+  LawfulTensorRingOps IndexType)
 
 /- The scalar `R` with its storage `Rs` by its component classes (the section variables of
 `NumLean/Data/Tensor/Algebra/Lawful.lean`), not as `[RealModelOps R Rs] [LawfulRealModelOps R]`:
@@ -48,17 +49,17 @@ arguments of `dot`, `ROps R` and `ToReal R` of `Tensor.instNormedAddCommGroup`. 
 `Prop` classes `LawfulROps R`, `LawfulTensorRingOps Rs R` are side conditions of the rule, which
 the engine discharges by instance synthesis (`Fwd.lean`, `discharge`). -/
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
-  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {n : ℕ}
+  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [IndexType I nI]
 
 /-! ### Facts about `dot` at a real scalar -/
 
 namespace Tensor
 
-/-- `(x, y) ↦ x.dot y` is a bounded bilinear map: the inner product of `R^[n]` at a real scalar
+/-- `(x, y) ↦ x.dot y` is a bounded bilinear map: the inner product of `Tensor R I` at a real scalar
 (`conj_eq_self`, `Rules/Scalar.lean`), bounded by Cauchy–Schwarz (`norm_inner_le_norm`). -/
 theorem isBoundedBilinearMap_dot :
     letI := rclikeOfOps R
-    IsBoundedBilinearMap R (fun p : R^[n] × R^[n] => p.1.dot p.2) := by
+    IsBoundedBilinearMap R (fun p : Tensor R I × Tensor R I => p.1.dot p.2) := by
   letI := rclikeOfOps R
   exact {
     add_left := fun x₁ x₂ y => inner_add_left x₁ x₂ y
@@ -74,9 +75,9 @@ theorem isBoundedBilinearMap_dot :
       exact norm_inner_le_norm (𝕜 := R) x y⟩ }
 
 /-- The adjoint of `v ↦ ⟪y, v⟫` is `dr ↦ dr • y`. -/
-theorem hasAdjoint_dot_right (y : R^[n]) :
+theorem hasAdjoint_dot_right (y : Tensor R I) :
     letI := rclikeOfOps R
-    HasAdjoint R (fun v : R^[n] => y.dot v) (fun dr => dr • y) := by
+    HasAdjoint R (fun v : Tensor R I => y.dot v) (fun dr => dr • y) := by
   letI := rclikeOfOps R
   constructor
   intro v dr
@@ -85,9 +86,9 @@ theorem hasAdjoint_dot_right (y : R^[n]) :
 
 /-- The adjoint of `v ↦ ⟪v, z⟫` is `dr ↦ dr • z` (the inner product is symmetric at a real
 scalar). -/
-theorem hasAdjoint_dot_left (z : R^[n]) :
+theorem hasAdjoint_dot_left (z : Tensor R I) :
     letI := rclikeOfOps R
-    HasAdjoint R (fun v : R^[n] => v.dot z) (fun dr => dr • z) := by
+    HasAdjoint R (fun v : Tensor R I => v.dot z) (fun dr => dr • z) := by
   letI := rclikeOfOps R
   constructor
   intro v dr
@@ -108,7 +109,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasFwdFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] (f g : X → R^[n]) {f' g'}
+    ∀ [NormedSpace R X] (f g : X → Tensor R I) {f' g'}
       (hf : HasFwdFDeriv R f f') (hg : HasFwdFDeriv R g g'),
     HasFwdFDeriv R (fun x => (f x).dot (g x))
       (fun x dx =>
@@ -119,7 +120,7 @@ theorem Tensor.dot.arg_a0a1.HasFwdFDeriv_rule :
   intro _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, hfd'⟩ := hf
   obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (n := n)
+  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (I := I)
   apply hasFwdFDeriv_from_hasFDerivAt
     (df := fun x => (hB.deriv (f x, g x)).comp ((df x).prod (dg x)))
   · intro x
@@ -132,7 +133,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → R^[n]) {f' g'}
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => (f x).dot (g x))
       (fun x =>
@@ -148,7 +149,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (n := n)
+  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (I := I)
   refine ⟨fun x => ?_, fun x => (hB.deriv (f x, g x)).comp ((df x).prod (dg x)),
     fun x => ?_, fun x => ?_⟩
   · simp only [hfv, hgv]
@@ -168,7 +169,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → R^[n]) {f' g'}
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => (f x).dot (g x))
       (fun x =>
@@ -184,7 +185,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
   intro _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
-  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (n := n)
+  have hB := Tensor.isBoundedBilinearMap_dot (R := R) (I := I)
   refine ⟨fun x => ?_, fun x => (hB.deriv (f x, g x)).comp ((df x).prod (dg x)),
     fun x => ?_,
     fun x => (dg' x).comp ((ContinuousLinearMap.id R R).smulRight (f x))
