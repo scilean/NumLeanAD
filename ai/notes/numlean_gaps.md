@@ -258,6 +258,35 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   (r : Fin n' → Fin n) (c : Fin m' → Fin m) : R^[n', m']` (Mathlib's `Matrix.submatrix`), as
   `ofFn`.
 
+## G22: views in the primals and in the pullbacks
+
+- What. `Tensor.View`/`InjectiveView` (`NumLean/Data/Tensor/View.lean`) give owning, allocation-free
+  slices with in-place `+ − neg •` of a `View` or a `Tensor` into an `InjectiveView`, `extract`,
+  `set`, `fill`, `dot`, `sum`, and `vecMatMulAdd`/`matVecMulAdd`/`matMulAdd` accumulating into an
+  injective view. The primals use none of it: every row, column or block is a copy by `Tensor.ofFn`
+  with pair-index reads (Ht 20, Ba 15, Lstm 12, Gmm 8, Ode 7, Det 3 uses), which costs an allocation
+  and the product-index decode per element (`microbench`: 4× over a flat loop). The pullbacks the
+  engine emits accumulate with `dx.set j (dx[j] + dr)` (one entry) or a whole-tensor add; a
+  view-level accumulation `dA[i, :]& += du` (an `InjectiveView` add) would be the right primitive
+  for a row's cotangent, with no allocation when the tensor is exclusive.
+- Missing API, as far as the primals and pullbacks need it: `axpy` into an injective view
+  (`v += a • u` without the `a • u` temporary; today `•` allocates a scaled copy first); a `View`
+  on the right of `Tensor` arithmetic (`Tensor + View`); `View.ofFn`/`extract` with spec lemmas in
+  the Lawful tier (`getElem_extract`, `extract_add`, `add_data`, `data_add`: what `(v + u).data` is
+  entrywise), without which no rule can be proved; `View.dot`, `View.sum` spec lemmas; a slice of a
+  `Tensor R (Fin n × I)` along the first axis as a `View` (the per-step tape of a fold stored
+  stacked); batched `matMul` over a view of stacked matrices (`ht`'s skinning, G12).
+- Where it would land. (1) Primals: rows and blocks read through slices instead of `ofFn` copies
+  (`Gmm.lean` `qrow`/`lrow`, `Ba.lean` camera rows, `Ht.lean` blocks, `Lstm.lean` gate slices).
+  (2) AD rules: `extract`/slice as a linear map `Tensor X I → Tensor X J` whose adjoint scatters
+  back (the `ofFn` rule's shape, adjoint `dy ↦ set-into-view`), and the in-place `InjectiveView`
+  add as the accumulation primitive of the restriction step (`restrict_fst`/`restrict_snd` route a
+  component update into `dx.1`; a row update routes into `dA[i, :]&`). (3) The owning discipline
+  (give up the tensor after slicing, recover with `.data`) must hold in emitted programs for the
+  in-place path to be taken: the emitter would have to keep `dA` exclusive across the fold.
+- Proposed order: the read direction first (slice rules, primals rewritten, ht/ba re-timed), then
+  the owning update direction with the restriction step.
+
 ## G9: `Tensor.LookupMap` has no ordering invariant (parent-before-child)
 
 - What: `LookupMap m n` certifies `get i < n` only. The skeleton fold of `ht` needs `parent b < b`
