@@ -127,6 +127,7 @@ The tree of branch `ad/numlean-rules`.
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
 - `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.
 - `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
+- `domain_restricted_ad.md` — derivatives restricted to a domain (`HasRevFDerivOn K D f f'`): rules carrying their domain, the `ite` on a value condition, what `autodiff` would expose, the engine changes and cost; the hypotheses form of ba and ht as its special case. Not implemented.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
 - `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.
