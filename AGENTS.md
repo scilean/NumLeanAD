@@ -1,7 +1,6 @@
 # NumLeanAD: file map and working rules
 
-The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A module marked
-**(numlean-rules)** is on `origin/ad/numlean-rules` only.
+The tree of branch `ad/numlean-rules`.
 
 ## Libraries and executables (`lakefile.lean`)
 
@@ -45,16 +44,17 @@ The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A
 - `Rules/VecMatMul.lean` — `x *ᵥ A`.
 - `Rules/MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
 - `Rules/LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
-- `Rules/TensorOps.lean` — `•` at a real scalar (priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
-- `Rules/GetElem.lean` **(numlean-rules)** — `x[i]`.
-- `Rules/RealFun.lean` **(numlean-rules)** — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
-- `Rules/Scalar.lean` **(numlean-rules)** — scalar normalization of a synthesized derivative to the Ops tier.
-- `SimpAttr.lean` **(numlean-rules)** — `@[ops_simp]`, the normalization simp set.
+- `Rules/TensorOps.lean` — `•` at a real scalar (`HSMul.hSMul.arg_*.<Relation>_tensor_rule`, priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
+- `Rules/GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
+- `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape (the one `sorry` of the Tensor rules: `ofFn` as a continuous linear map with adjoint `dy ↦ (dy[i])ᵢ`).
+- `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
+- `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
+- `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
 
 ## `NumLeanADNumLeanTests/`
 
-- `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`.
-- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`, outputs pinned through `revFDeriv_simproc`/`fwdFDeriv_simproc`: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`; `GetElem`, `RealFun`, `Scalar` **(numlean-rules)**.
+- `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
+- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Scalar`, `OfFn`.
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`.
 
 ## `NumLeanADTests/` — the engine's tests
@@ -86,7 +86,7 @@ The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A
 - `benchmarks/RESULTS.md` — engine benchmark sections (`## <name>`), written by the scripts; `benchmarks/GRADBENCH.md` — one table per GradBench eval.
 - `benchmarks/Run.lean` — the benchmark driver; `Profile.lean` — where the time of one cell goes; `RevProf.lean` — kernel-only decomposition of the reverse spike's proof; `scilean/LLSQ.lean` — `llsq` through SciLean's `data_synth`, for the side-by-side.
 - `benchmarks/gradbench/reference/*.json` — GradBench reference outputs, one file per eval and size.
-- `scripts/bench.sh` — build, run the driver, update `RESULTS.md`; `scripts/ab.sh` — A/B against an older commit, interleaved on one quiet machine; `scripts/merge_results.sh` — merge sections into `RESULTS.md`; `scripts/example_llsq.sh`, `scripts/scilean_llsq.sh` — the `llsq` example side by side with SciLean; `scripts/gradbench_reference.py` — the reference outputs from GradBench's tools; `scripts/gradbench_run.py` — run the `gradbench` executable on an eval.
+- `scripts/bench.sh` — build, run the driver, update `RESULTS.md`; `scripts/ab.sh` — A/B against an older commit, interleaved on one quiet machine; `scripts/merge_results.sh` — merge sections into `RESULTS.md`; `scripts/example_llsq.sh`, `scripts/scilean_llsq.sh` — the `llsq` example side by side with SciLean; `scripts/gradbench_reference.py` — the reference outputs from GradBench's tools; `scripts/gradbench_run.py` — run the `gradbench` executable on an eval; `scripts/gradbench_manual_time.py` — time GradBench's C++ `tools/manual` binaries on the reference inputs, for comparison with `gradbench-time`.
 - `.github/workflows/lean_action_ci.yml` — CI: the default targets.
 
 ## `ai/notes/`
@@ -95,7 +95,7 @@ The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
-- `data_synth_fast_plan.md` — the plan of the fast `data_synth` (current engine); `data_synth_symm_plan.md` — its predecessor, archived; `data_synth_retention.md` — baseline and retention inventory.
+- `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.
 - `HasFwdDeriv.md`, `FwdDerivTacticPlan.md`, `FwdDerivTacticPlanNew.md`, `FwdDerivSymMRedesign.md`, `FwdDerivBenchmarks.md` — the forward-derivative design records and benchmarks that preceded the engine.
 - `lean_sym_simp_tohave_bug.md` — a Lean bug report draft (`Sym.simp` on `have` telescopes); `DataSynthSymmProbe.lean` — its probe.
 - `ai/data-synth-symm-4.34.1-investigation.md` — the source investigation of `SymM` behind the engine.
@@ -116,5 +116,5 @@ The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A
   loops; `R^[n, m]` and `x[i, j]`, never flat indices by hand.
 - Timings (`scripts/bench.sh`, `gradbench-time`) run on a quiet machine, pinned, with the machine
   recorded; a loaded number is never presented as a result.
-- A new Tensor rule gets a `<Op>RuleTest.lean` (pinned engine output) and a `<Op>Test.lean`
+- Every Tensor rule has a `<Op>RuleTest.lean` (pinned engine output) and a `<Op>Test.lean`
   (`assuming`-extracted program at `Float64` against finite differences).

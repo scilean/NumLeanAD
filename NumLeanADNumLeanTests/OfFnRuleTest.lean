@@ -7,7 +7,7 @@ import NumLeanADNumLeanTests.DataSynthTrace
 # The `Tensor.ofFn` rules through the engine
 
 `fun x : R^[n] => ⊞ i => x[i] * x[i]` at a generic lawful real scalar `R`: the rule's `Tensor`
-classes occur only in the conclusion's codomain, which the rule compiler now copies into the key
+classes occur only in the conclusion's codomain, which the rule compiler copies into the key
 (`Rule.hasCod`). The pullback accumulates the entries' pullbacks in a fold.
 -/
 
