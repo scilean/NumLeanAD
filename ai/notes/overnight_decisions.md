@@ -151,3 +151,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   persist across rules and runs, then the user's `(disch := tac)` wrapped as a `MetaM` fallback. Replaces the per-condition
   `TacticM` run of `intros; first | assumption | norm_num` and the per-run `State.sideCache`. Scheduled after the gradient
   agent reports (no collision with its branch: engine files only).
+- **Tomáš (13:05): the tape lane runs in parallel, go.** Branch `ad/tape-lane` (worktree `NumLeanAD-derive`): relation
+  `HasRevFDerivTape K f τ fP fB` with the tape type an output, core rules proved by hand, `TapeStack τ n` storage (stacked
+  tensors, structure of arrays), llsq's gradient and a `rk4Step`-sized step hand-written in tape form and timed against the
+  closure form; decision point: engine work only if the measurement says so (less than 1.5× at n64 m128 = stop with the
+  numbers). Adds files only, so it collides with neither the discharger (engine) nor the gradients (evals).
