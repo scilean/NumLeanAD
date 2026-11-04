@@ -56,6 +56,11 @@ The tree of branch `ad/numlean-rules`.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
 - `Derive/ProdEquiv.lean` — `ProdEquiv K S P`: a structure as its product of fields; the Mathlib tier of `S` (`addCommGroup`, `module`, `normedAddCommGroup`, `normedSpace`, `innerProductSpace`, inner product the sum of the fields', `L₂` norm) and the transport lemmas (`has*_toFun`/`_invFun`, `hasRevFDerivUpdate_of_hasRevFDeriv`).
 - `Derive/Structure.lean` — `derive_ad_structure S (scalar := R)`: generates the Ops-tier instances, `S.prodEquiv`, the Mathlib instances and the `@[data_synth]` rules of the projections and the constructor (`ai/notes/derive_ad_structure.md`).
+- `Autodiff.lean` — the command `autodiff foo in x y`: a user function as an AD primitive (the
+  programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried theorems by
+  `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument; `(conv := …)`,
+  `(assuming := …)`, `(rules := rev fwd)`); `Autodiff/Lemmas.lean` — the arity lemmas
+  (`fn_rule_of_uncurried₁`, `₂` per relation) that turn the uncurried theorem into the rule.
 
 ## `NumLeanADNumLeanTests/`
 
@@ -65,6 +70,9 @@ The tree of branch `ad/numlean-rules`.
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
   `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3).
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure` on `Vector3 (R : Type)` (the scalar a parameter) and `Particle (X : Type)` (a fresh scalar, `X := R^[3]` at the test): pins of the generated names, the two tiers' coincidence by `rfl`, the engine's output, the `assuming`-extracted program at `Float64`.
+- `AutodiffTest.lean` — `autodiff` end to end: the generated programs and rules pinned, the rules
+  applied inside a bigger function (`data_synth_trace`), the extracted gradient at `Float64`, the
+  rejections.
 
 ## `NumLeanADTests/` — the engine's tests
 
@@ -103,6 +111,7 @@ The tree of branch `ad/numlean-rules`.
 - `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
+- `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
 - `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.

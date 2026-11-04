@@ -444,3 +444,52 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `NormedAddCommGroup (Particle X)` (the `L₂` norm of the fields' norms, `WithLp 2`), with
   `AdjointSpace R` and `InnerProductSpace R` the only `R`-dependent instances
   (`ai/notes/derive_ad_structure.md`, limits).
+
+## E9: a side condition under the engine's own binders reaches no discharger
+
+- What: the division rules (`HDiv.hDiv.arg_a0a1.*`, hypothesis `hg' : ∀ x, g x ≠ 0`) hand the
+  side condition to the discharger with the engine's shared variables still bound by the proof
+  skeleton (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`: loose bound variables for the `let`-bound
+  constant function `fun _ => 2`), so no tactic can prove it and the proof gets a `sorry`. In a
+  gradient program this is invisible (`assuming` drops the proof); in a theorem about the
+  derivative (`autodiff`'s uncurried theorem) it is an error.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
+  `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`).
+- Workaround: the primal divides the constant instead, `(h / 2) * k1[i]`, `(h / 6) * (…)`: the
+  division is then a constant subterm and no rule with a side condition is applied.
+- Proposed: instantiate the skeleton's variables (or abstract them as universally quantified
+  hypotheses) in the side condition before calling the discharger, as `fun_prop` sees a closed
+  `IsContinuousLinearMap` goal.
+
+## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
+
+- What: `fun x => let k := g x; Tensor.ofFn fun i => … k[i] …` fails in reverse mode with
+  "data_synth: the cotangent of a let level is not a pair" (`Rev.lean`, `forceLevel`): the
+  pullback of the `ofFn` rule (`Rules/OfFn.lean`, the `pi_rule` shape) is a `Fin.foldl` over the
+  entries that accumulates into the context's cotangent, and at a `let` level the engine expects
+  that cotangent as a syntactic pair `(dy, dc)` to split between the level and the context. Without
+  the `let` (`fun x => Tensor.ofFn fun i => … (g x)[i] …`) and with a `let` whose body is tensor
+  arithmetic (`let k := g x; k + x`) the same functions are differentiated.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` under `autodiff rk4Step in x y`: the stages
+  `let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h / 2 * k1[i])`, kept as `let`s on purpose
+  (`simp -zeta only [rk4Step]` is the default unfolding of `autodiff`, so that the engine's
+  `let_rule` shares the stages).
+- Workaround: the stages are tensor sums and scalings, `let k2 := odeFun x (y + (h / 2) • k1)`,
+  and the step `y + (h / 6) • (k1 + 2 • k2 + 2 • k3 + k4)`: kernels (`+`, `•`) instead of entrywise
+  loops, which is also what the working rules prefer.
+- Proposed: in `forceLevel`, accept a cotangent value that is not a syntactic pair by projecting
+  it (`.1`, `.2` of the fold's result) instead of requiring `Value.pair`.
+
+## E11: a closed proof argument of a rule's body is matched syntactically
+
+- What: the `getElem` rules are `fun x => x[i]` with the bound proof `True.intro` of `GetElem`'s
+  validity; the pattern keeps a closed proof as a constant, so `xs[i]` whose proof is another
+  term does not match ("the body does not match"). `simp only [primal]` on `(primal x s)[i]`
+  rewrites under `getElem` with a congruence and transports the proof, `(primal x s)[i]` becomes
+  `(Fin.foldl …)[i]` with a cast proof, and the simple rule is refused.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `gradient`: `revFDeriv R (fun x => (primal x s)[last])`
+  unfolded by `simp only [primal]`.
+- Workaround: unfold with `dsimp only [primal]` (a definitional rewrite, no congruence, the proof
+  stays `True.intro`); `zeta` is then on, which inlines the constant `h := 2 / s` into the step.
+- Proposed: treat proof arguments of a pattern (`Prop`-typed, closed or not) as holes, as the
+  instance arguments are; proof irrelevance makes the match sound.
