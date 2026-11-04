@@ -3,8 +3,7 @@
 Branch `ad/tape-lane`. The engine's reverse rules emit `(y, fun dy => …)`: the pullback is a
 closure, and a fold allocates one closure per iteration, the remaining 30–50× on `llsq`'s gradient
 (`benchmarks/GRADBENCH.md`). This lane states reverse mode with the closure split into data and
-code, proves the rules, writes two gradients in that form and measures them; the engine is
-untouched.
+code, proves the rules, writes two gradients in that form and measures them (engine untouched).
 
 ## The relation (`NumLeanAD/AD/Tape/Basic.lean`)
 
@@ -20,7 +19,7 @@ The backward pass does not take the input `x` (the brief's `fB : X → τ → Y 
 `comp`, `let` and a fold would have to store every intermediate *input* for their inner backward
 passes, the fold every accumulator, whereas with `fB : τ → …` a rule stores exactly what its
 backward pass reads and a combinator's tape is a plain product; it is also the planned
-`foo.revDerivPullback : foo.Tape → W → X × Y` (`autodiff_command.md`).
+`foo.revDerivPullback : foo.Tape → W → X × Y`.
 
 ## The rules and their tapes
 
