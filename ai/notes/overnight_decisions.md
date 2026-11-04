@@ -121,3 +121,5 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   re-assembly laws. The structure derivation takes the scalar explicitly (`scalar := …`, a parameter, a concrete type or
   a fresh variable), L2 norm so the structure is a Mathlib `InnerProductSpace`, `Particle (X)` with a fresh scalar is the
   second target. Pending Tomáš's veto: the `sorryOf` term in the design spike, the `Prod.*_zero` tier lemmas.
+- **Tomáš (10:30): the design spike's restricted lift is removed; the `Prod.*_zero` tier lemmas stay** (a `let dx' := 0.1`
+  must reduce to `0` and the binding disappear, which is what the tier does).

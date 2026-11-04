@@ -135,11 +135,9 @@ NumLean rules (`NumLeanAD/NumLean/Rules/*`, 3 relations each), **all proved, zer
 `reshape`/`reindex`, `Tensor.ofFn` (pi form, `ofFnCLM`, `hasAdjoint_ofFn`), `Tensor.replicate` (sum of entries as
 `dot (replicate 1)`), scalar `exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`, `ite` on an index condition; `dite` proved but the
 rule compiler cannot select it (E7). No rule for `maxEntry`/`min` (false at ties), by design.
-Two items for your veto (engine agent, flagged): (a) `NumLeanADTests/Spike/Rev.lean`, the kept design spike, applies the
-reverse `proj_rule` with a non-decomposition `q`, so it now passes `hdec` as a `sorryOf` term next to its existing `hp₁`
-`sorry` — an added `sorry` in a record file; I recommend deleting the spike's lift path. (b) `Prod.fst_zero`/`Prod.snd_zero`
-joined the `data_synth_simp` tier (the component update needs them to erase the conversion's zero cotangent); three Tensor
-rule-test pins lost `dx' := 0.1; dy' := 0.2` bindings and `(0 : …).1 +` prefixes — strictly simpler outputs.
+Decided by you (10:30): the design spike `NumLeanADTests/Spike/Rev.lean` loses its restricted lift (it applied the reverse
+`proj_rule` with a non-decomposition `q`, sound only while the rule was false; removal in progress on `ad/numlean-rules`);
+`Prod.fst_zero`/`Prod.snd_zero` stay in the `data_synth_simp` tier (a zero component reduces to `0` and its binding goes).
 The engine's `discharge` still closes an undischarged side condition with `sorryAx` (the agreed change to an error by
 default was not done: no eval needed it).
 
