@@ -125,10 +125,12 @@ Three separate causes, each measured:
    `usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` in boxed-`Nat` fast paths. That is most of det,
    kmeans, ba, ht. Your call (08:55): no local fix; `Nat` against `USize` indexing is a general NumLean problem to be
    solved once, everywhere, and this cost stays as a measured, understood constant until then.
-3. **Loop counters and temporaries, smaller.** `Fin.foldl`'s counter is a boxed `Nat`: 0.55 against 0.36 ns/element for a
-   `USize` loop (1.5×); `for_all_fast` (`ForAllIn'` over `Std.Rco`, unboxed `MProd` state) is the primal-side fix, and needs
-   a derivative rule for `forAllIn'` (transportable from a `List.foldl` rule through `LawfulForAllIn'`; the body's membership
-   proof must be a hole, `MProd` needs `Prod`-like rules). The kmeans `ofFn` temporary costs 12% over the fused loop.
+3. **Loop counters and temporaries, measured small.** `Fin.foldl`'s counter is a boxed `Nat`: 0.55 against 0.36 ns/element
+   for a `USize` loop in the microbenchmark. The primals were rewritten to `for_all_fast` (rules for `forAllIn'`, `MProd`
+   rules, `ad/for-all-fast` at 0e87ee0) and re-timed quiet at 11:51: no change within noise (det l5 6.3 → 5.5 µs, llsq
+   gradient n64 m128 479 → 474, the rest identical). The loops' bodies are dominated by the pair-index reads, not by the
+   counter. `for_all_fast` stays as the primals' loop for NumLean's sake, not as a speed-up. The kmeans `ofFn` temporary
+   costs 12% over the fused loop.
 What the numbers rule out: generic code (the primals are specialized to `Float64` down to `Buffer.ofUFn_loop`, no
 dictionary calls, unboxed floats), `softmax` (2.5× with encoding apart; it read 73× with it), and the vector outputs of ode.
 Profiling: `perf` needs `kernel.perf_event_paranoid ≤ 1` (it is 4), no valgrind; the IR and the microbenchmark stood in.
