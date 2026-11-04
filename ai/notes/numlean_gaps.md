@@ -666,6 +666,15 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   forward values, is 2–5× faster for this reason alone).
 - Proposed: the rule's output stores the components' `(y, df')` pairs (a tape over the index) and the
   pullback reads them; in tape form this is the `ofFn` tape rule.
+- Fixed: the four reverse rules bind `ydf : Vector (R × (R → X → X)) n := Vector.ofFn fun i =>
+  let' (y, df') := f' i x; (y, fun dyi dx => df' dyi dx)` once (a `Vector`, since a closure has no
+  flat representation; the emitter binds a data `let` once where a `let` of a function is replayed
+  at every use), the value tensor reads `ydf[i].1` and the fold reads `ydf[i].2`, so every
+  component's forward pass runs once in total. Smoke timing only (loaded machine, one core,
+  `gradbench-time`, 20 reps): `gmm` d10 jacobian 270 → 190 µs, d2 26 → 28 µs (the stored pairs
+  cost more than recomputing a two-entry body); the rest of the gap to the tape form is the
+  cotangent tuples each component's pullback allocates and adds (item 4 of
+  `tape_reverse_mode.md`, E17).
 
 ## E16: a loop result used through several projections is pulled back through the loop once per projection
 
