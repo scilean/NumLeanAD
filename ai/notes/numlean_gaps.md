@@ -719,3 +719,31 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   ROps.sqrt (x.1.dot x.1) ≠ 0` over the primitive's variable, and the engine's sharing keeps one
   `sqrt`), or the domain form of `ai/notes/domain_restricted_ad.md`, where the condition is a
   pointwise fact at the value and needs no unfolding.
+
+## E19: forward mode of a `sum` inside an `ofFn` whose body is a product fails
+
+- What: `autodiff tr in abs (rules := fwd)` on `Tensor.ofFn fun bij => sum 4 fun k => abs[bij.1,
+  bij.2.1, k] * inv[bij.1, k, bij.2.2]` (after `sum_eq_forAllInAcc`) fails in the program with
+  `unknown free variable _fvar.…`; the same body in reverse mode, a `sum` of a single read in an
+  `ofFn` (`gmm`'s `rowSums`) in forward mode, and a `sum` of products outside an `ofFn` in forward
+  mode all synthesize. So the forward `forAllInAcc` rule under the `ofFn` binder with a body
+  reading two indexed values (one through the loop binder) loses a binder somewhere in the
+  emitter.
+- Where hit: `NumLeanADGradBench/Ht.lean` (the first `transforms`/`bonePositions`/
+  `skinnedPositions` as `sum`s in `ofFn`).
+- Workaround: the contractions are matrix products (`*ᵥ`) in a `for_all_fast` loop over the bones
+  (`skinStep`, `skinnedPositions`), one `nv × 4` by `4 × 3` product per bone.
+
+## E20: a reducible abbreviation in the loop state's type defeats the `forAllInAcc` match
+
+- What: with `abbrev nBones := 22`, a `for_all_fast` loop over `0...nBones` whose state is
+  `R^[nBones, 4, 4]` fails `forAllInAcc.arg_initf.HasFwdFDeriv_rule` with `the body does not
+  match` (the engine prints the loop as `forAllInAcc (0...22) …`: the matcher unfolds the
+  abbreviation in the term but the state type still reads `nBones`); the same loop with a state
+  `R^[nv, 3]` that does not mention the abbreviation matches, and so does the loop written with
+  the literal `22` throughout.
+- Where hit: `NumLeanADGradBench/Ht.lean` (`absolutes`).
+- Workaround: the literal `22` in the primals' types (`nBones` stays for the decoder).
+- Proposed: the rule matcher compares the slot's types up to reducible unfolding (or
+  `unfoldReducible` is applied to the types of the engine's variables as it is to the term).
+

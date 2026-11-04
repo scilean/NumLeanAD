@@ -169,7 +169,7 @@ def registry : List ModuleInfo :=
    ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
    ⟨"lstm", ["objective", "jacobian"], "objective"⟩,
    ⟨"ba", ["objective", "jacobian"], "objective"⟩,
-   ⟨"ht", ["objective"], "objective"⟩,
+   ⟨"ht", ["objective", "jacobian"], "objective"⟩,
    ⟨"particle", ["rr", "ff", "fr", "rf"], "rr"⟩,
    ⟨"saddle", ["rr", "ff", "fr", "rf"], "rr"⟩]
 
@@ -368,7 +368,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         else Json.mkObj [("rows", toJson (#[] : Array Nat)), ("cols", toJson (#[] : Array Nat)),
           ("vals", toJson (#[] : Array Float))]
       return some fun _ => stage encode (Ba.jacobian cams X ws feats obs)
-  | "ht", "objective" =>
+  | "ht", "objective" | "ht", "jacobian" =>
     let theta ← ofExcept (getField input "theta" >>= getFloats >>= (vectorOf "theta" · 26))
     let data : Json ← ofExcept (getField input "data")
     let model : Json ← ofExcept (data.getObjVal? "model")
@@ -404,13 +404,33 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
                isMirrored := mirrored }
       else throw (IO.userError "ht: a triangle without three vertices")
     let corrNat := corr.map Int.toNat
+    if function = "jacobian" then
+      -- the hypotheses of the Jacobian's rules (`Ht.lean`: `hnorm`, `hpos`), asserted on the data
+      unless Ht.domainCheck theta do
+        throw (IO.userError "ht: the global rotation theta[0..2] is degenerate (‖θ‖ < 0.0001): the \
+          Jacobian's rules assume the rotation branch of angle_axis_to_rotation_matrix")
+    -- `ht.hpp` `to_json` of `JacOutput`: row `3 i + j` of `err_{i,j}`, the columns `us_i` (complicated
+    -- only) then `theta`
     if us.isEmpty then
       let corrMap ← mkLookup np nv corrNat
-      return some (ready fun _ => Ht.objectiveSimple theta hmodel corrMap points)
+      if function = "objective" then
+        return some (ready fun _ => Ht.objectiveSimple theta hmodel corrMap points)
+      else
+        let encode (J : Float64^[26, np, 3]) : Json :=
+          toJson (Array.ofFn fun i : Fin np => Array.ofFn fun j : Fin 3 =>
+            Array.ofFn fun c : Fin 26 => J[c, i, j]).flatten
+        return some fun _ => stage encode (Ht.jacobianSimple theta hmodel corrMap points)
     else
       let corrMap ← mkLookup np nt corrNat
       let usT ← ofExcept (matrixOf "us" us np 2)
-      return some (ready fun _ => Ht.objectiveComplicated theta usT hmodel corrMap points)
+      if function = "objective" then
+        return some (ready fun _ => Ht.objectiveComplicated theta usT hmodel corrMap points)
+      else
+        let encode (J : Float64^[26, np, 3] × Float64^[np, 3, 2]) : Json :=
+          toJson (Array.ofFn fun i : Fin np => Array.ofFn fun j : Fin 3 =>
+            #[J.2[i, j, (0 : Fin 2)], J.2[i, j, (1 : Fin 2)]] ++
+              Array.ofFn fun c : Fin 26 => J.1[c, i, j]).flatten
+        return some fun _ => stage encode (Ht.jacobianComplicated theta usT hmodel corrMap points)
   | "particle", "ff" | "particle", "fr" | "particle", "rf" | "particle", "rr" =>
     let w ← ofExcept (getField input "w" >>= getFloat)
     return some (ready fun _ => Particle.primal (R := Float64) w)
