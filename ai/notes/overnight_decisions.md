@@ -123,3 +123,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   second target. Pending Tomáš's veto: the `sorryOf` term in the design spike, the `Prod.*_zero` tier lemmas.
 - **Tomáš (10:30): the design spike's restricted lift is removed; the `Prod.*_zero` tier lemmas stay** (a `let dx' := 0.1`
   must reduce to `0` and the binding disappear, which is what the tier does).
+- **Tomáš (11:00): `autodiff foo in x y` as a command first, attribute later; no recursion; compositional (`fn`) rules only;
+  closure form of the reverse derivative now.** The tape form (`HasRevFDerivSplit K f τ fP fB` with the tape type `τ`
+  synthesized by the engine; `comp` gives `τ_g × τ_f`, `Fin.foldl` a stacked `TapeStack τ n`, `autodiff foo` a generated
+  `foo.Tape` structure; the closure form a theorem) is a separate experimental lane after version one, together with the
+  tape fold rule and the `for_all_fast` rule. Acceptance test of version one: ode's gradient through an `autodiff rk4Step
+  in y` rule, Float64 check against the reference finishing.
