@@ -13,17 +13,17 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 | hello | `square (x : R) : R` | ok (2 files) | 0.1 | `gradient` synthesized (`x + x`), checked | — |
 | llsq | `primal (x : R^[m]) (n : Nat) : R` | ok (12 files, n ∈ {16, 64}, m ∈ {4…128}) | 0.2 – 8.5 | `gradient` synthesized, checked (12 files) | G1, G4 |
 | lse | `primal (x : R^[n+1]) : R` (`Tensor.logSumExp`) | ok (3 files, n ∈ {4, 16, 128}) | 0.1 – 0.7 | `gradient` synthesized (`softmax`), checked (3 files) | — |
-| ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.6 – 3.5 | synthesized, not in the tree: the Float64 check did not finish (see Blocked) | — |
+| ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.1 – 1.3 | synthesized, not in the tree: the Float64 check did not finish (see Blocked) | — |
 | det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | ok (3 files, ell ∈ {2, 3, 5}) | 0.2 – 6.5 | not yet | G5 |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | ok (2 files) | 0.2 – 0.6 | not yet | G1, G2, G12 |
 | gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | ok (2 files, d ∈ {2, 10}, k = 5, n = 10) | 2.5 – 15.3 | not yet | G1, G2, G6, G12 |
 | lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b]) : R` | ok (3 files, l ∈ {2, 4}, c ∈ {4, 16}, b = 7) | 3.5 – 40.0 | not yet | G1, G7, G11, G12 |
-| ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | ok (ba1: n = 49, m = 7776, p = 31843) | 10267 | not yet | G8, G12 |
-| ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]`, `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)` | ok (hand1 small, simple and complicated) | 569 | not yet | G9, G12 |
+| ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | ok (ba1: n = 49, m = 7776, p = 31843) | 8910 | not yet | G8, G12 |
+| ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]`, `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)` | ok (hand1 small, simple and complicated) | 581 | not yet | G9, G12 |
 | particle | `primal (w₀ : R) : R` | ok (w₀ = 0, the eval's constant) | 5478 | inner derivatives hand-written (stand-ins) | G10 |
 | saddle | `primal (s : R^[2]) : R^[2] × R^[2]` | ok (s = (1, 1), the eval's constant) | 1087 | inner derivatives hand-written (stand-ins) | G10 |
 
-Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps); ranges span the files of the eval.
+Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps, computation only); ranges span the files of the eval.
 
 ## Gradients
 
@@ -32,8 +32,8 @@ rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv
 `[RealModelOps R Rs]` only, served by the tool (`registry`/`prepare`) and checked against the reference gradients
 (`outputs.gradient` of the JSON files) by `lake build NumLeanADGradBenchTests`. Elaboration: `lake env lean --profile`
 on the eval's file (the `simp` line covers the `rewrite_by` of every definition of the file; a `gradient` is the only
-simp call of its file unless said otherwise). Size: the `let` bindings of `#print gradient`. Run time: owed to a
-quiet `gradbench-time` run (the gradients are registered there with the primals).
+simp call of its file unless said otherwise). Size: the `let` bindings of `#print gradient`. Run time: the quiet
+`gradbench-time` tables below (the gradients are registered there with the primals).
 
 | eval | rules added for it | synthesized pullback (shape) | reference check | elaboration (simp) | size | commit |
 |---|---|---|---|---:|---:|---|
@@ -42,11 +42,36 @@ quiet `gradbench-time` run (the gradients are registered there with the primals)
 | lse | `Tensor.logSumExp` (`NumLeanAD/NumLean/Rules/LogSumExp.lean`, proved); `rclikeOfOps`; `one_smul` in `ops_simp` | `x.softmax` (the primal is `x.logSumExp`; the maximum's shift cancels in the rule) | ok, 3 files | 1.3 ms simp, 135 ms typeclass (whole file) | 0 lets (`x.softmax`) | dd3d70f |
 | ode | `Tensor.ofFn` (pi form, the eval's one `sorry`: ofFn as a CLM with adjoint `dy ↦ (dy[i])ᵢ`, composed with the pre-existing sorry'd `pi_rule`); engine: instance copies from the conclusion's codomain (`Rule.hasCod`) | `dsimp` inlines `rk4Step`'s four stages (`k₄ ⊃ k₃ ⊃ k₂ ⊃ k₁`, no `let` under the fold's binder); the `s` steps taped by the fold; each `ofFn` pulled back entry by entry with one-hot adds | not finished: `OdeTest` stopped after 10.9 h, definition not committed | 155 ms simp (whole file; `revFDeriv_simproc` interpretation 0.7 s) | 213 `have`s (280 lines of `#print`) | |
 
-Run time, quiet machine (`BENCH_REPS=50 taskset -c 3 .lake/build/bin/gradbench-time`, load 0.34 0.79 0.97, 2026-11-03 20:39,
-the driver now times every served function; commit 6c688e8): `hello/double` 0.1 µs; `llsq/gradient` 6.0 µs (n16 m4), 23.5
-(n16 m16), 82.5 (n64 m16), 552 (n16 m128), 2136 (n64 m128) against the primal's 0.3 / 0.5 / 1.2 / 2.4 / 8.8 µs: the ratio
-grows from 20 to 243 with `m`, because each `x[j]` read pulls back as a one-hot vector add (`comp` takes the
-`HasRevFDeriv` form of `getElem`, so the one-entry update rule is never selected: `O(m)` per read, `O(m²)` per Horner).
+Run time against GradBench's hand-written C++ (`tools/manual`), same inputs, both pinned to CPU 3, 50 runs each,
+quiet machine (load 0.85 0.89 1.00, 2026-11-04 08:41, commit 54fdbea; NumLean: `gradbench-time`, computation only, the JSON
+encoding timed apart; C++: `scripts/gradbench_manual_time.py`, the protocol's `evaluate` nanoseconds, which also exclude the
+output). Medians, µs; the full tables are below.
+
+| eval, function | input | NumLean | C++ | ratio |
+|---|---|---:|---:|---:|
+| llsq primal | n64 m128 | 8.8 | 4.5 | 2.0 |
+| llsq gradient | n16 m4 | 5.0 | 0.1 | 50 |
+| llsq gradient | n64 m128 | 1955 | 9.2 | 212 |
+| lse primal | n128 | 0.6 | 0.6 | 1.0 |
+| lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
+| ode primal | n16 s10 | 1.3 | 0.4 | 3.3 |
+| det primal | ell 5 | 6.3 | 0.5 | 12.6 |
+| kmeans cost | k3 n16 d4 | 0.9 | 0.1 | 9 |
+| gmm objective | d10 k5 n10 | 15.4 | 2.6 | 5.9 |
+| lstm objective | l4 c16 | 41.3 | 13.1 | 3.2 |
+| ba objective | ba1 | 8910 | 613 | 14.5 |
+| ht objective | simple | 581 | 60 | 9.7 |
+
+Reading. The llsq gradient is the AD side: each `x[j]` read inside the folds is `getElem xa.1 j` on the fold rule's pair
+`xa : X × A`, not at the engine's variable, so it goes through `comp`, whose `f` premise is the plain `HasRevFDeriv` form of
+`getElem`: a one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update (`O(m)` per read, `O(m²)` per
+Horner); the one-entry update rule `dx.set j (dx[j] + dr)` is never a candidate. The lse gradient (`x.softmax`) is within
+2.5× once the encoding is timed apart. The primals are NumLean's own cost: 2–15×, largest where the code reads tensors with
+pair indices (`A[i, j]`) in inner loops (det, kmeans, ba, ht). The microbenchmark below attributes it: a product index
+costs 4× over a flat index in both `Tensor.ofFn` and `getElem` (`IndexType.instProd`'s `toFin`/`fromFin` run in boxed
+`Nat`: `usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` per element), `Fin.foldl`'s counter is a boxed
+`Nat` (1.5× over a `USize` loop), and an `ofFn` temporary costs about 12% over the fused loop. Flat-index NumLean code runs
+within 1.5× of a raw `USize` loop.
 
 Blocked (recorded in `ai/notes/overnight_decisions.md`): `ode`. Its gradient does synthesize once the right-hand side's
 branch on the index is moved into index constants (the engine has no `dite` rule), the primal is unfolded with `dsimp only`
@@ -58,47 +83,175 @@ re-evaluated inside the next stage's pullback), and the Float64 reference check 
 own rules. Hence `det`, `kmeans`, `gmm`, `lstm` not started. `x[Fin.last m]` on `R^[m + 1]` does match
 (`Tensor.set 0 (Fin.last m) 1`).
 
-## Primal run time at Float64, quiet machine
+## NumLean per-element cost (`microbench`)
 
-AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM), `taskset -c 3`, governor performance, nothing else running, 2026-11-03 19:04, branch `gradbench/primals` at a2631e6; the compiled `gradbench-time` driver, 50 reps after one warm-up. Gradient columns are owed to goal 2.
+`lake build microbench && taskset -c 3 .lake/build/bin/microbench` (`NumLeanADMicroBench.lean`): `Tensor` on `Float64`
+against raw `FloatArray` loops, 20 reps after one warm-up, quiet machine (load 0.85 0.89 1.00, 2026-11-04 08:41). "ok":
+the tensor result's sum equals the raw loop's bit for bit. `for` loops have a boxed `Nat` counter; the `USize` rows are the
+C-like baseline.
 
-GradBench primals at Float64, compiled (`gradbench-time`), 50 reps after one warm-up, load average 0.15 0.42 0.59
+| case | elements | median µs | min µs | ns/elem | check |
+|---|---:|---:|---:|---:|---|
+| 1 ofFn product `Fin n × Fin m` 64×64 | 4096 | 9.8 | 9.8 | 2.40 | 16773.120000 ok |
+| 2 ofFn flat `Fin (n * m)` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 16773.120000 ok |
+| 3 raw FloatArray push loop, `for` 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
+| 3u raw FloatArray push loop, USize 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
+| 4 getElem sum, pair index 64×64 | 4096 | 9.0 | 9.0 | 2.21 | 8386.560000 ok |
+| 5 getElem sum, flat index 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
+| 6 raw FloatArray sum loop, `for` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
+| 6u raw FloatArray sum loop, USize 64×64 | 4096 | 1.5 | 1.5 | 0.37 | 8386.560000 ok |
+| 1 ofFn product `Fin n × Fin m` 512×512 | 262144 | 636.8 | 632.2 | 2.43 | 68719214.592000 ok |
+| 2 ofFn flat `Fin (n * m)` 512×512 | 262144 | 129.2 | 126.3 | 0.49 | 68719214.592000 ok |
+| 3 raw FloatArray push loop, `for` 512×512 | 262144 | 340.2 | 334.2 | 1.30 | 68719214.592000 ok |
+| 3u raw FloatArray push loop, USize 512×512 | 262144 | 340.6 | 338.2 | 1.30 | 68719214.592000 ok |
+| 4 getElem sum, pair index 512×512 | 262144 | 574.9 | 570.5 | 2.19 | 34359607.296000 ok |
+| 5 getElem sum, flat index 512×512 | 262144 | 142.3 | 142.2 | 0.54 | 34359607.296000 ok |
+| 6 raw FloatArray sum loop, `for` 512×512 | 262144 | 145.6 | 144.2 | 0.56 | 34359607.296000 ok |
+| 6u raw FloatArray sum loop, USize 512×512 | 262144 | 94.8 | 94.8 | 0.36 | 34359607.296000 ok |
+| 7a kmeans ofFn temporary + dot n=1024 d=16 k=8 | 131072 | 286.1 | 281.6 | 2.18 | 11591395.311616 ≈ (rel 0.00e-16) |
+| 7b kmeans fused Fin.foldl getElem n=1024 d=16 k=8 | 131072 | 259.2 | 257.8 | 1.98 | 11591395.311616 ok |
+| 7c kmeans raw FloatArray triple loop, `for` n=1024 d=16 k=8 | 131072 | 306.2 | 298.2 | 2.34 | 11591395.311616 ok |
+| 7cu kmeans raw FloatArray triple loop, USize n=1024 d=16 k=8 | 131072 | 38.7 | 38.5 | 0.30 | 11591395.311616 ok |
 
-| eval | input | median µs | min µs | output |
-|---|---|---:|---:|---|
-| llsq | llsq-n16-m4.json | 0.2 | 0.2 | `8.076219` |
-| llsq | llsq-n16-m8.json | 0.3 | 0.3 | `14.716856` |
-| llsq | llsq-n16-m16.json | 0.4 | 0.4 | `29.902179` |
-| llsq | llsq-n64-m4.json | 0.5 | 0.5 | `47.706996` |
-| llsq | llsq-n16-m32.json | 0.6 | 0.6 | `149.462479` |
-| llsq | llsq-n64-m8.json | 0.7 | 0.7 | `21.324509` |
-| llsq | llsq-n16-m64.json | 1.2 | 1.2 | `508.648635` |
-| llsq | llsq-n64-m16.json | 1.1 | 1.1 | `101.330504` |
-| llsq | llsq-n16-m128.json | 2.3 | 2.3 | `1964.786805` |
-| llsq | llsq-n64-m32.json | 2.0 | 2.0 | `170.301454` |
-| llsq | llsq-n64-m64.json | 4.0 | 4.0 | `631.001377` |
-| llsq | llsq-n64-m128.json | 8.5 | 8.5 | `2256.215113` |
-| lse | lse-n4.json | 0.1 | 0.1 | `1.975313` |
-| lse | lse-n16.json | 0.2 | 0.2 | `3.323581` |
-| lse | lse-n128.json | 0.7 | 0.7 | `5.39698` |
-| ode | ode-n4-s1.json | 0.6 | 0.6 | `[1.443704,1.395255,0.268865,0.023034` |
-| ode | ode-n16-s1.json | 0.9 | 0.8 | `[0.743235,0.728599,0.423268,0.033598` |
-| ode | ode-n4-s10.json | 1.4 | 1.3 | `[1.343888,0.766713,0.272652,0.056707` |
-| ode | ode-n16-s10.json | 3.5 | 3.4 | `[0.095063,0.088084,0.040406,0.018032` |
-| det | det-l2.json | 0.2 | 0.2 | `-0.155662` |
-| det | det-l3.json | 0.4 | 0.4 | `0.193541` |
-| det | det-l5.json | 6.5 | 6.4 | `0.010638` |
-| kmeans | kmeans-k2-n8-d2.json | 0.2 | 0.2 | `1.484415` |
-| kmeans | kmeans-k3-n16-d4.json | 0.6 | 0.5 | `5.695885` |
-| hello | hello-x1.0.json | 0.1 | 0.1 | `1` |
-| hello | hello-x3.5.json | 0.1 | 0.1 | `12.25` |
-| gmm | gmm-d2-k5-n10.json | 2.5 | 2.5 | `-49.373687` |
-| gmm | gmm-d10-k5-n10.json | 15.3 | 15.3 | `-911.120059` |
-| lstm | lstm-l2-c4.json | 3.5 | 3.4 | `0.606077` |
-| lstm | lstm-l2-c16.json | 16.1 | 16.0 | `0.794334` |
-| lstm | lstm-l4-c16.json | 40.0 | 39.9 | `0.828537` |
-| ba | ba-ba1.json | 10267.0 | 10239.4 | `{"reproj_error":{"elements":[0.10133` |
-| ht | ht-simple-small-hand1.json | 569.0 | 565.3 | `[0.192243,0.082472,-0.236519,0.0013,` |
-| ht | ht-complicated-small-hand1.json | 569.2 | 567.6 | `[-0.106894,-0.010055,0.002153,-0.073` |
-| particle | particle-w0.json | 5478.4 | 5014.0 | `0.207192` |
-| saddle | saddle-s1.json | 1086.9 | 1080.0 | `[0.000008,0.000008,0.000008,0.000008` |
+## Run time at Float64, quiet machine
+
+AMD Ryzen 9 9950X3D, `taskset -c 3`, nothing else running, 2026-11-04 08:41, commit 54fdbea. NumLean: the compiled
+`gradbench-time` driver, 50 reps after one warm-up, the computation (`median`, `min`) and the JSON encoding (`encode`) timed
+apart. C++: GradBench `tools/manual` (4bac478) through the protocol, `min_runs` 50, `evaluate` medians.
+
+NumLean (`gradbench-time`):
+
+| eval | function | input | median µs | min µs | encode µs | output |
+|---|---|---|---:|---:|---:|---|
+| llsq | primal | llsq-n16-m4.json | 0.1 | 0.1 | 0.3 | `8.07621887` |
+| llsq | gradient | llsq-n16-m4.json | 5.0 | 4.9 | 1.1 | `[13.296774` |
+| llsq | primal | llsq-n16-m8.json | 0.2 | 0.2 | 0.3 | `14.7168561` |
+| llsq | gradient | llsq-n16-m8.json | 9.2 | 9.1 | 1.8 | `[14.282217` |
+| llsq | primal | llsq-n16-m16.json | 0.3 | 0.3 | 0.3 | `29.9021786` |
+| llsq | gradient | llsq-n16-m16.json | 20.3 | 19.9 | 3.5 | `[12.105506` |
+| llsq | primal | llsq-n64-m4.json | 0.4 | 0.3 | 0.3 | `47.7069957` |
+| llsq | gradient | llsq-n64-m4.json | 18.1 | 17.9 | 1.1 | `[58.884021` |
+| llsq | primal | llsq-n16-m32.json | 0.5 | 0.5 | 0.3 | `149.462478` |
+| llsq | gradient | llsq-n16-m32.json | 53.8 | 53.4 | 6.8 | `[29.857639` |
+| llsq | primal | llsq-n64-m8.json | 0.6 | 0.6 | 0.3 | `21.3245094` |
+| llsq | gradient | llsq-n64-m8.json | 33.6 | 33.0 | 2.0 | `[27.020940` |
+| llsq | primal | llsq-n16-m64.json | 1.0 | 1.0 | 0.3 | `508.648634` |
+| llsq | gradient | llsq-n16-m64.json | 156.8 | 149.5 | 13.8 | `[47.478625` |
+| llsq | primal | llsq-n64-m16.json | 1.0 | 1.0 | 0.3 | `101.330504` |
+| llsq | gradient | llsq-n64-m16.json | 80.6 | 78.4 | 3.5 | `[79.989332` |
+| llsq | primal | llsq-n16-m128.json | 2.2 | 2.2 | 0.3 | `1964.78680` |
+| llsq | gradient | llsq-n16-m128.json | 515.7 | 511.7 | 27.6 | `[79.361789` |
+| llsq | primal | llsq-n64-m32.json | 1.9 | 1.9 | 0.3 | `170.301453` |
+| llsq | gradient | llsq-n64-m32.json | 216.5 | 214.5 | 7.0 | `[64.473733` |
+| llsq | primal | llsq-n64-m64.json | 4.0 | 4.0 | 0.3 | `631.001377` |
+| llsq | gradient | llsq-n64-m64.json | 603.1 | 598.5 | 13.6 | `[117.67083` |
+| llsq | primal | llsq-n64-m128.json | 8.8 | 8.7 | 0.3 | `2256.21511` |
+| llsq | gradient | llsq-n64-m128.json | 1954.6 | 1946.0 | 27.9 | `[101.80325` |
+| lse | primal | lse-n4.json | 0.0 | 0.0 | 0.3 | `1.97531260` |
+| lse | gradient | lse-n4.json | 0.0 | 0.0 | 0.9 | `[0.2855150` |
+| lse | primal | lse-n16.json | 0.1 | 0.1 | 0.3 | `3.32358055` |
+| lse | gradient | lse-n16.json | 0.1 | 0.1 | 3.6 | `[0.0522370` |
+| lse | primal | lse-n128.json | 0.6 | 0.6 | 0.3 | `5.39697977` |
+| lse | gradient | lse-n128.json | 1.0 | 1.0 | 28.8 | `[0.0088703` |
+| ode | primal | ode-n4-s1.json | 0.1 | 0.1 | 1.0 | `[1.4437042` |
+| ode | primal | ode-n16-s1.json | 0.2 | 0.2 | 1.7 | `[0.7432351` |
+| ode | primal | ode-n4-s10.json | 0.8 | 0.7 | 0.9 | `[1.3438882` |
+| ode | primal | ode-n16-s10.json | 1.3 | 1.3 | 3.9 | `[0.0950629` |
+| det | primal | det-l2.json | 0.1 | 0.1 | 0.3 | `-0.1556621` |
+| det | primal | det-l3.json | 0.3 | 0.3 | 0.3 | `0.19354080` |
+| det | primal | det-l5.json | 6.3 | 6.2 | 0.3 | `0.01063789` |
+| kmeans | cost | kmeans-k2-n8-d2.json | 0.3 | 0.2 | 0.3 | `1.48441502` |
+| kmeans | cost | kmeans-k3-n16-d4.json | 0.9 | 0.9 | 0.3 | `5.69588473` |
+| hello | square | hello-x1.0.json | 0.0 | 0.0 | 0.1 | `1` |
+| hello | double | hello-x1.0.json | 0.0 | 0.0 | 0.1 | `2` |
+| hello | square | hello-x3.5.json | 0.0 | 0.0 | 0.1 | `12.25` |
+| hello | double | hello-x3.5.json | 0.0 | 0.0 | 0.1 | `7` |
+| gmm | objective | gmm-d2-k5-n10.json | 2.4 | 2.3 | 0.4 | `-49.373687` |
+| gmm | objective | gmm-d10-k5-n10.json | 15.4 | 15.3 | 0.4 | `-911.12005` |
+| lstm | objective | lstm-l2-c4.json | 3.5 | 3.5 | 0.3 | `0.60607709` |
+| lstm | objective | lstm-l2-c16.json | 16.9 | 16.9 | 0.3 | `0.79433407` |
+| lstm | objective | lstm-l4-c16.json | 41.3 | 41.2 | 0.3 | `0.82853743` |
+| ba | objective | ba-ba1.json | 8910.4 | 8888.6 | 1418.8 | `{"reproj_e` |
+| ht | objective | ht-simple-small-hand1.json | 581.4 | 578.8 | 84.0 | `[0.1922433` |
+| ht | objective | ht-complicated-small-hand1.json | 582.4 | 580.5 | 82.9 | `[-0.106894` |
+| particle | rr | particle-w0.json | 5387.0 | 5069.5 | 0.3 | `0.20719187` |
+| particle | ff | particle-w0.json | 5407.9 | 5109.8 | 0.3 | `0.20719187` |
+| particle | fr | particle-w0.json | 5155.9 | 5105.8 | 0.3 | `0.20719187` |
+| particle | rf | particle-w0.json | 5163.2 | 5117.1 | 0.3 | `0.20719187` |
+| saddle | rr | saddle-s1.json | 1273.5 | 1263.7 | 1.1 | `[0.0000082` |
+| saddle | ff | saddle-s1.json | 1274.2 | 1269.5 | 1.1 | `[0.0000082` |
+| saddle | fr | saddle-s1.json | 1273.4 | 1270.2 | 1.1 | `[0.0000082` |
+| saddle | rf | saddle-s1.json | 1273.6 | 1270.6 | 1.1 | `[0.0000082` |
+
+C++ (`scripts/gradbench_manual_time.py`):
+
+| eval | input | function | median µs | min µs |
+|---|---|---|---:|---:|
+| llsq | llsq-n16-m4.json | primal | 0.1 | 0.1 |
+| llsq | llsq-n16-m4.json | gradient | 0.1 | 0.1 |
+| llsq | llsq-n16-m8.json | primal | 0.1 | 0.1 |
+| llsq | llsq-n16-m8.json | gradient | 0.1 | 0.1 |
+| llsq | llsq-n16-m16.json | primal | 0.1 | 0.1 |
+| llsq | llsq-n16-m16.json | gradient | 0.2 | 0.2 |
+| llsq | llsq-n64-m4.json | primal | 0.1 | 0.1 |
+| llsq | llsq-n64-m4.json | gradient | 0.3 | 0.3 |
+| llsq | llsq-n16-m32.json | primal | 0.2 | 0.2 |
+| llsq | llsq-n16-m32.json | gradient | 0.4 | 0.4 |
+| llsq | llsq-n64-m8.json | primal | 0.2 | 0.2 |
+| llsq | llsq-n64-m8.json | gradient | 0.4 | 0.4 |
+| llsq | llsq-n16-m64.json | primal | 0.6 | 0.5 |
+| llsq | llsq-n16-m64.json | gradient | 1.0 | 1.0 |
+| llsq | llsq-n64-m16.json | primal | 0.4 | 0.4 |
+| llsq | llsq-n64-m16.json | gradient | 0.8 | 0.8 |
+| llsq | llsq-n16-m128.json | primal | 1.2 | 1.1 |
+| llsq | llsq-n16-m128.json | gradient | 2.3 | 2.3 |
+| llsq | llsq-n64-m32.json | primal | 0.9 | 0.9 |
+| llsq | llsq-n64-m32.json | gradient | 1.6 | 1.6 |
+| llsq | llsq-n64-m64.json | primal | 2.1 | 2.1 |
+| llsq | llsq-n64-m64.json | gradient | 4.0 | 4.0 |
+| llsq | llsq-n64-m128.json | primal | 4.5 | 4.5 |
+| llsq | llsq-n64-m128.json | gradient | 9.2 | 9.2 |
+| lse | lse-n4.json | primal | 0.1 | 0.0 |
+| lse | lse-n4.json | gradient | 0.0 | 0.0 |
+| lse | lse-n16.json | primal | 0.1 | 0.1 |
+| lse | lse-n16.json | gradient | 0.1 | 0.1 |
+| lse | lse-n128.json | primal | 0.6 | 0.6 |
+| lse | lse-n128.json | gradient | 0.4 | 0.4 |
+| ode | ode-n4-s1.json | primal | 0.1 | 0.1 |
+| ode | ode-n4-s1.json | gradient | 0.0 | 0.0 |
+| ode | ode-n16-s1.json | primal | 0.1 | 0.1 |
+| ode | ode-n16-s1.json | gradient | 0.0 | 0.0 |
+| ode | ode-n4-s10.json | primal | 0.3 | 0.3 |
+| ode | ode-n4-s10.json | gradient | 0.0 | 0.0 |
+| ode | ode-n16-s10.json | primal | 0.4 | 0.4 |
+| ode | ode-n16-s10.json | gradient | 0.0 | 0.0 |
+| det | det-l2.json | primal | 0.0 | 0.0 |
+| det | det-l2.json | gradient | 0.1 | 0.0 |
+| det | det-l3.json | primal | 0.1 | 0.1 |
+| det | det-l3.json | gradient | 0.1 | 0.1 |
+| det | det-l5.json | primal | 0.5 | 0.5 |
+| det | det-l5.json | gradient | 2.7 | 2.7 |
+| kmeans | kmeans-k2-n8-d2.json | cost | 0.0 | 0.0 |
+| kmeans | kmeans-k2-n8-d2.json | dir | 0.1 | 0.1 |
+| kmeans | kmeans-k3-n16-d4.json | cost | 0.1 | 0.1 |
+| kmeans | kmeans-k3-n16-d4.json | dir | 0.1 | 0.1 |
+| hello | hello-x1.0.json | square | 0.0 | 0.0 |
+| hello | hello-x1.0.json | double | 0.0 | 0.0 |
+| hello | hello-x3.5.json | square | 0.0 | 0.0 |
+| hello | hello-x3.5.json | double | 0.0 | 0.0 |
+| gmm | gmm-d2-k5-n10.json | objective | 0.6 | 0.6 |
+| gmm | gmm-d2-k5-n10.json | jacobian | 1.0 | 1.0 |
+| gmm | gmm-d10-k5-n10.json | objective | 2.6 | 2.6 |
+| gmm | gmm-d10-k5-n10.json | jacobian | 4.2 | 4.2 |
+| lstm | lstm-l2-c4.json | objective | 1.4 | 1.4 |
+| lstm | lstm-l2-c4.json | jacobian | 6.6 | 6.4 |
+| lstm | lstm-l2-c16.json | objective | 6.9 | 6.9 |
+| lstm | lstm-l2-c16.json | jacobian | 34.8 | 34.5 |
+| lstm | lstm-l4-c16.json | objective | 13.1 | 13.0 |
+| lstm | lstm-l4-c16.json | jacobian | 116.1 | 115.5 |
+| ba | ba-ba1.json | objective | 613.3 | 606.8 |
+| ba | ba-ba1.json | jacobian | 4018.9 | 4006.7 |
+| ht | ht-simple-small-hand1.json | objective | 59.8 | 58.5 |
+| ht | ht-simple-small-hand1.json | jacobian | 245.9 | 240.5 |
+| ht | ht-complicated-small-hand1.json | objective | 57.8 | 57.6 |
+| ht | ht-complicated-small-hand1.json | jacobian | 250.8 | 249.0 |

@@ -13,7 +13,8 @@ The tree of branch `ad/numlean-rules`.
 | `NumLeanADGradBench` | `lean_lib` | `NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
 | `NumLeanADGradBenchTests` | `lean_lib` | `NumLeanADGradBenchTests.lean` | the primals at `Float64` against `benchmarks/gradbench/reference` |
 | `gradbench` | `lean_exe` | `NumLeanADGradBenchTool.lean` | the GradBench tool `numlean` (JSON lines on stdin/stdout) |
-| `gradbench-time` | `lean_exe` | `NumLeanADGradBenchTime.lean` | compiled timing of the primals on the reference inputs |
+| `gradbench-time` | `lean_exe` | `NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs, computation and JSON encoding apart |
+| `microbench` | `lean_exe` | `NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 
 ## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
 
