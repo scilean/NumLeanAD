@@ -86,6 +86,14 @@ stopped). Whole `NumLeanADGradBenchTests` build with the ode checks: 17 s. Quiet
 `gradient` is a closed form (0.0 µs), so no ratio. `rk4Step` is written with tensor sums and scalings (`y + (h/2) • k`):
 entrywise `ofFn` stages hit E10 and a division by `2` the side-condition limit E9. `det`, `kmeans`, `gmm`, `lstm` not started.
 
+`for_all_fast` (0e87ee0, quiet 11:51, 50 reps, CPU 3): the primals' loops rewritten from `Fin.foldl` to NumLean's
+`for_all_fast` (`sum`, Horner, kmeans, ht, det and lstm with two `mut`s as `MProd`), rules for `ForAllIn'.forAllIn'`
+through `forAllInAcc` and the `for_all_simp` set; reference outputs bit-identical. Run time unchanged within noise: det l5
+6.3 → 5.5 µs, llsq gradient n64 m128 479 → 474, llsq primal n64 m128 8.6 → 8.6, gmm d10 15.4 → 15.4, lstm l4 c16 41.3 →
+41.1, kmeans k3 0.9 → 0.9, ht 582 → 598. The counter's boxed `Nat` (1.5× in the microbenchmark on a two-operation body)
+is not what these loops pay for; the pair-index reads inside the bodies are. `for_all_fast` stays as the primals' loop
+(NumLean's intended surface, unboxed multi-variable state), not as a speed-up.
+
 ## NumLean per-element cost (`microbench`)
 
 `lake build microbench && taskset -c 3 .lake/build/bin/microbench` (`NumLeanADMicroBench.lean`): `Tensor` on `Float64`
