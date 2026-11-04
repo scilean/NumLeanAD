@@ -196,7 +196,11 @@ eight slots, dispatch by arity, nothing else bounded slots; `axpy` in all three 
 three-premise test rule applied; eight is a stated bound, an on-demand congruence would make it unbounded), the design
 spike's unsound lift removed. Structure derivation merged (`derive_ad_structure S (scalar := R)`, `Vector3` and
 `Particle (X)` end to end at Float64, L2 norm; limits E2's `Prop` part, E8). Then: a `for_all_fast` derivative rule (§4b.3; the `IndexType`
-indexing cost is kept as is, your call); the discharger into `SymM`
-(a `Sym.simp`-based default with a `@[data_synth_disch]` set and persistent caches, the tactic form as fallback; your call, next engine step) (needs `ofFn`
+indexing cost is kept as is, your call); the engine's `SymM` caches across
+runs (the discharger now runs in `SymM`, b626d88: `Discharger := Expr → SymM (Option Expr)`, default = assumption lookup,
+then `Sym.simp` with the `@[data_synth_disch]` set stated on equalities with `NeZero` for numerals because `Sym` unfolds `≠`,
+then the user's `(disch := tac)`; `norm_num` is out of the engine; but each synthesis is a fresh `SymM.run`, so `Sym`'s
+pointer-keyed caches die with the run — reusing them across the simproc's invocations needs one `SymM` state kept alive
+across runs, an engine design item) (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
 make the engine's `sorryAx` discharge an error by default.

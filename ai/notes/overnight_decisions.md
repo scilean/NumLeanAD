@@ -156,3 +156,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   tensors, structure of arrays), llsq's gradient and a `rk4Step`-sized step hand-written in tape form and timed against the
   closure form; decision point: engine work only if the measurement says so (less than 1.5× at n64 m128 = stop with the
   numbers). Adds files only, so it collides with neither the discharger (engine) nor the gradients (evals).
+- **Discharger in `SymM` landed (13:40, b626d88).** Set stated on equalities (`eq_zero_eq_false` with `NeZero`,
+  `pow_eq_zero_eq_false`, `mul_eq_zero`, `inv_eq_zero`, …) because `Sym`'s pattern preprocessing unfolds `Ne`; `Sym.unfoldReducible`
+  needed before `Sym.simp` (the engine had already admitted `Ne` from the rules). `State.sideCache` kept (it skips the whole
+  chain on a repeated condition). Open: `Sym`'s caches are per `SymM.run`, nothing persists across synthesis runs.
