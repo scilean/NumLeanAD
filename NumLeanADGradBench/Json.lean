@@ -134,6 +134,12 @@ def toArray {n : Nat} (x : Float64^[n]) : Array Float :=
 def toArrayMat {r c : Nat} (x : Float64^[r, c]) : Array Float :=
   (Array.ofFn fun (i : Fin r) => Array.ofFn fun (j : Fin c) => x[i, j]).flatten
 
+/-- A vector tensor encodes as the JSON array of its entries. -/
+instance {n : Nat} : ToJson (Float64^[n]) := ⟨fun x => toJson (toArray x)⟩
+
+/-- A matrix tensor encodes as the flat JSON array of its row-major entries. -/
+instance {r c : Nat} : ToJson (Float64^[r, c]) := ⟨fun x => toJson (toArrayMat x)⟩
+
 /-- A GradBench module as the tool knows it: its name, the functions the tool implements, and the
 primal among them (the one the reference checks and the timing driver run). -/
 structure ModuleInfo where
@@ -164,52 +170,68 @@ def findModule (name : String) : Option ModuleInfo := registry.find? (·.name = 
 /-- Does the tool implement `name`? -/
 def isModule (name : String) : Bool := (findModule name).isSome
 
-/-- The timed call of a prepared primal, behind an opaque `IO` boundary so that the compiler neither
-drops nor shares the pure `p ()` between iterations. -/
-@[noinline] def call (p : Unit → Json) : IO Json := pure (p ())
+/-- A prepared function in two stages: applying it computes the result (the timed part, as
+GradBench's C++ tools time `compute` alone) and captures it in a thunk; forcing the thunk encodes it
+to `Json`. The thunk is a runtime object rather than a second `Unit →` argument because the compiler
+eta-expands a function returning a function to its full arity, which would make the first
+application a partial application doing no work. -/
+abbrev Prepared := Unit → Thunk Json
+
+/-- The encoding thunk of a computed result `r`, opaque to the compiler so that `r` is a strict
+argument, computed where `stage` is applied, and not floated into the thunk's closure. -/
+@[noinline, nospecialize] def stage {α : Type} (encode : α → Json) (r : α) : Thunk Json :=
+  Thunk.mk fun _ => encode r
+
+/-- The two stages of a computation `f` whose result encodes through `ToJson`. -/
+def ready {α : Type} [ToJson α] (f : Unit → α) : Prepared := fun _ => stage toJson (f ())
+
+/-- The timed application of a thunk, behind an opaque `IO` boundary so that the compiler neither
+drops nor shares the pure `p ()` between iterations; `call p` for `p : Prepared` computes and
+returns the encoding thunk, `call fun _ => t.get` forces it. -/
+@[noinline] def call {α : Type} (p : Unit → α) : IO α := pure (p ())
 
 /-- Decode `input` and select the primal of `module`/`function`; `none` if the function is not
 implemented (the gradients, jacobians and `dir`), an `IO` error if the input does not decode. -/
-def prepare (module function : String) (input : Json) : IO (Option (Unit → Json)) := do
+def prepare (module function : String) (input : Json) : IO (Option Prepared) := do
   match module, function with
   | "hello", "square" =>
     let x ← ofExcept (getFloat input)
-    return some fun _ => toJson (Hello.square (R := Float64) x)
+    return some (ready fun _ => Hello.square (R := Float64) x)
   | "hello", "double" =>
     let x ← ofExcept (getFloat input)
-    return some fun _ => toJson (Hello.gradient (R := Float64) x)
+    return some (ready fun _ => Hello.gradient (R := Float64) x)
   | "llsq", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let xs := ofArray x
-    return some fun _ => toJson (Llsq.primal xs n)
+    return some (ready fun _ => Llsq.primal xs n)
   | "llsq", "gradient" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let xs := ofArray x
-    return some fun _ => toJson (toArray (Llsq.gradient xs n))
+    return some (ready fun _ => Llsq.gradient xs n)
   | "lse", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     if h : 0 < x.size then
       let xs := ofArrayPos x h
-      return some fun _ => toJson (Lse.primal xs)
+      return some (ready fun _ => Lse.primal xs)
     else throw (IO.userError "lse: empty input")
   | "lse", "gradient" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     if h : 0 < x.size then
       let xs := ofArrayPos x h
-      return some fun _ => toJson (toArray (Lse.gradient xs))
+      return some (ready fun _ => Lse.gradient xs)
     else throw (IO.userError "lse: empty input")
   | "ode", "primal" =>
     let x ← ofExcept (getField input "x" >>= getFloats)
     let s ← ofExcept (getField input "s" >>= Json.getNat?)
     let xs := ofArray x
-    return some fun _ => toJson (toArray (Ode.primal xs s))
+    return some (ready fun _ => Ode.primal xs s)
   | "det", "primal" =>
     let a ← ofExcept (getField input "A" >>= getFloats)
     let ell ← ofExcept (getField input "ell" >>= Json.getNat?)
     let A ← ofExcept (matrixOfFlat "A" a ell ell)
-    return some fun _ => toJson (Det.primal ell A)
+    return some (ready fun _ => Det.primal ell A)
   | "kmeans", "cost" =>
     let prow ← ofExcept (getField input "points" >>= getRows)
     let crow ← ofExcept (getField input "centroids" >>= getRows)
@@ -219,7 +241,7 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
     | 0 => throw (IO.userError "kmeans: no centroids")
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
-      return some fun _ => toJson (KMeans.cost P C)
+      return some (ready fun _ => KMeans.cost P C)
   | "gmm", "objective" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
@@ -239,7 +261,7 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
       let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
       let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
       let x' ← ofExcept (matrixOf "x" x n d)
-      return some fun _ => toJson (Gmm.objective alpha' mu' q' l' x' m gamma)
+      return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
   | "lstm", "objective" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
     let ep ← ofExcept (getField input "extra_params" >>= getRows)
@@ -254,7 +276,7 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
     | 0 => throw (IO.userError "lstm: empty sequence")
     | c + 1 =>
       let Q ← ofExcept (matrixOf "sequence" sq (c + 1) b)
-      return some fun _ => toJson (Lstm.objective W E S Q)
+      return some (ready fun _ => Lstm.objective W E S Q)
   | "ba", "objective" =>
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let m ← ofExcept (getField input "m" >>= Json.getNat?)
@@ -278,7 +300,7 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
         [("reproj_error", Json.mkObj
             [("elements", toJson #[re.getD 0 0, re.getD 1 0]), ("repeated", toJson p)]),
          ("w_err", Json.mkObj [("element", toJson ((toArray r.2).getD 0 0)), ("repeated", toJson p)])]
-    return some fun _ => encode (Ba.objective cams X ws feats obs)
+    return some fun _ => stage encode (Ba.objective cams X ws feats obs)
   | "ht", "objective" =>
     let theta ← ofExcept (getField input "theta" >>= getFloats >>= (vectorOf "theta" · 26))
     let data : Json ← ofExcept (getField input "data")
@@ -317,20 +339,18 @@ def prepare (module function : String) (input : Json) : IO (Option (Unit → Jso
     let corrNat := corr.map Int.toNat
     if us.isEmpty then
       let corrMap ← mkLookup np nv corrNat
-      return some fun _ => toJson (toArrayMat (Ht.objectiveSimple theta hmodel corrMap points))
+      return some (ready fun _ => Ht.objectiveSimple theta hmodel corrMap points)
     else
       let corrMap ← mkLookup np nt corrNat
       let usT ← ofExcept (matrixOf "us" us np 2)
-      return some fun _ =>
-        toJson (toArrayMat (Ht.objectiveComplicated theta usT hmodel corrMap points))
+      return some (ready fun _ => Ht.objectiveComplicated theta usT hmodel corrMap points)
   | "particle", "ff" | "particle", "fr" | "particle", "rf" | "particle", "rr" =>
     let w ← ofExcept (getField input "w" >>= getFloat)
-    return some fun _ => toJson (Particle.primal (R := Float64) w)
+    return some (ready fun _ => Particle.primal (R := Float64) w)
   | "saddle", "ff" | "saddle", "fr" | "saddle", "rf" | "saddle", "rr" =>
     let s ← ofExcept (getField input "start" >>= getFloats >>= (vectorOf "start" · 2))
     return some fun _ =>
-      let r := Saddle.primal s
-      toJson (toArray r.1 ++ toArray r.2)
+      stage (fun (r : Float64^[2] × Float64^[2]) => toJson (toArray r.1 ++ toArray r.2)) (Saddle.primal s)
   | _, _ => return none
 
 end NumLeanADGradBench

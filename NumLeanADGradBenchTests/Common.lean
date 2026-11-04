@@ -58,7 +58,7 @@ def check (module file : String) : IO Unit := do
     let .ok expected := outputs.getObjVal? fn | continue
     let some p ← prepare module fn input
       | throw (IO.userError s!"{file}: {module}/{fn} is listed but not implemented")
-    let got := flattenJson (← call p)
+    let got := flattenJson (← call p).get
     let expected := flattenJson expected
     match firstMismatch got expected with
     | none => checked := checked + 1
