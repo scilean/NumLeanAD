@@ -386,3 +386,20 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `dite` and passes `h` to the branch's pullback (`IteRuleTest`: the scalar `dite` in the three
   relations and `Tensor.ofFn fun i => if h : i.val = 0 then x[i] else x[⟨i.val - 1, by omega⟩]`).
   The full `ode` right-hand side stops at E1 (the constant `y[…] : R`).
+
+## E8: an intermediate structure type over a fresh scalar needs `RCLike R` as a local instance
+
+- What: for `structure Particle (X : Type) where (pos vel : X)` with
+  `derive_ad_structure Particle (scalar := R)`, `NormedAddCommGroup (Particle X)` takes the
+  scalar `R` as an argument that the type does not determine (the inner product is `X`'s over
+  `R`). Typeclass synthesis finds it only through a local `RCLike R` instance (tried first). A
+  goal stated with `letI := rclikeOfOps R` inlines the instance, so when `let_rule` introduces
+  `Particle (R^[3])` as an intermediate type the engine's synthesis fails
+  ("data_synth: failed to synthesize NormedAddCommGroup (Particle (R^[3]))"); under `assuming`
+  the let-bound assumption is a local instance and the same program is extracted.
+- Where hit: `NumLeanADNumLeanTests/ParticleTest.lean` (the error is pinned; `pullbackParticleMk`
+  is the `assuming` form).
+- Proposed: the same as E1 (`rclikeOfOps R` as a local instance for the engines); or an `R`-free
+  `NormedAddCommGroup (Particle X)` (the `L₂` norm of the fields' norms, `WithLp 2`), with
+  `AdjointSpace R` and `InnerProductSpace R` the only `R`-dependent instances
+  (`ai/notes/derive_ad_structure.md`, limits).
