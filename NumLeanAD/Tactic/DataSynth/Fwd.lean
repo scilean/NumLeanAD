@@ -137,6 +137,53 @@ theorem congrSlots₂ {α : Sort u} {β : Sort v} {γ : Sort w} (f : α → β �
     (ha : a = a') (hb : b = b') : f a b = f a' b' :=
   ha ▸ hb ▸ rfl
 
+/-! `congrSlots₃ … congrSlots₈`: the congruence of a body with `n` slots, the universe parameters
+in the order of the slots then the result's, the arguments `f`, the pairs `aᵢ aᵢ'`, the proofs
+(`congrSlots`). -/
+
+theorem congrSlots₃.{u₁, u₂, u₃, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂} {α₃ : Sort u₃} {β : Sort v₀}
+    (f : α₁ → α₂ → α₃ → β) {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃}
+    (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') : f a₁ a₂ a₃ = f a₁' a₂' a₃' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ rfl
+
+theorem congrSlots₄.{u₁, u₂, u₃, u₄, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂} {α₃ : Sort u₃} {α₄ : Sort u₄}
+    {β : Sort v₀} (f : α₁ → α₂ → α₃ → α₄ → β) {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃} {a₄ a₄' : α₄}
+    (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') (h₄ : a₄ = a₄') :
+    f a₁ a₂ a₃ a₄ = f a₁' a₂' a₃' a₄' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ rfl
+
+theorem congrSlots₅.{u₁, u₂, u₃, u₄, u₅, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂} {α₃ : Sort u₃}
+    {α₄ : Sort u₄} {α₅ : Sort u₅} {β : Sort v₀} (f : α₁ → α₂ → α₃ → α₄ → α₅ → β)
+    {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃} {a₄ a₄' : α₄} {a₅ a₅' : α₅}
+    (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') (h₄ : a₄ = a₄') (h₅ : a₅ = a₅') :
+    f a₁ a₂ a₃ a₄ a₅ = f a₁' a₂' a₃' a₄' a₅' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ rfl
+
+theorem congrSlots₆.{u₁, u₂, u₃, u₄, u₅, u₆, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂} {α₃ : Sort u₃}
+    {α₄ : Sort u₄} {α₅ : Sort u₅} {α₆ : Sort u₆} {β : Sort v₀}
+    (f : α₁ → α₂ → α₃ → α₄ → α₅ → α₆ → β)
+    {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃} {a₄ a₄' : α₄} {a₅ a₅' : α₅} {a₆ a₆' : α₆}
+    (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') (h₄ : a₄ = a₄') (h₅ : a₅ = a₅')
+    (h₆ : a₆ = a₆') : f a₁ a₂ a₃ a₄ a₅ a₆ = f a₁' a₂' a₃' a₄' a₅' a₆' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ h₆ ▸ rfl
+
+theorem congrSlots₇.{u₁, u₂, u₃, u₄, u₅, u₆, u₇, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂} {α₃ : Sort u₃}
+    {α₄ : Sort u₄} {α₅ : Sort u₅} {α₆ : Sort u₆} {α₇ : Sort u₇} {β : Sort v₀}
+    (f : α₁ → α₂ → α₃ → α₄ → α₅ → α₆ → α₇ → β)
+    {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃} {a₄ a₄' : α₄} {a₅ a₅' : α₅} {a₆ a₆' : α₆}
+    {a₇ a₇' : α₇} (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') (h₄ : a₄ = a₄') (h₅ : a₅ = a₅')
+    (h₆ : a₆ = a₆') (h₇ : a₇ = a₇') : f a₁ a₂ a₃ a₄ a₅ a₆ a₇ = f a₁' a₂' a₃' a₄' a₅' a₆' a₇' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ h₆ ▸ h₇ ▸ rfl
+
+theorem congrSlots₈.{u₁, u₂, u₃, u₄, u₅, u₆, u₇, u₈, v₀} {α₁ : Sort u₁} {α₂ : Sort u₂}
+    {α₃ : Sort u₃} {α₄ : Sort u₄} {α₅ : Sort u₅} {α₆ : Sort u₆} {α₇ : Sort u₇} {α₈ : Sort u₈}
+    {β : Sort v₀} (f : α₁ → α₂ → α₃ → α₄ → α₅ → α₆ → α₇ → α₈ → β)
+    {a₁ a₁' : α₁} {a₂ a₂' : α₂} {a₃ a₃' : α₃} {a₄ a₄' : α₄} {a₅ a₅' : α₅} {a₆ a₆' : α₆}
+    {a₇ a₇' : α₇} {a₈ a₈' : α₈} (h₁ : a₁ = a₁') (h₂ : a₂ = a₂') (h₃ : a₃ = a₃') (h₄ : a₄ = a₄')
+    (h₅ : a₅ = a₅') (h₆ : a₆ = a₆') (h₇ : a₇ = a₇') (h₈ : a₈ = a₈') :
+    f a₁ a₂ a₃ a₄ a₅ a₆ a₇ a₈ = f a₁' a₂' a₃' a₄' a₅' a₆' a₇' a₈' :=
+  h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ h₆ ▸ h₇ ▸ h₈ ▸ rfl
+
 /-- `h : R F F'` along the pointwise equalities `F = f` and `F' = f'`. -/
 theorem fwdTransport {α : Sort u} {β : Sort v} {γ : Sort w} (R : (α → β) → (α → α → γ) → Prop)
     {F f : α → β} {F' f' : α → α → γ} (h : R F F') (e : ∀ x, F x = f x)
@@ -1114,11 +1161,14 @@ def fSlot (n : Node) : FwdM Expr := do
   let q ← fPreOf n.pre
   share (mkSlotCore { e := n.atom, ty := q.Y, lvl := q.uY } q.preT q.insts)
 
+/-- `congrSlotsₙ` at the levels `us` applied to `args` (the `n` slot types and the result type),
+for `n` up to 8. -/
 def congrSlots (us : List Level) (args : Array Expr) : FwdM Expr := do
-  match args.size with
-  | 2 => mkAppNS (← mkConstS ``congrSlots₁ us) args
-  | 3 => mkAppNS (← mkConstS ``congrSlots₂ us) args
-  | _ => throwError "data_synth: not supported yet: a rule with {args.size - 1} function arguments"
+  let names := #[``congrSlots₁, ``congrSlots₂, ``congrSlots₃, ``congrSlots₄, ``congrSlots₅,
+    ``congrSlots₆, ``congrSlots₇, ``congrSlots₈]
+  let some name := names[args.size - 2]? |
+    throwError "data_synth: not supported yet: a rule with {args.size - 1} function arguments"
+  mkAppNS (← mkConstS name us) args
 
 /-- Registers a node (of the open term `value?`) with its key entry in the tables. -/
 def addNode (n : Node) (value? : Option Expr) : FwdM Node := do

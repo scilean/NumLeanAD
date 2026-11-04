@@ -15,11 +15,11 @@ rules here, at a higher priority than the generic ones, with the pullback `(c �
 (`conj c = c`, `conj ⟪dy, x⟫ = x.dot dy`).
 
 `Axpy.axpy a x y = a • x + y` (`LawfulAxpy.axpy_eq`) gets rules of its own, since a program calls
-the fused kernel: in `x` and `y` with `a` constant (derivative `axpy a dx dy`, pullback
-`(a • dy, dy)`); both engines take rules of at most two function arguments. A constant scalar
-`c : R` cannot be a function argument either (the engine synthesizes `NormedAddCommGroup R` for
-the constant's rule, which exists only through `rclikeOfOps R`), so `•` also has rules with the
-scalar constant (`arg_a1`), tried first. The `•` rules are
+the fused kernel: in all three arguments (derivative `axpy a dx (axpy da x dy)`, pullback
+`(x.dot dz, a • dz, dz)`), and in `x` and `y` with `a` constant (derivative `axpy a dx dy`,
+pullback `(a • dy, dy)`), tried first. A constant scalar `c : R` cannot be a function argument
+(the engine synthesizes `NormedAddCommGroup R` for the constant's rule, which exists only through
+`rclikeOfOps R`), so `•` also has rules with the scalar constant (`arg_a1`), tried first. The `•` rules are
 `HSMul.hSMul.arg_*.<Relation>_tensor_rule`: the generic rules of `AD/HasRevFDeriv.lean` hold
 `HSMul.hSMul.arg_a0a1.<Relation>_rule` in the same namespace, and a qualifier before `_rule` is how
 `_comp_rule` and `_simple_rule` name a variant of a relation's rule elsewhere.
@@ -285,6 +285,106 @@ theorem HSMul.hSMul.arg_a1.HasRevFDerivUpdate_tensor_rule (c : R) :
 
 set_option linter.unusedVariables false in
 @[data_synth]
+theorem Axpy.axpy.arg_a0a1a2.HasFwdFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
+      (hf : HasFwdFDeriv R f f') (hg : HasFwdFDeriv R g g') (hk : HasFwdFDeriv R k k'),
+    HasFwdFDeriv R (fun w => NumLean.Axpy.axpy (f w) (g w) (k w))
+      (fun w dw =>
+        let' (a, da) := f' w dw
+        let' (x, dx) := g' w dw
+        let' (y, dy) := k' w dw
+        (NumLean.Axpy.axpy a x y, NumLean.Axpy.axpy a dx (NumLean.Axpy.axpy da x dy))) := by
+  letI := rclikeOfOps R
+  intro _ f g k f' g' k' hf hg hk
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  obtain ⟨hkv, dk, hkd, hkd'⟩ := hk
+  have e : (fun w => NumLean.Axpy.axpy (f w) (g w) (k w)) = fun w => f w • g w + k w :=
+    funext fun w => NumLean.LawfulAxpy.axpy_eq _ _ _
+  apply hasFwdFDeriv_from_hasFDerivAt (df := fun w => f w • dg w + (df w).smulRight (g w) + dk w)
+  · intro w
+    rw [e]
+    exact ((hfd w).smul (hgd w)).add (hkd w)
+  · intro w dw
+    simp only [hfv, hgv, hkv, ← hfd', ← hgd', ← hkd', add_apply, smul_apply,
+      ContinuousLinearMap.smulRight_apply, NumLean.LawfulAxpy.axpy_eq, add_assoc]
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Axpy.axpy.arg_a0a1a2.HasRevFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
+      (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g') (hk : HasRevFDeriv R k k'),
+    HasRevFDeriv R (fun w => NumLean.Axpy.axpy (f w) (g w) (k w))
+      (fun w =>
+        let' (a, df) := f' w
+        let' (x, dg) := g' w
+        let' (y, dk) := k' w
+        (NumLean.Axpy.axpy a x y, fun dz =>
+          let ds := x.dot dz
+          let dw := dk dz
+          let dw := dg (a • dz) dw
+          let dw := df ds dw
+          dw)) := by
+  letI := rclikeOfOps R
+  intro _ _ f g k f' g' k' hf hg hk
+  obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  obtain ⟨hkv, dk, hkd, hka⟩ := hk
+  have e : (fun w => NumLean.Axpy.axpy (f w) (g w) (k w)) = fun w => f w • g w + k w :=
+    funext fun w => NumLean.LawfulAxpy.axpy_eq _ _ _
+  refine ⟨fun w => ?_, fun w => f w • dg w + (df w).smulRight (g w) + dk w, fun w => ?_,
+    fun w => ?_⟩
+  · simp only [hfv, hgv, hkv]
+  · rw [e]
+    exact ((hfd w).smul (hgd w)).add (hkd w)
+  · refine HasAdjoint.congr_adj _ _ _
+      (HasAdjoint.add (HasAdjoint.add (Tensor.hasAdjoint_smul_left' (f w) (hga w))
+        (Tensor.hasAdjoint_smul_right' (g w) (hfa w))) (hka w)) ?_
+    funext dz
+    simp only [hfv, hgv, hfu, hgu]
+    abel
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Axpy.axpy.arg_a0a1a2.HasRevFDerivUpdate_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
+      (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g')
+      (hk : HasRevFDerivUpdate R k k'),
+    HasRevFDerivUpdate R (fun w => NumLean.Axpy.axpy (f w) (g w) (k w))
+      (fun w =>
+        let' (a, df) := f' w
+        let' (x, dg) := g' w
+        let' (y, dk) := k' w
+        (NumLean.Axpy.axpy a x y, fun dz dw =>
+          let ds := x.dot dz
+          let dw := dk dz dw
+          let dw := dg (a • dz) dw
+          let dw := df ds dw
+          dw)) := by
+  letI := rclikeOfOps R
+  intro _ _ f g k f' g' k' hf hg hk
+  obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  obtain ⟨hkv, dk, hkd, dk', hka, hku⟩ := hk
+  have e : (fun w => NumLean.Axpy.axpy (f w) (g w) (k w)) = fun w => f w • g w + k w :=
+    funext fun w => NumLean.LawfulAxpy.axpy_eq _ _ _
+  have h : ∀ w, HasAdjoint R (f w • dg w + (df w).smulRight (g w) + dk w)
+      (fun dz => dg' w (f w • dz) + df' w ((g w).dot dz) + dk' w dz) := fun w =>
+    HasAdjoint.add (HasAdjoint.add (Tensor.hasAdjoint_smul_left' (f w) (hga w))
+      (Tensor.hasAdjoint_smul_right' (g w) (hfa w))) (hka w)
+  refine ⟨fun w => ?_, fun w => f w • dg w + (df w).smulRight (g w) + dk w, fun w => ?_,
+    fun w => (h w).clm, fun w => h w, fun w dz dw => ?_⟩
+  · simp only [hfv, hgv, hkv]
+  · rw [e]
+    exact ((hfd w).smul (hgd w)).add (hkd w)
+  · simp only [hfv, hgv, hfu, hgu, hku, HasAdjoint.clm_apply]
+    abel
+
+set_option linter.unusedVariables false in
+@[data_synth 1100]
 theorem Axpy.axpy.arg_a1a2.HasFwdFDeriv_rule (a : R) :
     letI := rclikeOfOps R
     ∀ [NormedSpace R X] (g k : X → Tensor R I) {g' k'}
@@ -308,7 +408,7 @@ theorem Axpy.axpy.arg_a1a2.HasFwdFDeriv_rule (a : R) :
     simp only [hgv, hkv, ← hgd', ← hkd', add_apply, smul_apply, NumLean.LawfulAxpy.axpy_eq]
 
 set_option linter.unusedVariables false in
-@[data_synth]
+@[data_synth 1100]
 theorem Axpy.axpy.arg_a1a2.HasRevFDeriv_rule (a : R) :
     letI := rclikeOfOps R
     ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}
@@ -337,7 +437,7 @@ theorem Axpy.axpy.arg_a1a2.HasRevFDeriv_rule (a : R) :
     simp only [hgu, add_comm]
 
 set_option linter.unusedVariables false in
-@[data_synth]
+@[data_synth 1100]
 theorem Axpy.axpy.arg_a1a2.HasRevFDerivUpdate_rule (a : R) :
     letI := rclikeOfOps R
     ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}

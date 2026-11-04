@@ -8,7 +8,8 @@ import NumLeanADNumLeanTests.DataSynthTrace
 
 At a generic lawful real scalar `R` with `letI := rclikeOfOps R`: the generic rules of `+`, `-`
 and unary `-` apply to `R^[n]` as they are; `•` takes the Tensor rules of `Rules/TensorOps.lean`
-(pullback `(c • dy, x.dot dy)`, no `conj`); `Axpy.axpy` its own. The outputs are pinned through
+(pullback `(c • dy, x.dot dy)`, no `conj`); `Axpy.axpy` its own, in all three arguments and with
+the scalar constant. The outputs are pinned through
 the simproc forms.
 -/
 
@@ -78,6 +79,29 @@ example : letI := rclikeOfOps R
 example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => Axpy.axpy c x y) f' := ⟨_, by data_synth⟩
 
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z) f' := ⟨_, by data_synth⟩
+
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => Axpy.axpy (x.dot y) x z) f' :=
+  ⟨_, by data_synth⟩
+
+example : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z) f' := ⟨_, by data_synth⟩
+
+/-- `x ↦ axpy ⟪x, y⟫ x z`, all three arguments of `axpy` functions of `x` (`arg_a0a1a2`): the
+pullback `⟪x, y⟫ • dz + ⟪x, dz⟫ • y`, as for `⟪x, y⟫ • x + z`. -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z)) =
+    (letI := rclikeOfOps R;
+      fun x => (Axpy.axpy (x.dot y) x z, fun dz => (x.dot y) • dz + (x.dot dz) • y)) := by
+  simp only [revFDeriv_simproc]
+
+/-- `x ↦ axpy ⟪x, y⟫ x z`, forward: `axpy a dx (axpy da x dy)` with `dy = 0`. -/
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z)) =
+    (letI := rclikeOfOps R; fun x dx =>
+      (Axpy.axpy (x.dot y) x z, Axpy.axpy (x.dot y) dx (Axpy.axpy (x.dot 0 + dx.dot y) x 0))) := by
+  simp only [fwdFDeriv_simproc]
+
 /-- `x ↦ axpy c x y` with `c`, `y` constant: the pullback is `c • dy`. -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
     (letI := rclikeOfOps R; fun x => (Axpy.axpy c x y, fun dy => c • dy)) := by
@@ -114,6 +138,23 @@ info: fun x =>
 #guard_msgs in
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => (x.dot y) • x + z) f' := ⟨_, by data_synth_trace⟩
+
+-- `axpy` with three function arguments (`arg_a0a1a2`, three slots): the pullback binds
+-- `ds := ⟪x, dz⟫`, `a • dz` and `ds • y` in the rule's order.
+/--
+info: fun x =>
+  let y₁ := x.dot y;
+  let y₁_1 := Axpy.axpy y₁ x z;
+  (y₁_1, fun dy =>
+    let ds := x.dot dy;
+    let dx := y₁ • dy;
+    let dy := ds • y;
+    let dx := dx + dy;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z) f' := ⟨_, by data_synth_trace⟩
 
 /-! ### `reindex` and `reshape`
 

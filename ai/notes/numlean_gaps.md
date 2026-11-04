@@ -274,9 +274,9 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 Limits of `data_synth` (`NumLeanAD/Tactic/DataSynth/`) met while writing the Tensor rules, with
 the workaround the rules take. Two others are resolved in NumLeanAD and are not listed: the
-simproc's input is `instantiateMVars`'d (`Simproc.lean`; inside `assuming … rewrite_by`, `Simp`
-hands the simproc assigned metavariables for the instance arguments), and `selectCopies` makes no
-copy of an instance whose head is `.reducible` (G20).
+simproc's input is `instantiateMVars`'d (`Simproc.lean`; under NumLean's `t rewrite_by cs` the
+term's instance arguments are metavariables that `Simp` hands the simproc assigned), and
+`selectCopies` makes no copy of an instance whose head is `.reducible` (G20).
 
 ## E1: a constant of type `R` has no `NormedAddCommGroup R` for the engine
 
@@ -297,20 +297,17 @@ copy of an instance whose head is `.reducible` (G20).
   `selectCopies` does for matching) instead of synthesizing them, or let `assuming` register
   `rclikeOfOps R` as a local instance for the engines.
 
-## E2: rules with three function arguments, and `Prop` arguments in the body
+## E2: `Prop` arguments in the body
 
-- What: both engines reject a rule with three function arguments at use time ("not supported
-  yet: a rule with 3 function arguments"), so `Axpy.axpy.arg_a0a1a2` cannot be used; and the
-  output of a rule whose body carries a `Prop` argument (`Tensor.reshape x shape (h : nI = nJ)`)
-  may not mention that argument: the matcher treats it as a side condition and never reads it, so
-  an output `dy.reindex h.symm` is emitted with a dummy
+- What: the output of a rule whose body carries a `Prop` argument (`Tensor.reshape x shape
+  (h : nI = nJ)`) may not mention that argument: the matcher treats it as a side condition and
+  never reads it, so an output `dy.reindex h.symm` is emitted with a dummy
   (`(kernel) unknown constant '_inhabitedExprDummy'`), with or without a discharger.
-- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `axpy` (reverse rules in `x`, `y` with
-  `a` constant only) and `reshape`/`reindex` (rules for the same cardinality variable, output
-  proof `rfl`); `TensorOpsRuleTest` has no reshape pin, `TensorOpsTest` pins the extracted
-  program.
-- Proposed: a third function slot, and reading a `Prop` argument of the body as a variable of
-  the pattern when the output mentions it.
+- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `reshape`/`reindex` (rules for the same
+  cardinality variable, output proof `rfl`); `TensorOpsRuleTest` has no reshape pin,
+  `TensorOpsTest` pins the extracted program.
+- Proposed: reading a `Prop` argument of the body as a variable of the pattern when the output
+  mentions it.
 
 ## E3: the generic `•` rule at a real scalar leaves `conj` and `inner`
 
