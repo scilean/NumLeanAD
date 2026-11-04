@@ -125,8 +125,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
           Fin.foldl n (fun dx i =>
             let' (y, df') := ydf[i]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) (0 : X))) := by
+            df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -173,8 +172,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
           Fin.foldl n (fun dx i =>
             let' (y, df') := ydf[i]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) dx)) := by
+            df' dyi dx) dx)) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -259,8 +257,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
             let i : I := IndexType.fromFin j
             let' (y, df') := ydf[j]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) (0 : X))) := by
+            df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -310,8 +307,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
             let i : I := IndexType.fromFin j
             let' (y, df') := ydf[j]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) dx)) := by
+            df' dyi dx) dx)) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val

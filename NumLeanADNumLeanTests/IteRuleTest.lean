@@ -154,8 +154,7 @@ info: fun x =>
           let x := ydf[i];
           let df' := x.2;
           let dyi := dy[i];
-          let dx := df' dyi dx;
-          dx)
+          df' dyi dx)
         0;
     dx)
 -/
@@ -275,8 +274,7 @@ info: fun x =>
           let x := ydf[i];
           let df' := x.2;
           let dyi := dy[i];
-          let dx := df' dyi dx;
-          dx)
+          df' dyi dx)
         0;
     dx)
 -/

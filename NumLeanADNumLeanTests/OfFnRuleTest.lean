@@ -47,8 +47,7 @@ example :
           let ydfi := ydf[i]
           let df' := ydfi.2
           let dyi := dy[i]
-          let dx := df' dyi dx
-          dx) (0 : R^[n])
+          df' dyi dx) (0 : R^[n])
         dx)) := by
   letI := rclikeOfOps R
   simp -zeta only [revFDeriv_simproc, ops_simp]
@@ -88,8 +87,7 @@ info: fun x =>
           let x := ydf[i];
           let df' := x.2;
           let dyi := dy[i];
-          let dx := df' dyi dx;
-          dx)
+          df' dyi dx)
         0;
     dx)
 -/
@@ -123,8 +121,7 @@ info: fun x =>
           let x := ydf[i];
           let df' := x.2;
           let dyi := dy[i];
-          let dx := df' dyi dx;
-          dx)
+          df' dyi dx)
         0;
     let dx := dx + dx;
     dx)
@@ -165,8 +162,7 @@ example {m : ℕ} :
           let ydfj := ydf[j]
           let df' := ydfj.2
           let dyi := dy[i]
-          let dx := df' dyi dx
-          dx) (0 : R^[m, n])
+          df' dyi dx) (0 : R^[m, n])
         dx)) := by
   letI := rclikeOfOps R
   simp -zeta only [revFDeriv_simproc, ops_simp]
