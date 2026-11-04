@@ -609,17 +609,14 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   would do.
 - Where hit: `NumLeanADGradBench/Lstm.lean`: the chain `sigmoid`, `cellStep`, `layerStep`,
   `layerBody`, `runLayers`, `predict`, `stepBody`, `runSteps` (eight levels, never finished).
-- Workaround: `attribute [irreducible] bar.revDeriv bar.fwdDeriv` right after `autodiff bar …`,
-  before the primitives that call `bar` are declared: the proofs then compare the calls by their
-  arguments (the whole `Lstm.lean` builds in 10 s, `stepBody`'s tactics in 0.2 s). Every primitive
-  of `NumLeanADGradBench/` is treated so (`Common.lean`, `Gmm.lean`, `Lstm.lean`, `Det.lean`,
-  `KMeans.lean`). `Lstm.lean` also keeps its chain three deep (`cellStep`, `layerBody`,
+- Workaround (then): `attribute [irreducible] bar.revDeriv bar.fwdDeriv` right after
+  `autodiff bar …`, before the primitives that call `bar` are declared: the proofs then compare the
+  calls by their arguments (the whole `Lstm.lean` builds in 10 s, `stepBody`'s tactics in 0.2 s).
+  `Lstm.lean` also keeps its chain three deep (`cellStep`, `layerBody`,
   `stepBody`; `lstm_model`, `lstm_predict` and the layer loop are unfolded into them, the step loop
   is the objective's own) and generates the reverse rules only (`(rules := rev)`).
-- Proposed: let `autodiff` mark `foo.revDeriv`/`foo.fwdDeriv` irreducible itself once the rules
-  are proved (the programs are compiled, never unfolded by the engine; the rules carry their
-  calls as opaque terms), or close the theorems with the programs' defining equations instead of
-  `rfl`.
+- Fixed: `autodiff` marks `foo.revDeriv`/`foo.fwdDeriv` irreducible itself right after their
+  rules are registered (`(reducible := true)` opts out), and the evals' attribute lines are gone.
 - Same cause, `autodiff`'s uncurried theorem on an entrywise `rk4Step`: - What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,   four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)   the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,   `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,   `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,   and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'   bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions. - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference. - Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are   small (the form in the tree). - Proposed: close the program against the engine's output without `rfl` on the telescopes:   normalize the instances of the engine's output as `assuming` does and compare syntactically, or   state the uncurried theorem on the engine's output and prove the program equal to it binding by   binding.
 
 ## E14: a side condition that holds only on the data (or in a branch) cannot be discharged

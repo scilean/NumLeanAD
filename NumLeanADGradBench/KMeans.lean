@@ -34,8 +34,6 @@ def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin
 
 autodiff sqDist in centroids
 
-attribute [irreducible] sqDist.revDeriv sqDist.fwdDeriv
-
 /-- GradBench `kmeans/cost`: `Σ_i min_j ‖P_i − C_j‖²`. -/
 def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
   sum n fun i => Id.run do

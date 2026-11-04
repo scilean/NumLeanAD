@@ -46,12 +46,6 @@ def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot 
 
 autodiff sqnorm in v
 
--- Every primitive's programs are made irreducible once its rules are proved (here and in the
--- evals): the proofs of the rules of a primitive calling it then compare the calls by their
--- arguments instead of unfolding them, which doubled their time per level of nesting (E13,
--- `ai/notes/numlean_gaps.md`).
-attribute [irreducible] sqnorm.revDeriv sqnorm.fwdDeriv
-
 /-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`), with
 no `let`: `for_all_simp` leaves the `do` block's `let mut s := 0` as a `have`, which the engine
 takes at the top of a body only, not under a binder or in a `let` value. The gradients rewrite

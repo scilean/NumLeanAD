@@ -6,7 +6,8 @@ and two.
 
 ## Syntax
 
-`autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?`
+`autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?
+(reducible := true)?`
 
 `foo` is a non-recursive `def` with a binder `[RealModelOps R Rs]`; `x y` are explicit binders of
 `foo` whose types are modules over `R` (`R`, `Tensor R I`, products of those), taken in binder
@@ -19,6 +20,9 @@ by assumption, then `Sym.simp` with `@[data_synth_disch]`, then `tac`) in the pr
 simprocs hand to the engine) and in the theorems (`data_synth (disch := tac)`), `(assuming := …)`
 adds binders to the theorems only, `(rules := …)` selects `rev`
 (`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule); both by default.
+`(reducible := true)` keeps the programs reducible: by default each program is made irreducible
+(`setIrreducibleAttribute`) right after its rules are registered, so that its own theorems see its
+body and the theorems of the primitives that call it compare its calls by their arguments (E13).
 
 ## What is generated (`NumLeanAD/NumLean/Autodiff.lean`)
 
@@ -84,8 +88,10 @@ the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as i
 `(disch := tac)` must reach the programs' `simp` steps too: a divisor that depends on the variable
 (`ratio`'s `exp x + 1`, `sigmoid`'s `1 + exp (-x)`) fails the division rule in the program
 otherwise, and the program is not synthesized.
-E13: the theorems' `rfl`/`exact` unfold the nested primitives' programs, doubling their time per
-level of nesting (four entrywise RK4 stages exceed the heartbeat budget, so the ode primal keeps its
-tensor form); the GradBench evals write `attribute [irreducible] foo.revDeriv foo.fwdDeriv` after
-each `autodiff foo …` (`NumLeanADGradBench/Lstm.lean`). Two named arguments only: the evals group
-more differentiated arguments in pairs (`gmm`'s `(alpha + sumQs, mu)`, `(qdiag, l)`).
+E13: the theorems' `rfl`/`exact` unfolded the nested primitives' programs, doubling their time per
+level of nesting; the command now makes each program irreducible once its rules are registered
+(`(reducible := true)` opts out), which is what the GradBench evals did by hand. The same cause
+keeps the ode primal in its tensor form (four entrywise RK4 stages exceed the heartbeat budget of
+the uncurried theorem's `rfl`, which unfolds the program's own `let` telescope). Two named
+arguments only: the evals group more differentiated arguments in pairs (`gmm`'s
+`(alpha + sumQs, mu)`, `(qdiag, l)`).

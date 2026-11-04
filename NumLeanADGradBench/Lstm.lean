@@ -24,9 +24,9 @@ state `(total, state)` (`stepBody`, with the layer loop `runLayers` unfolded int
 loop is the objective's own `for_all_fast`. The loops have one mutable variable of product type, and a
 primitive per loop body: the engine takes no `let` under a loop's binder, and a `let` whose
 continuation holds a loop or an `ofFn` reading the variable is E10 (`ai/notes/numlean_gaps.md`),
-so a body with `let`s is a primitive, whose rule the loop applies. Each primitive's program is made
-irreducible once its rules are proved (E13: the proofs of the next level's rules otherwise unfold
-it, and took twice as long per level of nesting). The jacobian is the gradient with respect to `(W, E)`.
+so a body with `let`s is a primitive, whose rule the loop applies (`autodiff` makes each program
+irreducible once its rules are proved, so the next level's proofs compare its calls by their
+arguments, E13). The jacobian is the gradient with respect to `(W, E)`.
 -/
 
 namespace NumLeanADGradBench.Lstm
@@ -70,11 +70,6 @@ autodiff cellStep in W hci
   (conv := simp only [cellStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
   (disch := scalar_ne_zero) (rules := rev)
 
--- A primitive's program is irreducible once its rules are proved: the proofs of the next level's
--- rules then compare its calls by their arguments instead of unfolding it, which doubled their
--- time per level of nesting (E13, `ai/notes/numlean_gaps.md`).
-attribute [irreducible] cellStep.revDeriv
-
 /-- The new hidden state of layer `i`: `ic = (input, cell')`. -/
 def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (ic : R^[b] × R^[b]) : R^[b] :=
   Tensor.ofFn fun j =>
@@ -84,15 +79,11 @@ autodiff hiddenStep in W ic
   (conv := simp only [hiddenStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
   (disch := scalar_ne_zero) (rules := rev)
 
-attribute [irreducible] hiddenStep.revDeriv
-
 /-- The `(hidden, cell)` of layer `i` of the state. -/
 def readLayer {l b : Nat} (st : R^[l, 2, b]) (i : Fin l) : R^[b] × R^[b] :=
   (Tensor.ofFn fun j => st[i, hiddenIx, j], Tensor.ofFn fun j => st[i, cellIx, j])
 
 autodiff readLayer in st (rules := rev)
-
-attribute [irreducible] readLayer.revDeriv
 
 /-- The state with layer `i` replaced by `hc` (a branch on the index only). -/
 def writeLayer {l b : Nat} (st : R^[l, 2, b]) (hc : R^[b] × R^[b]) (i : Fin l) : R^[l, 2, b] :=
@@ -100,8 +91,6 @@ def writeLayer {l b : Nat} (st : R^[l, 2, b]) (hc : R^[b] × R^[b]) (i : Fin l) 
     if idx.1 = i then (if idx.2.1 = hiddenIx then hc.1[idx.2.2] else hc.2[idx.2.2]) else st[idx]
 
 autodiff writeLayer in st hc (rules := rev)
-
-attribute [irreducible] writeLayer.revDeriv
 
 /-- One layer of `lstm_predict` (`lstm_model`) on the loop state `(input, state)`: the gate
 equations of layer `i` on `((hidden, cell), input)`, the state row rewritten, the new hidden state
@@ -113,8 +102,6 @@ def layerBody {l b : Nat} (W : R^[l, 2, 4, b]) (s : R^[b] × R^[l, 2, b]) (i : F
   (hidden', writeLayer s.2 (hidden', cell') i)
 
 autodiff layerBody in W s (rules := rev)
-
-attribute [irreducible] layerBody.revDeriv
 
 /-- The `l` layers of `lstm_predict` from `(x0, state)`; unfolded into `stepBody`. -/
 def runLayers {l b : Nat} (W : R^[l, 2, 4, b]) (s0 : R^[b] × R^[l, 2, b]) :
@@ -131,15 +118,11 @@ def inScale {b : Nat} (E : R^[3, b]) (input : R^[b]) : R^[b] :=
 
 autodiff inScale in E (rules := rev)
 
-attribute [irreducible] inScale.revDeriv
-
 /-- `h ⊙ out_weight + out_bias`. -/
 def outAffine {b : Nat} (E : R^[3, b]) (h : R^[b]) : R^[b] :=
   Tensor.ofFn fun j => h[j] * E[outWeight, j] + E[outBias, j]
 
 autodiff outAffine in E h (rules := rev)
-
-attribute [irreducible] outAffine.revDeriv
 
 /-- The reference's loss term of one step, `Σ_j gold_j (ypred_j − lse)` with
 `lse = log (Σ_j exp ypred_j + 2)` (the unshifted form with its `+ 2`); `gold` is data. The `log`'s
@@ -148,8 +131,6 @@ def stepLoss {b : Nat} (ypred gold : R^[b]) : R :=
   gold.dot (ypred - Tensor.replicate (ROps.log (Tensor.sumExp ypred + 2)))
 
 autodiff stepLoss in ypred (disch := scalar_ne_zero) (rules := rev)
-
-attribute [irreducible] stepLoss.revDeriv
 
 /-- One step `t` on the loop state `(total, state)`: `lstm_predict` from `seq[t]` (scale the
 input, run the layers, apply the output affine map), then subtract the loss against `seq[t + 1]`. -/
@@ -163,8 +144,6 @@ autodiff stepBody in P s
   (conv := simp only [stepBody, runLayers, for_all_simp]
            simp -zeta only [revFDeriv_simproc, ops_simp])
   (rules := rev)
-
-attribute [irreducible] stepBody.revDeriv
 
 /-- GradBench `lstm/objective`: the mean negative log-likelihood of the next character over `c`
 steps. The differentiated inputs are `W` and `E`; `state0` and `seq` are data. -/

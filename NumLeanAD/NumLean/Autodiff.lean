@@ -52,7 +52,12 @@ uncurried theorems (`data_synth (disch := tac)`; the default proves the `2 ≠ 0
 numeral and finds the theorems' binders), `(assuming := [insts])` adds binders
 to the theorems only (the side conditions the engine discharges by instance synthesis, or facts
 its discharger finds by assumption), `(rules := rev fwd)` selects the
-relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default).
+relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default),
+`(reducible := true)` keeps the programs reducible. By default each program is made irreducible
+once its own theorems are proved (its uncurried theorem's `rfl` sees the body; the rules compare
+its calls by their arguments): the proofs of the rules of a primitive that calls `foo` otherwise
+unfold `foo.revDeriv`, whose body holds the programs of the primitives it calls, and their time
+doubled with every level of nesting (E13, `ai/notes/numlean_gaps.md`).
 Rejected: a recursive `foo`, a named argument that is not an explicit binder or not a module over
 the scalar, a binder or the result type that depends on a named argument. On failure the error
 names the step: the program (synthesis or a normalization survivor, `assuming`'s message), a side
@@ -81,10 +86,15 @@ syntax autodiffAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBin
 /-- `(rules := rev fwd)`: the relations to generate. -/
 syntax autodiffRules := atomic(" (" &"rules" " := ") ident+ ")"
 
-/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd)?`
-(the module docstring). -/
+/-- `(reducible := true)`: the programs stay reducible (by default they are made irreducible once
+their theorems are proved). -/
+syntax autodiffReducible := atomic(" (" &"reducible" " := ") ident ")"
+
+/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd)?
+(reducible := true)?` (the module docstring). -/
 syntax (name := autodiffCmd) "autodiff " ident " in " ident+
-  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? : command
+  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)? :
+  command
 
 /-- The request, parsed. -/
 structure Request where
@@ -102,6 +112,8 @@ structure Request where
   rev : Bool
   /-- `fwd` among `(rules := …)`. -/
   fwd : Bool
+  /-- `(reducible := true)`: the programs are not made irreducible. -/
+  reducible : Bool
 
 /-- `n` without its private prefix, for the messages (the generated names are not constants yet
 when a step fails). -/
@@ -178,6 +190,12 @@ def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String) 
   enableRealizationsForConst name
   step m!"the compilation of {shortName name}" (compileDecl (.defnDecl defn))
   addDocStringCore name doc
+
+/-- Makes the program `name` irreducible once its theorems are proved, unless
+`(reducible := true)`: the rules of a primitive that calls it then compare its calls by their
+arguments instead of unfolding it (E13). -/
+def sealProgram (req : Request) (name : Name) : TermElabM Unit := do
+  unless req.reducible do setIrreducibleAttribute name
 
 /-- Registers `thm` as a `@[data_synth]` rule of `rel` and checks that it compiled to a selectable
 kind (`fn`) under the head `head`. -/
@@ -476,6 +494,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
     s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
+  sealProgram c.req revName
 
 /-- The forward program and rule. -/
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
@@ -523,6 +542,7 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
     s!"The `HasFwdFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the derivative calls \
       `{fwdName}`."
   addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
+  sealProgram c.req fwdName
 
 /-- Checks the request against `foo` and generates everything. -/
 def elabAutodiff (req : Request) : TermElabM Unit := do
@@ -602,7 +622,8 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
 
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
   match stx with
-  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?) =>
+  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?
+      $[$red?]?) =>
     let conv? ← conv?.mapM fun c => match c with
       | `(autodiffConv| (conv := $cs)) => pure cs
       | _ => throwUnsupportedSyntax
@@ -625,9 +646,19 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
           unless r.getId == `rev || r.getId == `fwd do
             throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev` or `fwd`)"
       | _ => throwUnsupportedSyntax
+    let mut reducible := false
+    if let some r := red? then
+      match r with
+      | `(autodiffReducible| (reducible := $b)) =>
+        match b.getId with
+        | `true => reducible := true
+        | `false => reducible := false
+        | _ => throwErrorAt b "autodiff: `(reducible := true)` or `(reducible := false)`"
+      | _ => throwUnsupportedSyntax
     liftTermElabM do
       let foo ← realizeGlobalConstNoOverloadWithInfo fooId
-      elabAutodiff { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd }
+      elabAutodiff
+        { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, reducible }
   | _ => throwUnsupportedSyntax
 
 end NumLeanAD.Autodiff

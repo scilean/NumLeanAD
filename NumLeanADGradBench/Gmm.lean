@@ -76,8 +76,6 @@ autodiff qTimesX in ql xc
   (conv := simp -zeta only [qTimesX, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
-attribute [irreducible] qTimesX.revDeriv qTimesX.fwdDeriv
-
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
 `am = (as, μ)`, `ql = (diag(exp q), l)`. -/
 def compTerm {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triSize d])
@@ -87,8 +85,6 @@ def compTerm {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triS
 
 autodiff compTerm in am ql
 
-attribute [irreducible] compTerm.revDeriv compTerm.fwdDeriv
-
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
 def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
     (ql : R^[k + 1, d] × R^[k + 1, triSize d]) (x : R^[n, d]) (ix : Fin n) : R :=
@@ -97,8 +93,6 @@ def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
 autodiff pointTerm in am ql
   (conv := simp -zeta only [pointTerm, Lse.primal]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-attribute [irreducible] pointTerm.revDeriv pointTerm.fwdDeriv
 
 /-- `log_wishart_prior` of `gmm.hpp`; `sq = (Σ_j q_·j, diag(exp q))`, both computed once by the
 objective. -/
@@ -117,14 +111,10 @@ autodiff logWishartPrior in sq l
   (conv := simp only [logWishartPrior, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
-attribute [irreducible] logWishartPrior.revDeriv logWishartPrior.fwdDeriv
-
 /-- `diag(exp q)` of every component (`Qdiags` of `gmm.hpp`). -/
 def expEntries {k d : Nat} (q : R^[k, d]) : R^[k, d] := Tensor.ofFn fun ij => ROps.exp q[ij]
 
 autodiff expEntries in q
-
-attribute [irreducible] expEntries.revDeriv expEntries.fwdDeriv
 
 /-- The row sums `Σ_j q_kj` (`sum_qs` of `gmm.hpp`). -/
 def rowSums {k d : Nat} (q : R^[k, d]) : R^[k] := Tensor.ofFn fun ik => sum d fun j => q[ik, j]
@@ -132,8 +122,6 @@ def rowSums {k d : Nat} (q : R^[k, d]) : R^[k] := Tensor.ofFn fun ik => sum d fu
 autodiff rowSums in q
   (conv := simp -zeta only [rowSums, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-attribute [irreducible] rowSums.revDeriv rowSums.fwdDeriv
 
 /-- `slse` of `gmm.hpp`: the sum of the points' log-sum-exp terms. -/
 def sumPoints {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
@@ -143,8 +131,6 @@ def sumPoints {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
 autodiff sumPoints in am ql
   (conv := simp -zeta only [sumPoints, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-attribute [irreducible] sumPoints.revDeriv sumPoints.fwdDeriv
 
 /-- GradBench `gmm/objective`: the log posterior of the mixture with a Wishart prior. The
 differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. `diag(exp q)` and

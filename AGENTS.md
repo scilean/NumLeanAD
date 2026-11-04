@@ -61,8 +61,9 @@ The tree of branch `ad/numlean-rules`.
 - `Derive/Structure.lean` — `derive_ad_structure S (scalar := R)`: generates the Ops-tier instances, `S.prodEquiv`, the Mathlib instances and the `@[data_synth]` rules of the projections and the constructor (`ai/notes/derive_ad_structure.md`).
 - `Autodiff.lean` — the command `autodiff foo in x y`: a user function as an AD primitive (the
   programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried theorems by
-  `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument; `(conv := …)`,
-  `(assuming := …)`, `(rules := rev fwd)`); `Autodiff/Lemmas.lean` — the arity lemmas
+  `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the programs
+  made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
+  `(assuming := …)`, `(rules := rev fwd)`, `(reducible := true)`); `Autodiff/Lemmas.lean` — the arity lemmas
   (`fn_rule_of_uncurried₁`, `₂` per relation) that turn the uncurried theorem into the rule.
 
 ## `NumLeanADNumLeanTests/`

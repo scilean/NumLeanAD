@@ -13,8 +13,8 @@ meta import NumLean
 (`#print`), the rules are applied by the engine inside a bigger function without unfolding the
 primitive (`data_synth_trace` shows `scale.revDeriv`), the gradient of the bigger function is
 extracted with `assuming` and checked at `Float64` against the exact gradient and central finite
-differences. The rejections (a recursive definition, a name that is not an argument, an implicit
-binder) are pinned too.
+differences. The programs are `@[irreducible]` unless `(reducible := true)`. The rejections (a
+recursive definition, a name that is not an argument, an implicit binder) are pinned too.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
@@ -32,7 +32,7 @@ autodiff scale in a x
 -- The reverse program: the value and the pullback `dy ↦ (⟪x, dy⟫, a • dy)`, over the operations
 -- classes (`•` and `dot`).
 /--
-info: private def scale.revDeriv : {R Rs : Type} →
+info: @[irreducible] private def scale.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R^[n] × (R^[n] → R × R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} a x =>
   let y₁ := a;
@@ -48,7 +48,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
 
 -- The forward program: `(a • x, a • dx + da • x)`.
 /--
-info: private def scale.fwdDeriv : {R Rs : Type} →
+info: @[irreducible] private def scale.fwdDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R × R^[n] → R^[n] × R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {n} a x p' =>
   let y₁ := a;
@@ -97,7 +97,8 @@ def normSq {n : ℕ} (x : R^[n]) : R := x.dot x
 autodiff normSq in x
 
 /--
-info: private def normSq.revDeriv : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R × (R → R^[n]) :=
+info: @[irreducible] private def normSq.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R × (R → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
   let y₁ := x.dot x;
   (y₁, fun dy =>
@@ -265,7 +266,7 @@ def half (x : R) : R := x / 2
 autodiff half in x
 
 /--
-info: private def half.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
+info: @[irreducible] private def half.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
 fun {R Rs} [RealModelOps R Rs] x =>
   have y₁ := x / 2;
   (y₁, fun dy =>
@@ -287,7 +288,7 @@ def ratio (x : R) : R := x / (ROps.exp x + 1)
 autodiff ratio in x (disch := scalar_ne_zero)
 
 /--
-info: private def ratio.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
+info: @[irreducible] private def ratio.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
 fun {R Rs} [RealModelOps R Rs] x =>
   let y := ROps.exp x;
   let y₁ := y + 1;
@@ -335,13 +336,15 @@ def twice {n : ℕ} (x : R^[n]) : R^[n] := x + x
 
 -- `(conv := …)` replaces the program's rewrite sequence, `(disch := …)` the discharger (never
 -- run here: `twice` has no side condition, so the linters would flag the tactic), `(rules := rev)`
--- skips the forward program and rule.
+-- skips the forward program and rule, `(reducible := true)` leaves the program reducible (no
+-- `@[irreducible]` in the pin).
 set_option linter.unreachableTactic false in
 set_option linter.unusedTactic false in
 autodiff twice in x
   (conv := simp -zeta only [twice]; simp -zeta only [revFDeriv_simproc, ops_simp])
   (disch := intros; norm_num)
   (rules := rev)
+  (reducible := true)
 
 /--
 info: private def twice.revDeriv : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=

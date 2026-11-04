@@ -36,8 +36,6 @@ def minor {m : Nat} (A : R^[m + 2, m + 2]) (j : Fin (m + 2)) : R^[m + 1, m + 1] 
 
 autodiff minor in A
 
-attribute [irreducible] minor.revDeriv minor.fwdDeriv
-
 /-- `det` of an `(m+1) × (m+1)` matrix by expansion along row `0`. -/
 def detByMinor : (m : Nat) → R^[m + 1, m + 1] → R
   | 0, A => A[(0 : Fin 1), (0 : Fin 1)]
@@ -55,16 +53,12 @@ def det1 (A : R^[1, 1]) : R := A[(0 : Fin 1), (0 : Fin 1)]
 
 autodiff det1 in A
 
-attribute [irreducible] det1.revDeriv det1.fwdDeriv
-
 /-- `det` of a `2 × 2` matrix: the expansion along row `0` with `det1` of the minors. -/
 def det2 (A : R^[2, 2]) : R := sum 2 fun j => sign j.val * A[(0 : Fin 2), j] * det1 (minor A j)
 
 autodiff det2 in A
   (conv := simp -zeta only [det2, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-attribute [irreducible] det2.revDeriv det2.fwdDeriv
 
 /-- `det` of a `3 × 3` matrix. -/
 def det3 (A : R^[3, 3]) : R := sum 3 fun j => sign j.val * A[(0 : Fin 3), j] * det2 (minor A j)
@@ -73,8 +67,6 @@ autodiff det3 in A
   (conv := simp -zeta only [det3, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
-attribute [irreducible] det3.revDeriv det3.fwdDeriv
-
 /-- `det` of a `4 × 4` matrix. -/
 def det4 (A : R^[4, 4]) : R := sum 4 fun j => sign j.val * A[(0 : Fin 4), j] * det3 (minor A j)
 
@@ -82,16 +74,12 @@ autodiff det4 in A
   (conv := simp -zeta only [det4, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
-attribute [irreducible] det4.revDeriv det4.fwdDeriv
-
 /-- `det` of a `5 × 5` matrix. -/
 def det5 (A : R^[5, 5]) : R := sum 5 fun j => sign j.val * A[(0 : Fin 5), j] * det4 (minor A j)
 
 autodiff det5 in A
   (conv := simp -zeta only [det5, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-attribute [irreducible] det5.revDeriv det5.fwdDeriv
 
 -- The unrolled determinants are the recursive one at their sizes.
 example (A : R^[1, 1]) : det1 (Rs := Rs) A = detByMinor 0 A := rfl
