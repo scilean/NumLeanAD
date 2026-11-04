@@ -45,10 +45,11 @@ other binder is fixed):
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
 (e.g. to unfold helpers of `foo`; it is also applied, step by step under `try`, to the goal of the
-uncurried theorems), `(disch := tac)` replaces the discharger of the engine's side conditions in
-the uncurried theorems (`intros; first | assumption | norm_num`, which proves the `2 ≠ 0` of a
-division by a numeral), `(assuming := [insts])` adds binders to the theorems only (the side
-conditions the engine discharges by instance synthesis), `(rules := rev fwd)` selects the
+uncurried theorems), `(disch := tac)` adds `tac` to the engine's default discharger of the side
+conditions in the uncurried theorems (`data_synth (disch := tac)`; the default proves the `2 ≠ 0`
+of a division by a numeral and finds the theorems' binders), `(assuming := [insts])` adds binders
+to the theorems only (the side conditions the engine discharges by instance synthesis, or facts
+its discharger finds by assumption), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default).
 Rejected: a recursive `foo`, a named argument that is not an explicit binder or not a module over
 the scalar, a binder or the result type that depends on a named argument. On failure the error
@@ -68,7 +69,8 @@ initialize registerTraceClass `NumLeanAD.autodiff
 /-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
 syntax autodiffConv := atomic(" (" &"conv" " := ") Lean.Parser.Tactic.Conv.convSeq ")"
 
-/-- `(disch := tac)`: the discharger of the engine's side conditions in the uncurried theorems. -/
+/-- `(disch := tac)`: the tactic added to the discharger of the engine's side conditions in the
+uncurried theorems. -/
 syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSeq ")"
 
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
@@ -278,11 +280,12 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : T
     (elabClosedTerm stx none)
   addDefinition name c.xs value doc
 
-/-- `intros; first | assumption | norm_num`, or the user's discharger: the engine's side conditions
-(`∀ x, g x ≠ 0` of a division, with `g` a numeral here) in the uncurried theorems. -/
-def Context.discharger (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.tacticSeq) := do
-  if let some tac := c.req.disch? then return tac
-  `(Lean.Parser.Tactic.tacticSeq| intros; first | assumption | norm_num)
+/-- The `data_synth` call of the uncurried theorems: with `(disch := tac)` added to the engine's
+default discharger of the side conditions (`∀ x, g x ≠ 0` of a division, with `g` a numeral
+here), if the user gave one. -/
+def Context.dataSynth (c : Context) : TermElabM (TSyntax `tactic) := do
+  if let some tac := c.req.disch? then `(tactic| data_synth (disch := $tac))
+  else `(tactic| data_synth)
 
 /-- The program's `conv` sequence with every step under `try`: applied to the goal of the
 uncurried theorem, it unfolds `foo` (and whatever else the sequence unfolds) as it did in the
@@ -307,11 +310,11 @@ def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Te
   let prog := mkIdent program
   let ops := mkIdent `ops_simp
   let cs ← c.convOnGoal
-  let dischTac ← c.discharger
+  let ds ← c.dataSynth
   `(by
     let inst := NumLeanAD.rclikeOfOps $R
     conv => $cs
-    refine $conv (by data_synth (disch := $dischTac)) ?_
+    refine $conv (by $ds:tactic) ?_
     funext $(c.ids.p):ident
     simp -zeta only [$prog:ident, $ops:ident]
     try rfl)

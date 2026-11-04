@@ -401,6 +401,10 @@ structure Slot where
   (uY uP : Level)
   deriving Inhabited
 
+/-- A prover of side conditions in the engine's monad (`discharge`): a proof of the proposition,
+or `none`. `Discharge.lean` has the default one and the adapters of a tactic. -/
+abbrev Discharger := Expr → SymM (Option Expr)
+
 structure Ctx where
   rel : RelDecl
   instArgs : Array Nat
@@ -423,9 +427,10 @@ structure Ctx where
   normalize : Bool
   /-- The simp set of the emitter's propositional tier, if it is on. -/
   simp? : Option Sym.Simp.Theorems
-  /-- The caller's discharger for side conditions (`discharge`); none: they are closed with
-  `sorry`. -/
-  discharge? : Option (Expr → MetaM (Option Expr)) := none
+  /-- The caller's discharger for side conditions (`discharge`; `defaultDischarger` of
+  `Discharge.lean` for the tactic and the simproc forms); none: only instance synthesis, then
+  the rule fails or `data_synth.sorrySides` closes the condition. -/
+  discharge? : Option Discharger := none
 
 /-- The `comp` rule `fun x => f (g x)` of the relation, read once: the rule, the premise of `f` and
 of `g` as (function, output, proof) positions, and the prefixes of the two premises over the
@@ -496,7 +501,9 @@ structure State where
   /-- The synthesized instances by the pointer of their (shared) type. -/
   instCache : Std.HashMap ExprPtr Expr := {}
   /-- The proofs of the side conditions by their statement over the node's inputs
-  (`dischargeSide`). -/
+  (`dischargeSide`): a repeated condition skips `unfoldDecls` and the whole discharger (the
+  `Sym.simp` cache of the default discharger covers its rewriting only, not the assumption
+  lookup, a tactic fallback or the instance synthesis of a `Prop` class). -/
   sideCache : Std.HashMap Expr Expr := {}
   tmpls : Std.HashMap (Name × List Level) Tmpl := {}
   /-- The instance templates by theorem (`thm ++ comp` for a `simple` rule through `comp`), levels
@@ -956,9 +963,9 @@ def synthInst (type : Expr) : FwdM Expr := do
 def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
 
 /-- A hypothesis of the rule `rule` that is neither a premise nor an instance: proved by the
-caller's discharger (run in the engine's context) if it gives a proof, else, for a class (a `Prop`
-class such as `CompleteSpace X` or NumLean's `LawfulROps R`), by instance synthesis in the engine's
-context. Otherwise the rule fails, naming the condition (the rule loop records it and tries the
+caller's discharger (a `Discharger`, run in the engine's context and `SymM`) if it gives a proof,
+else, for a class (a `Prop` class such as `CompleteSpace X` or NumLean's `LawfulROps R`), by
+instance synthesis in the engine's context. Otherwise the rule fails, naming the condition (the rule loop records it and tries the
 next rule), unless `data_synth.sorrySides` is set: then the condition is closed with `sorryAx`
 (what `mkSorry` gives for a proposition) and the declaration uses `sorry`. `type` is closed over
 the engine's context (`dischargeSide` unfolds the engine's functions out of it first). -/
@@ -2656,9 +2663,10 @@ def zetaLeading (f : Expr) : SymM Expr := do
 everything but the output, `f'` normalized on emit unless `normalize := false` (the Phase 1
 output, each node's raw output bound as `let p := …`), with the propositional tier unless
 `simp := false`. Side conditions are proved by `discharge?` (run in the engine's context), else
-closed with `sorry`. Nothing is checked: the consumer's kernel check is the only check. -/
+by instance synthesis, else the rule fails (`discharge`). Nothing is checked: the consumer's
+kernel check is the only check. -/
 def synthFwd (goal : Expr) (normalize := true) (simp := true)
-    (discharge? : Option (Expr → MetaM (Option Expr)) := none) : MetaM Result := SymM.run do
+    (discharge? : Option Discharger := none) : MetaM Result := SymM.run do
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"

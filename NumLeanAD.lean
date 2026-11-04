@@ -18,4 +18,5 @@ public import NumLeanAD.Tactic.DataSynth.Elab
 public import NumLeanAD.Tactic.DataSynth.Simproc
 public import NumLeanAD.Tactic.DataSynth.SimpAttr
 public import NumLeanAD.Tactic.DataSynth.Simp
+public import NumLeanAD.Tactic.DataSynth.Discharge
 public import NumLeanAD.Tactic.Assuming

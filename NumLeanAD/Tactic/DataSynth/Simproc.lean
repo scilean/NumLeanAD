@@ -3,7 +3,7 @@ module
 public meta import Lean
 public meta import NumLeanAD.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Tactic.DataSynth.Rev
-public meta import NumLeanAD.Tactic.DataSynth.Elab
+public meta import NumLeanAD.Tactic.DataSynth.Discharge
 import NumLeanAD.AD.HasFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
 
@@ -12,9 +12,9 @@ import NumLeanAD.AD.HasRevFDeriv
 
 `fwdFDeriv K f` and `revFDeriv K f` are rewritten to the engine's output: `fwdFDeriv_simproc` and
 `revFDeriv_simproc` take the relation prefix `@HasFwdFDeriv K _ X _ _ Y _ _ f` from the arguments of
-the term (the instances are the term's), run the engine with `Simp`'s discharger for the side
-conditions (`simp (disch := tac) only [revFDeriv_simproc]`), then `defaultDischarger` (`Elab.lean`;
-the `2 ≠ 0` of a division by a numeral), and return `f'` with the proof
+the term (the instances are the term's), run the engine with `defaultDischarger` (`Discharge.lean`)
+for the side conditions, `Simp`'s own discharger as its last step
+(`simp (disch := tac) only [revFDeriv_simproc]`), and return `f'` with the proof
 `fwdFDeriv_from_hasFwdFDeriv … h`. An engine failure is logged (its message names the rule and the
 premise) and the term is left alone.
 -/
@@ -28,8 +28,8 @@ open Lean Meta Simp
 /-- The simproc of a definition `D K _ X _ … f` (`D = fwdFDeriv`, `revFDeriv`) with the relation
 `rel` (the same arguments, its prefix) and the theorem `thm : rel … f f' → D … f = f'` (arguments
 in the theorem's order, `f'` and the proof last). -/
-def dataSynthSimproc (rel thm : Name) (synth : Expr → Option (Expr → MetaM (Option Expr)) →
-    MetaM Result) : Simproc := fun e => do
+def dataSynthSimproc (rel thm : Name) (synth : Expr → Option Discharger → MetaM Result) :
+    Simproc := fun e => do
   -- `Simp` may hand the term with assigned metavariables for the instance arguments (a
   -- congruence lemma's); the engine matches structurally
   let e ← instantiateMVars e
@@ -40,10 +40,9 @@ def dataSynthSimproc (rel thm : Name) (synth : Expr → Option (Expr → MetaM (
   let pre := mkAppN (mkConst rel ls) args
   let ctx ← Simp.getContext
   let methods ← Simp.getMethods
-  let fallback ← defaultDischarger
-  let disch : Expr → MetaM (Option Expr) := fun t => do
-    if let some p := (← (methods.discharge? t |>.run ctx {} methods)).1 then return some p
-    fallback t
+  let simpDisch : Discharger := .ofMeta fun t =>
+    return (← (methods.discharge? t |>.run ctx {} methods)).1
+  let disch ← defaultDischarger (some simpDisch)
   let r ← try synth pre (some disch) catch ex =>
     logError m!"failed to transform{indentExpr e}\n{ex.toMessageData}"
     return .continue
