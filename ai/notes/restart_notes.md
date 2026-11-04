@@ -3,15 +3,19 @@
 Read first: `ai/notes/overnight_report.md` (status, numbers, next steps), `ai/notes/overnight_decisions.md` (every
 decision with its reason, chronological), then this file for the mechanics.
 
-## Update 2026-11-04 evening (read this first)
+## Update 2026-11-04 evening (read this first; supersedes the state table and step 1 below)
 
-`ad/ba-ht` is green at 5d6021c, pushed: E21 worked around on the rule side (the four reverse `ofFn` folds' bodies have no
-`let` of the rule's `X`; pins in `OfFnRuleTest` and `IteRuleTest` changed by that respelling only; all targets built except
-`tapebench`, which is not on that branch's target list used here). The engine cache bug itself stays open. So next-step 1 has left: the ba/ht
-hypotheses wording and verification (`Ht.lean` not inspected), update E21 in the gaps note, merge into `ad/numlean-rules`, full
-build, push. Tomas left for the night and asked for the work to continue; a session-only hourly resume check is set
-(20:37 onward, until about 08:30), so a closed session needs `claude --continue`. The memory directory was found empty.
-`NumLeanAD-gradbench` has a stray `#Llsq.lean#` and is one commit behind origin: left alone.
+**Step 1 done: `ad/ba-ht` merged, `ad/numlean-rules` at d23598d, pushed, every target green incl. `tapebench`.** E21 worked
+around on the rule side (reverse `ofFn` folds' bodies have no `let` of the rule's `X`; the engine cache bug stays open). New
+E22: E16's `shareLets` undid E18's workaround in `rodriguesRotatePoint`, so the divisor is the primitive `Ba.invNorm`. KMeans'
+`sqDist` pin took E15's stored pairs, which there allocate closures with no forward value to keep: **time this quiet**
+(E15 may need a case for pullbacks reading no forward value). Hypotheses wording done in Ba/Ht, enforced by
+`NumLeanADGradBenchTests/HypothesesUseTest.lean` (walks the proof terms; three negative cases confirmed it fails).
+Now: step 2, the `ofFn` sweep, on `ad/numlean-rules` in `~/Documents/NumLeanAD-rules`.
+
+Tomas left for the night and asked for the work to continue; a session-only resume check runs hourly (20:37 to about 08:30), so
+a closed session needs `claude --continue`. The memory directory was found empty. `NumLeanAD-gradbench` has a stray
+`#Llsq.lean#` and is one commit behind origin: left alone.
 
 ## Where everything is
 
