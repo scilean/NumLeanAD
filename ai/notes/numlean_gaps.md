@@ -447,19 +447,20 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 
 ## E9: a side condition under the engine's own binders reaches no discharger
 
-- What: the division rules (`HDiv.hDiv.arg_a0a1.*`, hypothesis `hg' : ∀ x, g x ≠ 0`) hand the
-  side condition to the discharger with the engine's shared variables still bound by the proof
-  skeleton (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`: loose bound variables for the `let`-bound
-  constant function `fun _ => 2`), so no tactic can prove it and the proof gets a `sorry`. In a
-  gradient program this is invisible (`assuming` drops the proof); in a theorem about the
-  derivative (`autodiff`'s uncurried theorem) it is an error.
+- What: the division rules (`HDiv.hDiv.arg_a0a1.*`, hypothesis `hg' : ∀ x, g x ≠ 0`) and the
+  `log`/`sqrt` rules (`hx : ∀ x, f x ≠ 0`) have a side condition over a slot's function, which the
+  template construction discharged once on placeholders: the discharger saw the engine's skeleton
+  variables (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`) and could prove nothing.
 - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
-  `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`).
-- Workaround: the primal divides the constant instead, `(h / 2) * k1[i]`, `(h / 6) * (…)`: the
-  division is then a constant subterm and no rule with a side condition is applied.
-- Proposed: instantiate the skeleton's variables (or abstract them as universally quantified
-  hypotheses) in the side condition before calling the discharger, as `fun_prop` sees a closed
-  `IsContinuousLinearMap` goal.
+  `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`);
+  `NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`.
+- Fix: a side condition is a placeholder input of the rule's node template (`InstTmpl.sides`,
+  `Fwd.lean`); each node discharges it on its own inputs (`applyInst`, `dischargeSide`) with the
+  slots' functions unfolded to the source (`unfoldDecls`: the let-bound `F`s of `decls` replaced
+  by their values and beta-reduced, so the goal is `∀ x, (fun x => 2) x ≠ 0` over the engine's
+  variable, the scope's parameters and the caller's context; the kernel identifies the two forms by
+  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff half in x` is
+  proved with the default discharger (`AutodiffTest.lean`, pinned).
 
 ## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
 

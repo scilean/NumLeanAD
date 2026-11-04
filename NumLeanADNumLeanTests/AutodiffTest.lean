@@ -249,21 +249,54 @@ autodiff scale in z
 #guard_msgs in
 autodiff scale in n
 
+end Rejections
+
+/-! ### A side condition -/
+
+section Side
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
 /-- `x / 2`: a division of the differentiated quantity by a numeral. -/
 def half (x : R) : R := x / 2
 
--- The engine's side condition `∀ x, 2 ≠ 0` reaches the discharger with the engine's own
--- variables unbound (gaps note E9), so the uncurried theorem is refused, naming the condition.
-/--
-error: autodiff: the proof of half.arg_x.HasRevFDeriv_uncurried failed:
-  a side condition was left undischarged (`sorry`):
-    ∀ (x : R), @#4 x ≠ 0
-  add the assumption that proves it with `(assuming := [...])`
--/
-#guard_msgs in
+-- The division rule's side condition `∀ x, g x ≠ 0` reaches the default discharger as
+-- `∀ x, (fun x => 2) x ≠ 0` (the engine's function `g` unfolded to the source), which
+-- `intros; norm_num` proves, so the uncurried theorem and the rules are proved.
 autodiff half in x
 
-end Rejections
+/--
+info: private def half.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
+fun {R Rs} [RealModelOps R Rs] x =>
+  let y₁ := x / 2;
+  (y₁, fun dy =>
+    let s := (2 ^ 2)⁻¹;
+    let dy₂ := s * (2 * dy);
+    dy₂)
+-/
+#guard_msgs in
+#print half.revDeriv
+
+/--
+info: half.arg_x.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs] [ToReal R] [NumLean.LawfulROps R]
+  [NumLean.LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V] [NormedSpace R V] [AdjointSpace R V] (f : V → R)
+  {f' : V → R × (R → V)} (hf : HasRevFDeriv R f f') :
+  HasRevFDeriv R (fun v => half (f v)) fun v =>
+    let x := f' v;
+    let a := x.1;
+    let df := x.2;
+    let x := half.revDeriv a;
+    let w := x.1;
+    let dF := x.2;
+    (w, fun dw =>
+      let da := dF dw;
+      let dv := df da;
+      dv)
+-/
+#guard_msgs in
+#check half.arg_x.HasRevFDeriv_rule
+
+end Side
 
 /-! ### The options -/
 
