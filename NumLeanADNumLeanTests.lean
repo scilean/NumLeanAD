@@ -31,3 +31,5 @@ import NumLeanADNumLeanTests.ReplicateTest
 import NumLeanADNumLeanTests.Vector3Test
 import NumLeanADNumLeanTests.ParticleTest
 import NumLeanADNumLeanTests.AutodiffTest
+import NumLeanADNumLeanTests.TapePrograms
+import NumLeanADNumLeanTests.TapeTest
