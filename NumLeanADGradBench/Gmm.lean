@@ -64,7 +64,7 @@ def logGammaDistrib (nw d : Nat) : R :=
   ((d * (d - 1) : Nat) : R) / 4 * ROps.log ROps.pi + sum d fun j => logGammaHalf (nw - j.val)
 
 /-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`); `ql` is the
-pair `(diag(exp q), l)` of all components (one argument: `autodiff` takes two). -/
+pair `(diag(exp q), l)` of all components, the shape `sumPoints` passes down. -/
 def qTimesX {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) : R^[d] :=
   Tensor.ofFn fun j =>
     ql.1[ik, j] * xc[j] +
@@ -94,20 +94,20 @@ autodiff pointTerm in am ql
   (conv := simp -zeta only [pointTerm, Lse.primal]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
-/-- `log_wishart_prior` of `gmm.hpp`; `sq = (Σ_j q_·j, diag(exp q))`, both computed once by the
-objective. -/
-def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sq : R^[k] × R^[k, d])
+/-- `log_wishart_prior` of `gmm.hpp`; `sumQs = Σ_j q_·j` and `qdiag = diag(exp q)` are computed
+once by the objective. Three named arguments (`autodiff` takes up to four). -/
+def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R^[k, d])
     (l : R^[k, triSize d]) : R :=
   let nw := d + m + 1
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
   let prior := sum k fun ik =>
     gamma * gamma / 2 *
-        (sqnorm (Tensor.ofFn fun j : Fin d => sq.2[ik, j]) +
+        (sqnorm (Tensor.ofFn fun j : Fin d => qdiag[ik, j]) +
           sqnorm (Tensor.ofFn fun p : Fin (triSize d) => l[ik, p])) -
-      (m : R) * sq.1[ik]
+      (m : R) * sumQs[ik]
   (k : R) * C - prior
 
-autodiff logWishartPrior in sq l
+autodiff logWishartPrior in sumQs qdiag l
   (conv := simp only [logWishartPrior, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
@@ -143,7 +143,7 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
   let sumQs := rowSums q
   let constant : R := -((n * d : Nat) : R) / 2 * ROps.log (2 * ROps.pi)
   let slse := sumPoints (alpha + sumQs, mu) (qdiag, l) x
-  constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma (sumQs, qdiag) l
+  constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma sumQs qdiag l
 
 -- AD rules the jacobian (w.r.t. `alpha`, `mu`, `q`, `l`) needs: `expEntries`, `rowSums`,
 -- `sumPoints` and `logWishartPrior` (their `autodiff` rules; inside them `pointTerm`, `compTerm`,
@@ -204,7 +204,7 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
       have y₁ := y₁ - y₁_4;
       have x₁_4 := (q, l);
       have x₁_5 := x₁_4.2;
-      have x := logWishartPrior.revDeriv m gamma (w_1, w) x₁_5;
+      have x := logWishartPrior.revDeriv m gamma w_1 w x₁_5;
       have w := x.1;
       have dF_3 := x.2;
       have y₁ := y₁ + w;
@@ -214,24 +214,24 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
         have dz := dy₁ • x₁.softmax;
         have x := dF_3 dy;
         have da := x.1;
-        have db := x.2;
-        have dy_2 := da.1;
-        have dz_1 := da.2;
+        have dbc := x.2;
+        have db := dbc.1;
+        have dc := dbc.2;
         have x := dF_2 dy;
-        have da := x.1;
+        have da_1 := x.1;
         have db_1 := x.2;
-        have dy := da.1;
-        have dz_2 := da.2;
+        have dy := da_1.1;
+        have dz_1 := da_1.2;
         have dx₂₂₂₁₁ := dz + dy;
-        have dx₂₁ := dy_2 + dy;
+        have dx₂₁ := da + dy;
         have dy := db_1.1;
         have dz := db_1.2;
-        have dx₂₂₁ := dz_1 + dy;
-        have dx₂₂₂₂₂ := db + dz;
+        have dx₂₂₁ := db + dy;
+        have dx₂₂₂₂₂ := dc + dz;
         have da := dF_1 dx₂₁;
-        have da_1 := dF dx₂₂₁;
-        have dv₂₁ := da + da_1;
-        ((dx₂₂₂₁₁, dz_2), dv₂₁, dx₂₂₂₂₂))).2
+        have da_2 := dF dx₂₂₁;
+        have dv₂₁ := da + da_2;
+        ((dx₂₂₂₁₁, dz_1), dv₂₁, dx₂₂₂₂₂))).2
     1
 -/
 #guard_msgs in

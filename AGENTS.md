@@ -64,7 +64,8 @@ The tree of branch `ad/numlean-rules`.
   `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the programs
   made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
   `(assuming := …)`, `(rules := rev fwd)`, `(reducible := true)`); `Autodiff/Lemmas.lean` — the arity lemmas
-  (`fn_rule_of_uncurried₁`, `₂` per relation) that turn the uncurried theorem into the rule.
+  (`fn_rule_of_uncurried₁` to `₄` per relation, right-nested pairs) that turn the uncurried theorem
+  into the rule.
 
 ## `NumLeanADNumLeanTests/`
 

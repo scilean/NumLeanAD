@@ -8,13 +8,15 @@ meta import NumLean
 /-!
 # `autodiff` end to end
 
-`autodiff scale in a x` on `scale a x = a • x` (two arguments, a scalar and a tensor) and
-`autodiff normSq in x` on `normSq x = x.dot x` (one argument): the generated programs are pinned
-(`#print`), the rules are applied by the engine inside a bigger function without unfolding the
-primitive (`data_synth_trace` shows `scale.revDeriv`), the gradient of the bigger function is
-extracted with `assuming` and checked at `Float64` against the exact gradient and central finite
-differences. The programs are `@[irreducible]` unless `(reducible := true)`. The rejections (a
-recursive definition, a name that is not an argument, an implicit binder) are pinned too.
+`autodiff scale in a x` on `scale a x = a • x` (two arguments, a scalar and a tensor),
+`autodiff normSq in x` on `normSq x = x.dot x` (one argument), `autodiff axpy3 in a x y` on
+`a • x + y` (three) and `autodiff lin4 in a b x y` on `a • x + b • y` (four, the largest arity):
+the generated programs are pinned (`#print`), the rules are applied by the engine inside a bigger
+function without unfolding the primitive (`data_synth_trace` shows `scale.revDeriv`), the gradient
+of the bigger function is extracted with `assuming` and checked at `Float64` against the exact
+gradient and central finite differences. The programs are `@[irreducible]` unless
+`(reducible := true)`. The rejections (a recursive definition, a name that is not an argument, an
+implicit binder, five named arguments) are pinned too.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
@@ -131,6 +133,126 @@ info: @normSq.arg_x.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R
 #guard_msgs in
 #check @normSq.arg_x.HasRevFDeriv_rule
 
+/-! ### Three and four named arguments -/
+
+/-- `a • x + y`: three arguments. -/
+def axpy3 {n : ℕ} (a : R) (x y : R^[n]) : R^[n] := a • x + y
+
+autodiff axpy3 in a x y
+
+-- The program over the nested pair `R × (R^[n] × R^[n])`: the pullback `dy ↦ (⟪x, dy⟫, a • dy, dy)`.
+/--
+info: @[irreducible] private def axpy3.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R^[n] → R^[n] × (R^[n] → R × R^[n] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} a x y =>
+  let y₁ := a;
+  let y₁_1 := (x, y);
+  let x₁ := y₁_1.1;
+  let y₁_2 := y₁ • x₁;
+  let x₁_1 := y₁_1.2;
+  let y₁_3 := y₁_2 + x₁_1;
+  (y₁_3, fun dy =>
+    let ds := x₁.dot dy;
+    let dz := y₁ • dy;
+    (ds, dz, dy))
+-/
+#guard_msgs in
+#print axpy3.revDeriv
+
+-- The rule: three premises (the second and third `Update`), the cotangent of the nested pair
+-- peeled as `(da, dbc)`, `(db, dc)`.
+/--
+info: @axpy3.arg_axy.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
+  [inst_5 : NormedSpace R V] [inst_6 : AdjointSpace R V] (f : V → R) (g h : V → R^[n]) {f' : V → R × (R → V)}
+  {g' h' : V → R^[n] × (R^[n] → V → V)},
+  HasRevFDeriv R f f' →
+    HasRevFDerivUpdate R g g' →
+      HasRevFDerivUpdate R h h' →
+        HasRevFDeriv R (fun v => axpy3 (f v) (g v) (h v)) fun v =>
+          let x := f' v;
+          let a := x.1;
+          let df := x.2;
+          let x := g' v;
+          let b := x.1;
+          let dg := x.2;
+          let x := h' v;
+          let c := x.1;
+          let dh := x.2;
+          let x := axpy3.revDeriv a b c;
+          let w := x.1;
+          let dF := x.2;
+          (w, fun dw =>
+            let x := dF dw;
+            let da := x.1;
+            let dbc := x.2;
+            let x := dbc;
+            let db := x.1;
+            let dc := x.2;
+            let dv := df da;
+            let dv := dg db dv;
+            let dv := dh dc dv;
+            dv)
+-/
+#guard_msgs in
+#check @axpy3.arg_axy.HasRevFDeriv_rule
+
+/-- `a • x + b • y`: four arguments, the largest arity. -/
+def lin4 {n : ℕ} (a b : R) (x y : R^[n]) : R^[n] := a • x + b • y
+
+autodiff lin4 in a b x y
+
+-- The program over `R × (R × (R^[n] × R^[n]))`.
+/--
+info: @[irreducible] private def lin4.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R → R^[n] → R^[n] → R^[n] × (R^[n] → R × R × R^[n] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} a b x y =>
+  let y₁ := a;
+  let y₁_1 := (b, x, y);
+  let x₁ := y₁_1.2;
+  let x₁_1 := x₁.1;
+  let y₁_2 := y₁ • x₁_1;
+  let x₁_2 := y₁_1.1;
+  let x₁ := x₁.2;
+  let y₁_3 := x₁_2 • x₁;
+  let y₁_4 := y₁_2 + y₁_3;
+  (y₁_4, fun dy =>
+    let ds := x₁_1.dot dy;
+    let dz := y₁ • dy;
+    let ds_1 := x₁.dot dy;
+    let dz_1 := x₁_2 • dy;
+    (ds, ds_1, dz, dz_1))
+-/
+#guard_msgs in
+#print lin4.revDeriv
+
+-- The forward rule: four premises, the tangents as the nested tuple `(da, db, dc, dd)`.
+/--
+info: @lin4.arg_abxy.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
+  [inst_5 : NormedSpace R V] (f g : V → R) (h k : V → R^[n]) {f' g' : V → V → R × R} {h' k' : V → V → R^[n] × R^[n]},
+  HasFwdFDeriv R f f' →
+    HasFwdFDeriv R g g' →
+      HasFwdFDeriv R h h' →
+        HasFwdFDeriv R k k' →
+          HasFwdFDeriv R (fun v => lin4 (f v) (g v) (h v) (k v)) fun v dv =>
+            let x := f' v dv;
+            let a := x.1;
+            let da := x.2;
+            let x := g' v dv;
+            let b := x.1;
+            let db := x.2;
+            let x := h' v dv;
+            let c := x.1;
+            let dc := x.2;
+            let x := k' v dv;
+            let d := x.1;
+            let dd := x.2;
+            lin4.fwdDeriv a b c d (da, db, dc, dd)
+-/
+#guard_msgs in
+#check @lin4.arg_abxy.HasFwdFDeriv_rule
+
 /-! ### The rules at a call site -/
 
 section Lawful
@@ -191,7 +313,66 @@ example {n : ℕ} : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun w : R^[n] => normSq (scale (normSq w) w)) f' :=
   ⟨_, by data_synth_trace⟩
 
+-- Three arguments at a call site, all depending on `w`: the engine applies
+-- `axpy3.arg_axy.HasRevFDeriv_rule` and splits the cotangent of the nested pair.
+/--
+info: fun w =>
+  let y₁ := w.dot w;
+  let x := axpy3.revDeriv y₁ w w;
+  let w_1 := x.1;
+  let dF := x.2;
+  let y₁ := w_1.dot w;
+  (y₁, fun dy =>
+    let dz := dy • w_1;
+    let dy := dy • w;
+    let x := dF dy;
+    let da := x.1;
+    let dbc := x.2;
+    let db := dbc.1;
+    let dc := dbc.2;
+    let dz_1 := da • w;
+    let dy := da • w;
+    let dx := dz + dz_1;
+    let dx := dx + dy;
+    let dv := dx + db;
+    let dv := dv + dc;
+    dv)
+-/
+#guard_msgs in
+example {n : ℕ} : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun w : R^[n] => (axpy3 (w.dot w) w w).dot w) f' :=
+  ⟨_, by data_synth_trace⟩
+
+-- Four arguments, forward mode: `lin4.arg_abxy.HasFwdFDeriv_rule` with the nested tangent tuple.
+/--
+info: fun w w' =>
+  let y₁ := w.dot w;
+  let y₂ := w.dot w' + w'.dot w;
+  let y := lin4.fwdDeriv y₁ y₁ w w (y₂, y₂, w', w');
+  let y_1 := y.1;
+  let dy := y.2;
+  let y₁ := y_1.dot w;
+  let y₂ := y_1.dot w' + dy.dot w;
+  (y₁, y₂)
+-/
+#guard_msgs in
+example {n : ℕ} : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun w : R^[n] => (lin4 (w.dot w) (w.dot w) w w).dot w) f' :=
+  ⟨_, by data_synth_trace⟩
+
 end Lawful
+
+/-- The gradient of `w ↦ ⟪axpy3 ⟪w, w⟫ w w, w⟫ = ⟪w, w⟫² + ⟪w, w⟫`, extracted. -/
+def grad3 {n : ℕ} (w : R^[n]) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun w => (axpy3 (w.dot w) w w).dot w) w).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/-- The gradient of `w ↦ ⟪lin4 ⟪w, w⟫ ⟪w, w⟫ w w, w⟫ = 2 ⟪w, w⟫²`, extracted. -/
+def grad4 {n : ℕ} (w : R^[n]) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun w => (lin4 (w.dot w) (w.dot w) w w).dot w) w).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
 
 /-- The gradient of `w ↦ ⟪scale ⟪w, w⟫ w, w⟫ = ⟪w, w⟫²`, extracted: a program that calls
 `scale.revDeriv`. -/
@@ -249,6 +430,17 @@ autodiff scale in z
 /-- error: autodiff: the argument `n` of scale is not an explicit binder -/
 #guard_msgs in
 autodiff scale in n
+
+/-- `(a + b + c) • x + y`: five differentiable arguments. -/
+def five {n : ℕ} (a b c : R) (x y : R^[n]) : R^[n] := (a + b + c) • x + y
+
+-- The arity is capped by the lemmas of `Autodiff/Lemmas.lean`; further arguments are grouped in
+-- a pair by hand.
+/--
+error: autodiff: 5 named arguments; one to 4 are supported (the arity lemmas of `Autodiff/Lemmas.lean`); group further arguments in a pair
+-/
+#guard_msgs in
+autodiff five in a b c x y
 
 end Rejections
 
@@ -390,3 +582,32 @@ def ones3 : Float64^[3] := ⊞[1.0, 1.0, 1.0]
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff (gradBig w3) (fdGrad (fun w => (scale (w.dot w) w).dot w) w3 1e-5) ≤ 1e-5
+
+-- The pullback of `axpy3` at `(2, w3, w3)` on `(1, 1, 1)`: `(⟪w3, 1⟫, 2 • 1, 1)`.
+/-- info: (1.500000, ([2.000000,2.000000,2.000000], [1.000000,1.000000,1.000000])) -/
+#guard_msgs in
+#eval (axpy3.revDeriv 2.0 w3 w3).2 ones3
+
+-- The forward derivative of `lin4` at `(2, 3, w3, w3)` along `(1, 1, 1, 1)`:
+-- `(5 w3, 2 • 1 + w3 + 3 • 1 + w3) = (5 w3, 5 + 2 w3)`.
+/-- info: ([2.500000,-5.000000,10.000000], [6.000000,3.000000,9.000000]) -/
+#guard_msgs in
+#eval lin4.fwdDeriv 2.0 3.0 w3 w3 (1.0, 1.0, ones3, ones3)
+
+-- `∇ (⟪w, w⟫² + ⟪w, w⟫) = 4 ⟪w, w⟫ w + 2 w = 23 w` at `w3`.
+/-- info: [11.500000,-23.000000,46.000000] -/
+#guard_msgs in
+#eval grad3 w3
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (grad3 w3) (fdGrad (fun w => (axpy3 (w.dot w) w w).dot w) w3 1e-5) ≤ 1e-5
+
+-- `∇ 2 ⟪w, w⟫² = 8 ⟪w, w⟫ w = 42 w` at `w3`.
+/-- info: [21.000000,-42.000000,84.000000] -/
+#guard_msgs in
+#eval grad4 w3
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (grad4 w3) (fdGrad (fun w => (lin4 (w.dot w) (w.dot w) w w).dot w) w3 1e-5) ≤ 1e-5

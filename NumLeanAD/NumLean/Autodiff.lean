@@ -18,9 +18,10 @@ def scale {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R^[n
 autodiff scale in a x
 ```
 
-generates, for `foo … (x : X) (y : Y) … : W` with the named arguments `x y` (explicit binders of
-`foo` whose types are modules over the scalar: `R`, tensors over `R`, products of those; every
-other binder is fixed):
+generates, for `foo … (x : X) (y : Y) … : W` with the named arguments `x y` (one to four explicit
+binders of `foo` whose types are modules over the scalar: `R`, tensors over `R`, products of those;
+every other binder is fixed; three and four arguments take the right-nested pairs `X × (Y × Z)`,
+`X × (Y × (Z × U))` wherever `X × Y` is written below):
 
 1. **the programs**, with exactly `foo`'s binders: `foo.revDeriv : W × (W → X × Y)`, the value and
    the pullback of `fun p : X × Y => foo … p.1 p.2 …` at `(x, y)`, and `foo.fwdDeriv :
@@ -207,28 +208,55 @@ def addRule (thm rel head : Name) : TermElabM Unit := do
       by the engine): a variable of the statement is not determined by a match of the body\n\
       {(← getConstInfo thm).type}"
 
-/-- The identifiers of the generated statements (hygiene-free, so that `#print` shows them). -/
+/-- The identifiers of the generated statements (hygiene-free, so that `#print` shows them); the
+arrays are indexed by the named argument's position (`f g h k` for up to four). -/
 structure Idents where
   v := mkIdent `v
   dv := mkIdent `dv
   p := mkIdent `p
-  dp := mkIdent `dp
   V := mkIdent `V
-  f := mkIdent `f
-  g := mkIdent `g
-  f' := mkIdent `f'
-  g' := mkIdent `g'
-  hf := mkIdent `hf
-  hg := mkIdent `hg
-  a := mkIdent `a
-  b := mkIdent `b
-  da := mkIdent `da
-  db := mkIdent `db
-  df := mkIdent `df
-  dg := mkIdent `dg
   w := mkIdent `w
   dw := mkIdent `dw
   dF := mkIdent `dF
+  /-- The argument functions `f g h k`. -/
+  fs : Array Ident := #[`f, `g, `h, `k].map mkIdent
+  /-- Their derivatives `f' g' h' k'`. -/
+  fs' : Array Ident := #[`f', `g', `h', `k'].map mkIdent
+  /-- The premises `hf hg hh hk`. -/
+  hfs : Array Ident := #[`hf, `hg, `hh, `hk].map mkIdent
+  /-- The argument values `a b c d`. -/
+  as : Array Ident := #[`a, `b, `c, `d].map mkIdent
+  /-- Their cotangents and tangents `da db dc dd`. -/
+  das : Array Ident := #[`da, `db, `dc, `dd].map mkIdent
+  /-- Their pullbacks `df dg dh dk`. -/
+  dfs : Array Ident := #[`df, `dg, `dh, `dk].map mkIdent
+
+/-- The largest arity (`Autodiff/Lemmas.lean` has the lemmas `fn_rule_of_uncurried₁` to `₄`). -/
+def maxArity : Nat := 4
+
+/-- The subscripts of the arity lemmas. -/
+def subscripts : Array String := #["₁", "₂", "₃", "₄"]
+
+/-- The right-nested product `X₁ × (X₂ × (… × Xₙ))` of `ts` (`X₁` alone for one). -/
+def nestedProd (ts : Array Term) : TermElabM Term := do
+  let some last := ts.back? | throwError "autodiff: no named argument"
+  ts.pop.foldrM (fun X acc => `($X × $acc)) last
+
+/-- The right-nested tuple `(t₁, (t₂, (…, tₙ)))` of `ts` (`t₁` alone for one). -/
+def nestedTuple (ts : Array Term) : TermElabM Term := do
+  let some last := ts.back? | throwError "autodiff: no named argument"
+  ts.pop.foldrM (fun x acc => `(($x, $acc))) last
+
+/-- The components `p.1, p.2.1, …, p.2.….2` of `p : X₁ × (X₂ × (… × Xₙ))` (`p` alone for one). -/
+def nestedProjs (p : Term) (n : Nat) : TermElabM (Array Term) := do
+  let mut projs := #[]
+  let mut rest := p
+  for i in [0:n] do
+    if i + 1 == n then projs := projs.push rest
+    else
+      projs := projs.push (← `($rest.1))
+      rest ← `($rest.2)
+  return projs
 
 /-- What the generation needs of `foo`, inside the telescope of its binders. -/
 structure Context where
@@ -245,9 +273,9 @@ structure Context where
   types : Array Term
   /-- `fun x y => foo … x y …` over the named arguments. -/
   F : Term
-  /-- `fun p : X × Y => foo … p.1 p.2 …` (`fun p : X => …` for one argument). -/
+  /-- `fun p : X × (Y × Z) => foo … p.1 p.2.1 p.2.2 …` (`fun p : X => …` for one argument). -/
   Fu : Term
-  /-- `(x, y)`, the point. -/
+  /-- `(x, (y, z))`, the point. -/
   pt : Term
   /-- `arg_xy`. -/
   argSuffix : Name
@@ -255,20 +283,28 @@ structure Context where
   lvls : List Level
   ids : Idents := {}
 
-/-- The uncurried domain `X × Y`. -/
-def Context.domain (c : Context) : TermElabM Term :=
-  match c.types with
-  | #[X] => pure X
-  | #[X, Y] => `($X × $Y)
-  | _ => throwError "autodiff: {c.types.size} named arguments; one or two are supported"
+/-- The uncurried domain `X₁ × (X₂ × (… × Xₙ))`. -/
+def Context.domain (c : Context) : TermElabM Term := do
+  unless 1 ≤ c.types.size && c.types.size ≤ maxArity do
+    throwError "autodiff: {c.types.size} named arguments; one to {maxArity} are supported"
+  nestedProd c.types
 
-/-- `F' p.1 p.2` for the lambda `F'` over the named arguments: `fun p => F' p.1 p.2`. -/
+/-- `F' p.1 p.2.1 …` for the lambda `F'` over the named arguments: `fun p => F' p.1 p.2.1 …`. -/
 def Context.uncurry (c : Context) (F' : Term) : TermElabM Term := do
   let p := c.ids.p
   let D ← c.domain
-  match c.types.size with
-  | 1 => `(fun ($p : $D) => $F' $p)
-  | _ => `(fun ($p : $D) => $F' $p.1 $p.2)
+  let projs ← nestedProjs p c.types.size
+  `(fun ($p : $D) => $F' $projs*)
+
+/-- The number of named arguments. -/
+def Context.arity (c : Context) : Nat := c.types.size
+
+/-- `d` followed by the letters of the arguments `j … n-1`: the cotangent of the arguments from
+`j` on, still packed (`dbc`, `dcd`; the last argument's own `da…` when `j = n - 1`). -/
+def Context.packed (c : Context) (j : Nat) : Ident :=
+  let n := c.arity
+  if j + 1 == n then c.ids.das[j]!
+  else mkIdent (Name.mkSimple ("d" ++ String.ofList (("abcd".toList.drop j).take (n - j))))
 
 /-- `fun x y => d … x y …` for the constant `d` over the binders of `foo`. -/
 def Context.overNamed (c : Context) (d : Name) : TermElabM Term := do
@@ -358,45 +394,115 @@ def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Te
     simp -zeta only [$prog:ident, $ops:ident]
     try rfl)
 
-/-- The rule's proof: the arity lemma `lemma` applied to the uncurried theorem `unc` (at the
-theorem's binders `ys`) and the premises. -/
+/-- `fun v => F (f v) (g v) …` over the first `n` argument functions. -/
+def Context.fnBody (c : Context) : TermElabM Term := do
+  let i := c.ids
+  let apps ← (i.fs.extract 0 c.arity).mapM fun f => `($f $(i.v))
+  `(fun $(i.v) => $(c.F) $apps*)
+
+/-- The pullback of a reverse rule: the cotangent `dF dw` peeled pair by pair into `da db …`, then
+each argument's pullback accumulated into `dv` (`df da` starts it in the plain rule, `df da dv` in
+the `Update` one, as in `Prod.mk.arg_a0a1`). -/
+def Context.revPullback (c : Context) (update : Bool) : TermElabM Term := do
+  let i := c.ids
+  let n := c.arity
+  let mut body : Term := i.dv
+  for j in (List.range n).reverse do
+    let df := i.dfs[j]!
+    let da := i.das[j]!
+    body ← if j == 0 && !update then `(let $(i.dv) := $df $da; $body)
+      else `(let $(i.dv) := $df $da $(i.dv); $body)
+  if n == 1 then
+    body ← `(let $(i.das[0]!) := $(i.dF) $(i.dw); $body)
+  else
+    for j in (List.range (n - 1)).reverse do
+      let src ← if j == 0 then `($(i.dF) $(i.dw)) else pure (c.packed j : Term)
+      body ← `(let' ($(i.das[j]!), $(c.packed (j + 1))) := $src; $body)
+  return body
+
+/-- The output of a reverse rule: the argument derivatives, the call of the program `RD` at the
+values, the pullback. -/
+def Context.revOutput (c : Context) (RD : Term) (update : Bool) : TermElabM Term := do
+  let i := c.ids
+  let n := c.arity
+  let pb ← c.revPullback update
+  let as := i.as.extract 0 n
+  let mut body ← if update then `(($(i.w), fun $(i.dw) $(i.dv) => $pb))
+    else `(($(i.w), fun $(i.dw) => $pb))
+  body ← `(let' ($(i.w), $(i.dF)) := $RD $as*; $body)
+  for j in (List.range n).reverse do
+    body ← `(let' ($(i.as[j]!), $(i.dfs[j]!)) := $(i.fs'[j]!) $(i.v); $body)
+  `(fun $(i.v) => $body)
+
+/-- The output of the forward rule: the argument derivatives, the call of the program `FD` at the
+values and the nested tuple of the tangents. -/
+def Context.fwdOutput (c : Context) (FD : Term) : TermElabM Term := do
+  let i := c.ids
+  let n := c.arity
+  let as := i.as.extract 0 n
+  let dtuple ← nestedTuple ((i.das.extract 0 n).map fun d => (d : Term))
+  let mut body ← `($FD $as* $dtuple)
+  for j in (List.range n).reverse do
+    body ← `(let' ($(i.as[j]!), $(i.das[j]!)) := $(i.fs'[j]!) $(i.v) $(i.dv); $body)
+  `(fun $(i.v) $(i.dv) => $body)
+
+/-- The statement of a rule of the relation `rel` (`HasRevFDeriv`, `HasRevFDerivUpdate`,
+`HasFwdFDeriv`) with the output `output`: `∀ {V} [instances] (f : V → X) … {f' …}
+(hf : rel' R f f') …, rel R (fun v => F (f v) …) output`, where the premises are `HasRevFDeriv` for
+the first argument of a `HasRevFDeriv` rule and the rule's own relation otherwise. -/
+def Context.ruleStmt (c : Context) (rel : Name) (output : Term) : TermElabM Term := do
+  let R := c.R
+  let i := c.ids
+  let n := c.arity
+  let relStx := mkIdent rel
+  let fwd := rel == ``NumLeanAD.HasFwdFDeriv
+  let update := rel == ``NumLeanAD.HasRevFDerivUpdate
+  let mut bs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+  bs := bs.push (← `(bracketedBinder| {$(i.V) : Type}))
+  bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $(i.V)]))
+  bs := bs.push (← `(bracketedBinder| [NormedSpace $R $(i.V)]))
+  unless fwd do bs := bs.push (← `(bracketedBinder| [_root_.AdjointSpace $R $(i.V)]))
+  for j in [0:n] do
+    bs := bs.push (← `(bracketedBinder| ($(i.fs[j]!) : $(i.V) → $(c.types[j]!))))
+  let fs' := i.fs'.extract 0 n
+  bs := bs.push (← `(bracketedBinder| {$fs'*}))
+  for j in [0:n] do
+    let premRel := if fwd then mkIdent ``NumLeanAD.HasFwdFDeriv
+      else if update || j > 0 then mkIdent ``NumLeanAD.HasRevFDerivUpdate
+      else mkIdent ``NumLeanAD.HasRevFDeriv
+    bs := bs.push (← `(bracketedBinder| ($(i.hfs[j]!) : $premRel $R $(i.fs[j]!) $(i.fs'[j]!))))
+  let fnBody ← c.fnBody
+  `(letI := NumLeanAD.rclikeOfOps $R
+    ∀ $bs*, $relStx $R $fnBody $output)
+
+/-- The arity lemma of the relation `rel` at the request's arity:
+`NumLeanAD.Autodiff.<rel>.fn_rule_of_uncurried₂`. -/
+def Context.arityLemma (c : Context) (rel : Name) : Name :=
+  ((`NumLeanAD.Autodiff).str rel.getString!).str s!"fn_rule_of_uncurried{subscripts[c.arity - 1]!}"
+
+/-- The rule's proof: the arity lemma `lem` applied to the uncurried theorem `unc` (at the
+theorem's binders `ys`) and the premises; `ninst` instances are introduced after `V`. -/
 def Context.ruleProof (c : Context) (lem unc : Name) (ys : Array Expr) (ninst : Nat) :
     TermElabM Term := do
   let R := c.R
   let i := c.ids
+  let n := c.arity
   let lem := mkIdent lem
   let hF ← exprToSyntax (mkAppN (mkConst unc c.lvls) ys)
-  match c.types.size with
-  | 1 =>
-    if ninst == 3 then
-      `(by
-        let inst := NumLeanAD.rclikeOfOps $R
-        intro $(i.V):ident _ _ _ $(i.f):ident $(i.f'):ident $(i.hf):ident
-        exact $lem (F := $(c.F)) $hF $(i.hf))
-    else
-      `(by
-        let inst := NumLeanAD.rclikeOfOps $R
-        intro $(i.V):ident _ _ $(i.f):ident $(i.f'):ident $(i.hf):ident
-        exact $lem (F := $(c.F)) $hF $(i.hf))
-  | _ =>
-    if ninst == 3 then
-      `(by
-        let inst := NumLeanAD.rclikeOfOps $R
-        intro $(i.V):ident _ _ _ $(i.f):ident $(i.g):ident $(i.f'):ident $(i.g'):ident
-          $(i.hf):ident $(i.hg):ident
-        exact $lem (F := $(c.F)) $hF $(i.hf) $(i.hg))
-    else
-      `(by
-        let inst := NumLeanAD.rclikeOfOps $R
-        intro $(i.V):ident _ _ $(i.f):ident $(i.g):ident $(i.f'):ident $(i.g'):ident
-          $(i.hf):ident $(i.hg):ident
-        exact $lem (F := $(c.F)) $hF $(i.hf) $(i.hg))
+  let holes ← (Array.replicate ninst ()).mapM fun _ => `(_)
+  let toTerms (xs : Array Ident) : Array Term := (xs.extract 0 n).map fun x => (x : Term)
+  let fs := toTerms i.fs
+  let fs' := toTerms i.fs'
+  let hfs := toTerms i.hfs
+  `(by
+    let inst := NumLeanAD.rclikeOfOps $R
+    intro $(i.V):ident $holes* $fs* $fs'* $hfs*
+    exact $lem (F := $(c.F)) $hF $hfs*)
 
 /-- The reverse programs and rules. -/
 def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
   let R := c.R
-  let i := c.ids
   let names := c.req.named.toList
   let revName := foo ++ `revDeriv
   c.addProgram revName ``NumLeanAD.revFDeriv
@@ -412,85 +518,17 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
     (← c.uncurriedProof ``NumLeanAD.hasRevFDeriv_from_hasRevFDeriv revName)
     s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
   -- the rules
-  let X := c.types[0]!
   let ruleName := foo ++ c.argSuffix ++ `HasRevFDeriv_rule
   let updName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_rule
-  let fnBody ← match c.types.size with
-    | 1 => `(fun $(i.v) => $(c.F) ($(i.f) $(i.v)))
-    | _ => `(fun $(i.v) => $(c.F) ($(i.f) $(i.v)) ($(i.g) $(i.v)))
-  let ruleStmt ← match c.types.size with
-    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          [_root_.AdjointSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) {$(i.f')} ($(i.hf) : NumLeanAD.HasRevFDeriv $R $(i.f) $(i.f')),
-        NumLeanAD.HasRevFDeriv $R $fnBody
-          (fun $(i.v) =>
-            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
-            let' ($(i.w), $(i.dF)) := $RD $(i.a)
-            ($(i.w), fun $(i.dw) =>
-              let $(i.da) := $(i.dF) $(i.dw)
-              let $(i.dv) := $(i.df) $(i.da)
-              $(i.dv))))
-    | _ =>
-      let Y := c.types[1]!
-      `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          [_root_.AdjointSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
-          ($(i.hf) : NumLeanAD.HasRevFDeriv $R $(i.f) $(i.f'))
-          ($(i.hg) : NumLeanAD.HasRevFDerivUpdate $R $(i.g) $(i.g')),
-        NumLeanAD.HasRevFDeriv $R $fnBody
-          (fun $(i.v) =>
-            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
-            let' ($(i.b), $(i.dg)) := $(i.g') $(i.v)
-            let' ($(i.w), $(i.dF)) := $RD $(i.a) $(i.b)
-            ($(i.w), fun $(i.dw) =>
-              let' ($(i.da), $(i.db)) := $(i.dF) $(i.dw)
-              let $(i.dv) := $(i.df) $(i.da)
-              let $(i.dv) := $(i.dg) $(i.db) $(i.dv)
-              $(i.dv))))
-  let lem := if c.types.size == 1 then ``NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₁
-    else ``NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₂
-  addTheorem ruleName ys ruleStmt (← c.ruleProof lem uncName ys 3)
+  let ruleStmt ← c.ruleStmt ``NumLeanAD.HasRevFDeriv (← c.revOutput RD false)
+  addTheorem ruleName ys ruleStmt
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDeriv) uncName ys 3)
     s!"The `HasRevFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}`."
   addRule ruleName ``NumLeanAD.HasRevFDeriv foo
-  let updStmt ← match c.types.size with
-    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          [_root_.AdjointSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) {$(i.f')}
-          ($(i.hf) : NumLeanAD.HasRevFDerivUpdate $R $(i.f) $(i.f')),
-        NumLeanAD.HasRevFDerivUpdate $R $fnBody
-          (fun $(i.v) =>
-            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
-            let' ($(i.w), $(i.dF)) := $RD $(i.a)
-            ($(i.w), fun $(i.dw) $(i.dv) =>
-              let $(i.da) := $(i.dF) $(i.dw)
-              let $(i.dv) := $(i.df) $(i.da) $(i.dv)
-              $(i.dv))))
-    | _ =>
-      let Y := c.types[1]!
-      `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          [_root_.AdjointSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
-          ($(i.hf) : NumLeanAD.HasRevFDerivUpdate $R $(i.f) $(i.f'))
-          ($(i.hg) : NumLeanAD.HasRevFDerivUpdate $R $(i.g) $(i.g')),
-        NumLeanAD.HasRevFDerivUpdate $R $fnBody
-          (fun $(i.v) =>
-            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
-            let' ($(i.b), $(i.dg)) := $(i.g') $(i.v)
-            let' ($(i.w), $(i.dF)) := $RD $(i.a) $(i.b)
-            ($(i.w), fun $(i.dw) $(i.dv) =>
-              let' ($(i.da), $(i.db)) := $(i.dF) $(i.dw)
-              let $(i.dv) := $(i.df) $(i.da) $(i.dv)
-              let $(i.dv) := $(i.dg) $(i.db) $(i.dv)
-              $(i.dv))))
-  let lem := if c.types.size == 1
-    then ``NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₁
-    else ``NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₂
-  addTheorem updName ys updStmt (← c.ruleProof lem uncName ys 3)
+  let updStmt ← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutput RD true)
+  addTheorem updName ys updStmt
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) uncName ys 3)
     s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
@@ -500,7 +538,6 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
   let R := c.R
-  let i := c.ids
   let names := c.req.named.toList
   let fwdName := foo ++ `fwdDeriv
   c.addProgram fwdName ``NumLeanAD.fwdFDeriv
@@ -514,31 +551,10 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
          NumLeanAD.HasFwdFDeriv $R $(c.Fu) $FDu))
     (← c.uncurriedProof ``NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv fwdName)
     s!"`{fwdName}` is the forward derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
-  let X := c.types[0]!
   let ruleName := foo ++ c.argSuffix ++ `HasFwdFDeriv_rule
-  let ruleStmt ← match c.types.size with
-    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) {$(i.f')} ($(i.hf) : NumLeanAD.HasFwdFDeriv $R $(i.f) $(i.f')),
-        NumLeanAD.HasFwdFDeriv $R (fun $(i.v) => $(c.F) ($(i.f) $(i.v)))
-          (fun $(i.v) $(i.dv) =>
-            let' ($(i.a), $(i.da)) := $(i.f') $(i.v) $(i.dv)
-            $FD $(i.a) $(i.da)))
-    | _ =>
-      let Y := c.types[1]!
-      `(letI := NumLeanAD.rclikeOfOps $R
-        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
-          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
-          ($(i.hf) : NumLeanAD.HasFwdFDeriv $R $(i.f) $(i.f'))
-          ($(i.hg) : NumLeanAD.HasFwdFDeriv $R $(i.g) $(i.g')),
-        NumLeanAD.HasFwdFDeriv $R (fun $(i.v) => $(c.F) ($(i.f) $(i.v)) ($(i.g) $(i.v)))
-          (fun $(i.v) $(i.dv) =>
-            let' ($(i.a), $(i.da)) := $(i.f') $(i.v) $(i.dv)
-            let' ($(i.b), $(i.db)) := $(i.g') $(i.v) $(i.dv)
-            $FD $(i.a) $(i.b) ($(i.da), $(i.db))))
-  let lem := if c.types.size == 1 then ``NumLeanAD.Autodiff.HasFwdFDeriv.fn_rule_of_uncurried₁
-    else ``NumLeanAD.Autodiff.HasFwdFDeriv.fn_rule_of_uncurried₂
-  addTheorem ruleName ys ruleStmt (← c.ruleProof lem uncName ys 2)
+  let ruleStmt ← c.ruleStmt ``NumLeanAD.HasFwdFDeriv (← c.fwdOutput FD)
+  addTheorem ruleName ys ruleStmt
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasFwdFDeriv) uncName ys 2)
     s!"The `HasFwdFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the derivative calls \
       `{fwdName}`."
   addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
@@ -568,8 +584,9 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
     let isNamed (x : Expr) : TermElabM Bool := return req.named.contains (← x.fvarId!.getUserName)
     let named ← xs.filterM isNamed
     let others ← xs.filterM fun x => return !(← isNamed x)
-    unless named.size ≤ 2 do
-      throwError "autodiff: {named.size} named arguments; one or two are supported"
+    unless named.size ≤ maxArity do
+      throwError "autodiff: {named.size} named arguments; one to {maxArity} are supported (the \
+        arity lemmas of `Autodiff/Lemmas.lean`); group further arguments in a pair"
     -- the scalar
     let some inst ← xs.findM? fun x => return (← inferType x).isAppOfArity ``NumLean.RealModelOps 2
       | throwError "autodiff: {.ofConstName foo} has no `[RealModelOps R Rs]` binder"
@@ -588,11 +605,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
     let argSuffix := Name.mkSimple (namedNames.foldl (fun s n => s ++ n.toString) "arg_")
     let F ← exprToSyntax (← mkLambdaFVars named (mkAppN (mkConst foo lvls) xs))
     let types ← named.mapM fun x => do exprToSyntax (← inferType x)
-    let pts ← named.mapM exprToSyntax
-    let pt ← match pts with
-      | #[x] => pure x
-      | #[x, y] => `(($x, $y))
-      | _ => unreachable!
+    let pt ← nestedTuple (← named.mapM exprToSyntax)
     let Rstx ← exprToSyntax R
     let req' : Request := { req with named := namedNames }
     let c : Context := {

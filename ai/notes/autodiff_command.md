@@ -2,16 +2,17 @@
 
 Owner's decisions: a command first, an attribute later; no recursion; the programs carry `foo`'s
 binders and nothing more; `fn` rules only; the closure form of the reverse derivative; arities one
-and two.
+to four.
 
 ## Syntax
 
 `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?
 (reducible := true)?`
 
-`foo` is a non-recursive `def` with a binder `[RealModelOps R Rs]`; `x y` are explicit binders of
-`foo` whose types are modules over `R` (`R`, `Tensor R I`, products of those), taken in binder
-order; every other binder is fixed. `(conv := cs)` replaces the programs' `rewrite_by` sequence
+`foo` is a non-recursive `def` with a binder `[RealModelOps R Rs]`; `x y` are one to four explicit
+binders of `foo` whose types are modules over `R` (`R`, `Tensor R I`, products of those), taken in
+binder order; every other binder is fixed. More than four is an error (the arity lemmas stop at
+`fn_rule_of_uncurried₄`): further arguments are grouped in a pair by hand. `(conv := cs)` replaces the programs' `rewrite_by` sequence
 (default `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`;
 `-zeta` keeps the `let`s of `foo`'s body for the engine's `let_rule`), `(disch := tac)` adds `tac`
 to the engine's default discharger of the side conditions (`Discharge.lean`: the theorems' binders
@@ -32,7 +33,9 @@ For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
    `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
    revFDeriv R (fun p : X × Y => F p.1 p.2) (x, y) rewrite_by cs`, and
    `foo.fwdDeriv : X × Y → W × W` from `fwdFDeriv`: programs over the operations classes,
-   compiled, run at `Float64`. For one argument there is no product.
+   compiled, run at `Float64`. For one argument there is no product; for three and four the domain
+   is the right-nested pair `X × (Y × Z)`, `X × (Y × (Z × U))`, the point `(x, (y, z))`, the
+   uncurried body `F p.1 p.2.1 p.2.2`.
 2. `foo.arg_xy.HasRevFDeriv_uncurried : HasRevFDeriv R (fun p => F p.1 p.2)
    (fun p => foo.revDeriv … p.1 p.2 …)` (and `HasFwdFDeriv_uncurried`) over `foo`'s remaining
    binders plus `[ToReal R] [LawfulROps R] [LawfulTensorRingOps Rs R]` plus the `assuming` extras,
@@ -48,10 +51,14 @@ For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
    let' (b, dg) := g' v; let' (w, dF) := foo.revDeriv … a b …; (w, fun dw =>
    let' (da, db) := dF dw; let dv := df da; let dv := dg db dv; dv))`: the `Prod.mk.arg_a0a1`
    convention (the last premise an `Update`, no sum of vectors); the `Update` form takes `dv` and
-   accumulates both; the forward rule returns `foo.fwdDeriv … a b … (da, db)`. Proved by the arity
-   lemmas of `Autodiff/Lemmas.lean` (`fn_rule_of_uncurried₂ hF hf hg` is `comp_rule` after the
-   `Prod.mk` rule, output restated by `rfl`; `₁` is `comp_rule`). After `@[data_synth]` the
-   command checks that the rule is stored under the head `foo` (kind `fn`), else it fails.
+   accumulates both; the forward rule returns `foo.fwdDeriv … a b … (da, db)`. Three and four
+   arguments add the premises `(h : V → Z) (k : V → U)`, `hh hk` (all `Update` but the first), the
+   values `c d`, and peel the cotangent pair by pair (`let' (da, dbc) := dF dw; let' (db, dc) :=
+   dbc`; the tangents form the nested tuple `(da, db, dc)`); the names are `arg_xyz`. Proved by the
+   arity lemmas of `Autodiff/Lemmas.lean` (`fn_rule_of_uncurried₂ hF hf hg` is `comp_rule` after
+   the `Prod.mk` rule, output restated by `rfl`; `₁` is `comp_rule`; `₃`, `₄` take two and three
+   `Prod.mk` steps). After `@[data_synth]` the command checks that the rule is stored under the
+   head `foo` (kind `fn`), else it fails.
 
 The lawful tier is in its component form in the theorems because the rule compiler reads a bare
 `[LawfulROps R]` inside `rclikeOfOps R …` but not a bundled `[LawfulRealModelOps R]`, which occurs
@@ -69,19 +76,21 @@ normalization survivor), a side condition left as `sorry` (its statement), the u
 
 ## Checked
 
-`NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x`: programs and
-rules pinned, `(scale (w.dot w) w).dot w` differentiates through the rules with nothing unfolded,
-the extracted gradient at `Float64` against `4 ⟪w, w⟫ w` and finite differences, the rejections,
-the options) and `NumLeanADGradBench/Ode.lean` (`autodiff odeFun in x y`, `autodiff rk4Step in x y`;
-`gradient` is one `rk4Step.revDeriv` call per fold step, pinned, checked against the references).
+`NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x`,
+`axpy3 a x y = a • x + y`, `lin4 a b x y = a • x + b • y`: programs and rules pinned,
+`(scale (w.dot w) w).dot w` and the three- and four-argument analogues differentiate through the
+rules with nothing unfolded, the extracted gradients at `Float64` against the exact gradients and
+finite differences, the rejections (five arguments among them), the options),
+`NumLeanADGradBench/Ode.lean` (`autodiff odeFun in x y`, `autodiff rk4Step in x y`; `gradient` is
+one `rk4Step.revDeriv` call per fold step, pinned, checked against the references) and
+`NumLeanADGradBench/Gmm.lean` (`autodiff logWishartPrior in sumQs qdiag l`, three arguments, the
+reference check green).
 
 ## Planned, and limits met
 
 `@[autodiff in x y]` on the `def` itself, once the customization points settle. The tape form:
 `foo.Tape`, `foo.revDerivPrimal : … → W × foo.Tape`, `foo.revDerivPullback : foo.Tape → W → X × Y`,
-with the rules calling them (the names are free). A third named argument when the engine takes
-three function slots (E2): the arity lemmas take `(f v, (g v, h v))` with two `Prod.mk` steps.
-Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
+with the rules calling them (the names are free). Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
 the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage, so
@@ -92,6 +101,7 @@ E13: the theorems' `rfl`/`exact` unfolded the nested primitives' programs, doubl
 level of nesting; the command now makes each program irreducible once its rules are registered
 (`(reducible := true)` opts out), which is what the GradBench evals did by hand. The same cause
 keeps the ode primal in its tensor form (four entrywise RK4 stages exceed the heartbeat budget of
-the uncurried theorem's `rfl`, which unfolds the program's own `let` telescope). Two named
-arguments only: the evals group more differentiated arguments in pairs (`gmm`'s
-`(alpha + sumQs, mu)`, `(qdiag, l)`).
+the uncurried theorem's `rfl`, which unfolds the program's own `let` telescope). Four named
+arguments at most (the arity lemmas, `maxArity`): `gmm`'s `sumPoints` still takes the pairs
+`(alpha + sumQs, mu)`, `(qdiag, l)`, the shape it passes down to `pointTerm`, `compTerm` and
+`qTimesX`.
