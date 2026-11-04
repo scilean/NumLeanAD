@@ -113,3 +113,11 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   encode/decode (measured by `microbench`) gets no local fix in NumLeanAD or the primals: `Nat` against `USize` indexing is
   a general NumLean problem to be solved once for every place it shows up; until then the benchmark tables carry the cost
   as understood. The `for_all_fast` loop and the projection-aware Update step are separate items.
+- **Morning fan-out after Tomáš's return (09:00–10:00):** four agents on four worktrees (`ad/numlean-rules`: restriction step
+  and `proj_rule`; `ad/rules-ofFn`: `ofFn` proofs, `replicate`; `ad/rules-scalar`: `sin`/`cos`/`tanh`, `ite`/`dite`;
+  `ad/derive-structure`: structure derivation prototype), the rule branches merged into `ad/numlean-rules` (3afc948).
+  Tomáš's design for the engine: projection functions have simple rules only; domain restriction by a cheap check that
+  the argument is a projection chain of the variable. `Decomposition` includes the orthogonality (`adj₁`), not only the
+  re-assembly laws. The structure derivation takes the scalar explicitly (`scalar := …`, a parameter, a concrete type or
+  a fresh variable), L2 norm so the structure is a Mathlib `InnerProductSpace`, `Particle (X)` with a fresh scalar is the
+  second target. Pending Tomáš's veto: the `sorryOf` term in the design spike, the `Prod.*_zero` tier lemmas.
