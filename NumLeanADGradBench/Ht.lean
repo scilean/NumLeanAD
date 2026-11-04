@@ -32,9 +32,11 @@ the skinning a loop over `skinStep` (one bone's weighted contribution to every v
 branch: its rules take the hypotheses `hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001`
 (selects the branch, so the program is the rotation) and `hpos : ∀ aa : R^[3], 0 < aa.dot aa`
 (discharges `‖aa‖² ≠ 0` and `‖aa‖ ≠ 0` through `Rules/Domain.lean`; implied by `hnorm` but not
-provable from it at the operations tier, where the literal `0.0001` has no `toReal` lemma). The
-theorems are conditionals, false as universal statements, honest about what they assume
-(`ai/notes/domain_restricted_ad.md`); the tool asserts both on the global rotation `theta_{0..2}`
+provable from it at the operations tier, where the literal `0.0001` has no `toReal` lemma). Both
+are false as universal statements: the quantifier is the packaging the global relation forces
+(`ai/notes/domain_restricted_ad.md`). The proofs use them only at the arguments where each condition
+arises, never to derive a contradiction (`NumLeanADGradBenchTests/HypothesesUseTest.lean` checks the
+proof terms); the tool asserts both on the global rotation `theta_{0..2}`
 of its input before serving the Jacobian (`domainCheck`, thrown in `prepare`; both reference
 inputs have `‖theta_{0..2}‖ > 2`).
 -/

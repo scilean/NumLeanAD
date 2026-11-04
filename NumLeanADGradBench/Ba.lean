@@ -26,9 +26,12 @@ rotation divides by `‖rot‖` inside the branch `0 < ‖rot‖²`, and the pro
 `ai/notes/domain_restricted_ad.md`): `hrot : ∀ rot : R^[3], 0 < rot.dot rot` (under which the
 `conv` rewrites the branch to the smooth one, so the program is exactly that branch; it also
 discharges `‖rot‖² ≠ 0` and `‖rot‖ ≠ 0` through `Scalar.ne_zero_of_pos`,
-`Scalar.sqrt_ne_zero_of_pos`) and `hdepth : ∀ X : R^[3], X[2] ≠ 0`. The theorems are honest
-conditionals; as universal statements over `R^[3]` the hypotheses are false, so they say nothing
-about the derivative at a degenerate input, and the tool asserts them on its data before it serves
+`Scalar.sqrt_ne_zero_of_pos`) and `hdepth : ∀ X : R^[3], X[2] ≠ 0`. As universal statements over
+`R^[3]` the hypotheses are false: the quantifier is the packaging the global relation forces. The
+proofs use them only at the arguments where each condition arises, never to derive a contradiction
+(`NumLeanADGradBenchTests/HypothesesUseTest.lean` checks the proof terms), so each proof is pointwise
+the right argument; the theorems say nothing about a degenerate input, and the tool asserts the
+conditions on its data before it serves
 the Jacobian (`domainCheck`, thrown in `prepare`): every camera's rotation vector is nonzero and
 every observed point has nonzero depth in its camera (the ba1 reference input satisfies both).
 -/

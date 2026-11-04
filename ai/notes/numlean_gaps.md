@@ -777,9 +777,8 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   under the `let`s, the body `⊞ i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp`), after
   E15's forward-tape form of the `ofFn` rules; the tape form alone and the ba primitives alone
   built. Reproducer: the `two` program above (`autodiff two in rot pt (rules := rev)`).
-- Workaround (open): spell the folds' bodies of the four reverse rules of `Rules/OfFn.lean` so
-  that no `let` has the rule's `X` as its type (`fun dx i => ydf[i].2 dy[i] dx`), or so that the
-  two rules' bodies differ; to be verified against the `OfFnRuleTest` pins and the `lamBridge`
-  pairing E15 relies on.
+- Workaround (done, 5d6021c): the folds' bodies of the four reverse rules of `Rules/OfFn.lean` end in
+  `df' dyi dx`, so no `let` has the rule's `X` as its type; pins in `OfFnRuleTest` and `IteRuleTest`
+  changed by this respelling only. The cache bug stays: another rule with such a `let` can hit it.
 - Proposed: the engine's type (or prefix) cache of a `let` value must be keyed by the instance,
   not by the pointer of a term with loose bound variables shared between rule outputs.
