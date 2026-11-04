@@ -20,3 +20,4 @@ import NumLeanADNumLeanTests.LogSumExpTest
 import NumLeanADNumLeanTests.TensorOpsRuleTest
 import NumLeanADNumLeanTests.TensorOpsTest
 import NumLeanADNumLeanTests.Vector3Test
+import NumLeanADNumLeanTests.ParticleTest

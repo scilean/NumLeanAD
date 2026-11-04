@@ -14,3 +14,4 @@ public import NumLeanAD.NumLean.Rules.MatMul
 public import NumLeanAD.NumLean.Rules.LogSumExp
 public import NumLeanAD.NumLean.Rules.TensorOps
 public import NumLeanAD.NumLean.Derive.ProdEquiv
+public import NumLeanAD.NumLean.Derive.Structure

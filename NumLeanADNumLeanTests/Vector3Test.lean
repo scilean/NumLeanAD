@@ -5,17 +5,19 @@ import NumLeanADNumLeanTests.DataSynthTrace
 meta import NumLean
 
 /-!
-# `Vector3` by hand: the target of `derive_ad_structure`
+# `Vector3` through `derive_ad_structure`
 
-`structure Vector3 (R : Type) where (x y z : R)` gets, written out, what the command generates:
-the Ops-tier instances (componentwise), `Vector3.prodEquiv : ProdEquiv K (Vector3 K) (K × K × K)`
-(all `rfl`), the Mathlib tier from it (`NormedAddCommGroup`, `NormedSpace`,
-`InnerProductSpace`; `AdjointSpace` follows) with `toAdd = instAdd` and friends at instance
-transparency, and the `@[data_synth]` rules of the constructor and the projections, proved by
-transport along `prodEquiv` from the `Prod` rules. Then the engine differentiates
-`fun v => v.x * v.y + v.z` at a generic lawful scalar (`data_synth_trace` pin, the simproc form),
-`assuming` turns the pullback into a program over `[RealModelOps R Rs]`, and the program runs at
-`Float64` against the exact gradient `(v.y, v.x, 1)` and central finite differences.
+`structure Vector3 (R : Type) where (x y z : R)` gets from `derive_ad_structure Vector3
+(scalar := R)` the Ops-tier instances (componentwise), `Vector3.prodEquiv : ProdEquiv R
+(Vector3 R) (R × R × R)` (all `rfl`), the Mathlib tier from it (`NormedAddCommGroup`,
+`NormedSpace`, `InnerProductSpace`; `AdjointSpace` follows) with `toAdd = instAdd` and friends
+at instance transparency, and the `@[data_synth]` rules of the constructor and the projections,
+transported along `prodEquiv` from the `Prod` rules; the generated names are pinned with
+`#check`. Then the engine differentiates `fun v => v.x * v.y + v.z` at a generic lawful scalar
+(`data_synth_trace` pin, the simproc form), `assuming` turns the pullback into a program over
+`[RealModelOps R Rs]`, and the program runs at `Float64` against the exact gradient
+`(v.y, v.x, 1)` and central finite differences. The hand-written version of the same
+declarations is in the file's history.
 -/
 
 open NumLean (RealModelOps LawfulRealModelOps ToReal Float64)
@@ -35,49 +37,39 @@ structure Vector3 (R : Type) where
   z : R
 deriving Repr
 
+derive_ad_structure Vector3 (scalar := R)
+
 namespace Vector3
 
 /-! ### Tier 1: the operations -/
 
-variable {R : Type}
+/-- info: @instAdd : {R : Type} → [Add R] → Add (Vector3 R) -/
+#guard_msgs in #check @instAdd
 
-instance instAdd [Add R] : Add (Vector3 R) := ⟨fun a b => ⟨a.x + b.x, a.y + b.y, a.z + b.z⟩⟩
-instance instSub [Sub R] : Sub (Vector3 R) := ⟨fun a b => ⟨a.x - b.x, a.y - b.y, a.z - b.z⟩⟩
-instance instNeg [Neg R] : Neg (Vector3 R) := ⟨fun a => ⟨-a.x, -a.y, -a.z⟩⟩
-instance instZero [Zero R] : Zero (Vector3 R) := ⟨⟨0, 0, 0⟩⟩
-instance instSMul [Mul R] : SMul R (Vector3 R) := ⟨fun c a => ⟨c * a.x, c * a.y, c * a.z⟩⟩
-instance instInhabited [Inhabited R] : Inhabited (Vector3 R) := ⟨⟨default, default, default⟩⟩
+/-- info: @instSMul : {R : Type} → [Mul R] → SMul R (Vector3 R) -/
+#guard_msgs in #check @instSMul
 
-theorem add_def [Add R] (a b : Vector3 R) : a + b = ⟨a.x + b.x, a.y + b.y, a.z + b.z⟩ := rfl
-theorem zero_def [Zero R] : (0 : Vector3 R) = ⟨0, 0, 0⟩ := rfl
-theorem smul_def [Mul R] (c : R) (a : Vector3 R) : c • a = ⟨c * a.x, c * a.y, c * a.z⟩ := rfl
+/-- info: @add_def : ∀ {R : Type} [inst : Add R] (a b : Vector3 R), a + b = { x := a.x + b.x, y := a.y + b.y, z := a.z + b.z } -/
+#guard_msgs in #check @add_def
 
--- The engine seeds the pullback's accumulator with `0`, so the first update of a field reads
--- `(0 : Vector3 R).x`; `ops_simp` reads the field of `0` (then `zero_add`).
-@[ops_simp] theorem x_zero [Zero R] : (0 : Vector3 R).x = 0 := rfl
-@[ops_simp] theorem y_zero [Zero R] : (0 : Vector3 R).y = 0 := rfl
-@[ops_simp] theorem z_zero [Zero R] : (0 : Vector3 R).z = 0 := rfl
+/-- info: @x_zero : ∀ {R : Type} [inst : Zero R], x 0 = 0 -/
+#guard_msgs in #check @x_zero
+
+example {R : Type} [Add R] (a b : Vector3 R) : a + b = ⟨a.x + b.x, a.y + b.y, a.z + b.z⟩ := rfl
+example {R : Type} [Mul R] (c : R) (a : Vector3 R) : c • a = ⟨c * a.x, c * a.y, c * a.z⟩ := rfl
 
 /-! ### Tier 2: the Mathlib instances, through the product -/
 
 variable (K : Type) [RCLike K]
 
-/-- The equivalence with the product of the fields. -/
-def prodEquiv : ProdEquiv K (Vector3 K) (K × K × K) where
-  toFun v := (v.x, v.y, v.z)
-  invFun p := ⟨p.1, p.2.1, p.2.2⟩
-  left_inv _ := rfl
-  right_inv _ := rfl
-  map_add _ _ := rfl
-  map_zero := rfl
-  map_neg _ := rfl
-  map_sub _ _ := rfl
-  map_smul _ _ := rfl
+/-- info: @prodEquiv : {R : Type} → [inst : RCLike R] → ProdEquiv R (Vector3 R) (R × R × R) -/
+#guard_msgs in #check @prodEquiv
 
-noncomputable instance : NormedAddCommGroup (Vector3 K) := (prodEquiv K).normedAddCommGroup
-noncomputable instance : NormedSpace K (Vector3 K) := (prodEquiv K).normedSpace
-noncomputable instance : InnerProductSpace K (Vector3 K) := (prodEquiv K).innerProductSpace
+/-- info: @instNormedAddCommGroup : {R : Type} → [RCLike R] → NormedAddCommGroup (Vector3 R) -/
+#guard_msgs in #check @instNormedAddCommGroup
 
+noncomputable example : NormedSpace K (Vector3 K) := inferInstance
+noncomputable example : InnerProductSpace K (Vector3 K) := inferInstance
 noncomputable example : AdjointSpace K (Vector3 K) := inferInstance
 
 /-- The two tiers coincide: the operations of the Mathlib instances are the tier-1 ones. -/
@@ -98,136 +90,49 @@ example (a b : Vector3 K) :
 example (a : Vector3 K) :
     ‖a‖ = √(RCLike.re (inner K a.x a.x + (inner K a.y a.y + inner K a.z a.z))) := rfl
 
-/-! ### Tier 3: the rules, transported from the `Prod` rules -/
+/-! ### Tier 3: the rules -/
 
-variable {K}
+/--
+info: @x.arg_self.HasRevFDeriv_simple_rule : ∀ {R : Type} [inst : RCLike R],
+  HasRevFDeriv R (fun v => v.x) fun v => (v.x, fun dr => { x := dr, y := 0, z := 0 })
+-/
+#guard_msgs in #check @x.arg_self.HasRevFDeriv_simple_rule
 
-@[data_synth]
-theorem x.arg_self.HasFwdFDeriv_simple_rule :
-    HasFwdFDeriv K (fun v : Vector3 K => v.x) (fun v dv => (v.x, dv.x)) :=
-  hasFwdFDeriv_from_hasFwdFDeriv
-    (HasFwdFDeriv.comp_rule Prod.fst.arg_self.HasFwdFDeriv_proj_rule
-      (prodEquiv K).hasFwdFDeriv_toFun) rfl
+/--
+info: @y.arg_self.HasRevFDerivUpdate_simple_rule : ∀ {R : Type} [inst : RCLike R],
+  HasRevFDerivUpdate R (fun v => v.y) fun v => (v.y, fun dr dv => { x := dv.x, y := dv.y + dr, z := dv.z })
+-/
+#guard_msgs in #check @y.arg_self.HasRevFDerivUpdate_simple_rule
 
-@[data_synth]
-theorem x.arg_self.HasRevFDeriv_simple_rule :
-    HasRevFDeriv K (fun v : Vector3 K => v.x) (fun v => (v.x, fun dr => ⟨dr, 0, 0⟩)) :=
-  hasRevFDeriv_from_hasRevFDeriv
-    (HasRevFDeriv.comp_rule (prodEquiv K).toFun Prod.fst (prodEquiv K).hasRevFDeriv_toFun
-      Prod.fst.arg_self.HasRevFDeriv_simple_rule) rfl
+/--
+info: @z.arg_self.HasFwdFDeriv_simple_rule : ∀ {R : Type} [inst : RCLike R],
+  HasFwdFDeriv R (fun v => v.z) fun v dv => (v.z, dv.z)
+-/
+#guard_msgs in #check @z.arg_self.HasFwdFDeriv_simple_rule
 
-@[data_synth]
-theorem x.arg_self.HasRevFDerivUpdate_simple_rule :
-    HasRevFDerivUpdate K (fun v : Vector3 K => v.x)
-      (fun v => (v.x, fun dr dv => { dv with x := dv.x + dr })) :=
-  hasRevFDerivUpdate_of_hasRevFDeriv (x.arg_self.HasRevFDeriv_simple_rule (K := K)) (fun _ => rfl)
-    (fun _ _ _ => by simp only [add_def, add_zero])
-
-@[data_synth]
-theorem y.arg_self.HasFwdFDeriv_simple_rule :
-    HasFwdFDeriv K (fun v : Vector3 K => v.y) (fun v dv => (v.y, dv.y)) :=
-  hasFwdFDeriv_from_hasFwdFDeriv
-    (HasFwdFDeriv.comp_rule
-      (HasFwdFDeriv.comp_rule Prod.fst.arg_self.HasFwdFDeriv_proj_rule
-        Prod.snd.arg_self.HasFwdFDeriv_proj_rule)
-      (prodEquiv K).hasFwdFDeriv_toFun) rfl
-
-@[data_synth]
-theorem y.arg_self.HasRevFDeriv_simple_rule :
-    HasRevFDeriv K (fun v : Vector3 K => v.y) (fun v => (v.y, fun dr => ⟨0, dr, 0⟩)) :=
-  hasRevFDeriv_from_hasRevFDeriv
-    (HasRevFDeriv.comp_rule (prodEquiv K).toFun (fun p => p.2.1) (prodEquiv K).hasRevFDeriv_toFun
-      (HasRevFDeriv.comp_rule Prod.snd Prod.fst Prod.snd.arg_self.HasRevFDeriv_simple_rule
-        Prod.fst.arg_self.HasRevFDeriv_simple_rule)) rfl
-
-@[data_synth]
-theorem y.arg_self.HasRevFDerivUpdate_simple_rule :
-    HasRevFDerivUpdate K (fun v : Vector3 K => v.y)
-      (fun v => (v.y, fun dr dv => { dv with y := dv.y + dr })) :=
-  hasRevFDerivUpdate_of_hasRevFDeriv (y.arg_self.HasRevFDeriv_simple_rule (K := K)) (fun _ => rfl)
-    (fun _ _ _ => by simp only [add_def, add_zero])
-
-@[data_synth]
-theorem z.arg_self.HasFwdFDeriv_simple_rule :
-    HasFwdFDeriv K (fun v : Vector3 K => v.z) (fun v dv => (v.z, dv.z)) :=
-  hasFwdFDeriv_from_hasFwdFDeriv
-    (HasFwdFDeriv.comp_rule
-      (HasFwdFDeriv.comp_rule Prod.snd.arg_self.HasFwdFDeriv_proj_rule
-        Prod.snd.arg_self.HasFwdFDeriv_proj_rule)
-      (prodEquiv K).hasFwdFDeriv_toFun) rfl
-
-@[data_synth]
-theorem z.arg_self.HasRevFDeriv_simple_rule :
-    HasRevFDeriv K (fun v : Vector3 K => v.z) (fun v => (v.z, fun dr => ⟨0, 0, dr⟩)) :=
-  hasRevFDeriv_from_hasRevFDeriv
-    (HasRevFDeriv.comp_rule (prodEquiv K).toFun (fun p => p.2.2) (prodEquiv K).hasRevFDeriv_toFun
-      (HasRevFDeriv.comp_rule Prod.snd Prod.snd Prod.snd.arg_self.HasRevFDeriv_simple_rule
-        Prod.snd.arg_self.HasRevFDeriv_simple_rule)) rfl
-
-@[data_synth]
-theorem z.arg_self.HasRevFDerivUpdate_simple_rule :
-    HasRevFDerivUpdate K (fun v : Vector3 K => v.z)
-      (fun v => (v.z, fun dr dv => { dv with z := dv.z + dr })) :=
-  hasRevFDerivUpdate_of_hasRevFDeriv (z.arg_self.HasRevFDeriv_simple_rule (K := K)) (fun _ => rfl)
-    (fun _ _ _ => by simp only [add_def, add_zero])
-
-variable {X : Type} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-
-omit [AdjointSpace K X] in
-@[data_synth]
-theorem mk.arg_a0a1a2.HasFwdFDeriv_comp_rule (f g h : X → K) {f' g' h'}
-    (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') (hh : HasFwdFDeriv K h h') :
-    HasFwdFDeriv K (fun w => Vector3.mk (f w) (g w) (h w))
-      (fun w dw =>
-        let' (a, da) := f' w dw
-        let' (b, db) := g' w dw
-        let' (c, dc) := h' w dw
-        (⟨a, b, c⟩, ⟨da, db, dc⟩)) :=
-  hasFwdFDeriv_from_hasFwdFDeriv
-    (HasFwdFDeriv.comp_rule (f := (prodEquiv K).invFun) (prodEquiv K).hasFwdFDeriv_invFun
-      (Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule hf (Prod.mk.arg_a0a1.HasFwdFDeriv_comp_rule hg hh)))
-    rfl
-
-@[data_synth]
-theorem mk.arg_a0a1a2.HasRevFDeriv_comp_rule (f g h : X → K) {f' g' h'}
-    (hf : HasRevFDeriv K f f') (hg : HasRevFDerivUpdate K g g') (hh : HasRevFDerivUpdate K h h') :
-    HasRevFDeriv K (fun w => Vector3.mk (f w) (g w) (h w))
-      (fun w =>
-        let' (a, df') := f' w
-        let' (b, dg') := g' w
-        let' (c, dh') := h' w
-        (⟨a, b, c⟩, fun dv =>
-          let dw := df' dv.x
-          let dw := dg' dv.y dw
-          let dw := dh' dv.z dw
-          dw)) :=
-  hasRevFDeriv_from_hasRevFDeriv
-    (HasRevFDeriv.comp_rule (fun w => (f w, g w, h w)) (prodEquiv K).invFun
-      (Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule f (fun w => (g w, h w)) hf
-        (Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule g h hg hh))
-      (prodEquiv K).hasRevFDeriv_invFun)
-    rfl
-
-@[data_synth]
-theorem mk.arg_a0a1a2.HasRevFDerivUpdate_comp_rule (f g h : X → K) {f' g' h'}
-    (hf : HasRevFDerivUpdate K f f') (hg : HasRevFDerivUpdate K g g')
-    (hh : HasRevFDerivUpdate K h h') :
-    HasRevFDerivUpdate K (fun w => Vector3.mk (f w) (g w) (h w))
-      (fun w =>
-        let' (a, df') := f' w
-        let' (b, dg') := g' w
-        let' (c, dh') := h' w
-        (⟨a, b, c⟩, fun dv dw =>
-          let dw := df' dv.x dw
-          let dw := dg' dv.y dw
-          let dw := dh' dv.z dw
-          dw)) :=
-  hasRevFDerivUpdate_from_hasRevFDerivUpdate
-    (HasRevFDerivUpdate.comp_rule (fun w => (f w, g w, h w)) (prodEquiv K).invFun
-      (Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule f (fun w => (g w, h w)) hf
-        (Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule g h hg hh))
-      (prodEquiv K).hasRevFDeriv_invFun)
-    rfl
+/--
+info: @mk.arg_a0a1a2.HasRevFDerivUpdate_comp_rule : ∀ {R : Type} [inst : RCLike R] {W : Type} [inst_1 : NormedAddCommGroup W]
+  [inst_2 : NormedSpace R W] [inst_3 : AdjointSpace R W] (f0 f1 f2 : W → R) {f0' f1' f2' : W → R × (R → W → W)},
+  HasRevFDerivUpdate R f0 f0' →
+    HasRevFDerivUpdate R f1 f1' →
+      HasRevFDerivUpdate R f2 f2' →
+        HasRevFDerivUpdate R (fun w => { x := f0 w, y := f1 w, z := f2 w }) fun w =>
+          have x := f0' w;
+          have y0 := x.1;
+          have dy0 := x.2;
+          have x := f1' w;
+          have y1 := x.1;
+          have dy1 := x.2;
+          have x := f2' w;
+          have y2 := x.1;
+          have dy2 := x.2;
+          ({ x := y0, y := y1, z := y2 }, fun dv dw =>
+            have dw := dy0 dv.x dw;
+            have dw := dy1 dv.y dw;
+            have dw := dy2 dv.z dw;
+            dw)
+-/
+#guard_msgs in #check @mk.arg_a0a1a2.HasRevFDerivUpdate_comp_rule
 
 end Vector3
 

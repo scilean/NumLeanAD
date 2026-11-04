@@ -1,8 +1,8 @@
 # Deriving the AD support of a structure
 
-Written 2026-11-04, before the code; updated at the end (section "State"). The ask: a mechanism
-that gives `structure Vector3 (R : Type) where (x y z : R)` or `structure Particle (X : Type)
-where (pos vel : X)` the typeclass instances and the `@[data_synth]` rules a `Tensor` has.
+Written 2026-11-04 before the code, updated after it (section "State"). The ask: a mechanism that
+gives `structure Vector3 (R : Type) where (x y z : R)` or `structure Particle (X : Type) where
+(pos vel : X)` the typeclass instances and the `@[data_synth]` rules a `Tensor` has.
 
 ## Two tiers, one set of instances
 
@@ -12,81 +12,90 @@ Mathlib-typed theorems at a lawful scalar (`letI := rclikeOfOps R`, or any `[RCL
 outside the assumptions and accepting it when the two are definitionally equal at `instances`
 transparency. So a structure needs
 
-1. **Ops tier**: componentwise `Add`, `Sub`, `Neg`, `Zero`, `SMul R`, `Inhabited`, over the
-   component classes of the field types (`[Add R]`, `[Add X]`, …; `[Mul R]` for `SMul R` on a
-   scalar field, `[SMul R X]` on a module field). Structure literals, so that `Float64` runs them
-   with no detour through a product.
-2. **Mathlib tier**: `NormedAddCommGroup (S …)`, `NormedSpace K (S …)`, `AdjointSpace K (S …)`
-   whose `toAdd`, `toZero`, `toNeg`, `toSub`, `toSMul` *are* the tier-1 instances
-   (`instNormedAddCommGroup.toAdd = instAdd` by `rfl` at instance transparency). Otherwise the
-   output of a rule (`dv + dw`, `c • dv`) would carry a lawful-tier `Add` that `assuming` cannot
-   normalize and the program would not exist at `Float64`.
+1. **Ops tier**: componentwise `Add`, `Sub`, `Neg`, `Zero`, `SMul R`, `Inhabited`, structure
+   literals over the component classes of the field types (`[Add R]`, `[Add X]`, …; `[Mul R]`
+   for `SMul R` on a field of the scalar's type, `[SMul R X]` on a module field).
+2. **Mathlib tier**: `NormedAddCommGroup`, `NormedSpace K`, `InnerProductSpace K` (and so
+   `AdjointSpace K`) whose `toAdd`, `toZero`, `toNeg`, `toSub`, `toSMul` *are* the tier-1
+   instances (`with_reducible_and_instances rfl` in the tests). Otherwise the output of a rule
+   (`dv + dw`, `c • dv`) would carry a lawful-tier `Add` that `assuming` cannot normalize.
 
-## The equivalence route
+## The equivalence route (`NumLeanAD/NumLean/Derive/ProdEquiv.lean`)
 
-Everything of tier 2 and every rule comes from one declaration per structure: the equivalence
-with the right-nested product of the field types, `Vector3.equivProd : Vector3 R ≃ R × R × R`,
-packaged with its laws as `ProdEquiv K S P` (`NumLeanAD/NumLean/Derive/ProdEquiv.lean`):
+One declaration per structure: `S.prodEquiv : ProdEquiv K S P`, the equivalence with the
+right-nested product `P` of the field types, with `map_add`, `map_zero`, `map_neg`, `map_sub`,
+`map_smul` — all `rfl` for componentwise instances against `Prod`'s. From it, generic
+instance-reducible `def`s: `addCommGroup` (`Function.Injective.addCommGroup`, the `ℕ`/`ℤ`
+actions transported), `module`, and the inner product `⟪a, b⟫ := ⟪e a, e b⟫` of `P`'s
+`AdjointSpace` (NumLeanAD's `Prod` instance: the sum of the components'). The norm is the `L₂`
+one, `‖a‖ = √(re ⟪e a, e a⟫)`, induced along the isometry `toLp ∘ e : S → WithLp 2 P`
+(NumLeanAD's `toNormedAddCommGroupWitL2`), so `S` is a genuine `InnerProductSpace K`
+(`innerProductSpace`, the norm identity from `WithLp 2 P`'s) and `AdjointSpace K S` is the
+global instance of an inner product space. For `Vector3 R` this is exactly
+`‖v‖² = |v.x|² + |v.y|² + |v.z|²` (owner's direction, 2026-11-04: not `Prod`'s sup norm). Why
+not `NormedAddCommGroup.induced` along `e` itself: that is the sup norm. Why not
+`InnerProductSpace.Core.toNormedAddCommGroup`: a plain `def`, its `toAddCommGroup` is not
+reached at `instances` transparency, and its eta-expanded group broke the `toAdd = instAdd`
+check.
 
-- `toFun`, `invFun`, the two inverse laws, `map_add`, `map_zero`, `map_neg`, `map_sub`,
-  `map_smul` — all `rfl` for componentwise instances against `Prod`'s, so a generated instance
-  of `ProdEquiv` is a structure literal of `rfl`s.
-- From it, generic `def`s (instance-reducible, so the projections to tier 1 compute):
-  `ProdEquiv.addCommGroup` (`Function.Injective.addCommGroup` with `ℕ`- and `ℤ`-smul transported,
-  they are not part of any program), `ProdEquiv.module`, `ProdEquiv.normedAddCommGroup`
-  (`NormedAddCommGroup.induced`: `‖s‖ = ‖e s‖`), `ProdEquiv.normedSpace`, and
-  `ProdEquiv.adjointSpace` through the new generic `AdjointSpace.induced` (the inner product
-  `⟪e a, e b⟫`, the `L₂` norm `‖e a‖₂`; the laws from `P`'s, `inner_top_equiv_norm` from
-  `‖e s‖ = ‖s‖`). Since NumLeanAD's `Prod` inner product is the sum of the components', so is the
-  structure's, and projections get the expected adjoints (one-hots).
-- The generic transport lemmas: `ProdEquiv.hasRevFDeriv_toFun`, `_invFun` (and `Update`, `Fwd`):
-  `e` and `e.symm` are their own derivatives with the other as adjoint
-  (`HasAdjoint K e e.symm` is `⟪e.symm y, x⟫ = ⟪y, e x⟫`, `rfl` through `apply_symm_apply`).
-  With `comp_rule`, `fun v => v.x = fun v => (e v).1` gets a derivative from the `Prod` rules,
-  and `fun v => ⟨f v, g v, h v⟩ = fun v => e.symm (f v, g v, h v)` likewise.
+Transport lemmas, proved once: `e` and `e.symm` are their own derivatives and each other's
+adjoints (`hasFwdFDeriv_toFun`, `hasRevFDeriv_toFun`, `hasRevFDerivUpdate_toFun`, `_invFun`;
+`HasAdjoint K e e.symm` is `⟪e.symm p, s⟫ = ⟪p, e s⟫`, by `right_inv`). `e` is continuous as
+`fromL2 ∘ (toLp ∘ e)` (`P` has the sup norm, `S` the `L₂` one; `fromL2`, `toL2` already exist).
+`hasRevFDerivUpdate_of_hasRevFDeriv` restates an update rule from the plain one with the update
+function in the structure's shape.
 
 ## The rules
 
 Per structure and relation (`HasFwdFDeriv`, `HasRevFDeriv`, `HasRevFDerivUpdate`):
+`S.<field>.arg_self.<Rel>_simple_rule` (`fun v => v.x`, pullback `fun dr => ⟨dr, 0, 0⟩`,
+update `fun dr dv => ⟨dv.x + dr, dv.y, dv.z⟩`, which is `{ dv with x := dv.x + dr }`) and
+`S.mk.arg_a0…aₙ₋₁.<Rel>_comp_rule` (premises `hf0 : HasRevFDeriv`, `hfᵢ : HasRevFDerivUpdate`,
+output as `Prod.mk.arg_a0a1.*_comp_rule`'s). Proofs: `comp_rule` of the `Prod` rules
+(`fst`, `snd ∘ … ∘ snd`) with `hasRevFDeriv_toFun`, closed by `rfl` (the `Prod` update rules
+leave untouched components untouched, so the only non-`rfl` step is `add_zero` in the update
+rules, by `simp only [add_def, add_zero]`). The engine applies the projections as `simple` rules
+exactly like `Prod.fst`; `ops_simp` gets `<field>_zero : (0 : S).field = 0` (the seed `0` of an
+accumulator, as `getElem_zero` for `Tensor`).
 
-- one constructor rule `Vector3.mk.arg_a0a1a2.<Rel>_comp_rule` with a premise per field function
-  (`hx : HasRevFDerivUpdate K x x'`, …), pullback `fun dv => ...` the sum of the fields' pullbacks
-  as in `Prod.mk.arg_a0a1.*_comp_rule`;
-- one projection rule `Vector3.x.arg_self.<Rel>_simple_rule` with pullback `fun dr => ⟨dr, 0, 0⟩`
-  and update `fun dr dv => { dv with x := dv.x + dr }`.
+## The command (`NumLeanAD/NumLean/Derive/Structure.lean`)
 
-The outputs are stated in the clean form (structure literals, `{ dv with … }`), and proved by
-`hasRevFDeriv_from_hasRevFDeriv (transport ∘ Prod rule) (by funext; ext; simp [add_zero])`: the
-transported output is the clean one up to `+ 0` and `0 + ` on untouched fields.
+`derive_ad_structure S (scalar := R)`, a `command` elaborator building the declarations as
+syntax (quotations) and running `elabCommand`; `R` is an identifier:
 
-## The command
+- a parameter of `S` (`Vector3 (R : Type)`; optional when `S` has one parameter): the Ops tier
+  over `[Add R]`, `[Mul R]`, …, the Mathlib tier over `[RCLike R]`;
+- a fresh name (`Particle (X : Type)`, `(scalar := R)`): every declaration takes `{R : Type}` and
+  `[RCLike R]`, every non-scalar parameter that is a field type `[NormedAddCommGroup X]
+  [NormedSpace R X] [AdjointSpace R X]` (Ops tier: `[Add X]`, …, `[SMul R X]`), as the engine's
+  `Prod` rules are generic over `X × Y`; `S.prodEquiv` is applied with an ascription fixing `R`;
+- a concrete scalar (`structure Vec3 where (x y z : Float64)`, `(scalar := Float64)`): not in
+  the prototype. Shape: the Ops tier is the type's own instances; the Mathlib tier would take
+  `[ToReal Float64] [LawfulROps Float64]` and state everything under `letI := rclikeOfOps
+  Float64`, as a program at a generic `R` is instantiated.
 
-`derive_ad_structure S (scalar := R)` in `NumLeanAD/NumLean/Derive/Structure.lean`. The scalar
-is explicit (owner's direction): a parameter of `S` (`Vector3 (R : Type)`; optional when `S` has
-a single parameter), a concrete type (`structure Vec3 where (x y z : Float64)`,
-`(scalar := Float64)`), or a fresh name (`structure Particle (X : Type) where (pos vel : X)`,
-`(scalar := R)`: the generated declarations take `{R} [RCLike R]` as extra binders). The field
-types that are parameters other than the scalar get `[NormedAddCommGroup X] [NormedSpace R X]
-[AdjointSpace R X]` and the Ops-tier `[Add X] [Sub X] [Neg X] [Zero X] [SMul R X]` binders;
-concrete field types (`R`, `R^[3]`) use the instances typeclass search finds. The Mathlib tier
-is stated with `[RCLike R]` (`R := K`); at a NumLean scalar it is instantiated by
-`letI := rclikeOfOps R`, and `assuming` removes the lawful tier as it does for `Tensor`.
+Field types that are concrete (`R^[3]`, `Float64`) use the instances search finds. Generated
+names are absolute (`_root_.S.…`, the private prefix of a `module`'s structure stripped).
 
-Generated per structure: the tier-1 instances, `S.equivProd : ProdEquiv …` (`rfl`s), the three
-Mathlib instances (one generic `def` each), and `3 × (1 + #fields)` rules whose proofs are one
-generic lemma application each.
+## State (end of the session)
 
-## Tensor fields, engine needs, limits
+Works end to end: `Vector3` (`Vector3Test.lean`): all tiers generated, `toAdd = instAdd` etc. by
+`rfl`, inner product the sum of the fields', the engine differentiates `fun v => v.x * v.y + v.z`
+(pinned raw output; simproc form `fun dr => ⟨v.y * dr, v.x * dr, dr⟩`), `assuming` extracts
+`pullbackV3 v dr = ⟨v.y * dr, v.x * dr, dr⟩` (`rfl`), run at `Float64` against `(v.y, v.x, 1)`
+and finite differences. `Particle (X)` with a fresh scalar (`ParticleTest.lean`): generated,
+instantiated at `X := R^[3]`, `fun p => p.pos.dot p.vel` differentiated and run at `Float64`.
 
-- `Particle R (R^[3])` is an instantiation of the generic `Particle X`: `X := R^[3]` has the
-  three Mathlib classes (at `letI := rclikeOfOps R`) and the Ops-tier ones.
-- Engine: `{ dv with x := dv.x + dr }` elaborates to `Vector3.mk (dv.x + dr) dv.y dv.z`, a
-  constructor application; the engine only emits it, never matches it. A constructor rule has as
-  many function arguments as fields: the engine supports two (`numlean_gaps.md`, E2), so a
-  three-field constructor rule needs the third slot (logged there).
-- Limits: fields must be of a type with the three Mathlib classes (no `Nat`/`Bool` fields in the
-  prototype); dependent fields are out; `nsmul`/`zsmul` are transported, not Ops-tier.
+## Engine needs, limits
 
-## State
-
-(to be written at the end)
+- E2 (`numlean_gaps.md`): a constructor rule has one function argument per field; the engine
+  supports two, so `Vector3.mk`'s rules are generated and registered but unusable; `Particle.mk`
+  (two fields) is within reach but the simproc reduces `let p := ⟨v, w⟩; …` before the engine
+  runs, so no test exercises a constructor rule yet.
+- E6 (`numlean_gaps.md`): with a fresh scalar `NormedAddCommGroup (Particle X)` depends on `R`;
+  the engine finds it only with `RCLike R` as a local instance (`assuming` provides it, a goal
+  with an inlined `letI` does not: pinned error). The proper fix is an `R`-free norm (the `L₂`
+  norm of the fields' norms through `WithLp 2`, with `AdjointSpace` by summation).
+- Fields must have the three Mathlib classes (no `Nat`/`Bool` fields), no dependent fields, at
+  least two fields; `nsmul`/`zsmul` are transported, not Ops-tier; `{ dv with x := … }` is a
+  constructor application for the engine (it only emits it).
