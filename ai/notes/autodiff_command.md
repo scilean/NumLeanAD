@@ -79,5 +79,8 @@ Limits met and fixed (gaps note): E9 (a side condition under the engine's binder
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
 the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage.
-Limit met: E13, the uncurried theorem's `try rfl` (the program against the engine's output) on four
-entrywise RK4 stages exceeds the heartbeat budget, so the ode primal keeps its tensor form.
+E13: the theorems' `rfl`/`exact` unfold the nested primitives' programs, doubling their time per
+level of nesting (four entrywise RK4 stages exceed the heartbeat budget, so the ode primal keeps its
+tensor form); the GradBench evals write `attribute [irreducible] foo.revDeriv foo.fwdDeriv` after
+each `autodiff foo …` (`NumLeanADGradBench/Lstm.lean`). Two named arguments only: the evals group
+more differentiated arguments in pairs (`gmm`'s `(alpha + sumQs, mu)`, `(qdiag, l)`).

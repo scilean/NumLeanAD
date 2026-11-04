@@ -31,6 +31,7 @@ pattern).
 namespace NumLeanADGradBench
 
 open NumLeanAD (finOfMem)
+open NumLean
 
 /-- `Σ_{i < n} f i` as the left-to-right loop from `0`. -/
 @[inline] def sum {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) : R := Id.run do
@@ -38,5 +39,24 @@ open NumLeanAD (finOfMem)
   for_all_fast h : i in 0...n do
     s := s + f (finOfMem i h)
   return s
+
+/-- `‖v‖²` (`sqnorm` of the C++ evals), an AD primitive so that its argument is computed once and
+its pullback is one `axpy`-like update. -/
+def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot v
+
+autodiff sqnorm in v
+
+-- Every primitive's programs are made irreducible once its rules are proved (here and in the
+-- evals): the proofs of the rules of a primitive calling it then compare the calls by their
+-- arguments instead of unfolding them, which doubled their time per level of nesting (E13,
+-- `ai/notes/numlean_gaps.md`).
+attribute [irreducible] sqnorm.revDeriv sqnorm.fwdDeriv
+
+/-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`), with
+no `let`: `for_all_simp` leaves the `do` block's `let mut s := 0` as a `have`, which the engine
+takes at the top of a body only, not under a binder or in a `let` value. The gradients rewrite
+with it (`simp -zeta only [f, sum_eq_forAllInAcc]`), keeping the primal's own `let`s. -/
+theorem sum_eq_forAllInAcc {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) :
+    sum n f = NumLeanAD.forAllInAcc (0...n) 0 (fun acc i h => acc + f (finOfMem i h)) := rfl
 
 end NumLeanADGradBench

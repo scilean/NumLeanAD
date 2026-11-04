@@ -17,8 +17,10 @@ limits of the engine met while writing the rules are in the second section.
   the `for_all_fast` loop `Id.run do let mut s := 0; for_all_fast h : i in 0...n do s := s + f
   (finOfMem i h); return s` (`ForAllIn'.forAllIn'` over `Std.Rco Nat`, the loop NumLean's own
   `Tensor.sumExp` runs), differentiated by the `forAllInAcc` rules
-  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block, with
-  one closure per iteration on the tape; the engine's `Finset.sum` rule
+  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block (or
+  `sum_eq_forAllInAcc`, `Common.lean`, has rewritten the call in one step, leaving no `have` of
+  the block behind: a gradient that keeps the primal's `let`s with `-zeta` needs that), with one
+  closure per iteration on the tape; the engine's `Finset.sum` rule
   (`NumLeanAD/AD/HasRevFDeriv.lean`, `Finset.sum.arg_f.*`) is not reached.
 - Proposed: `def Tensor.sum {R Rs : Type} [RealModelOps R Rs] {n : Nat} (x : R^[n]) : R` as the
   same loop and `def Fin.sumOps {R : Type} [AddMonoidOps R] (n : Nat) (f : Fin n → R) : R`, with
@@ -64,7 +66,9 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`),
+`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`;
+at `Fin n`, and at any `IndexType I nI` by the `*_index_rule`s at priority 900, whose pullback
+folds over `Fin nI` and reads `fromFin j`: `R^[k, d]` is `I = Fin k × Fin d`),
 `Tensor.replicate` (proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the
 constant seed `replicate 0` of a fold, which the engine's `const` rule covers), `ite` on an index
 condition (proved, `Rules/Ite.lean`, `ite` and `dite`); `Fin.foldl` (scalar, product and
@@ -507,6 +511,10 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   two `let` levels was a `const` leaf of the first, registered as an atom by its term, which the
   second level took for a dependency on `x` (`isConst`, `dependsX`: only the engine's own
   variables are atoms, `isEngineVar`).
+  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff ratio in x
+  (disch := scalar_ne_zero)` on `x / (exp x + 1)` is proved through the discharger
+  (`AutodiffTest.lean`, pinned); a division by a constant no longer raises the condition
+  (`Rules/DivConst.lean`).
 
 ## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
 
@@ -526,6 +534,20 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   projection reduction. Pinned in `NumLeanADNumLeanTests/OfFnRuleTest.lean` (the let level lifted:
   `RCLike R` as a local instance in the tactic block, E8); `rk4Step`'s entrywise stages are
   differentiated (their theorem meets E12).
+  Also `NumLeanADGradBench/Gmm.lean`, `objective`: `let qdiag := ⊞ ij => exp q[ij]; …; let slse :=
+  forAllInAcc … (fun acc i h => acc + pointTerm … (qdiag, l) …); …` fails the same way (the
+  `forAllInAcc` rules' pullback is a fold into the context's cotangent, like `ofFn`'s): a `let`
+  level whose continuation holds a loop reading the variable, even through further `let`s
+  (`let a := ⊞ i => exp p[i]; let z := forAllInAcc … (fun acc i h => acc + sqnorm a); z - sqnorm
+  p` fails; `let s := forAllInAcc …; s * s` and `let a := ⊞ i => …; sqnorm a` work).
+- Workaround: the stages are tensor sums and scalings, `let k2 := odeFun x (y + (h / 2) • k1)`,
+  and the step `y + (h / 6) • (k1 + 2 • k2 + 2 • k3 + k4)`: kernels (`+`, `•`) instead of entrywise
+  loops, which is also what the working rules prefer.
+  In `gmm`, every `let` value and every loop is an `autodiff` primitive (`expEntries`, `rowSums`,
+  `sumPoints`, `logWishartPrior`): the rules' pullbacks are opaque calls, so the `let` levels see
+  pairs.
+- Proposed: in `forceLevel`, accept a cotangent value that is not a syntactic pair by projecting
+  it (`.1`, `.2` of the fold's result) instead of requiring `Value.pair`.
 
 ## E11: a closed proof argument of a rule's body is matched syntactically
 
@@ -573,19 +595,51 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `fun is acc => f x acc is` (the accumulator's position among the lambda's binders recorded in
   the slot), or a permutation of the slot's binders in general.
 
-## E13: `autodiff`'s uncurried theorem on an entrywise `rk4Step`
+## E13: the proofs of a primitive's rules unfold the nested primitives' programs
 
-- What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,
-  four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)
-  the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,
-  `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,
-  `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,
-  and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'
-  bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions.
-- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference.
-- Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are
-  small (the form in the tree).
-- Proposed: close the program against the engine's output without `rfl` on the telescopes:
-  normalize the instances of the engine's output as `assuming` does and compare syntactically, or
-  state the uncurried theorem on the engine's output and prove the program equal to it binding by
-  binding.
+- What: `autodiff foo in x y` on a `foo` whose body calls other primitives (`bar.revDeriv` in the
+  program through `bar`'s rule) spends its time in the uncurried theorem's `rfl` (the program
+  against the engine's output) and in the two reverse rules' `exact fn_rule_of_uncurried₂ …`, and
+  that time doubles with every level of nesting: in `NumLeanADGradBench/Lstm.lean` (profiled with
+  `set_option profiler true`) the `exact`s took 0.2 s at the leaves, 2.7 s at level 3, 4.7 s at
+  level 4, 9 s at level 5, 36 s at level 6, 71 s at level 7, and the `rfl` of level 8 hit a
+  4 000 000-heartbeat limit (`(deterministic) timeout at whnf`). The defeq checks unfold the
+  nested `revDeriv` definitions (`whnf` of `(bar.revDeriv …).1` is `bar.revDeriv`'s body, which
+  holds `baz.revDeriv` calls, …), level by level, where comparing the calls by their arguments
+  would do.
+- Where hit: `NumLeanADGradBench/Lstm.lean`: the chain `sigmoid`, `cellStep`, `layerStep`,
+  `layerBody`, `runLayers`, `predict`, `stepBody`, `runSteps` (eight levels, never finished).
+- Workaround: `attribute [irreducible] bar.revDeriv bar.fwdDeriv` right after `autodiff bar …`,
+  before the primitives that call `bar` are declared: the proofs then compare the calls by their
+  arguments (the whole `Lstm.lean` builds in 10 s, `stepBody`'s tactics in 0.2 s). Every primitive
+  of `NumLeanADGradBench/` is treated so (`Common.lean`, `Gmm.lean`, `Lstm.lean`, `Det.lean`,
+  `KMeans.lean`). `Lstm.lean` also keeps its chain three deep (`cellStep`, `layerBody`,
+  `stepBody`; `lstm_model`, `lstm_predict` and the layer loop are unfolded into them, the step loop
+  is the objective's own) and generates the reverse rules only (`(rules := rev)`).
+- Proposed: let `autodiff` mark `foo.revDeriv`/`foo.fwdDeriv` irreducible itself once the rules
+  are proved (the programs are compiled, never unfolded by the engine; the rules carry their
+  calls as opaque terms), or close the theorems with the programs' defining equations instead of
+  `rfl`.
+- Same cause, `autodiff`'s uncurried theorem on an entrywise `rk4Step`: - What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,   four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)   the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,   `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,   `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,   and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'   bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions. - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference. - Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are   small (the form in the tree). - Proposed: close the program against the engine's output without `rfl` on the telescopes:   normalize the instances of the engine's output as `assuming` does and compare syntactically, or   state the uncurried theorem on the engine's output and prove the program equal to it binding by   binding.
+
+## E14: a side condition that holds only on the data (or in a branch) cannot be discharged
+
+- What: the division, `log` and `sqrt` rules carry `∀ x, g x ≠ 0` over the whole domain, and a
+  side condition the discharger does not prove stays `sorry` (`revFDeriv_simproc` runs `Simp`'s
+  discharger; `autodiff` refuses the `sorry`). `scalar_ne_zero` (`Rules/Positivity.lean`) covers
+  the conditions that hold everywhere by positivity (`1 + exp (−x)`, `sumExp y + 2`), and the
+  constant rule (`Rules/DivConst.lean`) the constant divisors; a divisor that is nonzero only on
+  the data (`ba`'s depth `Xcam[2]`, `ht`'s `aa[i] / norm`) or only inside a branch (`ba`'s
+  `1 / theta`, `sqrt sqtheta` under `if 0 < sqtheta`; `ht`'s `n = aa / norm` under
+  `if norm < 0.0001 then I else …`) has no honest universal statement, and the branch itself
+  is on a value, which the `ite` rule (`Rules/Ite.lean`, condition independent of `x`) does not
+  take; selecting the branch on the data first (`kmeans`'s `argmin`) does not help, since the
+  divisions remain.
+- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`): the `ba` and `ht` jacobians are not
+  synthesized.
+- Proposed: a relation restricted to a domain (`HasRevFDerivOn K s f f'`, or the side conditions
+  as hypotheses of the extracted program's specification, `∀ x ∈ s`), with the `ite` rule on a
+  value condition `c x` holding on each branch's domain; or, as the AD tools GradBench compares,
+  a documented "branch taken" mode in which the simproc discharges `g x ≠ 0` from a hypothesis
+  of the `assuming` block (`(hz : ∀ x, g x ≠ 0)`) that the tool checks on its data at run time.

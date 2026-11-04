@@ -18,6 +18,8 @@ public import NumLeanAD.NumLean.Rules.MatMul
 public import NumLeanAD.NumLean.Rules.LogSumExp
 public import NumLeanAD.NumLean.Rules.TensorOps
 public import NumLeanAD.NumLean.Rules.Replicate
+public import NumLeanAD.NumLean.Rules.DivConst
+public import NumLeanAD.NumLean.Rules.Positivity
 public import NumLeanAD.NumLean.Derive.ProdEquiv
 public import NumLeanAD.NumLean.Derive.Structure
 public import NumLeanAD.NumLean.Autodiff.Lemmas

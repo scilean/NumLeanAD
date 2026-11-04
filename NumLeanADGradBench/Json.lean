@@ -140,6 +140,15 @@ instance {n : Nat} : ToJson (Float64^[n]) := ⟨fun x => toJson (toArray x)⟩
 /-- A matrix tensor encodes as the flat JSON array of its row-major entries. -/
 instance {r c : Nat} : ToJson (Float64^[r, c]) := ⟨fun x => toJson (toArrayMat x)⟩
 
+/-- The entries of a tensor at any index type in the order of its `IndexType` (row-major for the
+`R^[n₁, …, nₖ]` shapes). -/
+def toArrayIdx {I : Type} {nI : Nat} [IndexType I nI] (x : Tensor Float64 I) : Array Float :=
+  Array.ofFn fun (k : Fin nI) => x[(IndexType.fromFin k : I)]
+
+/-- A matrix tensor as a JSON array of rows (the shape of `gmm`'s `mu`, `q`, `l`). -/
+def toRows {r c : Nat} (x : Float64^[r, c]) : Json :=
+  toJson (Array.ofFn fun (i : Fin r) => Array.ofFn fun (j : Fin c) => x[i, j])
+
 /-- A GradBench module as the tool knows it: its name, the functions the tool implements, and the
 primal among them (the one the reference checks and the timing driver run). -/
 structure ModuleInfo where
@@ -155,10 +164,10 @@ def registry : List ModuleInfo :=
    ⟨"llsq", ["primal", "gradient"], "primal"⟩,
    ⟨"lse", ["primal", "gradient"], "primal"⟩,
    ⟨"ode", ["primal", "gradient"], "primal"⟩,
-   ⟨"det", ["primal"], "primal"⟩,
-   ⟨"kmeans", ["cost"], "cost"⟩,
-   ⟨"gmm", ["objective"], "objective"⟩,
-   ⟨"lstm", ["objective"], "objective"⟩,
+   ⟨"det", ["primal", "gradient"], "primal"⟩,
+   ⟨"kmeans", ["cost", "dir"], "cost"⟩,
+   ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
+   ⟨"lstm", ["objective", "jacobian"], "objective"⟩,
    ⟨"ba", ["objective"], "objective"⟩,
    ⟨"ht", ["objective"], "objective"⟩,
    ⟨"particle", ["rr", "ff", "fr", "rf"], "rr"⟩,
@@ -239,7 +248,18 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     let ell ← ofExcept (getField input "ell" >>= Json.getNat?)
     let A ← ofExcept (matrixOfFlat "A" a ell ell)
     return some (ready fun _ => Det.primal ell A)
-  | "kmeans", "cost" =>
+  | "det", "gradient" =>
+    -- the recursion is unrolled per size (`Det.lean`): the reference sizes `1` to `5`
+    let a ← ofExcept (getField input "A" >>= getFloats)
+    let ell ← ofExcept (getField input "ell" >>= Json.getNat?)
+    match ell with
+    | 1 => let A ← ofExcept (matrixOfFlat "A" a 1 1); return some (ready fun _ => Det.gradient1 A)
+    | 2 => let A ← ofExcept (matrixOfFlat "A" a 2 2); return some (ready fun _ => Det.gradient2 A)
+    | 3 => let A ← ofExcept (matrixOfFlat "A" a 3 3); return some (ready fun _ => Det.gradient3 A)
+    | 4 => let A ← ofExcept (matrixOfFlat "A" a 4 4); return some (ready fun _ => Det.gradient4 A)
+    | 5 => let A ← ofExcept (matrixOfFlat "A" a 5 5); return some (ready fun _ => Det.gradient5 A)
+    | _ => throw (IO.userError s!"det: gradient is unrolled for ell = 1 … 5, got {ell}")
+  | "kmeans", "cost" | "kmeans", "dir" =>
     let prow ← ofExcept (getField input "points" >>= getRows)
     let crow ← ofExcept (getField input "centroids" >>= getRows)
     let d := (prow.getD 0 #[]).size
@@ -248,8 +268,11 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "kmeans: no centroids")
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
-      return some (ready fun _ => KMeans.cost P C)
-  | "gmm", "objective" =>
+      if function = "cost" then
+        return some (ready fun _ => KMeans.cost P C)
+      else
+        return some fun _ => stage toRows (KMeans.dir P C)
+  | "gmm", "objective" | "gmm", "jacobian" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
@@ -268,8 +291,15 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
       let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
       let x' ← ofExcept (matrixOf "x" x n d)
-      return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
-  | "lstm", "objective" =>
+      if function = "objective" then
+        return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
+      else
+        -- `gmm.hpp` `to_json`: `alpha` flat, `mu`, `q`, `l` as rows per component
+        let encode (g : Gmm.Params Float64 d k') : Json :=
+          Json.mkObj [("alpha", toJson g.1.1), ("mu", toRows g.1.2), ("q", toRows g.2.1),
+            ("l", toRows g.2.2)]
+        return some fun _ => stage encode (Gmm.jacobian alpha' mu' q' l' x' m gamma)
+  | "lstm", "objective" | "lstm", "jacobian" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
     let ep ← ofExcept (getField input "extra_params" >>= getRows)
     let st ← ofExcept (getField input "state" >>= getRows)
@@ -283,7 +313,13 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "lstm: empty sequence")
     | c + 1 =>
       let Q ← ofExcept (matrixOf "sequence" sq (c + 1) b)
-      return some (ready fun _ => Lstm.objective W E S Q)
+      if function = "objective" then
+        return some (ready fun _ => Lstm.objective W E S Q)
+      else
+        -- the flat layout of the reference: `main_params` row-major, then `extra_params`
+        let encode (g : Lstm.Params Float64 l b) : Json :=
+          toJson (toArrayIdx g.1 ++ toArrayMat g.2)
+        return some fun _ => stage encode (Lstm.jacobian W E S Q)
   | "ba", "objective" =>
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let m ← ofExcept (getField input "m" >>= Json.getNat?)
