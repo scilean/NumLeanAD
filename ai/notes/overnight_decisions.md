@@ -145,3 +145,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
 - **`for_all_fast` landed with the loop's index as `Nat`** (`finOfMem i h : Fin n` stands in for a `Fin`-binding form of the
   elaborator, G23) and `forAllInAcc` as the rule's head (E12: the packed slot's binder order); numbering on merge: the
   branch's E8 → E12, G22/G23 → G23/G24 (G22 is the views entry).
+- **Tomáš (12:50): the discharger moves into `SymM`, next engine step.** `Discharger := Expr → SymM (Option Expr)`; default =
+  assumption lookup (goal hypotheses, `autodiff`'s `assuming` list), then `Sym.simp` with a `@[data_synth_disch]` theorem set
+  (`ne_eq`, numeral `≠ 0`, `pow_pos`, `inv_ne_zero`, decidable numeral comparisons) under the engine's `SymM` so its caches
+  persist across rules and runs, then the user's `(disch := tac)` wrapped as a `MetaM` fallback. Replaces the per-condition
+  `TacticM` run of `intros; first | assumption | norm_num` and the per-run `State.sideCache`. Scheduled after the gradient
+  agent reports (no collision with its branch: engine files only).

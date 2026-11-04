@@ -196,7 +196,7 @@ eight slots, dispatch by arity, nothing else bounded slots; `axpy` in all three 
 three-premise test rule applied; eight is a stated bound, an on-demand congruence would make it unbounded), the design
 spike's unsound lift removed. Structure derivation merged (`derive_ad_structure S (scalar := R)`, `Vector3` and
 `Particle (X)` end to end at Float64, L2 norm; limits E2's `Prop` part, E8). Then: a `for_all_fast` derivative rule (§4b.3; the `IndexType`
-indexing cost is kept as is, your call); the structure derivation
-(`ad/derive-structure`, in progress: `Vector3`, then `Particle (X)` with a fresh scalar, L2 norm) (needs `ofFn`
+indexing cost is kept as is, your call); the discharger into `SymM`
+(a `Sym.simp`-based default with a `@[data_synth_disch]` set and persistent caches, the tactic form as fallback; your call, next engine step) (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
 make the engine's `sorryAx` discharge an error by default.
