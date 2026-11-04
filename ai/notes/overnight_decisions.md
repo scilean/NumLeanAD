@@ -198,3 +198,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   ba/ht use `h rot`/`h X` only at the arguments where the condition arises (verification requested from the agent), so each
   proof is pointwise the right argument; the universal quantifier is the packaging the global relation forces. ba/ht keep the
   hypotheses form; the unsafe (`sorryAx`) mode is for conditions no hypothesis can state.
+- **Tomáš (16:15): too fond of `Tensor.ofFn`.** The primals spell elementwise arithmetic as `ofFn` (about fifteen sites in Ba,
+  GradientDescent, Ht, Saddle, Lstm) because they were written before the tensor operator rules existed and the briefs said
+  to keep their formulations. A sweep is planned after the ba/ht fix agent leaves those files: tensor operators and slices,
+  `ofFn` only for gathers and index maps; gradients re-synthesized, reference checks unchanged, re-timed.
