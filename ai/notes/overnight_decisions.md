@@ -109,3 +109,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   on the reference inputs with `min_runs` and reads the protocol's `evaluate` nanoseconds, pinned to the same core as
   `gradbench-time`, so the per-function ratio NumLean / hand-written C++ points at NumLean's run-time hot spots (your
   morning ask: use the primal and derivative runs to find NumLean's performance problems).
+- **Product-index cost kept as a known constant (Tomáš, 2026-11-04 08:55).** The 4× of `IndexType.instProd`'s boxed-`Nat`
+  encode/decode (measured by `microbench`) gets no local fix in NumLeanAD or the primals: `Nat` against `USize` indexing is
+  a general NumLean problem to be solved once for every place it shows up; until then the benchmark tables carry the cost
+  as understood. The `for_all_fast` loop and the projection-aware Update step are separate items.
