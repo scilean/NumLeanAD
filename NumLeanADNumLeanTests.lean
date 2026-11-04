@@ -10,6 +10,7 @@ import NumLeanADNumLeanTests.DotTest
 import NumLeanADNumLeanTests.MatVecMulRuleTest
 import NumLeanADNumLeanTests.MatVecMulTest
 import NumLeanADNumLeanTests.FiniteDifference
+import NumLeanADNumLeanTests.DataSynthTrace
 import NumLeanADNumLeanTests.VecMatMulRuleTest
 import NumLeanADNumLeanTests.VecMatMulTest
 import NumLeanADNumLeanTests.MatMulRuleTest

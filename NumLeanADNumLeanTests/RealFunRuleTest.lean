@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The scalar function rules through the engine
@@ -12,7 +13,7 @@ leaves to its `sorry` fallback here.
 -/
 
 open NumLean (RealModelOps LawfulRealModelOps ToReal ROps)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 set_option linter.style.haveILetI false
 
@@ -62,3 +63,22 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => ROps.log x)) =
     (letI := rclikeOfOps R; fun x dx => (ROps.log x, dx * x⁻¹)) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): `exp (x * x)`: the scalar rule's `conj x • dy`, which `ops_simp`
+-- normalizes.
+/--
+info: fun x =>
+  let y₁ := x * x;
+  let y := ROps.exp y₁;
+  (y, fun dy =>
+    let dy := dy * y;
+    let dy₁ := (starRingEnd R) x • dy;
+    let dy₂ := (starRingEnd R) x • dy;
+    let dx := 0 + dy₁;
+    let dx := dx + dy₂;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R => ROps.exp (x * x)) f' := ⟨_, by data_synth_trace⟩

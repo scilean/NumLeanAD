@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `sumExp` and `logSumExp` rules through the engine
@@ -12,7 +13,7 @@ elementwise `exp`, the gradient of `logSumExp` is `softmax`.
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps)
 open scoped NumLean
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}
 
@@ -62,3 +63,18 @@ example {m : ℕ} (A : R^[n + 1, m]) :
     (letI := rclikeOfOps R;
       fun x => ((A *ᵥ x).logSumExp, fun dr => (dr • (A *ᵥ x).softmax) *ᵥ A)) := by
   simp only [revFDeriv_simproc]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): `logSumExp` of `A *ᵥ x`: the two pullbacks chained.
+/--
+info: fun x =>
+  let y₁ := A *ᵥ x;
+  let y₁_1 := y₁.logSumExp;
+  (y₁_1, fun dy =>
+    let dy := dy • y₁.softmax;
+    let dx := dy *ᵥ A;
+    dx)
+-/
+#guard_msgs in
+example {m : ℕ} (A : R^[n + 1, m]) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[m] => (A *ᵥ x).logSumExp) f' := ⟨_, by data_synth_trace⟩

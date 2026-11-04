@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `matVecMul` rules through the engine
@@ -13,7 +14,7 @@ forms. The pullback of a constant argument is a dead `let` and is dropped.
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
 open scoped NumLean
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n m : ℕ}
   (A : R^[n, m]) (x : R^[m])
@@ -59,3 +60,23 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n, m] × R^[m] => w.1 
         ((0 : R^[n, m] × R^[m]).1 + Tensor.ofFn fun ij : Fin n × Fin m => dy[ij.1] * w.2[ij.2],
          (0 : R^[n, m] × R^[m]).2 + dy *ᵥ w.1))) := by
   simp only [revFDeriv_simproc]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): both arguments: the projections' pullbacks update the zero of the pair.
+/--
+info: fun w =>
+  let y₁ := w.1;
+  let y₁_1 := w.2;
+  let y₁_2 := y₁ *ᵥ y₁_1;
+  (y₁_2, fun dy =>
+    let dx := dy *ᵥ y₁;
+    let dA := ⊞ ij => dy[ij.1] * y₁_1[ij.2];
+    let dx' := 0.1;
+    let dy' := 0.2;
+    let dw₂ := dy' + dx;
+    let dw₁ := dx' + dA;
+    (dw₁, dw₂))
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun w : R^[n, m] × R^[m] => w.1 *ᵥ w.2) f' := ⟨_, by data_synth_trace⟩

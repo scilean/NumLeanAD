@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # Scalar rules at a generic real scalar
@@ -11,7 +12,7 @@ paths agree up to the engine's matching), and `ops_simp` brings the output to th
 -/
 
 open NumLean (RealModelOps LawfulRealModelOps ToReal)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 -- The `ops_simp` lemmas synthesize their class arguments (`AddZeroClass R` for `zero_add`), so the
 -- proofs put `rclikeOfOps R` in scope with `letI`, inlined as the statements have it.
@@ -37,3 +38,20 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => x * x)) =
     (letI := rclikeOfOps R; fun x dx => (x * x, x * dx + x * dx)) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): `x * x`: the generic rule's `conj x • dy` and the accumulator's `0 + _`,
+-- which `ops_simp` normalizes.
+/--
+info: fun x =>
+  let y₁ := x * x;
+  (y₁, fun dy =>
+    let dy₁ := (starRingEnd R) x • dy;
+    let dy₂ := (starRingEnd R) x • dy;
+    let dx := 0 + dy₁;
+    let dx := dx + dy₂;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R => x * x) f' := ⟨_, by data_synth_trace⟩

@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `getElem` rules through the engine
@@ -12,7 +13,7 @@ forms.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 -- The `ops_simp` lemmas synthesize their class arguments, so the proofs put `rclikeOfOps R` in
 -- scope with `letI`, inlined as the statements have it.
@@ -57,3 +58,22 @@ example (i : Fin n) (j : Fin m) :
     (letI := rclikeOfOps R; fun A => (A[i, j], fun dr => (0 : R^[n, m]).set (i, j) dr)) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): the first read pulls back through the update rule, the second through
+-- the one-hot.
+/--
+info: fun x =>
+  let y₁ := x[i];
+  let y₁_1 := x[j];
+  let y₁_2 := y₁ * y₁_1;
+  (y₁_2, fun dy =>
+    let dy₁ := (starRingEnd R) y₁ • dy;
+    let dy₂ := (starRingEnd R) y₁_1 • dy;
+    let dx := Tensor.set 0 j (0[j] + dy₁);
+    let dx := dx.set i (dx[i] + dy₂);
+    dx)
+-/
+#guard_msgs in
+example (i j : Fin n) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => x[i] * x[j]) f' := ⟨_, by data_synth_trace⟩

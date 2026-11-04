@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `dot` rules through the engine
@@ -11,7 +12,7 @@ outputs are pinned through the simproc forms, which close the stated equalities.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ} (y : R^[n])
 
@@ -45,3 +46,16 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x.dot y)) =
 example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x.dot x)) =
     (letI := rclikeOfOps R; fun x => (x.dot x, fun dr => dr • x + dr • x)) := by
   simp only [revFDeriv_simproc]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): the constant argument's pullback is dropped as a dead `let`.
+/--
+info: fun x =>
+  let y₁ := x.dot y;
+  (y₁, fun dy =>
+    let dy := dy • y;
+    dy)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => x.dot y) f' := ⟨_, by data_synth_trace⟩

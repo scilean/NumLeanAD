@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `Tensor.ofFn` rules through the engine
@@ -11,7 +12,7 @@ classes occur only in the conclusion's codomain, which the rule compiler now cop
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 set_option linter.style.haveILetI false
 
@@ -19,7 +20,9 @@ variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n 
 
 /-- The reverse output: the entries' pullbacks accumulated in a fold (each `x[i]` is read from the
 variable itself, so the `getElem` update rule applies: one entry written). -/
-example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
+example :
+    (letI := rclikeOfOps R;
+      revFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
     (letI := rclikeOfOps R; fun x =>
       ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]), fun dy =>
         Fin.foldl n (fun dx i =>
@@ -29,8 +32,39 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (Tensor.ofFn fun
   simp only [revFDeriv_simproc, ops_simp]
 
 /-- The forward output: the entries' tangents, read into a tensor. -/
-example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
+example :
+    (letI := rclikeOfOps R;
+      fwdFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
     (letI := rclikeOfOps R; fun x dx =>
-      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]), (Tensor.ofFn fun i : Fin n => x[i] * dx[i] + x[i] * dx[i] : R^[n]))) := by
+      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]),
+        (Tensor.ofFn fun i : Fin n => x[i] * dx[i] + x[i] * dx[i] : R^[n]))) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): the entries' pullbacks accumulated in a fold (the rule is `sorry`).
+/--
+info: fun x =>
+  let y₁ :=
+    ⊞ i =>
+      let y₁ := x[i];
+      let y₁ := y₁ * y₁;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl n
+        (fun dx i =>
+          let y₁ := x[i];
+          let dyi := dy[i];
+          let dy₁ := (starRingEnd R) y₁ • dyi;
+          let dy₂ := (starRingEnd R) y₁ • dyi;
+          let dx := dx.set i (dx[i] + dy₁);
+          let dx := dx.set i (dx[i] + dy₂);
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n])) f' :=
+  ⟨_, by data_synth_trace⟩

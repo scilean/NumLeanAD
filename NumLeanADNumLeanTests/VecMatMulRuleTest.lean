@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # The `vecMatMul` rules through the engine
@@ -11,7 +12,7 @@ pinned through the simproc forms (as `MatVecMulRuleTest`).
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
 open scoped NumLean
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n m : ℕ}
   (x : R^[n]) (A : R^[n, m])
@@ -54,3 +55,23 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n] × R^[n, m] => w.1 
         ((0 : R^[n] × R^[n, m]).1 + w.2 *ᵥ dy,
          (0 : R^[n] × R^[n, m]).2 + Tensor.ofFn fun ij : Fin n × Fin m => w.1[ij.1] * dy[ij.2]))) := by
   simp only [revFDeriv_simproc]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): both arguments: the projections' pullbacks update the zero of the pair.
+/--
+info: fun w =>
+  let y₁ := w.1;
+  let y₁_1 := w.2;
+  let y₁_2 := y₁ *ᵥ y₁_1;
+  (y₁_2, fun dy =>
+    let dA := ⊞ ij => y₁[ij.1] * dy[ij.2];
+    let dx := y₁_1 *ᵥ dy;
+    let dx' := 0.1;
+    let dy' := 0.2;
+    let dw₂ := dy' + dA;
+    let dw₁ := dx' + dx;
+    (dw₁, dw₂))
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun w : R^[n] × R^[n, m] => w.1 *ᵥ w.2) f' := ⟨_, by data_synth_trace⟩

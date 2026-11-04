@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
 # Tensor arithmetic through the engine
@@ -13,7 +14,7 @@ the simproc forms.
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Axpy)
 open scoped NumLean
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n m : ℕ}
   (y z : R^[n]) (c : R)
@@ -95,6 +96,24 @@ example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => c • x)) =
 example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
     (letI := rclikeOfRCOps R; fun x dx => (Axpy.axpy c x y, Axpy.axpy c dx 0)) := by
   simp only [fwdFDeriv_simproc]
+
+-- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
+-- `DataSynthTrace.lean`): `dot`, `•` and `+`: the tensor `•` rule's pullback `(c • dy, x.dot dy)`.
+/--
+info: fun x =>
+  let y₁ := x.dot y;
+  let y₁_1 := y₁ • x;
+  let y₁_2 := y₁_1 + z;
+  (y₁_2, fun dy =>
+    let ds := x.dot dy;
+    let dx := y₁ • dy;
+    let dy := ds • y;
+    let dx := dx + dy;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfRCOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => (x.dot y) • x + z) f' := ⟨_, by data_synth_trace⟩
 
 /-! ### `reindex` and `reshape`
 

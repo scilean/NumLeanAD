@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+meta import NumLeanADNumLeanTests.FiniteDifference
 meta import NumLean
 
 /-!
@@ -16,7 +17,7 @@ gradient `y` and with central finite differences.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64)
-open NumLeanAD
+open NumLeanAD NumLeanADNumLeanTests
 
 set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪x, y⟫` at `x`, applied to `dr`: synthesized, then an Ops-tier program
@@ -47,27 +48,13 @@ theorem gradDot_spec {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealMod
 def y3 : Float64^[3] := ⊞[1.0, 2.0, 3.0]
 def x3 : Float64^[3] := ⊞[0.5, -1.0, 2.0]
 
-/-- Central finite differences of `x ↦ ⟪x, y⟫` at `x` with the step `h`. -/
-def fdGradDot (y x : Float64^[3]) (h : Float64) : Float64^[3] :=
-  Tensor.ofFn fun i =>
-    let e : Float64^[3] := Tensor.ofFn fun j => if j = i then h else 0
-    ((x + e).dot y - (x - e).dot y) / (2 * h)
-
-/-- `max |aᵢ - bᵢ|`. -/
-def maxAbsDiff (a b : Float64^[3]) : Float64 := Id.run do
-  let mut m : Float64 := 0
-  for i in List.finRange 3 do
-    let d := Float.abs (a[i] - b[i])
-    if d > m then m := d
-  return m
-
 /-- info: [1.000000,2.000000,3.000000] -/
 #guard_msgs in
 #eval gradDot y3 x3
 
 /-- info: [1.000000,2.000000,3.000000] -/
 #guard_msgs in
-#eval fdGradDot y3 x3 1e-6
+#eval fdGrad (fun x => x.dot y3) x3 1e-6
 
 /-- info: true -/
 #guard_msgs in
@@ -75,4 +62,4 @@ def maxAbsDiff (a b : Float64^[3]) : Float64 := Id.run do
 
 /-- info: true -/
 #guard_msgs in
-#eval maxAbsDiff (gradDot y3 x3) (fdGradDot y3 x3 1e-6) ≤ 1e-6
+#eval maxAbsDiff (gradDot y3 x3) (fdGrad (fun x => x.dot y3) x3 1e-6) ≤ 1e-6
