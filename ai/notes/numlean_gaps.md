@@ -28,7 +28,7 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt` (proved), `Tensor.ofFn` (`sorry`, pi form: `Rules/OfFn.lean`); `Fin.foldl` (scalar,
+`log`, `sqrt` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`); `Fin.foldl` (scalar,
 product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
 
 - `Tensor.replicate`: every eval.

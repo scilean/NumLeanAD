@@ -1,6 +1,7 @@
 module
 
 public import NumLeanAD.NumLean.Basic
+public import NumLeanAD.NumLean.Rules.MatVecMul
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
 meta import NumLeanAD.Tactic.DataSynth.Attr
@@ -8,29 +9,65 @@ meta import NumLeanAD.Tactic.DataSynth.Attr
 /-!
 # The derivative rules of `Tensor.ofFn`
 
-`Tensor.ofFn : (Fin n → R) → R^[n]` is `R`-linear (`Tensor.linearEquivFun.symm`) and its adjoint
-reads the entries back, `dy ↦ fun i => dy[i]`; so `fun x => Tensor.ofFn (fun i => f x i)` has the
+`Tensor.ofFn : (I → R) → Tensor R I` is `R`-linear (`Tensor.linearEquivFun.symm`) and continuous
+(finite dimension: `ofFnCLM`), and its adjoint reads the entries back, `dy ↦ fun i => dy[i]`
+(`hasAdjoint_ofFn`: `⟪dy, ofFn f⟫ = ∑ i, dy[i] * f i = ⟪fun i => dy[i], f⟫` for NumLeanAD's
+`AdjointSpace R (I → R)`, `pi_inner_apply'`); so `fun x => Tensor.ofFn (fun i => f x i)` has the
 derivative of `fun x i => f x i` (the `pi_rule`, whose premise is per entry) read into a tensor.
 The rules are stated in the `pi_rule`'s shape, with a premise `∀ i, HasRevFDerivUpdate R
 (fun x => f x i) (f' i)`, and the pullback accumulates the entries' pullbacks in a fold, as the
-`pi_rule` does.
-
-The proofs are the one `sorry` of the `ode` eval (`benchmarks/GRADBENCH.md`): the missing fact is
-`Tensor.ofFn` as a continuous linear map `(Fin n → R) →L[R] R^[n]` with the adjoint
-`dy ↦ fun i => dy[i]` for NumLeanAD's `AdjointSpace R (Fin n → R)`, composed with the `pi_rule`
-(itself `sorry` in `NumLeanAD/AD/HasRevFDeriv.lean`).
+`pi_rule` does; the proofs compose `ofFnCLM` with `ContinuousLinearMap.pi` of the entries'
+derivatives, as the `pi_rule`'s proof does, and the fold is the sum of the entries' pullbacks by
+`Fin.foldl_add_eq_add_sum`.
 -/
 
 @[expose] public section
 
+-- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do.
+set_option linter.style.haveILetI false
+
 namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps)
+  LawfulTensorRingOps IndexType)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
-  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {n : ℕ}
+  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [IndexType I nI] {n : ℕ}
   {X : Type*} [NormedAddCommGroup X]
+
+namespace Tensor
+
+/-! ### `ofFn` as a continuous linear map, and its adjoint -/
+
+/-- `Tensor.ofFn` as a continuous linear map `(I → R) →L[R] Tensor R I`: the linear map
+`linearEquivFun.symm` out of the finite-dimensional `I → R`
+(`LinearMap.toContinuousLinearMap`). -/
+noncomputable def ofFnCLM : letI := rclikeOfOps R; (I → R) →L[R] Tensor R I :=
+  letI := rclikeOfOps R
+  LinearMap.toContinuousLinearMap
+    (NumLean.Tensor.linearEquivFun (K := R) (X := R) (I := I)).symm.toLinearMap
+
+theorem ofFnCLM_apply (f : I → R) :
+    letI := rclikeOfOps R; ofFnCLM (R := R) (Rs := Rs) f = Tensor.ofFn f := rfl
+
+theorem ofFnCLM_coe :
+    letI := rclikeOfOps R
+    ⇑(ofFnCLM (R := R) (Rs := Rs) (I := I)) = fun f : I → R => Tensor.ofFn f := rfl
+
+/-- The adjoint of `Tensor.ofFn` reads the entries back. -/
+theorem hasAdjoint_ofFn :
+    letI := rclikeOfOps R
+    HasAdjoint R (fun f : I → R => (Tensor.ofFn f : Tensor R I)) (fun dy => fun i => dy[i]) := by
+  letI := rclikeOfOps R
+  constructor
+  intro f dy
+  rw [pi_inner_apply', inner_eq_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [RCLike.inner_apply, conj_eq_self, NumLean.Tensor.getElem_ofFn, mul_comm]
+
+end Tensor
+
+/-! ### The rules -/
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -41,7 +78,25 @@ theorem Tensor.ofFn.arg_f.HasFwdFDeriv_rule :
     HasFwdFDeriv R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x dx =>
         (Tensor.ofFn (fun i => (f' i x dx).1), Tensor.ofFn (fun i => (f' i x dx).2))) := by
-  sorry
+  letI := rclikeOfOps R
+  intro _ f f' hf
+  have hv : ∀ i x dx, (f' i x dx).1 = f x i := fun i => (hf i).val
+  choose df hdf hdf' using fun i => (hf i).deriv
+  refine hasFwdFDeriv_from_hasFDerivAt
+    (df := fun x => (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp
+      (ContinuousLinearMap.pi fun i => df i x))
+    (fun x => ?_) (fun x dx => ?_)
+  · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
+        ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
+      refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
+      refine hasFDerivAt_pi'.2 fun i => ?_
+      rw [ContinuousLinearMap.proj_pi]
+      exact hdf i x
+    simpa only [Tensor.ofFnCLM_apply] using h
+  · simp only [hv, ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply]
+    congr 1
+    refine congrArg Tensor.ofFn (funext fun i => ?_)
+    rw [ContinuousLinearMap.pi_apply, hdf']
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -58,7 +113,34 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
             let dyi := dy[i]
             let dx := df' dyi dx
             dx) (0 : X))) := by
-  sorry
+  letI := rclikeOfOps R
+  intro _ _ f f' hf
+  have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
+  choose df hdf df' hda hdu using fun i => (hf i).deriv
+  refine ⟨fun x => ?_, fun x =>
+    (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
+    fun x => ?_, fun x => ?_⟩
+  · simp only [hv]
+  · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
+        ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
+      refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
+      refine hasFDerivAt_pi'.2 fun i => ?_
+      rw [ContinuousLinearMap.proj_pi]
+      exact hdf i x
+    simpa only [Tensor.ofFnCLM_apply] using h
+  · have h : HasAdjoint R
+        (fun dx => ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp
+          (ContinuousLinearMap.pi fun i => df i x)) dx)
+        (fun dy => ∑ i, df' i x dy[i]) := by
+      constructor
+      intro dx dy
+      rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+        ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
+    refine HasAdjoint.congr_adj _ _ _ h ?_
+    funext dy
+    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -75,6 +157,31 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
             let dyi := dy[i]
             let dx := df' dyi dx
             dx) dx)) := by
-  sorry
+  letI := rclikeOfOps R
+  intro _ _ f f' hf
+  have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
+  choose df hdf df' hda hdu using fun i => (hf i).deriv
+  have h : ∀ x, HasAdjoint R
+      ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x))
+      (fun dy => ∑ i, df' i x dy[i]) := by
+    intro x
+    constructor
+    intro dx dy
+    rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+      ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
+  refine ⟨fun x => ?_, fun x =>
+    (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
+    fun x => ?_, fun x => (h x).clm, fun x => h x, fun x dy dx => ?_⟩
+  · simp only [hv]
+  · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
+        ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
+      refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
+      refine hasFDerivAt_pi'.2 fun i => ?_
+      rw [ContinuousLinearMap.proj_pi]
+      exact hdf i x
+    simpa only [Tensor.ofFnCLM_apply] using h
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
 
 end NumLeanAD
