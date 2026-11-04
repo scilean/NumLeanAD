@@ -266,3 +266,90 @@ C++ (`scripts/gradbench_manual_time.py`):
 | ht | ht-simple-small-hand1.json | jacobian | 245.9 | 240.5 |
 | ht | ht-complicated-small-hand1.json | objective | 57.8 | 57.6 |
 | ht | ht-complicated-small-hand1.json | jacobian | 250.8 | 249.0 |
+
+## Quiet run after the `ad/ba-ht` merge and the `ofFn` sweep (2026-11-04 18:25, commit 45275eb)
+
+Replaces the smoke numbers above for these inputs. `gradbench-time --reps 50`, load 0.36 1.16 0.96 at the start, 0.46 1.16 0.96 at
+the end, CPU 3, no other `lean`/`lake`; C++ `scripts/gradbench_manual_time.py --reps 50`. `ode`'s C++ gradient is a closed form, so
+no ratio; C++ values under about 1 µs are at the clock's resolution, so read those ratios as orders of magnitude.
+
+| eval | function | input | NumLean µs | C++ µs | ratio |
+|---|---|---|---:|---:|---:|
+| llsq | primal | llsq-n16-m4 | 0.1 | 0.1 | 1.0 |
+| llsq | gradient | llsq-n16-m4 | 2.9 | 0.1 | 29.0 |
+| llsq | primal | llsq-n64-m128 | 8.8 | 4.5 | 2.0 |
+| llsq | gradient | llsq-n64-m128 | 506.3 | 9.2 | 55.0 |
+| lse | primal | lse-n128 | 0.6 | 0.6 | 1.0 |
+| lse | gradient | lse-n128 | 1.0 | 0.4 | 2.5 |
+| ode | primal | ode-n4-s10 | 1.0 | 0.3 | 3.3 |
+| ode | gradient | ode-n4-s10 | 11.0 | 0.0 | — |
+| ode | primal | ode-n16-s10 | 1.9 | 0.4 | 4.7 |
+| ode | gradient | ode-n16-s10 | 35.1 | 0.0 | — |
+| det | primal | det-l5 | 4.4 | 0.6 | 7.3 |
+| det | gradient | det-l5 | 39.0 | 2.7 | 14.4 |
+| kmeans | cost | kmeans-k3-n16-d4 | 0.9 | 0.1 | 9.0 |
+| kmeans | dir | kmeans-k3-n16-d4 | 4.6 | 0.1 | 46.0 |
+| gmm | objective | gmm-d10-k5-n10 | 15.3 | 2.6 | 5.9 |
+| gmm | jacobian | gmm-d10-k5-n10 | 192.0 | 4.2 | 45.7 |
+| lstm | objective | lstm-l4-c16 | 41.8 | 13.0 | 3.2 |
+| lstm | jacobian | lstm-l4-c16 | 377.3 | 116.2 | 3.2 |
+| ba | objective | ba-ba1 | 8121.9 | 613.0 | 13.2 |
+| ba | jacobian | ba-ba1 | 65349.4 | 4015.6 | 16.3 |
+| ht | objective | ht-simple-small-hand1 | 254.7 | 59.6 | 4.3 |
+| ht | jacobian | ht-simple-small-hand1 | 18292.8 | 248.8 | 73.5 |
+| ht | objective | ht-complicated-small-hand1 | 272.5 | 58.2 | 4.7 |
+| ht | jacobian | ht-complicated-small-hand1 | 23837.9 | 245.6 | 97.1 |
+
+**A regression, from E15's stored pairs.** Reference checks cannot see it: the results are unchanged.
+`gradbench-time --inputs ode,kmeans,gmm,lstm --reps 50`, CPU 3, each commit built then timed under the quiet rule (load 0.67 to 1.43 at
+the start of each, higher than the run above because of the build just before):
+
+| commit | ode n16 s10 | kmeans k3 n16 d4 dir | gmm d10 jacobian | lstm l4 c16 jacobian |
+|---|---:|---:|---:|---:|
+| before E16 (5c4e00c) | 6.1 | 3.1 | 274.4 | 235.2 |
+| E16 (97e3e9e) | 5.9 | 3.1 | 271.0 | 144.9 |
+| E17 (10a4a5d) | 6.0 | 2.6 | 266.8 | 139.6 |
+| tape form (e1b3c3b) | 5.9 | 2.6 | 268.3 | 140.0 |
+| `ad/ba-ht` merged, sweep (45275eb) | 34.2 | 4.6 | 194.5 | 373.0 |
+
+So E16 gives lstm 1.6×, E17 gives kmeans 1.2×, and E15 gives gmm 1.4× but costs ode 5.7×, lstm 2.7×, kmeans 1.8×: every `ofFn` entry
+now allocates a closure into a `Vector`, which pays only when the entry's forward pass is expensive. The attribution to E15 rests on
+the printed `odeFun.revDeriv`, the pinned `sqDist` change and the fact that the sweep does not touch these evals; E15 was not timed
+alone. It also explains `tapebench`'s `ode`, where the tape form now wins 5× against the 0.95 of `ai/notes/tape_reverse_mode.md`: the
+closure form got slower, the tape form did not.
+
+`tapebench`, same commit, 50 reps:
+
+```
+Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-up, load average 0.76 1.35 1.01
+
+| eval | input | closure med | min µs | tape med | min µs | closure/tape | variant med | min µs | closure/variant | closure again med | min µs | max |tape − closure| |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| llsq | llsq-n16-m4.json | 2.59 | 2.56 | 0.34 | 0.30 | 7.62 | 0.93 | 0.88 | 2.78 | 2.60 | 2.56 | 0.000000 |
+| llsq | llsq-n16-m8.json | 4.40 | 4.36 | 0.41 | 0.39 | 10.73 | 1.08 | 1.04 | 4.07 | 4.39 | 4.36 | 0.000000 |
+| llsq | llsq-n16-m16.json | 8.71 | 8.58 | 0.58 | 0.56 | 15.02 | 1.45 | 1.41 | 6.01 | 8.78 | 8.62 | 0.000000 |
+| llsq | llsq-n16-m32.json | 24.00 | 23.93 | 0.98 | 0.96 | 24.49 | 2.41 | 2.37 | 9.96 | 24.04 | 23.99 | 0.000000 |
+| llsq | llsq-n16-m64.json | 54.14 | 53.93 | 1.85 | 1.83 | 29.26 | 3.92 | 3.88 | 13.81 | 54.11 | 53.94 | 0.000000 |
+| llsq | llsq-n16-m128.json | 114.98 | 114.37 | 3.96 | 3.95 | 29.04 | 7.66 | 7.62 | 15.01 | 115.00 | 114.22 | 0.000000 |
+| llsq | llsq-n64-m4.json | 10.92 | 10.84 | 1.12 | 1.08 | 9.75 | 3.40 | 3.35 | 3.21 | 10.94 | 10.80 | 0.000000 |
+| llsq | llsq-n64-m8.json | 18.17 | 18.02 | 1.41 | 1.40 | 12.89 | 4.09 | 4.02 | 4.44 | 18.21 | 18.13 | 0.000000 |
+| llsq | llsq-n64-m16.json | 36.96 | 36.30 | 2.18 | 2.13 | 16.95 | 5.80 | 5.73 | 6.37 | 36.91 | 36.43 | 0.000000 |
+| llsq | llsq-n64-m32.json | 98.90 | 98.33 | 3.72 | 3.69 | 26.59 | 8.74 | 8.67 | 11.32 | 98.53 | 98.04 | 0.000000 |
+| llsq | llsq-n64-m64.json | 224.78 | 223.97 | 7.14 | 7.11 | 31.48 | 16.42 | 16.23 | 13.69 | 224.27 | 223.90 | 0.000000 |
+| llsq | llsq-n64-m128.json | 472.87 | 470.85 | 15.44 | 15.35 | 30.63 | 29.94 | 29.83 | 15.79 | 474.41 | 472.46 | 0.000000 |
+| ode | ode-n4-s1.json | 1.17 | 1.09 | 0.49 | 0.47 | 2.39 | — | — | 1.16 | 1.07 | 0.000000 |
+| ode | ode-n4-s10.json | 10.76 | 10.47 | 3.97 | 3.91 | 2.71 | — | — | 10.81 | 10.50 | 0.000000 |
+| ode | ode-n16-s1.json | 3.49 | 3.34 | 0.76 | 0.72 | 4.59 | — | — | 3.48 | 3.31 | 0.000000 |
+| ode | ode-n16-s10.json | 34.38 | 34.04 | 6.55 | 6.47 | 5.25 | — | — | 34.48 | 34.26 | 0.000000 |
+| kmeans | kmeans-k2-n8-d2.json | 1.55 | 1.49 | 0.98 | 0.94 | 1.58 | 0.95 | 0.91 | 1.63 | 1.54 | 1.50 | 0.000000 |
+| kmeans | kmeans-k3-n16-d4.json | 4.37 | 4.33 | 2.52 | 2.44 | 1.73 | 2.46 | 2.41 | 1.78 | 4.30 | 4.25 | 0.000000 |
+| lse | lse-n4.json | 0.06 | 0.05 | 0.10 | 0.09 | 0.60 | — | — | 0.06 | 0.05 | 0.000000 |
+| lse | lse-n16.json | 0.14 | 0.14 | 0.24 | 0.23 | 0.58 | — | — | 0.14 | 0.14 | 0.000000 |
+| lse | lse-n128.json | 0.96 | 0.96 | 1.61 | 1.61 | 0.60 | — | — | 0.96 | 0.95 | 0.000000 |
+| gmm | gmm-d2-k5-n10.json | 28.59 | 28.30 | 13.01 | 12.80 | 2.20 | 12.26 | 12.04 | 2.33 | 28.64 | 28.32 | 0.000000 |
+| gmm | gmm-d10-k5-n10.json | 189.51 | 188.02 | 55.92 | 55.29 | 3.39 | 56.46 | 53.88 | 3.36 | 188.29 | 187.33 | 0.000000 |
+| lstm | lstm-l2-c4.json | 30.47 | 30.21 | 16.63 | 16.40 | 1.83 | 14.13 | 13.98 | 2.16 | tape2: 24.18 | 23.87 (1.26) | 0.000000 |
+| lstm | lstm-l2-c16.json | 145.81 | 145.15 | 80.71 | 80.22 | 1.81 | 67.86 | 66.77 | 2.15 | tape2: 117.58 | 115.96 (1.24) | 0.000000 |
+| lstm | lstm-l4-c16.json | 363.14 | 360.05 | 177.65 | 176.72 | 2.04 | 154.43 | 153.53 | 2.35 | tape2: 268.95 | 267.03 (1.35) | 0.000000 |
+```
+
