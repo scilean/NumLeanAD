@@ -389,3 +389,24 @@ copy of an instance whose head is `.reducible` (G20).
   `dite` and passes `h` to the branch's pullback (`IteRuleTest`: the scalar `dite` in the three
   relations and `Tensor.ofFn fun i => if h : i.val = 0 then x[i] else x[⟨i.val - 1, by omega⟩]`).
   The full `ode` right-hand side stops at E1 (the constant `y[…] : R`).
+
+## E8: the packed slot takes the accumulator first; `ForAllIn'.forAllIn'`'s body takes it last
+
+- What: a fold rule's packed premise `∀ is, R K (fun xa : X × A => f xa.1 xa.2 is) (f' is)`
+  (`Rule.slotPacked`, `premFn?`) is matched against a body argument `fun acc is => f x acc is`:
+  `compileHead` strips the lambdas of the argument and requires `F x b₁ … bₖ` with the lambda's
+  binders in order, so the accumulator must be the first binder. NumLean's `for_all_fast`
+  elaborates to `ForAllIn'.forAllIn' xs init (fun i h acc => …)` (`Interfaces/Fold/ForAllIn.lean`:
+  `f : (a : α) → a ∈ xs → β → β`), the accumulator last; a rule stated on it with the body
+  `fun i h acc => f x acc i h` compiles to `other` ("the argument … is not `F x is`") and is never
+  selected.
+- Where hit: `NumLeanAD/NumLean/Rules/ForAllIn.lean`.
+- Workaround: `forAllInAcc xs init (fun acc i h => …) := forAllIn' xs init (fun i h acc => …)`,
+  the rules stated on it, and `@[for_all_simp] forAllIn'_eq_forAllInAcc` (`rfl`) applied with the
+  `do` block's `Id` wrappers before the engine (`simp only [for_all_simp]` in the `rewrite_by`).
+  The compiled code is the same loop (`@[inline]`); the instance of the state is a hole of the
+  pattern, so the rules cover the `instForAllIn'RcoNative` states (one `mut` variable; `MProd`
+  states run the arity loops, a different instance, and need their own rewrite to `forAllInAcc`).
+- Fix: `premFn?`/`compileHead` accept a packed premise whose body argument is
+  `fun is acc => f x acc is` (the accumulator's position among the lambda's binders recorded in
+  the slot), or a permutation of the slot's binders in general.
