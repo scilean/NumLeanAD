@@ -20,6 +20,7 @@ public import NumLeanAD.NumLean.Rules.TensorOps
 public import NumLeanAD.NumLean.Rules.Replicate
 public import NumLeanAD.NumLean.Rules.DivConst
 public import NumLeanAD.NumLean.Rules.Positivity
+public import NumLeanAD.NumLean.Rules.Domain
 public import NumLeanAD.NumLean.Tape.Stack
 public import NumLeanAD.NumLean.Tape.Rules
 public import NumLeanAD.NumLean.Derive.ProdEquiv
