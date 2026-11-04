@@ -3,7 +3,8 @@
 Branch `ad/tape-lane`. The engine's reverse rules emit `(y, fun dy => …)`: the pullback is a
 closure, and a fold allocates one closure per iteration, the remaining 30–50× on `llsq`'s gradient
 (`benchmarks/GRADBENCH.md`). This lane states reverse mode with the closure split into data and
-code, proves the rules, writes two gradients in that form and measures them (engine untouched).
+code, proves the rules, writes the gradients of six evals in that form and measures them against
+the closure form (engine untouched).
 
 ## The relation (`NumLeanAD/AD/Tape/Basic.lean`)
 
@@ -13,88 +14,87 @@ backward pass shared by every call site, applied to the tape); `HasRevFDerivTape
 over `HasRevFDerivUpdate` with `fB : τ → Y → X → X`; `toHasRevFDeriv`/`toHasRevFDerivUpdate` are
 the identity, `toUpdate`/`toTape` the closure conversions. The tape type `τ` is an output: each
 rule states the tape of its construct, a composite's tape is the product of its parts', and the
-type is known before anything runs, so storage can be laid out (`TapeStack`).
-
-The backward pass does not take the input `x` (the brief's `fB : X → τ → Y → X` was changed):
-`comp`, `let` and a fold would have to store every intermediate *input* for their inner backward
-passes, the fold every accumulator, whereas with `fB : τ → …` a rule stores exactly what its
-backward pass reads and a combinator's tape is a plain product; it is also the planned
-`foo.revDerivPullback : foo.Tape → W → X × Y`.
+type is known before anything runs, so storage can be laid out (`TapeStack`). The backward pass
+does not take the input `x`: a rule stores exactly what its backward pass reads (an input goes in
+as a slot when it is read), a combinator's tape is a plain product, loop constants are hoisted.
 
 ## The rules and their tapes
 
 | rule | tape | note |
 |---|---|---|
-| `id`, `const`, `Prod.fst`, `Prod.snd` | `Unit` | |
-| `comp` | `τ_g × τ_f` | backward `f` then `g` |
-| `let y := g x; f y x` | `τ_g × τ_f` | the continuation's pullback split into `(dy, dx)` |
-| `Prod.mk`, `+`, `-` | `τ_f × τ_g` | |
-| `neg` | `τ_f` | |
-| `*` (scalars) | `(K × K) × (τ_f × τ_g)` | both operands; a constant one kills the other's slot |
-| `•` | `(K × Y) × (τ_f × τ_g)` | both operands |
-| `getElem` (`x[i]`) | `Unit` | one-hot, or one `set` of the cotangent |
-| `dot` | `(T × T) × (τ_f × τ_g)` | the operands |
-| `Fin.foldl` | `τ₀ × S`, `[TapeStack τ_step n S]` | `set` at `i`; backward `Fin.foldr` on `get` |
-| `forAllInAcc` over `0...n` | `τ₀ × S` | the loop at the reversed index `(finOfMem k h).rev` |
+| `id`, `const`, `Prod.fst`, `Prod.snd`, `getElem` | `Unit` | |
+| `comp`, `let y := g x; f y x` | `τ_g × τ_f` | the continuation's pullback split into `(dy, dx)` |
+| `Prod.mk`, `+`, `-`; `neg` | `τ_f × τ_g`; `τ_f` | |
+| `*`, `•`, `dot` | both operands `× (τ_f × τ_g)` | a constant operand kills the other's slot |
+| `Fin.foldl`, `forAllInAcc` over `0...n` | `τ₀ × S`, `[TapeStack τ_step n S]` | `set` at `i`; backward reversed on `get` |
 
-Every rule is proved from the closure rule (the witnesses agree after reducing the `let'`s). The
-fold rule is by induction on the length of a prefix of the fold (`Fin.castLE`, the stack type
-fixed): the step composed with the prefix through the witnesses' fields, `get_set_same` for the
-last tape, `get_set_other` for the earlier ones. `forAllInAcc (0...n)` is `Fin.foldl n`
-(`rcoNativeEntries_nat_map_val`) and `Fin.foldl_rev` gives the rule's `Fin.foldr`.
+Every rule is proved from the closure rule (the witnesses agree after reducing the `let'`s); the
+fold rule by induction on a prefix of the fold (`Fin.castLE`), `get_set_same`/`get_set_other`;
+`forAllInAcc (0...n)` is `Fin.foldl n` (`rcoNativeEntries_nat_map_val`), `Fin.foldl_rev` gives
+the backward loop. `TapeStack τ n S` (`AD/Tape/Stack.lean`): `empty`, `set`, `get`, two laws;
+instances `Unit ↦ Unit`, `α × β ↦ Sα × Sβ` (structure of arrays), over NumLean at low priority
+`τ ↦ Tensor τ (Fin n)` for a flat `τ` (`R ↦ R^[n]` unboxed, `Tensor R I ↦` the stacked slab;
+`set`/`get` copy the block), and by reference `TapeStack.vector : TapeStack τ n (Vector τ n)`
+(`AD/Tape/Vector.lean`, a definition selected with `letI`: as a global fallback instance it was
+taken inside a product's stack in place of the dense instance, the search returning the first
+answer that completes). The instance search does not resolve a product of more than about ten
+tapes: `lstm`'s layer tape is laid out as four slabs `Tensor (R^[b]) (Fin k)`.
 
-## `TapeStack` (`AD/Tape/Stack.lean`, `NumLean/Tape/Stack.lean`)
+## The measurement (`NumLeanADNumLeanTests/Tape*.lean`, `tapebench`)
 
-`class TapeStack (τ : Type u) (n : ℕ) (S : outParam (Type u))` with `empty`, `set : S → Fin n → τ
-→ S`, `get : S → Fin n → τ` and the laws `get_set_same`, `get_set_other`. Instances: `Unit ↦
-Unit` (a loop of tapeless steps tapes nothing), `α × β ↦ Sα × Sβ` (structure of arrays), and over
-NumLean, at low priority, `τ ↦ Tensor τ (Fin n)` for any `τ` with a flat representation: `R ↦
-R^[n]` (unboxed scalars) and `Tensor R I ↦ Tensor (Tensor R I) (Fin n)` (the stacked slab,
-`Tensor R (Fin n × I)`'s layout, which `Tensor.curry` reinterprets); `set`/`get` are NumLean's
-block `set`/`readBlock` and the laws are `getElem_set_eq`/`getElem_set_ne`. The slice kernels
-`InjectiveView.set`/`View.extract` have no entry lemmas (gaps note G25); `get` copies the block.
+Hand-written in the rules' shape and checked at `Float64` against the engine's programs and the
+reference files (`TapeTest.lean`, `TapeEvalsTest.lean`): identical to the last bit everywhere
+(`lstm`'s one-pass form within `1e-12`, in fact identical). Smoke run (another account running
+Houdini, load 1.5–1.8; `taskset -c 3`, 50 reps, medians in µs; closure = the engine's program;
+the coordinator re-runs quiet):
 
-## The measurement (`NumLeanADNumLeanTests/TapePrograms.lean`, `tapebench`)
+| eval, input | tape of a step (per step) | closure | tape (copy) | ratio | by reference | ratio |
+|---|---|---:|---:|---:|---:|---:|
+| llsq n16 m4 … n64 m128 | `(t_i, r_i)`, two scalars | 2.9 … 479 | 0.34 … 15.6 | 8.4 … 31 | | |
+| ode n4 s10 / n16 s10 | five `R^[n]` | 3.5 / 6.0 | 4.0 / 6.3 | 0.87 / 0.95 | | |
+| kmeans k2 n8 d2 / k3 n16 d4 | `v_i : R^[d]` | 1.17 / 2.96 | 0.98 / 2.53 | 1.19 / 1.17 | 0.95 / 2.45 | 1.23 / 1.21 |
+| lse n4 / n128 | `x` by reference, no loop | 0.06 / 0.97 | 0.10 / 1.62 | 0.60 / 0.60 | | |
+| gmm d2 / d10 (k5 n10) | `R^[k+1]`, `2 (k+1)` of `R^[d]` | 27 / 287 | 13.1 / 55.9 | 2.05 / 5.12 | 12.2 / 54.4 | 2.21 / 5.27 |
+| lstm l2 c4 / l2 c16 / l4 c16 | per layer 15 `R^[b]`, per step 4 `R^[b]`, `R` | 19.6 / 94.6 / 234 | 17.3 / 80.7 / 179 | 1.14 / 1.17 / 1.31 | 14.6 / 68.1 / 157 | 1.35 / 1.39 / 1.49 |
+| lstm, two passes as the closure form | same | | 25.0 / 117 / 272 | 0.79 / 0.81 / 0.86 | | |
 
-Hand-written in the rules' shape: `gradientTape` (`llsq`; the outer step tapes `(t_i, r_i)` in
-`R^[n] × R^[n]`, Horner's step `acc * t + x[j]` tapes `Unit`, `t` the loop constant and the dead
-`acc` dropped), `gradientTapeAcc` (the mechanical tape of `*`: `acc` stored per Horner step in an
-`R^[m]` stack and read back), and `odeGradientTape` (`rk4StepP`/`rk4StepB`, the step's tape its
-five tensor operands, `s` steps in five stacked `Tensor (R^[n]) (Fin s)`). Checked at `Float64`
-against `Llsq.gradient`/`Ode.gradient` and the reference files (`TapeTest.lean`): identical to the
-last bit on every input. Smoke run (another agent compiling, load 2.9; `taskset -c 3`, 50 reps,
-medians in µs; closure = the engine's program):
+## Where the tape form loses and why
 
-| input | closure | tape | ratio | tapeAcc | ratio | C++ (`GRADBENCH.md`) |
-|---|---:|---:|---:|---:|---:|---:|
-| llsq n16 m4 | 2.7 | 0.3 | 8.3 | 0.9 | 2.8 | 0.1 |
-| llsq n16 m128 | 117.6 | 3.9 | 29.8 | 7.6 | 15.5 | |
-| llsq n64 m4 | 11.8 | 1.1 | 10.1 | 3.8 | 3.1 | |
-| llsq n64 m32 | 100.1 | 3.7 | 26.9 | 8.7 | 11.4 | |
-| llsq n64 m128 | 482.2 | 15.3 | 31.4 | 30.2 | 15.9 | 9.2 |
-| ode n4 s10 | 3.5 | 4.0 | 0.88 | | | closed form |
-| ode n16 s10 | 5.8 | 6.5 | 0.89 | | | closed form |
+1. A step that is one primitive call on tensors (`ode`; `lstm` with the closure form's two passes
+   through the layers, `jacobianTape2`): the closure form costs one closure per step, and the
+   tape form pays a block copy per taped tensor at `set` and another at `get`; with small tensors
+   (`n ≤ 16`, `b = 7`) the copies exceed the closure, 5–20% slower. By reference (`Vector`) the
+   copies vanish and `lstm` turns into a 1.35–1.49× gain (the one-pass form; the two-pass by
+   reference was not timed). `ode` by reference was not written: expect neutral.
+2. `lse` (0.60): no loop, the tape is the input; the hand program keeps the `1 •` that the
+   emitter's `ops_simp` removes; normalized, the tape form *is* `x.softmax`, the closure form.
+3. `kmeans` (1.2×): both forms spend their time in `sqDist`'s pullback, a full `R^[k+1, d]`
+   cotangent allocated from `0` and added to the accumulator per point; the closure is a small
+   part. The accumulating (`Update`) form in place would be the gain, in either form.
 
-Reading. On `llsq` the tape form removes the per-iteration allocations: the `n·m` Horner steps
-tape nothing and run as two scalar loops, 31× faster at n64 m128 and within 1.7× of the C++
-reference (the rest is NumLean's per-element cost, `microbench`). Taping one scalar per step (the
-unpruned `*` tape) halves the gain but is still 16×: storage is cheap, allocation is not. On `ode`
-the closure form already costs one `rk4Step.revDeriv` call per step (ten closures in all), so there
-is nothing to win; the tape form is 12% slower: five tensors copied per step into the stacked
-storage, and the hand `odeFunB` against the engine's fused pullback.
+Where it wins and why: `llsq` (8–31×) removes the closure per scalar step; `gmm` (2–5×) because the
+closure form of `ofFn` re-evaluates `f' i x`, the component's whole forward pass (`qTimesX` with
+its inner loop, `sqnorm`), inside the pullback at every component, and the tape stores it; `lstm`
+one pass (1.1–1.5×) because the closure form pulls back through the layer loop twice (its result
+is consumed through `a.1` and `a.2`) and recomputes every gate in the backward pass.
 
-## What the engine would need
+Rule of thumb for the emitter. Scalars: tape by copy in `R^[n]` (unboxed; a `Vector` would box).
+Tensors: by reference (`Vector`), never a copy into a slab unless the tensor is assembled from
+scalars anyway (then assemble it in the slab). A step that is one primitive call with a tensor tape
+and no `ofFn` inside: closure or by-reference tape, equal within 10%. An `ofFn` whose body has a
+forward pass: always the tape (per-index stack), the closure form recomputes.
 
-1. An emitter output mode producing `(fP, fB, τ)`: the live set it already computes
-   (`liveSets`, `Emit.lean`) is the tape, `fP` returns the value and the tuple of live values,
-   `fB` takes it; loop constants hoisted, dead slots dropped (`tape` against `tapeAcc` above).
-2. A rule compiler accepting a `Type` output (`out τ fP fB in f`), `TapeStack` synthesized for `S`.
-3. `autodiff` emitting `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`, the rules
-   calling them (`autodiff_command.md`).
+## What the engine needs
 
-## Recommendation
-
-Do it, for the folds: the closure-per-iteration tape is what separates `llsq` from C++, and the
-tape form is proved with the same rules. Keep the closure form where a step is one primitive call
-(`ode`): the two forms cost the same there. The emitter must prune dead slots and hoist loop
-constants: 2× on `llsq`.
+1. An emitter output mode producing `(fP, fB, τ)`: the live set (`liveSets`, `Emit.lean`) is the
+   tape; loop constants hoisted, dead slots and dead primal values dropped (`tape` against
+   `tapeAcc` on `llsq`: 2×).
+2. A rule compiler accepting a `Type` output (`out τ fP fB in f`), the stack type emitted
+   explicitly (`instProd` recursion fails past ten tapes), `Vector` for tensor slots.
+3. The tape rule of `Tensor.ofFn` (a `TapeStack` over the index) — the `gmm` gain.
+4. The `let` rule must sum the cotangents of a variable consumed through several projections
+   before pulling back (the closure engine's `restrict_fst`/`restrict_snd` path pulls back twice:
+   `lstm` 20–30%); cotangents accumulated in place, not built from `0` and added (`kmeans`,
+   `gmm`, `lstm`: the dominant cost of both forms). Both are independent of the tape.
+5. `autodiff` emitting `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`
+   (`autodiff_command.md`).
