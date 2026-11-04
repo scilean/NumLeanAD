@@ -58,6 +58,23 @@ limits of the engine met while writing the rules are in the second section.
   `Id.pure_eq` and `forAllIn'` over `Std.Rco α` as `foldRcoNativeLoop`/the `List.foldl` of
   `rcoNativeEntries`, so that a user reasons about `for_all_fast` without knowing its elaboration.
 
+## G25: the slice kernels `InjectiveView.set`/`View.extract` have no entry lemmas
+
+- What: writing a tensor into a slice of a bigger one (`dst[i, :]& ` as an `InjectiveView`,
+  `InjectiveView.set`, one `copySlice`) and reading a slice back (`View.extract`, one gather) are
+  the kernels of a stacked tape, but neither has a lemma on its entries (`(dst.set src)[i, j] =
+  src[j]`, `(v.extract)[j] = …`); `TensorType.getElem_copySlice` speaks of the flat buffer and its
+  layouts only.
+- Where hit: `TapeStack` (`NumLeanAD/NumLean/Tape/Stack.lean`): the stack of `n` tapes `τ` needs
+  `get (set s i t) i = t` and `get (set s i t) j = get s j`. It is `Tensor τ (Fin n)` instead
+  (the layout of `Tensor R (Fin n × I)`, which `Tensor.curry` reinterprets), where `Tensor.set`
+  writes the slab (`HasFlatRepr.set`, a block copy) and `getElem` reads it (`readBlock`), with
+  `getElem_set_eq`/`getElem_set_ne`; the read copies the block where a view would alias.
+- Proposed: `theorem InjectiveView.getElem_set (dst : InjectiveView X J I) (src : View X J L) (j :
+  J) : (dst.set src).data[dst.layout j] = src[j]` and `getElem_set_ne` off the layout's range,
+  `theorem View.getElem_extract (v : View X J I) (j : J) : v.extract[j] = v.data[v.layout j]`; or
+  `getElem`/`set` on `Tensor (Tensor X J) I` documented as the stacked slab's kernels.
+
 ## G12: kernels in use whose AD rules do not exist
 
 The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdFDeriv` rule for

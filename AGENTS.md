@@ -15,11 +15,13 @@ The tree of branch `ad/numlean-rules`.
 | `gradbench` | `lean_exe` | `NumLeanADGradBenchTool.lean` | the GradBench tool `numlean` (JSON lines on stdin/stdout) |
 | `gradbench-time` | `lean_exe` | `NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs, computation and JSON encoding apart |
 | `microbench` | `lean_exe` | `NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
+| `tapebench` | `lean_exe` | `NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`NumLeanADNumLeanTests/TapePrograms.lean`) against the closure form on the `llsq` and `ode` reference inputs |
 
 ## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
 
 - `AD/HasFwdFDeriv.lean` — `HasFwdFDeriv K f f'`, `fwdFDeriv`, the generic forward rules (`id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`, `+ − neg • * /`, `Real.exp/sin/cos`, `Finset.sum`, `Fin.foldl`), all proved.
 - `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, the two conversions, the generic reverse rules and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component), all proved; `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`) is the hypothesis of the two `proj_rule`s, with the lemmas the engine builds its instances from (`fst`, `snd`, `consLive`, `consDead`).
+- `AD/Tape/Basic.lean` — `HasRevFDerivTape K f τ fP fB` (reverse mode with an explicit tape: `fP` returns the value and the tape, `fB : τ → Y → X` the shared backward pass; the closure relation on the recombined pair, the tape type an output), `HasRevFDerivTapeUpdate`, the conversions and the tape forms of the lambda and arithmetic rules with their tapes (`ai/notes/tape_reverse_mode.md`); `AD/Tape/Stack.lean` — `TapeStack τ n S` (`Unit`, products) and the tape rule of `Fin.foldl` (forward `set` at `i`, backward `Fin.foldr` reading `get`), proved by induction on a prefix of the fold.
 - `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition of `proj_rule`.
 - `Notation/LetPrime.lean` — `let' (x, y) := v` as projections, the shape of every witness.
 - `Mathlib/AdjointSpace/Basic.lean` — `AdjointSpace 𝕜 E` (an inner product up to norm equivalence), its `Prod` and `Pi` instances, `WithLp 2` bridge, inner-product lemmas (`inner_add_left'`, `sum_inner'`, `pi_inner_apply'`, …).
@@ -56,6 +58,7 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/ForAllIn.lean` — `for_all_fast` loops: `forAllInAcc` (NumLean's `ForAllIn'.forAllIn'` over a native range `Std.Rco α` with the accumulator first, the engine's packed-slot shape), its three rules in the `Fin.foldl` shape with the membership proof a binder of the premise, the `@[for_all_simp]` set (the `do` block's `Id` wrappers, `forAllIn'` as `forAllInAcc`, a `Nat`-indexed read as a `Fin` read) and `finOfMem`; proved through `forAllInAcc_eq_fin_foldl` (NumLean's `foldRcoNativeLoop_eq_foldl`).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set; `@[for_all_simp]`, a `for_all_fast` block to the shape of the `forAllInAcc` rules.
+- `Tape/Stack.lean` — the dense `TapeStack` instance `τ ↦ Tensor τ (Fin n)` (`R^[n]`, the stacked tensors) through `Tensor.set`/`getElem`; `Tape/Rules.lean` — the tape forms of `getElem` (`Unit`), `dot` (the operands) and the `for_all_fast` loop over `0...n` (`forAllInAcc_zero_range_eq_fin_foldl`, the backward loop at the reversed index).
 - `Derive/ProdEquiv.lean` — `ProdEquiv K S P`: a structure as its product of fields; the Mathlib tier of `S` (`addCommGroup`, `module`, `normedAddCommGroup`, `normedSpace`, `innerProductSpace`, inner product the sum of the fields', `L₂` norm) and the transport lemmas (`has*_toFun`/`_invFun`, `hasRevFDerivUpdate_of_hasRevFDeriv`).
 - `Derive/Structure.lean` — `derive_ad_structure S (scalar := R)`: generates the Ops-tier instances, `S.prodEquiv`, the Mathlib instances and the `@[data_synth]` rules of the projections and the constructor (`ai/notes/derive_ad_structure.md`).
 - `Autodiff.lean` — the command `autodiff foo in x y`: a user function as an AD primitive (the
@@ -75,6 +78,7 @@ The tree of branch `ad/numlean-rules`.
   `for_all_fast` sum of squares and a two-variable sum-plus-product, the closure-form tapes pinned
   by `rfl`).
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure` on `Vector3 (R : Type)` (the scalar a parameter) and `Particle (X : Type)` (a fresh scalar, `X := R^[3]` at the test): pins of the generated names, the two tiers' coincidence by `rfl`, the engine's output, the `assuming`-extracted program at `Float64`.
+- `TapePrograms.lean` — the hand-written tape-form gradients `gradientTape`/`gradientTapeAcc` (`llsq`) and `rk4StepP`/`rk4StepB`/`odeGradientTape` (`ode`, five stacked tensors per step through `TapeStack`), in the shape of the tape rules; `TapeTest.lean` — them at `Float64` against `Llsq.gradient`/`Ode.gradient` and the reference files.
 - `AutodiffTest.lean` — `autodiff` end to end: the generated programs and rules pinned, the rules
   applied inside a bigger function (`data_synth_trace`), the extracted gradient at `Float64`, the
   rejections.
@@ -116,6 +120,7 @@ The tree of branch `ad/numlean-rules`.
 - `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
+- `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.
 - `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.

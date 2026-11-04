@@ -37,6 +37,7 @@ section Tensor
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
   [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [IndexType I nI]
 
+/-- `x[i]` tapes nothing: its backward pass is the one-hot at `i`. -/
 theorem GetElem.getElem.arg_xs.HasRevFDerivTape_simple_rule (i : I) :
     letI := rclikeOfOps R
     HasRevFDerivTape R (fun x : Tensor R I => x[i]) Unit (fun x => (x[i], ()))
@@ -44,6 +45,7 @@ theorem GetElem.getElem.arg_xs.HasRevFDerivTape_simple_rule (i : I) :
   letI := rclikeOfOps R
   exact GetElem.getElem.arg_xs.HasRevFDeriv_simple_rule i
 
+/-- `x[i]` tapes nothing: its backward pass writes one entry of the cotangent. -/
 theorem GetElem.getElem.arg_xs.HasRevFDerivTapeUpdate_simple_rule (i : I) :
     letI := rclikeOfOps R
     HasRevFDerivTapeUpdate R (fun x : Tensor R I => x[i]) Unit (fun x => (x[i], ()))
@@ -79,6 +81,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivTape_rule :
   exact Tensor.dot.arg_a0a1.HasRevFDeriv_rule f g hf.toHasRevFDerivUpdate hg.toHasRevFDeriv
 
 set_option linter.unusedVariables false in
+/-- The accumulating form of the `dot` rule. -/
 theorem Tensor.dot.arg_a0a1.HasRevFDerivTapeUpdate_rule :
     letI := rclikeOfOps R
     ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {τf τg : Type*}

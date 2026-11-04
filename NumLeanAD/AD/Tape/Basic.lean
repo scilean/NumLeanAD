@@ -85,13 +85,16 @@ agreeing definitionally once the `let'`s are reduced. -/
 
 namespace HasRevFDerivTape
 
+/-- The identity tapes nothing. -/
 theorem id_rule : HasRevFDerivTape K (fun x : X => x) Unit (fun x => (x, ())) (fun _ dy => dy) :=
   HasRevFDeriv.id_rule
 
+/-- A constant tapes nothing; its pullback is `0` (plain) or leaves `dx` (accumulating). -/
 theorem const_rule (y : Y) :
     HasRevFDerivTape K (fun _ : X => y) Unit (fun _ => (y, ())) (fun _ _ => 0) :=
   HasRevFDeriv.const_rule y
 
+/-- Composition: the tape is the pair of the two tapes; the backward pass runs `f` then `g`. -/
 theorem comp_rule (g : X → Y) (f : Y → Z) {τg τf : Type*} {gP gB fP fB}
     (hg : HasRevFDerivTape K g τg gP gB) (hf : HasRevFDerivTape K f τf fP fB) :
     HasRevFDerivTape K (fun x => f (g x)) (τg × τf)
@@ -106,6 +109,8 @@ theorem comp_rule (g : X → Y) (f : Y → Z) {τg τf : Type*} {gP gB fP fB}
         dx) :=
   HasRevFDeriv.comp_rule g f hg.toHasRevFDeriv hf.toHasRevFDeriv
 
+/-- `let y := g x; f y x`: the value's tape beside the continuation's; the continuation's
+pullback splits into the cotangents of `y` and of `x`. -/
 theorem let_rule (g : X → Y) (f : Y → X → Z) {τg τf : Type*} {gP gB fP fB}
     (hg : HasRevFDerivTapeUpdate K g τg gP gB)
     (hf : HasRevFDerivTape K (fun yx : Y × X => f yx.1 yx.2) τf fP fB) :
@@ -121,6 +126,7 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {τg τf : Type*} {gP gB fP f
         dx) :=
   HasRevFDeriv.let_rule g f hg.toHasRevFDerivUpdate hf.toHasRevFDeriv
 
+/-- A pair: the pair of the tapes; the two cotangents pulled back in turn. -/
 theorem prodMk_rule (f : X → Y) (g : X → Z) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTape K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTape K (fun x => (f x, g x)) (τf × τg)
@@ -136,16 +142,19 @@ theorem prodMk_rule (f : X → Y) (g : X → Z) {τf τg : Type*} {fP fB gP gB}
         dx) :=
   Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule f g hf.toHasRevFDeriv hg.toHasRevFDerivUpdate
 
+/-- The first projection tapes nothing. -/
 theorem fst_rule :
     HasRevFDerivTape K (fun xy : X × Y => xy.1) Unit (fun xy => (xy.1, ()))
       (fun _ dx => (dx, 0)) :=
   Prod.fst.arg_self.HasRevFDeriv_simple_rule
 
+/-- The second projection tapes nothing. -/
 theorem snd_rule :
     HasRevFDerivTape K (fun xy : X × Y => xy.2) Unit (fun xy => (xy.2, ()))
       (fun _ dy => (0, dy)) :=
   Prod.snd.arg_self.HasRevFDeriv_simple_rule
 
+/-- A sum: the pair of the tapes, the cotangent passed to both operands. -/
 theorem add_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTape K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTape K (fun x => f x + g x) (τf × τg)
@@ -160,6 +169,7 @@ theorem add_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
         dx) :=
   HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule f g _ _ hf.toHasRevFDeriv hg.toHasRevFDerivUpdate
 
+/-- A difference: the pair of the tapes, the cotangent negated for the second operand. -/
 theorem sub_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTape K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTape K (fun x => f x - g x) (τf × τg)
@@ -174,6 +184,7 @@ theorem sub_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
         dx) :=
   HSub.hSub.arg_a0a1.HasRevFDeriv_rule f g _ _ hf.toHasRevFDeriv hg.toHasRevFDerivUpdate
 
+/-- A negation: the operand's tape, the cotangent negated. -/
 theorem neg_rule (f : X → Y) {τf : Type*} {fP fB} (hf : HasRevFDerivTape K f τf fP fB) :
     HasRevFDerivTape K (fun x => -f x) τf
       (fun x => let' (y, tf) := fP x; (-y, tf))
@@ -227,14 +238,17 @@ end HasRevFDerivTape
 
 namespace HasRevFDerivTapeUpdate
 
+/-- The identity tapes nothing. -/
 theorem id_rule :
     HasRevFDerivTapeUpdate K (fun x : X => x) Unit (fun x => (x, ())) (fun _ dx dx' => dx' + dx) :=
   HasRevFDerivUpdate.id_rule
 
+/-- A constant tapes nothing; its pullback is `0` (plain) or leaves `dx` (accumulating). -/
 theorem const_rule (y : Y) :
     HasRevFDerivTapeUpdate K (fun _ : X => y) Unit (fun _ => (y, ())) (fun _ _ dx => dx) :=
   HasRevFDerivUpdate.const_rule
 
+/-- Composition: the tape is the pair of the two tapes; the backward pass runs `f` then `g`. -/
 theorem comp_rule (g : X → Y) (f : Y → Z) {τg τf : Type*} {gP gB fP fB}
     (hg : HasRevFDerivTapeUpdate K g τg gP gB) (hf : HasRevFDerivTape K f τf fP fB) :
     HasRevFDerivTapeUpdate K (fun x => f (g x)) (τg × τf)
@@ -249,6 +263,8 @@ theorem comp_rule (g : X → Y) (f : Y → Z) {τg τf : Type*} {gP gB fP fB}
         dx) :=
   HasRevFDerivUpdate.comp_rule g f hg.toHasRevFDerivUpdate hf.toHasRevFDeriv
 
+/-- `let y := g x; f y x`: the value's tape beside the continuation's; the continuation's
+pullback splits into the cotangents of `y` and of `x`. -/
 theorem let_rule (g : X → Y) (f : Y → X → Z) {τg τf : Type*} {gP gB fP fB}
     (hg : HasRevFDerivTapeUpdate K g τg gP gB)
     (hf : HasRevFDerivTapeUpdate K (fun yx : Y × X => f yx.1 yx.2) τf fP fB) :
@@ -264,6 +280,7 @@ theorem let_rule (g : X → Y) (f : Y → X → Z) {τg τf : Type*} {gP gB fP f
         dx) :=
   HasRevFDerivUpdate.let_rule g f hg.toHasRevFDerivUpdate hf.toHasRevFDerivUpdate
 
+/-- A pair: the pair of the tapes; the two cotangents pulled back in turn. -/
 theorem prodMk_rule (f : X → Y) (g : X → Z) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTapeUpdate K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTapeUpdate K (fun x => (f x, g x)) (τf × τg)
@@ -280,16 +297,19 @@ theorem prodMk_rule (f : X → Y) (g : X → Z) {τf τg : Type*} {fP fB gP gB}
   Prod.mk.arg_a0a1.HasRevFDerivUpdate_comp_rule f g hf.toHasRevFDerivUpdate
     hg.toHasRevFDerivUpdate
 
+/-- The first projection tapes nothing. -/
 theorem fst_rule :
     HasRevFDerivTapeUpdate K (fun xy : X × Y => xy.1) Unit (fun xy => (xy.1, ()))
       (fun _ dx dxy => let' (dx', dy') := dxy; (dx' + dx, dy')) :=
   Prod.fst.arg_self.HasRevFDerivUpdate_simple_rule
 
+/-- The second projection tapes nothing. -/
 theorem snd_rule :
     HasRevFDerivTapeUpdate K (fun xy : X × Y => xy.2) Unit (fun xy => (xy.2, ()))
       (fun _ dy dxy => let' (dx', dy') := dxy; (dx', dy' + dy)) :=
   Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule
 
+/-- A sum: the pair of the tapes, the cotangent passed to both operands. -/
 theorem add_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTapeUpdate K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTapeUpdate K (fun x => f x + g x) (τf × τg)
@@ -305,6 +325,7 @@ theorem add_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
   HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule f g _ _ hf.toHasRevFDerivUpdate
     hg.toHasRevFDerivUpdate
 
+/-- A difference: the pair of the tapes, the cotangent negated for the second operand. -/
 theorem sub_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
     (hf : HasRevFDerivTapeUpdate K f τf fP fB) (hg : HasRevFDerivTapeUpdate K g τg gP gB) :
     HasRevFDerivTapeUpdate K (fun x => f x - g x) (τf × τg)
@@ -320,6 +341,7 @@ theorem sub_rule (f g : X → Y) {τf τg : Type*} {fP fB gP gB}
   HSub.hSub.arg_a0a1.HasRevFDerivUpdate_rule f g _ _ hf.toHasRevFDerivUpdate
     hg.toHasRevFDerivUpdate
 
+/-- A negation: the operand's tape, the cotangent negated. -/
 theorem neg_rule (f : X → Y) {τf : Type*} {fP fB} (hf : HasRevFDerivTapeUpdate K f τf fP fB) :
     HasRevFDerivTapeUpdate K (fun x => -f x) τf
       (fun x => let' (y, tf) := fP x; (-y, tf))
