@@ -19,7 +19,9 @@ to the engine's default discharger of the side conditions (`Discharge.lean`: the
 by assumption, then `Sym.simp` with `@[data_synth_disch]`, then `tac`) in the programs (every
 `simp` step of the sequence without a discharger of its own gets `(disch := tac)`, which the
 simprocs hand to the engine) and in the theorems (`data_synth (disch := tac)`), `(assuming := …)`
-adds binders to the theorems only, `(rules := …)` selects `rev`
+adds binders to the theorems and to the `assuming` block of the programs (where the engine's
+discharger finds them by assumption and the `conv` can rewrite with them; the programs must not
+depend on them, which `assuming` checks), `(rules := …)` selects `rev`
 (`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule), both by default, and
 `tape` (the tape form below, with `rev`).
 `(reducible := true)` keeps the programs reducible: by default each program is made irreducible
@@ -83,7 +85,13 @@ bare argument of `foo`, so the bundle is no obstacle here.
 
 The programs depend on `[RealModelOps R Rs]` and `foo`'s other binders only (`assuming` fails
 otherwise, naming the survivor); every lawful instance, every `(assuming := …)` binder and every
-side condition lives in the theorems. A failure names its step: the program (synthesis or
+side condition lives in the theorems. The `(assuming := …)` binders are in scope while the programs
+are synthesized (a hypothesis `(h : ∀ v : R^[3], v[2] ≠ 0)` discharges a division's side condition
+there as it does in the theorems; `(disch := … exact Scalar.ne_zero_of_pos (h _) …)` derives the
+conditions a positivity hypothesis implies, `Rules/Domain.lean`), and `simp -zeta only [foo, h,
+ite_true]` in the `conv` selects a value branch under `h`: the hypotheses form of a derivative
+restricted to a domain (gaps note E14, `ai/notes/domain_restricted_ad.md`;
+`NumLeanADGradBench/Ba.lean`, `Ht.lean`). A failure names its step: the program (synthesis or
 normalization survivor), a side condition left as `sorry` (its statement), the uncurried theorem
 (the program and the engine's output differ), the rule's compilation.
 

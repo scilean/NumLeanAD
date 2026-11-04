@@ -2,7 +2,7 @@ module
 
 meta import NumLeanADGradBenchTests.Common
 
-/-! GradBench `ht`: the reference checks (`NumLeanADGradBenchTests.check`). -/
+/-! GradBench `ht`: the reference checks of `objective` and `jacobian` (`NumLeanADGradBenchTests.check`). -/
 
 /-- The reference files of `ht`. -/
 meta def NumLeanADGradBenchTests.Ht.files : List String :=

@@ -650,8 +650,21 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   take; selecting the branch on the data first (`kmeans`'s `argmin`) does not help, since the
   divisions remain.
 - Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
-  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`): the `ba` and `ht` jacobians are not
-  synthesized.
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`).
+- Status: the hypotheses form. `autodiff foo in x (assuming := (h : ∀ v : R^[3], v[2] ≠ 0))` puts
+  `h` in the `assuming` block of the programs as well as in the theorems (`Autodiff.lean`,
+  `Context.addProgram`); the engine's assumption stage discharges a side condition that is `h`
+  itself, `(disch := intros; first | exact Scalar.ne_zero_of_pos (h _) | exact
+  Scalar.sqrt_ne_zero_of_pos (h _))` (`Rules/Domain.lean`) one that follows from a positivity
+  hypothesis whatever the engine's variable (`∀ x : R^[3] × R^[3], ROps.sqrt (x.1.dot x.1) ≠ 0`),
+  and the value branch is selected by the `conv` (`simp -zeta only [foo, h, ite_true]` under
+  `h : ∀ rot, 0 < rot.dot rot`), so the program is the smooth branch. The hypotheses of a nested
+  primitive's rule are closed side conditions at the caller, found by assumption. The theorems are
+  conditionals whose hypotheses are false as universal statements; the tool asserts them on its
+  data before serving the Jacobian (`Ba.domainCheck`, `Ht.domainCheck`, thrown in `prepare`). The
+  domain form is designed in `ai/notes/domain_restricted_ad.md`, not implemented. Also met: a 1-D
+  literal index `x[2]` elaborates through a `GetElem` instance with a `ℕ` index (G7), which no rule
+  matches (`the body does not match` on `p[2]`): the primals write `x[(2 : Fin 3)]`.
 - Proposed: a relation restricted to a domain (`HasRevFDerivOn K s f f'`, or the side conditions
   as hypotheses of the extracted program's specification, `∀ x ∈ s`), with the `ite` rule on a
   value condition `c x` holding on each branch's domain; or, as the AD tools GradBench compares,
@@ -666,6 +679,15 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   forward values, is 2–5× faster for this reason alone).
 - Proposed: the rule's output stores the components' `(y, df')` pairs (a tape over the index) and the
   pullback reads them; in tape form this is the `ofFn` tape rule.
+- Fixed: the four reverse rules bind `ydf : Vector (R × (R → X → X)) n := Vector.ofFn fun i =>
+  let' (y, df') := f' i x; (y, fun dyi dx => df' dyi dx)` once (a `Vector`, since a closure has no
+  flat representation; the emitter binds a data `let` once where a `let` of a function is replayed
+  at every use), the value tensor reads `ydf[i].1` and the fold reads `ydf[i].2`, so every
+  component's forward pass runs once in total. Smoke timing only (loaded machine, one core,
+  `gradbench-time`, 20 reps): `gmm` d10 jacobian 270 → 190 µs, d2 26 → 28 µs (the stored pairs
+  cost more than recomputing a two-entry body); the rest of the gap to the tape form is the
+  cotangent tuples each component's pullback allocates and adds (item 4 of
+  `tape_reverse_mode.md`, E17).
 
 ## E16: a loop result used through several projections is pulled back through the loop once per projection
 
@@ -693,4 +715,92 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `stepBody P s`) keep the `fn` rule, whose pullback still builds the arguments' cotangents and adds
   them; the routing needs the Update program over the arguments' tuple applied at the chains'
   components (the lift's `p₁`/`q` of `Rev.liftCont`).
+
+## E18: a side condition on a `let`-bound value is stated over the `let` variable
+
+- What: a divisor (or the argument of `sqrt`/`log`) that is a `let` variable of the primal gives a
+  side condition over that variable as an opaque component of the engine's variable: `let theta :=
+  ROps.sqrt (v.dot v); let thetaInv := 1 / theta` raises `∀ x : R × R^[3], x.1 ≠ 0`, and
+  `let Xcam := …; Xcam[i] / Xcam[2]` raises `∀ x : R^[3], x[2] ≠ 0`. `unfoldDecls` (`Fwd.lean`)
+  replaces the engine's declared functions, not the source's `let` values, so no hypothesis on the
+  primitive's arguments (`∀ rot, 0 < rot.dot rot`) can discharge the first, and the second can only
+  be matched by a hypothesis quantifying over every vector.
+- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`'s `1 / theta`, `project`'s depth),
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`'s `aa[i] / norm`).
+- Workaround: the divisor is written on the source expression (`1 / ROps.sqrt (rot.dot rot)` next
+  to `let theta := ROps.sqrt (rot.dot rot)`), so the condition names `rot`; the engine does not
+  share the `let`'s node with the inline one (two `dot`s and two `sqrt`s in
+  `rodriguesRotatePoint.revDeriv`), a scalar cost per call. The depth is its own primitive
+  (`projectiveToEuclidean`) with the hypothesis on its argument.
+- Proposed: `unfoldDecls` substitutes the source `let` values too (the condition then reads `∀ x,
+  ROps.sqrt (x.1.dot x.1) ≠ 0` over the primitive's variable, and the engine's sharing keeps one
+  `sqrt`), or the domain form of `ai/notes/domain_restricted_ad.md`, where the condition is a
+  pointwise fact at the value and needs no unfolding.
+
+## E19: forward mode of a `sum` inside an `ofFn` whose body is a product fails
+
+- What: `autodiff tr in abs (rules := fwd)` on `Tensor.ofFn fun bij => sum 4 fun k => abs[bij.1,
+  bij.2.1, k] * inv[bij.1, k, bij.2.2]` (after `sum_eq_forAllInAcc`) fails in the program with
+  `unknown free variable _fvar.…`; the same body in reverse mode, a `sum` of a single read in an
+  `ofFn` (`gmm`'s `rowSums`) in forward mode, and a `sum` of products outside an `ofFn` in forward
+  mode all synthesize. So the forward `forAllInAcc` rule under the `ofFn` binder with a body
+  reading two indexed values (one through the loop binder) loses a binder somewhere in the
+  emitter.
+- Where hit: `NumLeanADGradBench/Ht.lean` (the first `transforms`/`bonePositions`/
+  `skinnedPositions` as `sum`s in `ofFn`).
+- Workaround: the contractions are matrix products (`*ᵥ`) in a `for_all_fast` loop over the bones
+  (`skinStep`, `skinnedPositions`), one `nv × 4` by `4 × 3` product per bone.
+
+## E20: a reducible abbreviation in the loop state's type defeats the `forAllInAcc` match
+
+- What: with `abbrev nBones := 22`, a `for_all_fast` loop over `0...nBones` whose state is
+  `R^[nBones, 4, 4]` fails `forAllInAcc.arg_initf.HasFwdFDeriv_rule` with `the body does not
+  match` (the engine prints the loop as `forAllInAcc (0...22) …`: the matcher unfolds the
+  abbreviation in the term but the state type still reads `nBones`); the same loop with a state
+  `R^[nv, 3]` that does not mention the abbreviation matches, and so does the loop written with
+  the literal `22` throughout.
+- Where hit: `NumLeanADGradBench/Ht.lean` (`absolutes`).
+- Workaround: the literal `22` in the primals' types (`nBones` stays for the decoder).
+- Proposed: the rule matcher compares the slot's types up to reducible unfolding (or
+  `unfoldReducible` is applied to the types of the engine's variables as it is to the term).
+
+
+## E21: two `ofFn` rule instances at different `let` levels share one `let` type
+
+- What: a program with a `Tensor.ofFn` as a `let` value and another `ofFn` as the body,
+  `let a := rot.dot rot; let w := ⊞ i => rot[i] * a; let tmp := w.dot pt; ⊞ i => pt[i] * tmp +
+  w[i]`, fails `autodiff` in reverse mode with `invalid let declaration, term df' dyi dx has type
+  R × R^[3] × R^[3] but is expected to have type R × R^[3] × R^[3] × R^[3]` (`Meta.letToHave`,
+  which `simp`'s traversal of the engine's output runs on a dependent `let`). The engine's output
+  (`set_option NumLeanAD.assuming.check false` with `simp -zeta (letToHave := false)` shows it)
+  has the two `Vector (R × (R → X → X)) n` tapes at their own context types `X` (the outer
+  `ofFn`'s `X` has one more component than the `let` value's) and the two folds at their own
+  initial values, but the inner `let dx := df' dyi dx` of the *second* fold (the `let` value's,
+  `HasRevFDerivUpdate_rule`) carries the type `X` of the *first* one (the body's,
+  `HasRevFDeriv_rule`): one `let` type is shared across two rule instances of different `X` and
+  even different rules, so the stale annotation is not the rule template (the templates are
+  distinct) but a cache keyed by the shared (hash-consed) subterm `let dyi := dy[i]; let dx := df'
+  dyi dx; dx`, identical in both outputs up to bound variables.
+- Where hit: `NumLeanADGradBench/Ba.lean`, `rodriguesRotatePoint` (`w := ⊞ i => rot[i] * thetaInv`
+  under the `let`s, the body `⊞ i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp`), after
+  E15's forward-tape form of the `ofFn` rules; the tape form alone and the ba primitives alone
+  built. Reproducer: the `two` program above (`autodiff two in rot pt (rules := rev)`).
+- Workaround (done, 5d6021c): the folds' bodies of the four reverse rules of `Rules/OfFn.lean` end in
+  `df' dyi dx`, so no `let` has the rule's `X` as its type; pins in `OfFnRuleTest` and `IteRuleTest`
+  changed by this respelling only. The cache bug stays: another rule with such a `let` can hit it.
+- Proposed: the engine's type (or prefix) cache of a `let` value must be keyed by the instance,
+  not by the pointer of a term with loose bound variables shared between rule outputs.
+
+## E22: `shareLets` turns a divisor written on the source expression back into a `let` variable
+
+- What: E18's workaround writes a divisor on the source expression (`1 / ROps.sqrt (rot.dot rot)`
+  next to `let theta := ROps.sqrt (rot.dot rot)`) so that the side condition names `rot`. E16's
+  `shareLets` let-binds the repeated square root, so the condition is `∀ x, x.2.2.1 ≠ 0` over a
+  component of the engine's variable: no hypothesis on the primitive's arguments discharges it, and
+  the global relation does need it for every context value.
+- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`), on merging `ad/ba-ht` (no E16) with
+  `ad/numlean-rules` (E16). `Ht.lean`'s same spelling is unaffected: `shareLets` is reverse mode only.
+- Workaround: the divisor is its own primitive (`Ba.invNorm`), as the depth is
+  (`projectiveToEuclidean`). Any reverse-mode primal repeating a side-conditioned divisor hits this.
+- Proposed: the same as E18; the pointwise form of `ai/notes/domain_restricted_ad.md` removes both.
 

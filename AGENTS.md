@@ -50,10 +50,11 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
 - `Rules/TensorOps.lean` — `•` at a real scalar (`HSMul.hSMul.arg_*.<Relation>_tensor_rule`, priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
 - `Rules/GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
-- `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
+- `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; the reverse rules store the entries' `(value, pullback)` pairs once in a `Vector` (`ydf`), read by the value tensor and the pullback's fold, so an entry's forward pass is not recomputed in the backward pass; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
 - `Rules/Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
 - `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
+- `Rules/Domain.lean` — `Scalar.ne_zero_of_pos`, `Scalar.sqrt_ne_zero_of_pos`: the side conditions of the division and `sqrt` rules from a positivity hypothesis on the data (`autodiff … (assuming := (h : ∀ rot, 0 < rot.dot rot)) (disch := …)`, the hypotheses form of E14).
 - `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` with the branches under the proof binder (a binders-first slot, `Rule.slotFirst`).
 - `Rules/MProd.lean` — `MProd α β` (the state of a `for_all_fast` loop with several mutable variables) in the analytic hierarchy: the componentwise operations, `AddCommGroup`/`Module`/`NormedAddCommGroup`/`NormedSpace`/`AdjointSpace` along `toProd` (a linear isometry equivalence to `α × β`), the `MProd.mk`/`fst`/`snd` rules mirroring the `Prod` ones, and the two-variable loop as `forAllInAcc` (`@[for_all_simp] forAllIn'_mprod2_eq_forAllInAcc`).
 - `Rules/ForAllIn.lean` — `for_all_fast` loops: `forAllInAcc` (NumLean's `ForAllIn'.forAllIn'` over a native range `Std.Rco α` with the accumulator first, the engine's packed-slot shape), its three rules in the `Fin.foldl` shape with the membership proof a binder of the premise, the `@[for_all_simp]` set (the `do` block's `Id` wrappers, `forAllIn'` as `forAllInAcc`, a `Nat`-indexed read as a `Fin` read) and `finOfMem`; proved through `forAllInAcc_eq_fin_foldl` (NumLean's `foldRcoNativeLoop_eq_foldl`).
@@ -130,6 +131,7 @@ The tree of branch `ad/numlean-rules`.
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
 - `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.
 - `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
+- `domain_restricted_ad.md` — derivatives restricted to a domain (`HasRevFDerivOn K D f f'`): rules carrying their domain, the `ite` on a value condition, what `autodiff` would expose, the engine changes and cost; the hypotheses form of ba and ht as its special case. Not implemented.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
 - `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.

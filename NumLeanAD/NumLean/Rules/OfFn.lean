@@ -19,6 +19,17 @@ The rules are stated in the `pi_rule`'s shape, with a premise `∀ i, HasRevFDer
 `pi_rule` does; the proofs compose `ofFnCLM` with `ContinuousLinearMap.pi` of the entries'
 derivatives, as the `pi_rule`'s proof does, and the fold is the sum of the entries' pullbacks by
 `Fin.foldl_add_eq_add_sum`.
+
+The reverse rules run each entry's forward pass once: the primal binds `ydf : Vector (R × (R →
+X → X)) n := Vector.ofFn fun i => let' (y, df') := f' i x; (y, fun dyi dx => df' dyi dx)`, the
+entries' values and pullbacks (whose closures hold the entry's intermediate values), the value
+tensor reads `ydf[i].1` and the pullback's fold reads `ydf[i].2`; so an entry whose body has a
+forward pass of its own (`gmm`'s `qTimesX`) is not recomputed in the backward pass. `Vector` and
+not `Tensor`, since a closure has no flat representation; the pullback stays an application `df'
+dyi dx` inside the stored pair, the shape the engine's twin run bridges (`Emit.lean`,
+`lamBridge`); the emitter binds the `let` once (a data computation), where a `let` of a function
+would be replayed at every use (the proofs read an entry back by `Vector.getElem_ofFn`, stated at
+a `Nat` index: `Fin.getElem_fin`, `Fin.eta`).
 -/
 
 @[expose] public section
@@ -107,12 +118,14 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDeriv R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x =>
-        (Tensor.ofFn (fun i => (f' i x).1), fun dy =>
+        let ydf : Vector (R × (R → X → X)) n := Vector.ofFn fun i =>
+          let' (y, df') := f' i x
+          (y, fun dyi dx => df' dyi dx)
+        (Tensor.ofFn (fun i => ydf[i].1), fun dy =>
           Fin.foldl n (fun dx i =>
-            let' (y, df') := f' i x
+            let' (y, df') := ydf[i]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) (0 : X))) := by
+            df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -120,7 +133,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
     fun x => ?_, fun x => ?_⟩
-  · simp only [hv]
+  · simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hv]
   · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
         ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
       refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
@@ -140,7 +153,8 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hdu, Fin.foldl_add_eq_add_sum,
+      zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -151,12 +165,14 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDerivUpdate R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x =>
-        (Tensor.ofFn (fun i => (f' i x).1), fun dy dx =>
+        let ydf : Vector (R × (R → X → X)) n := Vector.ofFn fun i =>
+          let' (y, df') := f' i x
+          (y, fun dyi dx => df' dyi dx)
+        (Tensor.ofFn (fun i => ydf[i].1), fun dy dx =>
           Fin.foldl n (fun dx i =>
-            let' (y, df') := f' i x
+            let' (y, df') := ydf[i]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) dx)) := by
+            df' dyi dx) dx)) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -174,7 +190,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
     fun x => ?_, fun x => (h x).clm, fun x => h x, fun x dy dx => ?_⟩
-  · simp only [hv]
+  · simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hv]
   · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
         ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
       refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
@@ -182,15 +198,17 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
       rw [ContinuousLinearMap.proj_pi]
       exact hdf i x
     simpa only [Tensor.ofFnCLM_apply] using h
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hdu,
+      Fin.foldl_add_eq_add_sum]
 
 /-! ### Any index type
 
 The same rules at an index type `I ≃ Fin nI` (`IndexType I nI`: a matrix `R^[k, d]` has
 `I = Fin k × Fin d`), at a lower priority so that the `Fin n` rules above, whose pullbacks read
-`dy[i]` with no `fromFin`, keep serving vectors. The pullback's fold runs over `Fin nI` and
-accumulates the pullback of the entry `fromFin j`; `IndexType.sum_fromFin` turns the fold's sum
-into the sum over `I`. -/
+`dy[i]` with no `fromFin`, keep serving vectors. The stored pairs are indexed by `Fin nI` (the
+entry `fromFin j` at `j`; the value tensor reads `ydf[toFin i]`), the pullback's fold runs over
+`Fin nI` and accumulates the pullback of the entry `fromFin j`; `IndexType.sum_fromFin` turns the
+fold's sum into the sum over `I`. -/
 
 set_option linter.unusedVariables false in
 @[data_synth 900]
@@ -230,13 +248,16 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDeriv R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x =>
-        (Tensor.ofFn (fun i => (f' i x).1), fun dy =>
+        let ydf : Vector (R × (R → X → X)) nI := Vector.ofFn fun j =>
+          let i : I := IndexType.fromFin j
+          let' (y, df') := f' i x
+          (y, fun dyi dx => df' dyi dx)
+        (Tensor.ofFn (fun i => ydf[IndexType.toFin i].1), fun dy =>
           Fin.foldl nI (fun dx j =>
             let i : I := IndexType.fromFin j
-            let' (y, df') := f' i x
+            let' (y, df') := ydf[j]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) (0 : X))) := by
+            df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -244,7 +265,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
     fun x => ?_, fun x => ?_⟩
-  · simp only [hv]
+  · simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, IndexType.fromFin_toFin, hv]
   · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
         ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
       refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
@@ -264,7 +285,8 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hdu, Fin.foldl_add_eq_add_sum,
+      zero_add]
     exact (IndexType.sum_fromFin fun i => df' i x dy[i]).symm
 
 set_option linter.unusedVariables false in
@@ -276,13 +298,16 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDerivUpdate R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x =>
-        (Tensor.ofFn (fun i => (f' i x).1), fun dy dx =>
+        let ydf : Vector (R × (R → X → X)) nI := Vector.ofFn fun j =>
+          let i : I := IndexType.fromFin j
+          let' (y, df') := f' i x
+          (y, fun dyi dx => df' dyi dx)
+        (Tensor.ofFn (fun i => ydf[IndexType.toFin i].1), fun dy dx =>
           Fin.foldl nI (fun dx j =>
             let i : I := IndexType.fromFin j
-            let' (y, df') := f' i x
+            let' (y, df') := ydf[j]
             let dyi := dy[i]
-            let dx := df' dyi dx
-            dx) dx)) := by
+            df' dyi dx) dx)) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -300,7 +325,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
     fun x => ?_, fun x => (h x).clm, fun x => h x, fun x dy dx => ?_⟩
-  · simp only [hv]
+  · simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, IndexType.fromFin_toFin, hv]
   · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
         ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
       refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
@@ -308,7 +333,8 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
       rw [ContinuousLinearMap.proj_pi]
       exact hdf i x
     simpa only [Tensor.ofFnCLM_apply] using h
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, hdu,
+      Fin.foldl_add_eq_add_sum]
     exact congrArg _ (IndexType.sum_fromFin fun i => df' i x dy[i])
 
 end NumLeanAD

@@ -73,8 +73,10 @@ conditions, in the programs (every `simp` step of the `rewrite_by` sequence with
 of its own gets `(disch := tac)`, which the simprocs run as the last stage of theirs) and in the
 uncurried theorems (`data_synth (disch := tac)`; the default proves the `2 ≠ 0` of a division by a
 numeral and finds the theorems' binders), `(assuming := [insts])` adds binders
-to the theorems only (the side conditions the engine discharges by instance synthesis, or facts
-its discharger finds by assumption), `(rules := rev fwd)` selects the
+to the theorems and to the `assuming` block of the programs (the side conditions the engine
+discharges by instance synthesis, or facts its discharger finds by assumption: a side condition
+that holds only on the data, `∀ v : R^[3], v[2] ≠ 0`, stated as a hypothesis the caller asserts
+on its data; the programs must not depend on them, which `assuming` checks), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default),
 `(reducible := true)` keeps the programs reducible. By default each program is made irreducible
 once its own theorems are proved (its uncurried theorem's `rfl` sees the body; the rules compare
@@ -376,13 +378,16 @@ def Context.conv (c : Context) (update := false) :
   | none => pure cs
 
 /-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
-(`revFDeriv`, `fwdFDeriv`). -/
+(`revFDeriv`, `fwdFDeriv`). The `(assuming := …)` binders are assumptions of the block too: the
+engine's discharger finds a side condition among them and the `conv` sequence can rewrite with
+them (a value branch under `h`), while `assuming` checks that the program itself is free of them. -/
 def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (update := false) :
     TermElabM Expr := do
   let R := c.R
   let cs ← c.conv update
   let Dstx := mkIdent D
-  let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
+  let extra := c.req.extra
+  let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R] $extra*
       (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
       $Dstx $R $(c.Fu) $(c.pt)
     rewrite_by $cs)
