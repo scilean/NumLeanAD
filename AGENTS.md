@@ -49,14 +49,17 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
 - `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape (the one `sorry` of the Tensor rules: `ofFn` as a continuous linear map with adjoint `dy ↦ (dy[i])ᵢ`).
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
+- `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
 
 ## `NumLeanADNumLeanTests/`
 
 - `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
-- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Scalar`, `OfFn`.
-- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`.
+- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
+  `Scalar`, `OfFn`.
+- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Trig`
+  (through `R^[1]`, E6).
 
 ## `NumLeanADTests/` — the engine's tests
 

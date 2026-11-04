@@ -28,16 +28,16 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt` (proved), `Tensor.ofFn` (`sorry`, pi form: `Rules/OfFn.lean`); `Fin.foldl` (scalar,
-product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
+`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (`sorry`, pi form: `Rules/OfFn.lean`);
+`Fin.foldl` (scalar, product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
 
 - `Tensor.replicate`: every eval.
 - `RNorm.rnorm`: the gradient-descent solver (particle, saddle).
 - `Tensor.maxEntry`: lse, gmm (through `Lse.primal`); see G2 (no rule by design).
 - A batched `matMul` over a stacked `R^[22, 4, 4]` (or a tensor-of-matrices `ofFn`) would let the
   skinning of `ht` be one product too.
-- Scalars: `ROps.sin`, `cos`, `tanh`, `max`, `min`; `ite` on value conditions (ba, ht, particle,
-  saddle) and on index conditions (ode, det, lstm, ht).
+- Scalars: `ROps.max`, `min`; `ite` on value conditions (ba, ht, particle, saddle) and on index
+  conditions (ode, det, lstm, ht).
 
 ## G2: `Tensor.maxEntry` only on `R^[n + 1]`, no `Tensor.minEntry`, and no derivative rule
 
@@ -335,3 +335,23 @@ copy of an instance whose head is `.reducible` (G20).
   `[RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]` instantiates them by projection.
 - Proposed: nothing in NumLean; the engine could learn to read a bundled instance off a
   projection (`C.toParent R Rs inst` with `inst` bare), or rules keep the component form.
+
+## E6: a `simple` rule at the domain `R` does not match under `assuming`
+
+- What: `revFDeriv R (fun x : R => ROps.exp x)` (likewise `sin`, `cos`, `tanh`) inside
+  `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in …` fails with
+  "no rule of NumLeanAD.HasRevFDerivUpdate applies to ROps.exp x …
+  ROps.exp.arg_x.HasRevFDeriv_simple_rule: the body does not match". Under
+  `data_synth.debugMatch` the key's slot is `Key.slot x (HasRevFDeriv R) (Key.inst inst (Key.inst
+  NonUnitalNormedRing.toNormedAddCommGroup …))` with `inst : RCLike R := rclikeOfOps R` the assumed
+  local instance, where the rule (stated with `letI := rclikeOfOps R`) carries `rclikeOfOps R`
+  itself; the `simple` rule's domain entry is not a hole. The same functions stated with the literal
+  `letI := rclikeOfOps R` (the `*RuleTest` files) and the engine's generic `[RCLike K]` scalar rules
+  (`x * x`) under `assuming` both match. A tensor domain is fine for a bare entry:
+  `fun x : R^[1] => ROps.sin x[(0 : Fin 1)]` extracts to `Tensor.set 0 0 (dr * ROps.cos x[0])`,
+  but `ROps.tanh (x[0] * x[0])` misses again ("the body does not match" on the `tanh` rules: the
+  slot of the scalar product carries the assumed instances once more).
+- Where hit: `NumLeanADNumLeanTests/TrigTest.lean` (the `Float64` checks go through `R^[1]`);
+  `RealFunRuleTest.lean` has no `Float64` companion for the same reason.
+- Proposed: hole the instance entries of a `simple` rule's domain slot as the `fn` rules' are, or
+  let `assuming` present `rclikeOfOps R` literally (zeta-expand the assumed instance) to the engine.
