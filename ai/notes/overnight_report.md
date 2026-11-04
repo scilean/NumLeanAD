@@ -106,7 +106,8 @@ Three separate causes, each measured:
    `Fin n × Fin m` 2.43 ns/element against 0.49 flat; `getElem` sum with `A[i, j]` 2.19 against 0.54 flat; raw `USize`
    loop 0.36. `IndexType.instProd` (`NumLean/Interfaces/IndexType.lean`) encodes/decodes in `Fin`, so every element does
    `usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` in boxed-`Nat` fast paths. That is most of det,
-   kmeans, ba, ht. A `USize`-level encode/decode, or `ofFn` handing the body the flat offset, removes it.
+   kmeans, ba, ht. Your call (08:55): no local fix; `Nat` against `USize` indexing is a general NumLean problem to be
+   solved once, everywhere, and this cost stays as a measured, understood constant until then.
 3. **Loop counters and temporaries, smaller.** `Fin.foldl`'s counter is a boxed `Nat`: 0.55 against 0.36 ns/element for a
    `USize` loop (1.5×); `for_all_fast` (`ForAllIn'` over `Std.Rco`, unboxed `MProd` state) is the primal-side fix, and needs
    a derivative rule for `forAllIn'` (transportable from a `List.foldl` rule through `LawfulForAllIn'`; the body's membership
@@ -164,8 +165,8 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 **First: the reverse `proj_rule` is false (§5)** — fix the statement with the decomposition hypothesis and make `liftCont`
 prove it, as part of your proof-shape review. **Second: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
 stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: the projection-aware
-Update step for `simple` rules (the llsq 212×, §4b.1); NumLean's `IndexType` fast path (§4b.2) and a `for_all_fast`
-derivative rule (§4b.3); `Rules/TensorOps.lean` still states its rules with `rclikeOfRCOps` where every other file uses
+Update step for `simple` rules (the llsq 212×, §4b.1); a `for_all_fast` derivative rule (§4b.3; the `IndexType`
+indexing cost is kept as is, your call); `Rules/TensorOps.lean` still states its rules with `rclikeOfRCOps` where every other file uses
 `rclikeOfOps` (builds, but inconsistent); prove the `ofFn` rules (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
 make the engine's `sorryAx` discharge an error by default.
