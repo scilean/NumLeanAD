@@ -378,11 +378,12 @@ of the Phase 6 profile) does not run. A `hp₁` of another form (another relatio
 goes to `discharge` as before. -/
 def clmProof (ty : Expr) : FwdM Expr := do
   unless ty.isAppOfArity `NumLeanAD.IsContinuousLinearMap 11 && (ty.getArg! 10).isLambda do
-    return ← discharge ty
+    return ← discharge ty (← projRule).rule.thmName
   let (K, X, p₁) := (ty.getArg! 0, ty.getArg! 2, ty.getArg! 10)
   if let some p := (← get).clmProofs[(⟨p₁⟩ : ExprPtr)]? then return p
   let semK ← synthInst (← mkAppNS (← mkConstS `Semiring (← levelsOfTypes `Semiring #[K])) #[K])
-  let some p ← clmBody K semK X p₁.bindingBody! | return ← discharge ty
+  let some p ← clmBody K semK X p₁.bindingBody!
+    | return ← discharge ty (← projRule).rule.thmName
   modify fun s => { s with clmProofs := s.clmProofs.insert ⟨p₁⟩ p }
   return p
 

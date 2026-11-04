@@ -16,3 +16,13 @@ ok ode-n16-s10.json
 -/
 #guard_msgs in
 #eval NumLeanADGradBenchTests.checkAll "ode" NumLeanADGradBenchTests.Ode.files
+
+/-- The reference input of `ode-n4-s1.json`. -/
+meta def NumLeanADGradBenchTests.Ode.x4 : NumLean.Float64^[3 + 1] :=
+  ⊞[0.7218521074240813, 0.9664407992811007, 0.28904906882680115, 0.17134622674002598]
+
+-- The gradient on it, against the file's `outputs.gradient`
+-- `[0.03191024338028964, 0.023834337757275878, 0.0796905401770373, 0.1344323529658248]`.
+/-- info: [0.031910,0.023834,0.079691,0.134432] -/
+#guard_msgs in
+#eval NumLeanADGradBench.Ode.gradient NumLeanADGradBenchTests.Ode.x4 1

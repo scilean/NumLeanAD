@@ -26,7 +26,7 @@ limits of the engine met while writing the rules are in the second section.
   x[i]` and `Fin.sumOps_eq_sum`, so one AD rule transports the `Finset.sum` rule (a sum's pullback
   needs no tape: `dx + ∑ i, (f i)' dy`).
 
-## G22: a `for_all_fast` loop over `0...n` gives `i : Nat`, the primals index with `Fin n`
+## G23: a `for_all_fast` loop over `0...n` gives `i : Nat`, the primals index with `Fin n`
 
 - What: `for_all_fast i in 0...n` ranges over `Std.Rco Nat` (the native ranges are `Nat`, `Int`,
   `UInt64`, `USize`; no `RcoNativeStep (Fin n)`, and a `Fin` range could not be written as
@@ -43,7 +43,7 @@ limits of the engine met while writing the rules are in the second section.
   `Fin.ofMem`), or a `for_all_fast i : Fin n in …` form of the elaborator that binds the index as
   `Fin n` over a `Nat` range `0...n`.
 
-## G23: the `do` sugar of `for_all_fast` has no unfolding lemmas
+## G24: the `do` sugar of `for_all_fast` has no unfolding lemmas
 
 - What: a `for_all_fast` block elaborates to `Id.run (bind (ForAllIn'.forAllIn' xs init (fun i h
   acc => Id.run (have …; pure acc'))) (fun acc => …))`. To state anything about the loop (here: to
@@ -294,6 +294,47 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   (r : Fin n' → Fin n) (c : Fin m' → Fin m) : R^[n', m']` (Mathlib's `Matrix.submatrix`), as
   `ofFn`.
 
+## G22: views in the primals and in the pullbacks
+
+- What. `Tensor.View`/`InjectiveView` (`NumLean/Data/Tensor/View.lean`) give owning, allocation-free
+  slices with in-place `+ − neg •` of a `View` or a `Tensor` into an `InjectiveView`, `extract`,
+  `set`, `fill`, `dot`, `sum`, and `vecMatMulAdd`/`matVecMulAdd`/`matMulAdd` accumulating into an
+  injective view. The primals use none of it: every row, column or block is a copy by `Tensor.ofFn`
+  with pair-index reads (Ht 20, Ba 15, Lstm 12, Gmm 8, Ode 7, Det 3 uses), which costs an allocation
+  and the product-index decode per element (`microbench`: 4× over a flat loop). The pullbacks the
+  engine emits accumulate with `dx.set j (dx[j] + dr)` (one entry) or a whole-tensor add; a
+  view-level accumulation `dA[i, :]& += du` (an `InjectiveView` add) would be the right primitive
+  for a row's cotangent, with no allocation when the tensor is exclusive.
+- Tried (2026-11-04, `lake lean` at Float64): `(A[i, :]& + u).data` is clean (the slice is an
+  `InjectiveView` with injectivity discharged, the `+` in place, the row read back correct);
+  `(A[i, :]&).dot y` with `y : R^[4]` is a type error (`View.dot` takes two `View`s and even
+  `y.toView` needs the ascription `(y.toView : View R (Fin 4) (Fin 4))`: the second view's source
+  index is unconstrained, so the coercion does not fire), likewise `sum`; `A[i, :]& + a • u`
+  allocates `a • u`. The elaborated slice is `(A.mkView ((FinHTupleMap.const …).prod
+  (FinHTupleMap.contiguous1D 0 _))).toInjective _`: one rule over `mkView A layout` covers every
+  slice, but programs print noisily without a delaborator for the notation.
+- Missing API, as far as the primals and pullbacks need it: mixed `Tensor`/`View` instances for
+  `dot` (and `sum` of a view against a tensor) as `VMul` has them; `axpy` into an injective view
+  (`v += a • u` without the `a • u` temporary); a `View` on the right of `Tensor` arithmetic
+  (`Tensor + View`); a delaborator for the slice notation; `View.ofFn`/`extract` with spec lemmas in
+  the Lawful tier (`getElem_extract`, `extract_add`, `add_data`, `data_add`: what `(v + u).data` is
+  entrywise), without which no rule can be proved; `View.dot`, `View.sum` spec lemmas; a slice of a
+  `Tensor R (Fin n × I)` along the first axis as a `View` (the per-step tape of a fold stored
+  stacked); batched `matMul` over a view of stacked matrices (`ht`'s skinning, G12).
+- Where it would land. (1) Primals: rows and blocks read through slices instead of `ofFn` copies
+  (`Gmm.lean` `qrow`/`lrow`, `Ba.lean` camera rows, `Ht.lean` blocks, `Lstm.lean` gate slices).
+  (2) AD rules: a slice is a `View` and stays one in programs (`dot`, `sum`, `*ᵥ`, in-place `+`
+  take views); `extract` only where a `Tensor` is required, and it is the strided gather
+  (`@[implemented_by extractImpl]`), never an `ofFn`. The rule's statement uses the logical
+  definition (`ofFn fun j => A[layout j]`, as `getElem_ofFn` is `ofFn`'s spec) only in the proof;
+  the emitted witnesses are `extract` and, for the adjoint, `set`/the in-place `InjectiveView` add
+  into the slice of the cotangent, the accumulation primitive of the restriction step (`restrict_fst`/`restrict_snd` route a
+  component update into `dx.1`; a row update routes into `dA[i, :]&`). (3) The owning discipline
+  (give up the tensor after slicing, recover with `.data`) must hold in emitted programs for the
+  in-place path to be taken: the emitter would have to keep `dA` exclusive across the fold.
+- Proposed order: the read direction first (slice rules, primals rewritten, ht/ba re-timed), then
+  the owning update direction with the restriction step.
+
 ## G9: `Tensor.LookupMap` has no ordering invariant (parent-before-child)
 
 - What: `LookupMap m n` certifies `get i < n` only. The skeleton fold of `ht` needs `parent b < b`
@@ -310,9 +351,9 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 Limits of `data_synth` (`NumLeanAD/Tactic/DataSynth/`) met while writing the Tensor rules, with
 the workaround the rules take. Two others are resolved in NumLeanAD and are not listed: the
-simproc's input is `instantiateMVars`'d (`Simproc.lean`; inside `assuming … rewrite_by`, `Simp`
-hands the simproc assigned metavariables for the instance arguments), and `selectCopies` makes no
-copy of an instance whose head is `.reducible` (G20).
+simproc's input is `instantiateMVars`'d (`Simproc.lean`; under NumLean's `t rewrite_by cs` the
+term's instance arguments are metavariables that `Simp` hands the simproc assigned), and
+`selectCopies` makes no copy of an instance whose head is `.reducible` (G20).
 
 ## E1: a constant of type `R` has no `NormedAddCommGroup R` for the engine
 
@@ -333,20 +374,17 @@ copy of an instance whose head is `.reducible` (G20).
   `selectCopies` does for matching) instead of synthesizing them, or let `assuming` register
   `rclikeOfOps R` as a local instance for the engines.
 
-## E2: rules with three function arguments, and `Prop` arguments in the body
+## E2: `Prop` arguments in the body
 
-- What: both engines reject a rule with three function arguments at use time ("not supported
-  yet: a rule with 3 function arguments"), so `Axpy.axpy.arg_a0a1a2` cannot be used; and the
-  output of a rule whose body carries a `Prop` argument (`Tensor.reshape x shape (h : nI = nJ)`)
-  may not mention that argument: the matcher treats it as a side condition and never reads it, so
-  an output `dy.reindex h.symm` is emitted with a dummy
+- What: the output of a rule whose body carries a `Prop` argument (`Tensor.reshape x shape
+  (h : nI = nJ)`) may not mention that argument: the matcher treats it as a side condition and
+  never reads it, so an output `dy.reindex h.symm` is emitted with a dummy
   (`(kernel) unknown constant '_inhabitedExprDummy'`), with or without a discharger.
-- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `axpy` (reverse rules in `x`, `y` with
-  `a` constant only) and `reshape`/`reindex` (rules for the same cardinality variable, output
-  proof `rfl`); `TensorOpsRuleTest` has no reshape pin, `TensorOpsTest` pins the extracted
-  program.
-- Proposed: a third function slot, and reading a `Prop` argument of the body as a variable of
-  the pattern when the output mentions it.
+- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `reshape`/`reindex` (rules for the same
+  cardinality variable, output proof `rfl`); `TensorOpsRuleTest` has no reshape pin,
+  `TensorOpsTest` pins the extracted program.
+- Proposed: reading a `Prop` argument of the body as a variable of the pattern when the output
+  mentions it.
 
 ## E3: the generic `•` rule at a real scalar leaves `conj` and `inner`
 
@@ -426,7 +464,74 @@ copy of an instance whose head is `.reducible` (G20).
   relations and `Tensor.ofFn fun i => if h : i.val = 0 then x[i] else x[⟨i.val - 1, by omega⟩]`).
   The full `ode` right-hand side stops at E1 (the constant `y[…] : R`).
 
-## E8: the packed slot takes the accumulator first; `ForAllIn'.forAllIn'`'s body takes it last
+## E8: an intermediate structure type over a fresh scalar needs `RCLike R` as a local instance
+
+- What: for `structure Particle (X : Type) where (pos vel : X)` with
+  `derive_ad_structure Particle (scalar := R)`, `NormedAddCommGroup (Particle X)` takes the
+  scalar `R` as an argument that the type does not determine (the inner product is `X`'s over
+  `R`). Typeclass synthesis finds it only through a local `RCLike R` instance (tried first). A
+  goal stated with `letI := rclikeOfOps R` inlines the instance, so when `let_rule` introduces
+  `Particle (R^[3])` as an intermediate type the engine's synthesis fails
+  ("data_synth: failed to synthesize NormedAddCommGroup (Particle (R^[3]))"); under `assuming`
+  the let-bound assumption is a local instance and the same program is extracted.
+- Where hit: `NumLeanADNumLeanTests/ParticleTest.lean` (the error is pinned; `pullbackParticleMk`
+  is the `assuming` form).
+- Proposed: the same as E1 (`rclikeOfOps R` as a local instance for the engines); or an `R`-free
+  `NormedAddCommGroup (Particle X)` (the `L₂` norm of the fields' norms, `WithLp 2`), with
+  `AdjointSpace R` and `InnerProductSpace R` the only `R`-dependent instances
+  (`ai/notes/derive_ad_structure.md`, limits).
+
+## E9: a side condition under the engine's own binders reaches no discharger
+
+- What: the division rules (`HDiv.hDiv.arg_a0a1.*`, hypothesis `hg' : ∀ x, g x ≠ 0`) and the
+  `log`/`sqrt` rules (`hx : ∀ x, f x ≠ 0`) have a side condition over a slot's function, which the
+  template construction discharged once on placeholders: the discharger saw the engine's skeleton
+  variables (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`) and could prove nothing.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
+  `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`);
+  `NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`.
+- Fix: a side condition is a placeholder input of the rule's node template (`InstTmpl.sides`,
+  `Fwd.lean`); each node discharges it on its own inputs (`applyInst`, `dischargeSide`) with the
+  slots' functions unfolded to the source (`unfoldDecls`: the let-bound `F`s of `decls` replaced
+  by their values and beta-reduced, so the goal is `∀ x, (fun x => 2) x ≠ 0` over the engine's
+  variable, the scope's parameters and the caller's context; the kernel identifies the two forms by
+  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff half in x` is
+  proved with the default discharger (`AutodiffTest.lean`, pinned).
+
+## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
+
+- What: `fun x => let k := g x; Tensor.ofFn fun i => … k[i] …` fails in reverse mode with
+  "data_synth: the cotangent of a let level is not a pair" (`Rev.lean`, `forceLevel`): the
+  pullback of the `ofFn` rule (`Rules/OfFn.lean`, the `pi_rule` shape) is a `Fin.foldl` over the
+  entries that accumulates into the context's cotangent, and at a `let` level the engine expects
+  that cotangent as a syntactic pair `(dy, dc)` to split between the level and the context. Without
+  the `let` (`fun x => Tensor.ofFn fun i => … (g x)[i] …`) and with a `let` whose body is tensor
+  arithmetic (`let k := g x; k + x`) the same functions are differentiated.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` under `autodiff rk4Step in x y`: the stages
+  `let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h / 2 * k1[i])`, kept as `let`s on purpose
+  (`simp -zeta only [rk4Step]` is the default unfolding of `autodiff`, so that the engine's
+  `let_rule` shares the stages).
+- Workaround: the stages are tensor sums and scalings, `let k2 := odeFun x (y + (h / 2) • k1)`,
+  and the step `y + (h / 6) • (k1 + 2 • k2 + 2 • k3 + k4)`: kernels (`+`, `•`) instead of entrywise
+  loops, which is also what the working rules prefer.
+- Proposed: in `forceLevel`, accept a cotangent value that is not a syntactic pair by projecting
+  it (`.1`, `.2` of the fold's result) instead of requiring `Value.pair`.
+
+## E11: a closed proof argument of a rule's body is matched syntactically
+
+- What: the `getElem` rules are `fun x => x[i]` with the bound proof `True.intro` of `GetElem`'s
+  validity; the pattern keeps a closed proof as a constant, so `xs[i]` whose proof is another
+  term does not match ("the body does not match"). `simp only [primal]` on `(primal x s)[i]`
+  rewrites under `getElem` with a congruence and transports the proof, `(primal x s)[i]` becomes
+  `(Fin.foldl …)[i]` with a cast proof, and the simple rule is refused.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `gradient`: `revFDeriv R (fun x => (primal x s)[last])`
+  unfolded by `simp only [primal]`.
+- Workaround: unfold with `dsimp only [primal]` (a definitional rewrite, no congruence, the proof
+  stays `True.intro`); `zeta` is then on, which inlines the constant `h := 2 / s` into the step.
+- Proposed: treat proof arguments of a pattern (`Prop`-typed, closed or not) as holes, as the
+  instance arguments are; proof irrelevance makes the match sound.
+
+## E12: the packed slot takes the accumulator first; `ForAllIn'.forAllIn'`'s body takes it last
 
 - What: a fold rule's packed premise `∀ is, R K (fun xa : X × A => f xa.1 xa.2 is) (f' is)`
   (`Rule.slotPacked`, `premFn?`) is matched against a body argument `fun acc is => f x acc is`:

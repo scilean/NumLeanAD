@@ -13,7 +13,7 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 | hello | `square (x : R) : R` | ok (2 files) | 0.1 | `gradient` synthesized (`x + x`), checked | — |
 | llsq | `primal (x : R^[m]) (n : Nat) : R` | ok (12 files, n ∈ {16, 64}, m ∈ {4…128}) | 0.2 – 8.5 | `gradient` synthesized, checked (12 files) | G1, G4 |
 | lse | `primal (x : R^[n+1]) : R` (`Tensor.logSumExp`) | ok (3 files, n ∈ {4, 16, 128}) | 0.1 – 0.7 | `gradient` synthesized (`softmax`), checked (3 files) | — |
-| ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.1 – 1.3 | synthesized, not in the tree: the Float64 check did not finish (see Blocked) | — |
+| ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.1 – 1.8 | `gradient` through `autodiff rk4Step in x y`, `autodiff odeFun in x y`, checked (4 files) | — |
 | det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | ok (3 files, ell ∈ {2, 3, 5}) | 0.2 – 6.5 | not yet | G5 |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | ok (2 files) | 0.2 – 0.6 | not yet | G1, G2, G12 |
 | gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | ok (2 files, d ∈ {2, 10}, k = 5, n = 10) | 2.5 – 15.3 | not yet | G1, G2, G6, G12 |
@@ -54,7 +54,8 @@ output). Medians, µs; the full tables are below.
 | llsq gradient | n64 m128 | 479 (1955 before the restriction step) | 9.2 | 52 |
 | lse primal | n128 | 0.6 | 0.6 | 1.0 |
 | lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
-| ode primal | n16 s10 | 1.3 | 0.4 | 3.3 |
+| ode primal | n16 s10 | 1.8 (1.3 before the `autodiff` reformulation of `rk4Step`) | 0.4 | 4.5 |
+| ode gradient (`autodiff rk4Step`, `odeFun`) | n16 s10 | 6.1 | 0.0 (closed form) | — |
 | det primal | ell 5 | 6.3 | 0.5 | 12.6 |
 | kmeans cost | k3 n16 d4 | 0.9 | 0.1 | 9 |
 | gmm objective | d10 k5 n10 | 15.4 | 2.6 | 5.9 |
@@ -77,15 +78,13 @@ costs 4× over a flat index in both `Tensor.ofFn` and `getElem` (`IndexType.inst
 `Nat` (1.5× over a `USize` loop), and an `ofFn` temporary costs about 12% over the fused loop. Flat-index NumLean code runs
 within 1.5× of a raw `USize` loop.
 
-Blocked (recorded in `ai/notes/overnight_decisions.md`): `ode`. Its gradient does synthesize once the right-hand side's
-branch on the index is moved into index constants (the engine has no `dite` rule), the primal is unfolded with `dsimp only`
-and the `Tensor.ofFn` rules (`NumLeanAD/NumLean/Rules/OfFn.lean`, pi form, `sorry`) are in; but the engine takes no `let`
-under the fold's binder, so the four RK4 stages inline into one another (`k₄ ⊃ k₃ ⊃ k₂ ⊃ k₁`, each `odeFun` call
-re-evaluated inside the next stage's pullback), and the Float64 reference check of the result (`OdeTest`, up to `n = 16`,
-`s = 10`) had not finished after 10.9 hours on this machine and was stopped. The definition is not in the tree; `ode` needs
-`let` under a binder in reverse mode (a proof-shape item) or a per-stage split of `rk4Step` into named functions with their
-own rules. Hence `det`, `kmeans`, `gmm`, `lstm` not started. `x[Fin.last m]` on `R^[m + 1]` does match
-(`Tensor.set 0 (Fin.last m) 1`).
+`ode` (`autodiff rk4Step in x y`, `autodiff odeFun in x y`, `NumLeanAD/NumLean/Autodiff.lean`): the fold body is one
+`rk4Step.revDeriv` call per step, the four stages shared inside it (a function boundary makes them top-level `let`s, which
+reverse mode takes; inlined into the fold's binder they had blown up: a Float64 check of that form ran 10.9 h and was
+stopped). Whole `NumLeanADGradBenchTests` build with the ode checks: 17 s. Quiet run (11:26, commit 90e277d): gradient
+0.5 / 0.7 / 3.7 / 6.1 µs on n4-s1 / n16-s1 / n4-s10 / n16-s10 against the primal's 0.1 / 0.3 / 1.1 / 1.8; GradBench's C++
+`gradient` is a closed form (0.0 µs), so no ratio. `rk4Step` is written with tensor sums and scalings (`y + (h/2) • k`):
+entrywise `ofFn` stages hit E10 and a division by `2` the side-condition limit E9. `det`, `kmeans`, `gmm`, `lstm` not started.
 
 ## NumLean per-element cost (`microbench`)
 

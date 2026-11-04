@@ -28,3 +28,6 @@ import NumLeanADNumLeanTests.TensorOpsRuleTest
 import NumLeanADNumLeanTests.TensorOpsTest
 import NumLeanADNumLeanTests.ReplicateRuleTest
 import NumLeanADNumLeanTests.ReplicateTest
+import NumLeanADNumLeanTests.Vector3Test
+import NumLeanADNumLeanTests.ParticleTest
+import NumLeanADNumLeanTests.AutodiffTest

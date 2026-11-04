@@ -13,6 +13,35 @@ the four reverse families, the oracle on the raw output
 
 open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
 
+/-! ## A rule with three function slots -/
+
+/-- A function of three arguments, for a rule with three function premises. -/
+def fma3 (a b c : ℝ) : ℝ := a * b + c
+
+open NumLeanAD in
+/-- `fma3` composed with three functions of `x`: the rule of `a * b + c` through the generic
+rules of `*` and `+`, whose output is their composition. -/
+@[data_synth]
+theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X]
+    [NormedSpace ℝ X] [AdjointSpace ℝ X] (f g k : X → ℝ) (f' g' k')
+    (hf : HasRevFDerivUpdate ℝ f f') (hg : HasRevFDerivUpdate ℝ g g')
+    (hk : HasRevFDerivUpdate ℝ k k') :
+    HasRevFDerivUpdate ℝ (fun x => fma3 (f x) (g x) (k x))
+      (fun x =>
+        let' (a, df) := f' x
+        let' (b, dg) := g' x
+        let' (c, dk) := k' x
+        (fma3 a b c, fun dy dx =>
+          let dy₁ := (starRingEnd ℝ) a • dy
+          let dy₂ := (starRingEnd ℝ) b • dy
+          let dx := dg dy₁ dx
+          let dx := df dy₂ dx
+          let dx := dk dy dx
+          dx)) := by
+  unfold fma3
+  exact HAdd.hAdd.arg_a0a1.HasRevFDerivUpdate_rule _ _ _ _
+    (HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule f g f' g' hf hg) hk
+
 meta section
 
 /-- Runs `synthRev` on `f : X → Y` for the relation `rel` (the propositional tier on): one kernel
@@ -56,6 +85,28 @@ info: fun x =>
 #guard_msgs in
 #eval show MetaM Unit from do
   let r ← revCheck (← elabFn (← `(fun x : ℝ => Real.exp (x * x))))
+  logInfo m!"{r.out}"
+
+-- a rule with three function slots (`fma3`): the three slots visited, the pullback's
+-- contributions accumulated in the rule's order
+/--
+info: fun x =>
+  let y₁ := x * x;
+  let y := Real.exp x;
+  let y₁_1 := fma3 y₁ x y;
+  (y₁_1, fun dy =>
+    let dy₁ := (starRingEnd ℝ) y₁ • dy;
+    let dy₂ := (starRingEnd ℝ) x • dy;
+    let dy₁_1 := (starRingEnd ℝ) x • dy₂;
+    let dy₂ := (starRingEnd ℝ) x • dy₂;
+    let dx := dy₁ + dy₁_1;
+    let dx := dx + dy₂;
+    let dx := dx + dy * y;
+    dx)
+-/
+#guard_msgs in
+#eval show MetaM Unit from do
+  let r ← revCheck (← elabFn (← `(fun x : ℝ => fma3 (x * x) x (Real.exp x))))
   logInfo m!"{r.out}"
 
 -- the same for an Update goal: the pullback takes `dz` and the accumulator `dx`, no zero
