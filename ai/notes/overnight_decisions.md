@@ -41,6 +41,12 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   build then compiles Mathlib's cached `.c` files into objects (1.5 min wall, 14 min CPU, no Lean module of Mathlib compiled).
   Tomáš may prefer to drop the flag; the timing would then be interpreted.
 - **Sums in GradBench primals are `Fin.foldl`, not `∑`**: `Finset.sum` needs `AddCommMonoid R`, which `Float64` does not have.
+- **Rules fan out on two branches**: `ad/numlean-rules` (eval-driven loop: hello, llsq, lse, ode, kmeans, det, gmm, lstm;
+  `getElem`, `ofFn`, scalar `ROps.*`, `ite`) and `ad/rules-linear` (`matVecMul`, `vecMatMul`, `matMul`, `sumExp`,
+  `logSumExp`/`softmax`), merged into `ad/numlean-rules` as needed. No sorry'd `maxEntry`/`min` rule: a global
+  `HasRevFDeriv` for them is false at ties; `logSumExp` is differentiated as one kernel instead.
+- **Rules are stated over component classes**, not the bundled `RealModelOps`, because the pattern compiler only sees its
+  projections (gap logged). `letI := rclikeOfRCOps R` sits inside each statement.
 - **Scalar rules at a NumLean real scalar leave `conj y • dy`; an `ops_simp` set rewrites it** (`NumLeanAD/NumLean/Rules/Scalar.lean`:
   `conj_eq_self`, `smul_eq_mul`, `mul_one`, `one_mul`, `zero_add`, `add_zero`) inside the `rewrite_by` of every gradient
   (`simp only [f, revFDeriv_simproc, ops_simp]`). `starRingEnd R` has no operations-tier counterpart, so `assuming` cannot
@@ -90,3 +96,16 @@ Each entry is a choice made during the overnight run, with its reason. All can b
 - **A program is unfolded with `dsimp only`, not `simp only`, before the synthesis**: `simp`'s congruence rewriting under
   `getElem`'s dependent proof argument leaves a term the matcher does not recognize (`gB`/`gD` probes); `dsimp` unfolds
   definitionally and zeta-reduces the primal's `let`s the same way.
+- **Morning (2026-11-04 08:05): the ode gradient attempt was reverted, the `ofFn` rules and the engine extension kept.**
+  The eval agent's last round ended at 21:15 waiting on `lake build … NumLeanADGradBenchTests`; `OdeTest` (the Float64
+  check of the synthesized ode gradient, `n ≤ 16`, `s ≤ 10`) was still elaborating after 10.9 h and was stopped; the machine
+  was otherwise idle all night. Kept and committed (90f6c4a): `Rule.hasCod`/`RelDecl.codInstArgs` (instance copies from the
+  conclusion's codomain), `NumLeanAD/NumLean/Rules/OfFn.lean` (three rules, `sorry`, listed), `OfFnRuleTest`. Reverted:
+  `Ode.gradient`, `shiftWeight`/`shiftConst`, the tool registration (patch kept outside the tree). The agent was stopped when
+  it restarted the same build from a stale tree.
+- **`ad/rules-linear` merged into `ad/numlean-rules`** (c4af0e7: tensor `•`/axpy/reindex/reshape rules, `AGENTS.md`); full
+  build of all libraries and both executables green; pushed.
+- **A C++ comparison is in the GradBench note**: `scripts/gradbench_manual_time.py` runs GradBench's `tools/manual` binaries
+  on the reference inputs with `min_runs` and reads the protocol's `evaluate` nanoseconds, pinned to the same core as
+  `gradbench-time`, so the per-function ratio NumLean / hand-written C++ points at NumLean's run-time hot spots (your
+  morning ask: use the primal and derivative runs to find NumLean's performance problems).
