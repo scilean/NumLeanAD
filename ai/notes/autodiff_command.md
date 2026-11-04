@@ -77,3 +77,7 @@ three function slots (E2): the arity lemmas take `(f v, (g v, h v))` with two `P
 Limits met (gaps note): E9 (a side condition under the engine's binders reaches no discharger:
 `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument of `getElem`
 after `simp`); the ode primal is written around them (`(h / 2) • k`, tensor sums, `dsimp only`).
+E13: the theorems' `rfl`/`exact` unfold the nested primitives' programs, doubling their time per
+level of nesting; the GradBench evals write `attribute [irreducible] foo.revDeriv foo.fwdDeriv`
+after each `autodiff foo …` (`NumLeanADGradBench/Lstm.lean`). Two named arguments only: the evals
+group more differentiated arguments in pairs (`gmm`'s `(alpha + sumQs, mu)`, `(qdiag, l)`).

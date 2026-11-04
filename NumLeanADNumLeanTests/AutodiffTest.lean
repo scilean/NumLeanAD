@@ -17,7 +17,7 @@ differences. The rejections (a recursive definition, a name that is not an argum
 binder) are pinned too.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
 open NumLeanAD NumLeanADNumLeanTests
 
 section Generic
@@ -260,22 +260,46 @@ variable {R Rs : Type} [RealModelOps R Rs]
 /-- `x / 2`: a division of the differentiated quantity by a numeral. -/
 def half (x : R) : R := x / 2
 
--- The division rule's side condition `∀ x, g x ≠ 0` reaches the default discharger as
--- `∀ x, (fun x => 2) x ≠ 0` (the engine's function `g` unfolded to the source), which
--- `intros; norm_num` proves, so the uncurried theorem and the rules are proved.
+-- A division by a constant is the one-slot rule `HDiv.hDiv.arg_a0.*_const_rule`
+-- (`Rules/DivConst.lean`), with no side condition: the pullback scales by `1 / 2`.
 autodiff half in x
 
 /--
 info: private def half.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
 fun {R Rs} [RealModelOps R Rs] x =>
-  let y₁ := x / 2;
+  have y₁ := x / 2;
   (y₁, fun dy =>
-    let s := (2 ^ 2)⁻¹;
-    let dy₂ := s * (2 * dy);
-    dy₂)
+    have dx := dy * (1 / 2);
+    dx)
 -/
 #guard_msgs in
 #print half.revDeriv
+
+/-- `x / (exp x + 1)`: a division whose divisor depends on `x`. -/
+def ratio (x : R) : R := x / (ROps.exp x + 1)
+
+-- The division rule's side condition `∀ x, g x ≠ 0` reaches the discharger as
+-- `∀ x, (fun x => exp x + 1) x ≠ 0` (the engine's function `g` unfolded to the source, E9), which
+-- `scalar_ne_zero` (`Rules/Positivity.lean`) proves through `toReal`, so the uncurried theorem
+-- and the rules are proved.
+autodiff ratio in x (disch := scalar_ne_zero)
+
+/--
+info: private def ratio.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=
+fun {R Rs} [RealModelOps R Rs] x =>
+  let y := ROps.exp x;
+  let y₁ := y + 1;
+  let y₁_1 := x / y₁;
+  (y₁_1, fun dy =>
+    let s := (y₁ ^ 2)⁻¹;
+    let dy₁ := -s * (x * dy);
+    let dy₂ := s * (y₁ * dy);
+    let dx := dy₁ * y;
+    let dx := dx + dy₂;
+    dx)
+-/
+#guard_msgs in
+#print ratio.revDeriv
 
 /--
 info: half.arg_x.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs] [ToReal R] [NumLean.LawfulROps R]

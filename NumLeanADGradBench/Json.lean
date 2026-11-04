@@ -140,6 +140,11 @@ instance {n : Nat} : ToJson (Float64^[n]) := ⟨fun x => toJson (toArray x)⟩
 /-- A matrix tensor encodes as the flat JSON array of its row-major entries. -/
 instance {r c : Nat} : ToJson (Float64^[r, c]) := ⟨fun x => toJson (toArrayMat x)⟩
 
+/-- The entries of a tensor at any index type in the order of its `IndexType` (row-major for the
+`R^[n₁, …, nₖ]` shapes). -/
+def toArrayIdx {I : Type} {nI : Nat} [IndexType I nI] (x : Tensor Float64 I) : Array Float :=
+  Array.ofFn fun (k : Fin nI) => x[(IndexType.fromFin k : I)]
+
 /-- A matrix tensor as a JSON array of rows (the shape of `gmm`'s `mu`, `q`, `l`). -/
 def toRows {r c : Nat} (x : Float64^[r, c]) : Json :=
   toJson (Array.ofFn fun (i : Fin r) => Array.ofFn fun (j : Fin c) => x[i, j])
@@ -162,7 +167,7 @@ def registry : List ModuleInfo :=
    ⟨"det", ["primal"], "primal"⟩,
    ⟨"kmeans", ["cost"], "cost"⟩,
    ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
-   ⟨"lstm", ["objective"], "objective"⟩,
+   ⟨"lstm", ["objective", "jacobian"], "objective"⟩,
    ⟨"ba", ["objective"], "objective"⟩,
    ⟨"ht", ["objective"], "objective"⟩,
    ⟨"particle", ["rr", "ff", "fr", "rf"], "rr"⟩,
@@ -280,7 +285,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
           Json.mkObj [("alpha", toJson g.1.1), ("mu", toRows g.1.2), ("q", toRows g.2.1),
             ("l", toRows g.2.2)]
         return some fun _ => stage encode (Gmm.jacobian alpha' mu' q' l' x' m gamma)
-  | "lstm", "objective" =>
+  | "lstm", "objective" | "lstm", "jacobian" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
     let ep ← ofExcept (getField input "extra_params" >>= getRows)
     let st ← ofExcept (getField input "state" >>= getRows)
@@ -294,7 +299,13 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "lstm: empty sequence")
     | c + 1 =>
       let Q ← ofExcept (matrixOf "sequence" sq (c + 1) b)
-      return some (ready fun _ => Lstm.objective W E S Q)
+      if function = "objective" then
+        return some (ready fun _ => Lstm.objective W E S Q)
+      else
+        -- the flat layout of the reference: `main_params` row-major, then `extra_params`
+        let encode (g : Lstm.Params Float64 l b) : Json :=
+          toJson (toArrayIdx g.1 ++ toArrayMat g.2)
+        return some fun _ => stage encode (Lstm.jacobian W E S Q)
   | "ba", "objective" =>
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let m ← ofExcept (getField input "m" >>= Json.getNat?)

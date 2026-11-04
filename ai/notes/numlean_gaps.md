@@ -499,8 +499,10 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   slots' functions unfolded to the source (`unfoldDecls`: the let-bound `F`s of `decls` replaced
   by their values and beta-reduced, so the goal is `∀ x, (fun x => 2) x ≠ 0` over the engine's
   variable, the scope's parameters and the caller's context; the kernel identifies the two forms by
-  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff half in x` is
-  proved with the default discharger (`AutodiffTest.lean`, pinned).
+  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff ratio in x
+  (disch := scalar_ne_zero)` on `x / (exp x + 1)` is proved through the discharger
+  (`AutodiffTest.lean`, pinned); a division by a constant no longer raises the condition
+  (`Rules/DivConst.lean`).
 
 ## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
 
@@ -567,3 +569,29 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 - Fix: `premFn?`/`compileHead` accept a packed premise whose body argument is
   `fun is acc => f x acc is` (the accumulator's position among the lambda's binders recorded in
   the slot), or a permutation of the slot's binders in general.
+
+## E13: the proofs of a primitive's rules unfold the nested primitives' programs
+
+- What: `autodiff foo in x y` on a `foo` whose body calls other primitives (`bar.revDeriv` in the
+  program through `bar`'s rule) spends its time in the uncurried theorem's `rfl` (the program
+  against the engine's output) and in the two reverse rules' `exact fn_rule_of_uncurried₂ …`, and
+  that time doubles with every level of nesting: in `NumLeanADGradBench/Lstm.lean` (profiled with
+  `set_option profiler true`) the `exact`s took 0.2 s at the leaves, 2.7 s at level 3, 4.7 s at
+  level 4, 9 s at level 5, 36 s at level 6, 71 s at level 7, and the `rfl` of level 8 hit a
+  4 000 000-heartbeat limit (`(deterministic) timeout at whnf`). The defeq checks unfold the
+  nested `revDeriv` definitions (`whnf` of `(bar.revDeriv …).1` is `bar.revDeriv`'s body, which
+  holds `baz.revDeriv` calls, …), level by level, where comparing the calls by their arguments
+  would do.
+- Where hit: `NumLeanADGradBench/Lstm.lean`: the chain `sigmoid`, `cellStep`, `layerStep`,
+  `layerBody`, `runLayers`, `predict`, `stepBody`, `runSteps` (eight levels, never finished).
+- Workaround: `attribute [irreducible] bar.revDeriv bar.fwdDeriv` right after `autodiff bar …`,
+  before the primitives that call `bar` are declared: the proofs then compare the calls by their
+  arguments (the whole `Lstm.lean` builds in 10 s, `stepBody`'s tactics in 0.2 s). Every primitive
+  of `NumLeanADGradBench/` is treated so (`Common.lean`, `Gmm.lean`, `Lstm.lean`, `Det.lean`,
+  `KMeans.lean`). `Lstm.lean` also keeps its chain three deep (`cellStep`, `layerBody`,
+  `stepBody`; `lstm_model`, `lstm_predict` and the layer loop are unfolded into them, the step loop
+  is the objective's own) and generates the reverse rules only (`(rules := rev)`).
+- Proposed: let `autodiff` mark `foo.revDeriv`/`foo.fwdDeriv` irreducible itself once the rules
+  are proved (the programs are compiled, never unfolded by the engine; the rules carry their
+  calls as opaque terms), or close the theorems with the programs' defining equations instead of
+  `rfl`.
