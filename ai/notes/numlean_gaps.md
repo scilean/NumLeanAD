@@ -650,8 +650,21 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   take; selecting the branch on the data first (`kmeans`'s `argmin`) does not help, since the
   divisions remain.
 - Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
-  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`): the `ba` and `ht` jacobians are not
-  synthesized.
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`).
+- Status: the hypotheses form. `autodiff foo in x (assuming := (h : ∀ v : R^[3], v[2] ≠ 0))` puts
+  `h` in the `assuming` block of the programs as well as in the theorems (`Autodiff.lean`,
+  `Context.addProgram`); the engine's assumption stage discharges a side condition that is `h`
+  itself, `(disch := intros; first | exact Scalar.ne_zero_of_pos (h _) | exact
+  Scalar.sqrt_ne_zero_of_pos (h _))` (`Rules/Domain.lean`) one that follows from a positivity
+  hypothesis whatever the engine's variable (`∀ x : R^[3] × R^[3], ROps.sqrt (x.1.dot x.1) ≠ 0`),
+  and the value branch is selected by the `conv` (`simp -zeta only [foo, h, ite_true]` under
+  `h : ∀ rot, 0 < rot.dot rot`), so the program is the smooth branch. The hypotheses of a nested
+  primitive's rule are closed side conditions at the caller, found by assumption. The theorems are
+  conditionals whose hypotheses are false as universal statements; the tool asserts them on its
+  data before serving the Jacobian (`Ba.domainCheck`, `Ht.domainCheck`, thrown in `prepare`). The
+  domain form is designed in `ai/notes/domain_restricted_ad.md`, not implemented. Also met: a 1-D
+  literal index `x[2]` elaborates through a `GetElem` instance with a `ℕ` index (G7), which no rule
+  matches (`the body does not match` on `p[2]`): the primals write `x[(2 : Fin 3)]`.
 - Proposed: a relation restricted to a domain (`HasRevFDerivOn K s f f'`, or the side conditions
   as hypotheses of the extracted program's specification, `∀ x ∈ s`), with the `ite` rule on a
   value condition `c x` holding on each branch's domain; or, as the AD tools GradBench compares,
@@ -686,3 +699,23 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   accumulator's component, as the restriction step does for projection chains), or the `InjectiveView`
   add of G22 for slices.
 
+## E18: a side condition on a `let`-bound value is stated over the `let` variable
+
+- What: a divisor (or the argument of `sqrt`/`log`) that is a `let` variable of the primal gives a
+  side condition over that variable as an opaque component of the engine's variable: `let theta :=
+  ROps.sqrt (v.dot v); let thetaInv := 1 / theta` raises `∀ x : R × R^[3], x.1 ≠ 0`, and
+  `let Xcam := …; Xcam[i] / Xcam[2]` raises `∀ x : R^[3], x[2] ≠ 0`. `unfoldDecls` (`Fwd.lean`)
+  replaces the engine's declared functions, not the source's `let` values, so no hypothesis on the
+  primitive's arguments (`∀ rot, 0 < rot.dot rot`) can discharge the first, and the second can only
+  be matched by a hypothesis quantifying over every vector.
+- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`'s `1 / theta`, `project`'s depth),
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`'s `aa[i] / norm`).
+- Workaround: the divisor is written on the source expression (`1 / ROps.sqrt (rot.dot rot)` next
+  to `let theta := ROps.sqrt (rot.dot rot)`), so the condition names `rot`; the engine does not
+  share the `let`'s node with the inline one (two `dot`s and two `sqrt`s in
+  `rodriguesRotatePoint.revDeriv`), a scalar cost per call. The depth is its own primitive
+  (`projectiveToEuclidean`) with the hypothesis on its argument.
+- Proposed: `unfoldDecls` substitutes the source `let` values too (the condition then reads `∀ x,
+  ROps.sqrt (x.1.dot x.1) ≠ 0` over the primitive's variable, and the engine's sharing keeps one
+  `sqrt`), or the domain form of `ai/notes/domain_restricted_ad.md`, where the condition is a
+  pointwise fact at the value and needs no unfolding.

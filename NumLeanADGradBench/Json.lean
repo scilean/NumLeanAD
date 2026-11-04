@@ -168,7 +168,7 @@ def registry : List ModuleInfo :=
    ⟨"kmeans", ["cost", "dir"], "cost"⟩,
    ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
    ⟨"lstm", ["objective", "jacobian"], "objective"⟩,
-   ⟨"ba", ["objective"], "objective"⟩,
+   ⟨"ba", ["objective", "jacobian"], "objective"⟩,
    ⟨"ht", ["objective"], "objective"⟩,
    ⟨"particle", ["rr", "ff", "fr", "rf"], "rr"⟩,
    ⟨"saddle", ["rr", "ff", "fr", "rf"], "rr"⟩]
@@ -320,7 +320,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         let encode (g : Lstm.Params Float64 l b) : Json :=
           toJson (toArrayIdx g.1 ++ toArrayMat g.2)
         return some fun _ => stage encode (Lstm.jacobian W E S Q)
-  | "ba", "objective" =>
+  | "ba", "objective" | "ba", "jacobian" =>
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
     let m ← ofExcept (getField input "m" >>= Json.getNat?)
     let p ← ofExcept (getField input "p" >>= Json.getNat?)
@@ -336,14 +336,38 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     let obs : Ba.Obs n m p :=
       { cam := ← mkLookup p n ((Array.range p).map (· % n))
         pt := ← mkLookup p m ((Array.range p).map (· % m)) }
-    -- the eval's repeated form (`ba.hpp` `to_json`): the first observation's errors, repeated `p` times
-    let encode (r : Float64^[p, 2] × Float64^[p]) : Json :=
-      let re := toArrayMat r.1
-      Json.mkObj
-        [("reproj_error", Json.mkObj
-            [("elements", toJson #[re.getD 0 0, re.getD 1 0]), ("repeated", toJson p)]),
-         ("w_err", Json.mkObj [("element", toJson ((toArray r.2).getD 0 0)), ("repeated", toJson p)])]
-    return some fun _ => stage encode (Ba.objective cams X ws feats obs)
+    if function = "objective" then
+      -- the eval's repeated form (`ba.hpp` `to_json`): the first observation's errors, repeated `p` times
+      let encode (r : Float64^[p, 2] × Float64^[p]) : Json :=
+        let re := toArrayMat r.1
+        Json.mkObj
+          [("reproj_error", Json.mkObj
+              [("elements", toJson #[re.getD 0 0, re.getD 1 0]), ("repeated", toJson p)]),
+           ("w_err", Json.mkObj [("element", toJson ((toArray r.2).getD 0 0)), ("repeated", toJson p)])]
+      return some fun _ => stage encode (Ba.objective cams X ws feats obs)
+    else
+      -- the hypotheses of the Jacobian's rules (`Ba.lean`: `hrot`, `hdepth`), asserted on the data
+      if let some i := Ba.domainCheck cams X obs then
+        throw (IO.userError s!"ba: observation {i} is degenerate (a zero rotation vector, or a \
+          point at depth 0 in its camera): the Jacobian's rules assume `0 < rot.dot rot` and \
+          `Xcam[2] ≠ 0`")
+      -- `ba.hpp` `to_json` of `SparseMat`: the first observation's two rows (camera 11, point 3,
+      -- weight 1 columns each) and the last weight row, with the `rows` offsets of the whole matrix
+      let encode (J : Float64^[p, 2, 15] × Float64^[p]) : Json :=
+        if hp : 0 < p then
+          let c0 := (obs.cam.get ⟨0, hp⟩).val
+          let x0 := (obs.pt.get ⟨0, hp⟩).val
+          let rowCols : Array Nat :=
+            (Array.ofFn fun i : Fin 11 => 11 * c0 + i.val) ++
+              (Array.ofFn fun i : Fin 3 => 11 * n + 3 * x0 + i.val) ++ #[11 * n + 3 * m]
+          let rowVals (r : Fin 2) : Array Float := Array.ofFn fun c : Fin 15 => J.1[(⟨0, hp⟩ : Fin p), r, c]
+          Json.mkObj
+            [("rows", toJson ((Array.ofFn fun k : Fin 30 => 15 * k.val) ++ #[30 * p + p])),
+             ("cols", toJson (rowCols ++ rowCols ++ #[11 * n + 3 * m + (p - 1)])),
+             ("vals", toJson (rowVals 0 ++ rowVals 1 ++ #[J.2[(⟨p - 1, by omega⟩ : Fin p)]]))]
+        else Json.mkObj [("rows", toJson (#[] : Array Nat)), ("cols", toJson (#[] : Array Nat)),
+          ("vals", toJson (#[] : Array Float))]
+      return some fun _ => stage encode (Ba.jacobian cams X ws feats obs)
   | "ht", "objective" =>
     let theta ← ofExcept (getField input "theta" >>= getFloats >>= (vectorOf "theta" · 26))
     let data : Json ← ofExcept (getField input "data")
