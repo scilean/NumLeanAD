@@ -269,9 +269,18 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   engine emits accumulate with `dx.set j (dx[j] + dr)` (one entry) or a whole-tensor add; a
   view-level accumulation `dA[i, :]& += du` (an `InjectiveView` add) would be the right primitive
   for a row's cotangent, with no allocation when the tensor is exclusive.
-- Missing API, as far as the primals and pullbacks need it: `axpy` into an injective view
-  (`v += a • u` without the `a • u` temporary; today `•` allocates a scaled copy first); a `View`
-  on the right of `Tensor` arithmetic (`Tensor + View`); `View.ofFn`/`extract` with spec lemmas in
+- Tried (2026-11-04, `lake lean` at Float64): `(A[i, :]& + u).data` is clean (the slice is an
+  `InjectiveView` with injectivity discharged, the `+` in place, the row read back correct);
+  `(A[i, :]&).dot y` with `y : R^[4]` is a type error (`View.dot` takes two `View`s and even
+  `y.toView` needs the ascription `(y.toView : View R (Fin 4) (Fin 4))`: the second view's source
+  index is unconstrained, so the coercion does not fire), likewise `sum`; `A[i, :]& + a • u`
+  allocates `a • u`. The elaborated slice is `(A.mkView ((FinHTupleMap.const …).prod
+  (FinHTupleMap.contiguous1D 0 _))).toInjective _`: one rule over `mkView A layout` covers every
+  slice, but programs print noisily without a delaborator for the notation.
+- Missing API, as far as the primals and pullbacks need it: mixed `Tensor`/`View` instances for
+  `dot` (and `sum` of a view against a tensor) as `VMul` has them; `axpy` into an injective view
+  (`v += a • u` without the `a • u` temporary); a `View` on the right of `Tensor` arithmetic
+  (`Tensor + View`); a delaborator for the slice notation; `View.ofFn`/`extract` with spec lemmas in
   the Lawful tier (`getElem_extract`, `extract_add`, `add_data`, `data_add`: what `(v + u).data` is
   entrywise), without which no rule can be proved; `View.dot`, `View.sum` spec lemmas; a slice of a
   `Tensor R (Fin n × I)` along the first axis as a `View` (the per-step tape of a fold stored
