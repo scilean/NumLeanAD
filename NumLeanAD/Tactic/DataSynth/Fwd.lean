@@ -965,8 +965,8 @@ def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInsta
 /-- A hypothesis of the rule `rule` that is neither a premise nor an instance: proved by the
 caller's discharger (a `Discharger`, run in the engine's context and `SymM`) if it gives a proof,
 else, for a class (a `Prop` class such as `CompleteSpace X` or NumLean's `LawfulROps R`), by
-instance synthesis in the engine's context. Otherwise the rule fails, naming the condition (the rule loop records it and tries the
-next rule), unless `data_synth.sorrySides` is set: then the condition is closed with `sorryAx`
+instance synthesis in the engine's context. Otherwise the rule fails, naming the condition (the
+rule loop records it and tries the next rule), unless `data_synth.sorrySides` is set: then the condition is closed with `sorryAx`
 (what `mkSorry` gives for a proposition) and the declaration uses `sorry`. `type` is closed over
 the engine's context (`dischargeSide` unfolds the engine's functions out of it first). -/
 def discharge (type : Expr) (rule : Name) : FwdM Expr := do

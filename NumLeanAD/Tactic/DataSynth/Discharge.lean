@@ -27,15 +27,17 @@ over the node's inputs with its functions unfolded to the source (`∀ x, 2 ≠ 
    rules: `a = 0` is `False` for an `a` with `NeZero a` (a numeral at a `CharZero` ring, a
    `Nat.cast` of one), `a ^ n = 0` and `a⁻¹ = 0` reduce to `a = 0`, `a * b = 0` splits, and the
    `False`/`True` under `¬`, `→`, `∨`, `∀` collapse. The condition's reducible `≠` is unfolded to
-   `¬ _ = _` first (`unfoldReducible`), so the set is stated on equalities. The `Sym.simp` cache is threaded through the discharger
-   (`IO.Ref`) and the `Sym` caches are the engine run's, so a condition is rewritten once per run;
-   a discharger value serves one run (its cache keys are the pointers of that run's shared terms).
+   `¬ _ = _` first (`unfoldReducible`), so the set is stated on equalities. The `Sym.simp` cache
+   is threaded through the discharger (`IO.Ref`) and the `Sym` caches are the engine run's, so a
+   condition is rewritten once per run; a discharger value serves one run (its cache keys are the
+   pointers of that run's shared terms).
 3. The user's discharger if given: `Discharger.ofTactic tac` for `(disch := tac)`, run as a tactic
    on the condition in the engine's context (`Mathlib.Meta.FunProp.tacticToDischarge`); the
    simproc forms add `simp`'s own discharger here.
 
 A condition none of them proves fails the rule (`discharge`, naming the condition and the rule),
-unless `data_synth.sorrySides` is set.
+unless `data_synth.sorrySides` is set. `set_option trace.data_synth.discharge true` shows what the
+first two stages did with each condition.
 -/
 
 namespace NumLeanAD.DataSynth

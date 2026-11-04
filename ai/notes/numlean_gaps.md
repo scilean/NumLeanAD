@@ -496,9 +496,14 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   slots' functions unfolded to the source (`unfoldDecls`: the let-bound `F`s of `decls` replaced
   by their values and beta-reduced, so the goal is `∀ x, (fun x => 2) x ≠ 0` over the engine's
   variable, the scope's parameters and the caller's context; the kernel identifies the two forms by
-  zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff half in x` is
-  proved with the default discharger (`AutodiffTest.lean`, pinned); `rk4Step`'s `h * k1[i] / 2`
-  is differentiated (its theorem meets E12). On the way: a bare variable of the caller's context (`h`) read in
+  zeta and beta), the proofs cached by statement (`State.sideCache`). The discharger runs in the
+  engine's `SymM` (`Discharge.lean`, `Discharger := Expr → SymM (Option Expr)`): a hypothesis of
+  the context, then `Sym.simp` with the `@[data_synth_disch]` set (`a = 0` is `False` for a
+  `NeZero a`, powers, inverses and products reduce to their factors, the `∀`/`¬` collapse), then
+  the user's `(disch := tac)`; no `norm_num`. `autodiff half in x` is proved with the default
+  discharger (`AutodiffTest.lean`, pinned; `ElabTest.lean` pins `x / 2`, `x * x / 2 ^ 2`,
+  `x / (2 * 3)⁻¹`, a hypothesis `hc : c ≠ 0` and the failure); `rk4Step`'s `h * k1[i] / 2` is
+  differentiated (its theorem meets E12). On the way: a bare variable of the caller's context (`h`) read in
   two `let` levels was a `const` leaf of the first, registered as an atom by its term, which the
   second level took for a dependency on `x` (`isConst`, `dependsX`: only the engine's own
   variables are atoms, `isEngineVar`).

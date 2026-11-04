@@ -12,9 +12,10 @@ and two.
 `foo` whose types are modules over `R` (`R`, `Tensor R I`, products of those), taken in binder
 order; every other binder is fixed. `(conv := cs)` replaces the programs' `rewrite_by` sequence
 (default `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`;
-`-zeta` keeps the `let`s of `foo`'s body for the engine's `let_rule`), `(disch := tac)` the
-discharger of the engine's side conditions in the theorems (default `intros; first | assumption |
-norm_num`), `(assuming := …)` adds binders to the theorems only, `(rules := …)` selects `rev`
+`-zeta` keeps the `let`s of `foo`'s body for the engine's `let_rule`), `(disch := tac)` adds `tac`
+to the engine's default discharger of the side conditions in the theorems (`Discharge.lean`: the
+theorems' binders by assumption, then `Sym.simp` with `@[data_synth_disch]`), `(assuming := …)`
+adds binders to the theorems only, `(rules := …)` selects `rev`
 (`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule); both by default.
 
 ## What is generated (`NumLeanAD/NumLean/Autodiff.lean`)
@@ -77,6 +78,6 @@ three function slots (E2): the arity lemmas take `(f v, (g v, h v))` with two `P
 Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
-the theorems' `data_synth` (`intros; first | assumption | norm_num`, `Elab.lean`) after `simp`'s.
+the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage.
 Limit met: E13, the uncurried theorem's `try rfl` (the program against the engine's output) on four
 entrywise RK4 stages exceeds the heartbeat budget, so the ode primal keeps its tensor form.

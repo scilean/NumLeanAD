@@ -32,9 +32,10 @@ The tree of branch `ad/numlean-rules`.
 - `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`.
 - `Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
 - `Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.
-- `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — `@[data_synth_simp]`, the propositional tier applied on emit.
-- `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`.
-- `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic, `data_synth.check`.
+- `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — the attributes `@[data_synth_simp]` and `@[data_synth_disch]`; the propositional tier applied on emit.
+- `Tactic/DataSynth/Discharge.lean` — the side conditions: `Discharger := Expr → SymM (Option Expr)`, `defaultDischarger` (a hypothesis of the context, then `Sym.simp` with the `@[data_synth_disch]` set of numeral facts, then the user's tactic through `Discharger.ofTactic`), `trace.data_synth.discharge`.
+- `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc` (the default discharger, `simp`'s own as its last stage).
+- `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`.
 - `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
 ## `NumLeanAD/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
