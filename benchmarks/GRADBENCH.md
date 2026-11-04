@@ -47,14 +47,15 @@ the driver now times every served function; commit 6c688e8): `hello/double` 0.1 
 grows from 20 to 243 with `m`, because each `x[j]` read pulls back as a one-hot vector add (`comp` takes the
 `HasRevFDeriv` form of `getElem`, so the one-entry update rule is never selected: `O(m)` per read, `O(m²)` per Horner).
 
-Blocked (recorded in `ai/notes/overnight_decisions.md`): `lse` (scalar `exp`/`log` rules at a generic `R` compile to kind
-`other`: `ToReal R` occurs only inside `rclikeOfOps R`, which the rule compiler cannot copy, and a side condition is
-discharged on the rule's template, before the match, so it cannot be synthesized either; `maxEntry` also has no honest
-global rule), `ode` (the engine takes no `let` under the fold's binder, so the four RK4 stages inline into one another;
-and a `Tensor.ofFn` rule compiles to kind `other`: the `Tensor` classes occur only in the conclusion's codomain `R^[n]`,
-which the rule compiler never copies into the key, only the premises' prefixes), hence `det`, `kmeans`, `gmm`, `lstm` not
-started. The `Tensor.ofFn` rule written for `ode` (pi form, `sorry`) is not committed. `x[Fin.last m]` on `R^[m + 1]`
-does match (`Tensor.set 0 (Fin.last m) 1`).
+Blocked (recorded in `ai/notes/overnight_decisions.md`): `ode`. Its gradient does synthesize once the right-hand side's
+branch on the index is moved into index constants (the engine has no `dite` rule), the primal is unfolded with `dsimp only`
+and the `Tensor.ofFn` rules (`NumLeanAD/NumLean/Rules/OfFn.lean`, pi form, `sorry`) are in; but the engine takes no `let`
+under the fold's binder, so the four RK4 stages inline into one another (`k₄ ⊃ k₃ ⊃ k₂ ⊃ k₁`, each `odeFun` call
+re-evaluated inside the next stage's pullback), and the Float64 reference check of the result (`OdeTest`, up to `n = 16`,
+`s = 10`) had not finished after 10.9 hours on this machine and was stopped. The definition is not in the tree; `ode` needs
+`let` under a binder in reverse mode (a proof-shape item) or a per-stage split of `rk4Step` into named functions with their
+own rules. Hence `det`, `kmeans`, `gmm`, `lstm` not started. `x[Fin.last m]` on `R^[m + 1]` does match
+(`Tensor.set 0 (Fin.last m) 1`).
 
 ## Primal run time at Float64, quiet machine
 
