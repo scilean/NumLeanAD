@@ -684,7 +684,13 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   tensor, writes into it and adds it to the accumulator, once per application.
 - Where hit: kmeans (`R^[k+1, d]` per point), gmm, lstm: the dominant run-time cost in both the
   closure and the tape form (`ai/notes/tape_reverse_mode.md`).
-- Proposed: the emitter accumulates in place (the Update form of the rule routed into the
-  accumulator's component, as the restriction step does for projection chains), or the `InjectiveView`
-  add of G22 for slices.
+- Fixed for one named argument: `autodiff` also generates `foo.revDerivUpdate` (the program of
+  `revFDerivUpdate`, whose pullback accumulates into the argument's cotangent in place) and the
+  `simple` rule `foo.arg_x.HasRevFDerivUpdate_simple_rule` at priority 1100, which the engine applies
+  at its variable or at a projection chain of it (`restrict_fst`/`restrict_snd`), so a loop over
+  `sqDist points C i j` updates the centroids' cotangent in place (`KMeans.gradient`: no zero
+  `R^[k+1, d]` per point). Left: several named arguments on projection chains (`pointTerm am ql`,
+  `stepBody P s`) keep the `fn` rule, whose pullback still builds the arguments' cotangents and adds
+  them; the routing needs the Update program over the arguments' tuple applied at the chains'
+  components (the lift's `p₁`/`q` of `Rev.liftCont`).
 

@@ -167,9 +167,11 @@ def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k +
     simp -zeta only [objective, Lse.primal]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
--- The synthesized program: the four `let` values call their `revDeriv`s (`expEntries`, `rowSums`,
--- `sumPoints`, `logWishartPrior`), the log-sum-exp of `alpha` pulls back as `softmax`, and the
--- pullback routes the cotangents to `((alpha, mu), (q, l))`.
+-- The synthesized program: the four `let` values call their programs (`expEntries` and `rowSums`
+-- at a projection chain of the variable, so their accumulating `revDerivUpdate` writes the
+-- cotangent of `q` in place, E17; `sumPoints`, `logWishartPrior` their `revDeriv`), the
+-- log-sum-exp of `alpha` pulls back as `softmax`, and the pullback routes the cotangents to
+-- `((alpha, mu), (q, l))`.
 /--
 info: @[expose] def NumLeanADGradBench.Gmm.jacobian : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
@@ -177,12 +179,12 @@ info: @[expose] def NumLeanADGradBench.Gmm.jacobian : {R Rs : Type} →
 fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
   (have y₁ := (q, l);
       have x₁ := y₁.1;
-      have x_1 := expEntries.revDeriv x₁;
+      have x_1 := expEntries.revDerivUpdate x₁;
       have w := x_1.1;
       have dF := x_1.2;
       have x₁ := (q, l);
       have x₁ := x₁.1;
-      have x_2 := rowSums.revDeriv x₁;
+      have x_2 := rowSums.revDerivUpdate x₁;
       have w_1 := x_2.1;
       have dF_1 := x_2.2;
       have y₁ := -↑(n * d) / 2 * ROps.log (2 * ROps.pi);
@@ -228,10 +230,9 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
         have dz := db_1.2;
         have dx₂₂₁ := db + dy;
         have dx₂₂₂₂₂ := dc + dz;
-        have da := dF_1 dx₂₁;
-        have da_2 := dF dx₂₂₁;
-        have dv₂₁ := da + da_2;
-        ((dx₂₂₂₁₁, dz_1), dv₂₁, dx₂₂₂₂₂))).2
+        have dx₂₂₁_1 := dF_1 dx₂₁ 0;
+        have dx₂₁ := dF dx₂₂₁ dx₂₂₁_1;
+        ((dx₂₂₂₁₁, dz_1), dx₂₁, dx₂₂₂₂₂))).2
     1
 -/
 #guard_msgs in

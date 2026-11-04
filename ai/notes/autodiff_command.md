@@ -60,6 +60,18 @@ For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
    `Prod.mk` steps). After `@[data_synth]` the command checks that the rule is stored under the
    head `foo` (kind `fn`), else it fails.
 
+4. For one named argument (E17): `foo.revDerivUpdate (foo's binders) : W × (W → X → X)` :=
+   `assuming … in revFDerivUpdate R F x rewrite_by cs'` (`cs'` is `cs` with `revFDeriv_simproc`
+   replaced by `revFDerivUpdate_simproc`, also inside a user's `(conv := …)`), its pullback adding
+   into the cotangent of `x` in place (the engine's own accumulating relation: a `getElem` writes one
+   entry, a loop updates its accumulator), the theorem `foo.arg_x.HasRevFDerivUpdate_uncurried` and
+   the `simple` rule `@[data_synth 1100] foo.arg_x.HasRevFDerivUpdate_simple_rule :
+   HasRevFDerivUpdate R (fun x => foo … x …) (fun x => let' (w, dF) := foo.revDerivUpdate … x …;
+   (w, fun dw dx => dF dw dx))`. The engine applies a `simple` rule of its accumulating relation when
+   the argument is its variable (then the root conversion seeds `0`) or a projection chain of it
+   (`restrict_fst`/`restrict_snd`, the rule at the component), and skips it elsewhere, where the `fn`
+   rule of 3 applies through `comp`. Several named arguments have the `fn` rules only.
+
 The lawful tier is in its component form in the theorems because the rule compiler reads a bare
 `[LawfulROps R]` inside `rclikeOfOps R …` but not a bundled `[LawfulRealModelOps R]`, which occurs
 only under a projection (the pattern then has a free variable; gaps note E5). The use site's
@@ -76,7 +88,8 @@ normalization survivor), a side condition left as `sorry` (its statement), the u
 
 ## Checked
 
-`NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x`,
+`NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x` (with its
+accumulating program and `simple` rule, applied at `w` in `normSq (scale (normSq w) w)`),
 `axpy3 a x y = a • x + y`, `lin4 a b x y = a • x + b • y`: programs and rules pinned,
 `(scale (w.dot w) w).dot w` and the three- and four-argument analogues differentiate through the
 rules with nothing unfolded, the extracted gradients at `Float64` against the exact gradients and

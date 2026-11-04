@@ -72,8 +72,10 @@ def gradient {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     simp -zeta only [assignedCost, NumLeanADGradBench.sum_eq_forAllInAcc]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
--- The synthesized program: the loop over the points calls `sqDist.revDeriv` once per point and
--- pulls back through its tape.
+-- The synthesized program: the loop over the points calls `sqDist.revDerivUpdate` once per point
+-- (the centroids are the loop's variable, so the one-argument `simple` rule applies and the
+-- pullback `dF da dx` writes row `a i` of the accumulator in place: no zero `R^[k+1, d]` built
+-- and added per point, E17).
 /--
 info: @[expose] def NumLeanADGradBench.KMeans.gradient : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R^[k + 1, d] :=
@@ -82,15 +84,14 @@ fun {R Rs} [RealModelOps R Rs] {n d k} points centroids a =>
         forAllInAcc (0...n) (0, fun da dx => (da, dx)) fun adf i h =>
           have a_1 := adf.1;
           have df := adf.2;
-          have x := sqDist.revDeriv points centroids (finOfMem i h) (a (finOfMem i h));
+          have x := sqDist.revDerivUpdate points centroids (finOfMem i h) (a (finOfMem i h));
           have w := x.1;
           have dF := x.2;
           have y₁ := a_1 + w;
           (y₁, fun da dx =>
             have dx₂ := da;
-            have da := dF da;
-            have dv₁ := dx + da;
-            have x := df dx₂ dv₁;
+            have dx₁ := dF da dx;
+            have x := df dx₂ dx₁;
             have da := x.1;
             have dx := x.2;
             (da, dx));
@@ -106,6 +107,38 @@ fun {R Rs} [RealModelOps R Rs] {n d k} points centroids a =>
 set_option pp.deepTerms true in
 set_option pp.maxSteps 100000 in
 #print gradient
+
+-- The accumulating program of `sqDist`: the pullback writes `d` entries of the accumulator.
+/--
+info: @[irreducible] def NumLeanADGradBench.KMeans.sqDist.revDerivUpdate : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → Fin n → Fin (k + 1) → R × (R → R^[k + 1, d] → R^[k + 1, d]) :=
+fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
+  let y₁ :=
+    ⊞ i_1 =>
+      let y₁ := points[(i, i_1)];
+      let y₁_1 := centroids[(j, i_1)];
+      let y₁ := y₁ - y₁_1;
+      y₁;
+  let x := sqnorm.revDeriv y₁;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dw dv =>
+    let da := dF dw;
+    let dv :=
+      Fin.foldl d
+        (fun dx i =>
+          let dyi := da[i];
+          let dr := -dyi;
+          have dx := dx.set (j, i) (dx[(j, i)] + dr);
+          dx)
+        dv;
+    dv)
+-/
+#guard_msgs in
+set_option pp.deepTerms true in
+set_option pp.maxSteps 100000 in
+#print sqDist.revDerivUpdate
 
 /-- GradBench `kmeans/dir`: `J H⁻¹`, the gradient of the cost at the primal's assignment over the
 Hessian's diagonal `2 · cluster size` (the module docstring). -/

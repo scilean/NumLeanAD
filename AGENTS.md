@@ -20,7 +20,7 @@ The tree of branch `ad/numlean-rules`.
 ## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
 
 - `AD/HasFwdFDeriv.lean` — `HasFwdFDeriv K f f'`, `fwdFDeriv`, the generic forward rules (`id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`, `+ − neg • * /`, `Real.exp/sin/cos`, `Finset.sum`, `Fin.foldl`), all proved.
-- `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, the two conversions, the generic reverse rules and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component), all proved; `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`) is the hypothesis of the two `proj_rule`s, with the lemmas the engine builds its instances from (`fst`, `snd`, `consLive`, `consDead`).
+- `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, `revFDerivUpdate`, the two conversions, the generic reverse rules and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component), all proved; `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`) is the hypothesis of the two `proj_rule`s, with the lemmas the engine builds its instances from (`fst`, `snd`, `consLive`, `consDead`).
 - `AD/Tape/Basic.lean` — `HasRevFDerivTape K f τ fP fB` (reverse mode with an explicit tape: `fP` returns the value and the tape, `fB : τ → Y → X` the shared backward pass; the closure relation on the recombined pair, the tape type an output), `HasRevFDerivTapeUpdate`, the conversions and the tape forms of the lambda and arithmetic rules with their tapes (`ai/notes/tape_reverse_mode.md`); `AD/Tape/Stack.lean` — `TapeStack τ n S` (`Unit`, products) and the tape rule of `Fin.foldl` (forward `set` at `i`, backward `Fin.foldr` reading `get`), proved by induction on a prefix of the fold; `AD/Tape/Vector.lean` — `TapeStack.vector`, the stack by reference (`Vector τ n`, no copy), a definition selected with `letI`, and `Zero (Vector τ n)`.
 - `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition of `proj_rule`.
 - `Notation/LetPrime.lean` — `let' (x, y) := v` as projections, the shape of every witness.
@@ -36,7 +36,7 @@ The tree of branch `ad/numlean-rules`.
 - `Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.
 - `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — the attributes `@[data_synth_simp]` and `@[data_synth_disch]`; the propositional tier applied on emit.
 - `Tactic/DataSynth/Discharge.lean` — the side conditions: `Discharger := Expr → SymM (Option Expr)`, `defaultDischarger` (a hypothesis of the context, then `Sym.simp` with the `@[data_synth_disch]` set of numeral facts, then the user's tactic through `Discharger.ofTactic`), `trace.data_synth.discharge`.
-- `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc` (the default discharger, `simp`'s own as its last stage).
+- `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`, `revFDerivUpdate_simproc` (the default discharger, `simp`'s own as its last stage).
 - `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`.
 - `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
@@ -66,7 +66,9 @@ The tree of branch `ad/numlean-rules`.
   programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried theorems by
   `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the programs
   made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
-  `(assuming := …)`, `(rules := rev fwd)`, `(reducible := true)`); `Autodiff/Lemmas.lean` — the arity lemmas
+  `(assuming := …)`, `(rules := rev fwd)`, `(reducible := true)`; for one named argument also
+  `foo.revDerivUpdate` and the `simple` rule of `HasRevFDerivUpdate` the engine applies at its
+  variable or a projection chain of it, E17); `Autodiff/Lemmas.lean` — the arity lemmas
   (`fn_rule_of_uncurried₁` to `₄` per relation, right-nested pairs) that turn the uncurried theorem
   into the rule.
 

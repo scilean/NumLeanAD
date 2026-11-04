@@ -42,6 +42,17 @@ every other binder is fixed; three and four arguments take the right-nested pair
    (df da)))` (the `Update` form accumulates into `dv`), derived from the uncurried theorem by the
    arity lemmas of `Autodiff/Lemmas.lean`. A program that calls `foo` then differentiates through
    the rule, with `foo.revDeriv` in its output and no inlined body.
+4. **the accumulating form** for one named argument (E17): the program `foo.revDerivUpdate :
+   W × (W → X → X)` from `revFDerivUpdate` (its pullback accumulates into the cotangent of `x` in
+   place: a `getElem` writes one entry, a loop updates its accumulator), the theorem
+   `foo.arg_x.HasRevFDerivUpdate_uncurried` and the `simple` rule
+   `foo.arg_x.HasRevFDerivUpdate_simple_rule : HasRevFDerivUpdate R (fun x => foo … x …)
+   (fun x => foo.revDerivUpdate … x …)`, registered at priority 1100: the engine applies a `simple`
+   rule of its accumulating relation when the argument is its variable or a projection chain of it
+   (`restrict_fst`/`restrict_snd`, at the component), so `sqDist points C i j` inside a loop over the
+   points updates the centroids' cotangent in place instead of building a zero `R^[k+1, d]`, writing
+   into it and adding it; elsewhere the `fn` rule of 3 applies. Several named arguments keep the
+   `fn` rules (the accumulator of several projection chains is not routed yet).
 
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
@@ -198,10 +209,10 @@ arguments instead of unfolding it (E13). -/
 def sealProgram (req : Request) (name : Name) : TermElabM Unit := do
   unless req.reducible do setIrreducibleAttribute name
 
-/-- Registers `thm` as a `@[data_synth]` rule of `rel` and checks that it compiled to a selectable
-kind (`fn`) under the head `head`. -/
-def addRule (thm rel head : Name) : TermElabM Unit := do
-  DataSynth.addRule thm 1000 .global
+/-- Registers `thm` as a `@[data_synth]` rule of `rel` at the priority `prio` and checks that it
+compiled to a selectable kind (`fn`, `simple`) under the head `head`. -/
+def addRule (thm rel head : Name) (prio : Nat := 1000) : TermElabM Unit := do
+  DataSynth.addRule thm prio .global
   let rules ← DataSynth.getRules rel head
   unless rules.any (·.thmName == thm) do
     throwError "autodiff: the rule {.ofConstName thm} compiled to kind `other` (not selectable \
@@ -326,13 +337,23 @@ def withDisch (cs : TSyntax ``Lean.Parser.Tactic.Conv.convSeq)
 
 /-- `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or
 the user's sequence (`-zeta`: the `let`s of `foo`'s body are the sharing the engine's `let_rule`
-keeps), its `simp` steps with the user's `(disch := tac)` if given (`withDisch`). -/
-def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
+keeps), its `simp` steps with the user's `(disch := tac)` if given (`withDisch`); with `update`,
+for the accumulating program, `revFDerivUpdate_simproc` in place of `revFDeriv_simproc` (in the
+user's sequence too, by the identifier's last component). -/
+def Context.conv (c : Context) (update := false) :
+    TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
+  let revSimproc := if update then ``NumLeanAD.revFDerivUpdate_simproc
+    else ``NumLeanAD.revFDeriv_simproc
   let cs ← match c.req.conv? with
-    | some cs => pure cs
+    | some cs =>
+      -- the accumulating program: the user's `revFDeriv_simproc` steps rewrite `revFDerivUpdate`
+      if update then
+        pure ⟨cs.raw.rewriteBottomUp fun s =>
+          if s.isIdent && s.getId.getString! == "revFDeriv_simproc" then mkIdent revSimproc else s⟩
+      else pure cs
     | none =>
       let foo := mkIdent c.req.foo
-      let rev := mkIdent ``NumLeanAD.revFDeriv_simproc
+      let rev := mkIdent revSimproc
       let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
       let ops := mkIdent `ops_simp
       `(Lean.Parser.Tactic.Conv.convSeq|
@@ -343,9 +364,10 @@ def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.co
 
 /-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
 (`revFDeriv`, `fwdFDeriv`). -/
-def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : TermElabM Unit := do
+def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (update := false) :
+    TermElabM Unit := do
   let R := c.R
-  let cs ← c.conv
+  let cs ← c.conv update
   let Dstx := mkIdent D
   let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
       (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
@@ -499,6 +521,50 @@ def Context.ruleProof (c : Context) (lem unc : Name) (ys : Array Expr) (ninst : 
     intro $(i.V):ident $holes* $fs* $fs'* $hfs*
     exact $lem (F := $(c.F)) $hF $hfs*)
 
+/-- The accumulating form of a one-argument primitive (E17): the program `foo.revDerivUpdate`, the
+uncurried theorem and the `simple` rule of `HasRevFDerivUpdate` at priority 1100 (before the `fn`
+rule), which the engine applies at its variable or at a projection chain of it, routing the
+pullback into the accumulator's component. -/
+def Context.generateRevUpdate (c : Context) (ys : Array Expr) : TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let names := c.req.named.toList
+  let updProg := foo ++ `revDerivUpdate
+  c.addProgram updProg ``NumLeanAD.revFDerivUpdate
+    s!"The accumulating reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
+      pullback adding into the cotangent of the named argument in place, a program over the \
+      operations classes." (update := true)
+  let RDU ← c.overNamed updProg
+  let RDUu ← c.uncurry RDU
+  let uncName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_uncurried
+  addTheorem uncName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasRevFDerivUpdate $R $(c.Fu) $RDUu))
+    (← c.uncurriedProof ``NumLeanAD.hasRevFDerivUpdate_from_hasRevFDerivUpdate updProg)
+    s!"`{updProg}` is the accumulating reverse derivative of `{foo}` uncurried over `{names}` \
+      (`autodiff`)."
+  -- the `simple` rule: the uncurried theorem over the named argument itself, its output in the
+  -- pair shape the engine reads (`let' (w, dF) := foo.revDerivUpdate … x …; (w, fun dw dx => dF dw
+  -- dx)`, the program's value by structure eta)
+  let ruleName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_simple_rule
+  let hF ← exprToSyntax (mkAppN (mkConst uncName c.lvls) ys)
+  let i := c.ids
+  let progStx ← exprToSyntax (mkAppN (mkConst updProg c.lvls) c.xs)
+  let body ← elabClosedTerm (← `(let' ($(i.w), $(i.dF)) := $progStx
+      ($(i.w), fun $(i.dw) $(i.dv) => $(i.dF) $(i.dw) $(i.dv)))) none
+  let outStx ← exprToSyntax (← mkLambdaFVars c.named body)
+  addTheorem ruleName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasRevFDerivUpdate $R $(c.F) $outStx))
+    (← `(by
+      let inst := NumLeanAD.rclikeOfOps $R
+      exact NumLeanAD.hasRevFDerivUpdate_from_hasRevFDerivUpdate $hF (by funext $(i.p):ident; rfl)))
+    s!"The `HasRevFDerivUpdate` rule of `{foo}` at its argument `{names}` (`autodiff`): applied \
+      when the argument is the engine's variable or a projection chain of it, the pullback calls \
+      `{updProg}` and accumulates in place."
+  addRule ruleName ``NumLeanAD.HasRevFDerivUpdate foo 1100
+  sealProgram c.req updProg
+
 /-- The reverse programs and rules. -/
 def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
@@ -533,6 +599,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
   sealProgram c.req revName
+  if c.arity == 1 then c.generateRevUpdate ys
 
 /-- The forward program and rule. -/
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do

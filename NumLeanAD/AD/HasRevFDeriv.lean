@@ -72,6 +72,23 @@ theorem revFDeriv_from_hasRevFDeriv {f : X → Y} {f'}
   rw [revFDeriv, (hfd x).fderiv]
   exact Prod.ext (hfv x).symm (hfa x).adjoint
 
+variable (K) in
+/-- The value and the accumulating pullback: `revFDerivUpdate K f x = (f x, fun dy dx => dx +
+(fderiv K f x)† dy)`, the function `HasRevFDerivUpdate` characterizes; `revFDerivUpdate_simproc`
+rewrites it to the engine's program, whose pullback accumulates into `dx` in place (E17). -/
+noncomputable
+def revFDerivUpdate (f : X → Y) (x : X) : Y×(Y→X→X) :=
+  (f x, fun dy dx => dx + adjoint K (fun dx => fderiv K f x dx) dy)
+
+theorem revFDerivUpdate_from_hasRevFDerivUpdate {f : X → Y} {f'}
+    (hf : HasRevFDerivUpdate K f f') : revFDerivUpdate K f = f' := by
+  obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
+  funext x
+  rw [revFDerivUpdate, (hfd x).fderiv]
+  refine Prod.ext (hfv x).symm ?_
+  funext dy dx
+  rw [hfu x dy dx, show adjoint K (fun dx => df x dx) = df' x from (hfa x).adjoint]
+
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem HasRevFDeriv.toHasRevFDerivUpdate {f : X → Y} {f' : X → Y×(Y→X)}

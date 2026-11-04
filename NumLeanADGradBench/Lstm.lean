@@ -147,7 +147,8 @@ autodiff stepBody in P s
 
 -- The synthesized step: `simp only [stepBody, runLayers]` inlines `let r`, so the layer loop
 -- appears under `r.1` and `r.2`; the engine let-binds the shared loop (E16) and its pullback `df`
--- runs once per step, on the cotangent `(db, dz)` of both uses.
+-- runs once per step, on the cotangent `(db, dz)` of both uses; `inScale` (one argument, at the
+-- chain `P.2`) accumulates into `E`'s cotangent in place through `inScale.revDerivUpdate` (E17).
 /--
 info: @[irreducible] def NumLeanADGradBench.Lstm.stepBody.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
@@ -159,7 +160,7 @@ info: @[irreducible] def NumLeanADGradBench.Lstm.stepBody.revDeriv : {R Rs : Typ
 fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
   let y₁ := P;
   let x₁ := y₁.2;
-  let x := inScale.revDeriv x₁ ⊞ j => seq[(t.castSucc, j)];
+  let x := inScale.revDerivUpdate x₁ ⊞ j => seq[(t.castSucc, j)];
   let w := x.1;
   let dF := x.2;
   let y₁ := s;
@@ -215,16 +216,15 @@ fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
     let dx := x.2;
     let dy := da.1;
     let dz := da.2;
-    let da := dF dy;
     let dxy := dx.1;
-    let dx' := dxy.1;
-    let dy' := dxy.2;
-    let dv₁₂ := dy' + da;
-    let dv₂ := dx.2;
-    let dx'_1 := dv₂.1;
-    let dy' := dv₂.2;
+    let dx₁₁ := dxy.1;
+    let dv := dxy.2;
+    let dx₁₂ := dF dy dv;
+    let dx₂ := dx.2;
+    let dx' := dx₂.1;
+    let dy' := dx₂.2;
     let dx₂₂ := dy' + dz;
-    ((dx', dv₁₂), dx'_1, dx₂₂))
+    ((dx₁₁, dx₁₂), dx', dx₂₂))
 -/
 #guard_msgs in
 set_option pp.deepTerms true in

@@ -132,7 +132,8 @@ def gradient5 (A : R^[5, 5]) : R^[5, 5] :=
     simp -zeta only [det5, NumLeanADGradBench.sum_eq_forAllInAcc]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
--- The synthesized program at `ell = 3`: the expansion's loop calls `minor.revDeriv` and
+-- The synthesized program at `ell = 3`: the expansion's loop calls `minor.revDerivUpdate` (one
+-- argument at the variable `A`: its pullback accumulates into `dx` in place, E17) and
 -- `det2.revDeriv` once per column and pulls back through their tapes; the read `A[0, j]` pulls
 -- back as a one-hot update.
 /--
@@ -145,7 +146,7 @@ fun {R Rs} [RealModelOps R Rs] A =>
           have y₁ := sign ↑(finOfMem i h);
           have x₁ := A[(0, finOfMem i h)];
           have y₁_1 := y₁ * x₁;
-          have x := minor.revDeriv A (finOfMem i h);
+          have x := minor.revDerivUpdate A (finOfMem i h);
           have w := x.1;
           have dF := x.2;
           have x := det2.revDeriv w;
@@ -158,8 +159,7 @@ fun {R Rs} [RealModelOps R Rs] A =>
             have dy₁ := y₁_1 * da;
             have dy₂ := w * da;
             have da := dF_1 dy₁;
-            have da := dF da;
-            have dv₁ := dx + da;
+            have dv₁ := dF da dx;
             have dy₁ := y₁ * dy₂;
             have dx₁ := dv₁.set (0, finOfMem i h) (dv₁[(0, finOfMem i h)] + dy₁);
             have x := df dx₂ dx₁;

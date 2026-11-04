@@ -133,6 +133,35 @@ info: @normSq.arg_x.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R
 #guard_msgs in
 #check @normSq.arg_x.HasRevFDeriv_rule
 
+-- One argument also gets the accumulating program and the `simple` rule of `HasRevFDerivUpdate`
+-- (E17): the pullback adds into `dx` in place, no cotangent built from zero.
+/--
+info: @[irreducible] private def normSq.revDerivUpdate : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R × (R → R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let y₁ := x.dot x;
+  (y₁, fun dr dx =>
+    let dz := dr • x;
+    let dy := dr • x;
+    let dx := dx + dz;
+    let dx := dx + dy;
+    dx)
+-/
+#guard_msgs in
+#print normSq.revDerivUpdate
+
+/--
+info: @normSq.arg_x.HasRevFDerivUpdate_simple_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R],
+  HasRevFDerivUpdate R (fun x => normSq x) fun x =>
+    let x := normSq.revDerivUpdate x;
+    let w := x.1;
+    let dF := x.2;
+    (w, fun dw dv => dF dw dv)
+-/
+#guard_msgs in
+#check @normSq.arg_x.HasRevFDerivUpdate_simple_rule
+
 /-! ### Three and four named arguments -/
 
 /-- `a • x + y`: three arguments. -/
@@ -287,10 +316,12 @@ example {n : ℕ} : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun w : R^[n] => (scale (w.dot w) w).dot w) f' :=
   ⟨_, by data_synth_trace⟩
 
--- Both primitives, nested: `normSq (scale (normSq w) w)`.
+-- Both primitives, nested: `normSq (scale (normSq w) w)`; the inner `normSq w` is at the variable,
+-- so its `simple` accumulating rule applies (`normSq.revDerivUpdate w`, seeded with `0` by the
+-- `comp` rule's `HasRevFDeriv` premise), the outer one goes through the `fn` rule.
 /--
 info: fun w =>
-  let x := normSq.revDeriv w;
+  let x := normSq.revDerivUpdate w;
   let w_1 := x.1;
   let dF := x.2;
   let x := scale.revDeriv w_1 w;
@@ -304,8 +335,8 @@ info: fun w =>
     let x := dF_1 da;
     let da := x.1;
     let db := x.2;
-    let da := dF da;
-    let dv := da + db;
+    let dv := dF da 0;
+    let dv := dv + db;
     dv)
 -/
 #guard_msgs in

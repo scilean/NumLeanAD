@@ -10,8 +10,8 @@ import NumLeanAD.AD.HasRevFDeriv
 /-!
 # The simproc form
 
-`fwdFDeriv K f` and `revFDeriv K f` are rewritten to the engine's output: `fwdFDeriv_simproc` and
-`revFDeriv_simproc` take the relation prefix `@HasFwdFDeriv K _ X _ _ Y _ _ f` from the arguments of
+`fwdFDeriv K f`, `revFDeriv K f` and `revFDerivUpdate K f` are rewritten to the engine's output:
+`fwdFDeriv_simproc`, `revFDeriv_simproc` and `revFDerivUpdate_simproc` take the relation prefix `@HasFwdFDeriv K _ X _ _ Y _ _ f` from the arguments of
 the term (the instances are the term's), run the engine with `defaultDischarger` (`Discharge.lean`)
 for the side conditions, `Simp`'s own discharger as its last step
 (`simp (disch := tac) only [revFDeriv_simproc]`), and return `f'` with the proof
@@ -61,6 +61,10 @@ simproc_decl fwdFDeriv_simproc (NumLeanAD.fwdFDeriv _ _) :=
 
 simproc_decl revFDeriv_simproc (NumLeanAD.revFDeriv _ _) :=
   dataSynthSimproc ``HasRevFDeriv ``revFDeriv_from_hasRevFDeriv
+    fun pre disch? => DataSynth.synthRev pre (discharge? := disch?)
+
+simproc_decl revFDerivUpdate_simproc (NumLeanAD.revFDerivUpdate _ _) :=
+  dataSynthSimproc ``HasRevFDerivUpdate ``revFDerivUpdate_from_hasRevFDerivUpdate
     fun pre disch? => DataSynth.synthRev pre (discharge? := disch?)
 
 end NumLeanAD
