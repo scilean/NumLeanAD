@@ -278,9 +278,12 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   stacked); batched `matMul` over a view of stacked matrices (`ht`'s skinning, G12).
 - Where it would land. (1) Primals: rows and blocks read through slices instead of `ofFn` copies
   (`Gmm.lean` `qrow`/`lrow`, `Ba.lean` camera rows, `Ht.lean` blocks, `Lstm.lean` gate slices).
-  (2) AD rules: `extract`/slice as a linear map `Tensor X I → Tensor X J` whose adjoint scatters
-  back (the `ofFn` rule's shape, adjoint `dy ↦ set-into-view`), and the in-place `InjectiveView`
-  add as the accumulation primitive of the restriction step (`restrict_fst`/`restrict_snd` route a
+  (2) AD rules: a slice is a `View` and stays one in programs (`dot`, `sum`, `*ᵥ`, in-place `+`
+  take views); `extract` only where a `Tensor` is required, and it is the strided gather
+  (`@[implemented_by extractImpl]`), never an `ofFn`. The rule's statement uses the logical
+  definition (`ofFn fun j => A[layout j]`, as `getElem_ofFn` is `ofFn`'s spec) only in the proof;
+  the emitted witnesses are `extract` and, for the adjoint, `set`/the in-place `InjectiveView` add
+  into the slice of the cotangent, the accumulation primitive of the restriction step (`restrict_fst`/`restrict_snd` route a
   component update into `dx.1`; a row update routes into `dA[i, :]&`). (3) The owning discipline
   (give up the tensor after slicing, recover with `.data`) must hold in emitted programs for the
   in-place path to be taken: the emitter would have to keep `dA` exclusive across the fold.
