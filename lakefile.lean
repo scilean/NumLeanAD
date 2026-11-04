@@ -59,3 +59,9 @@ loops; imports `NumLean` only. See `NumLeanADMicroBench.lean`. -/
 lean_exe «microbench» where
   root := `NumLeanADMicroBench
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
+/-- The hand-written tape-form gradients against the closure form on the `llsq` and `ode` reference
+inputs; see `NumLeanADTapeBench.lean`. -/
+lean_exe «tapebench» where
+  root := `NumLeanADTapeBench
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
