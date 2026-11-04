@@ -37,8 +37,9 @@ open Lean Meta
 
 /-- `Key body slots`: the term a rule pattern is matched against; `slots` is a list of `Key.slot`
 ending in `True`. The parameter types are type variables, so the matcher treats no argument as an
-instance. -/
-def Key.{u} {α : Sort u} (_body : α) (_slots : Prop) : Prop := True
+instance. `_cod`: the instance arguments of the conclusion's codomain as `Key.inst`s, `True` unless the
+rule's pattern copies one of them (`Rule.hasCod`). -/
+def Key.{u} {α : Sort u} (_body : α) (_slots : Prop) (_cod : Prop) : Prop := True
 
 /-- The entry of an argument `a`: the prefix `pre` of the type of its proof and the instance
 arguments of `pre` as a list of `Key.inst` ending in `True`. -/
@@ -60,6 +61,16 @@ structure RelDecl where
 def RelDecl.instArgs (rel : RelDecl) : MetaM (Array Nat) := do
   let some info ← Sym.mkProofInstInfo? rel.name | return #[]
   return (Array.range (rel.nargs - 2)).filter fun i => info.argsInfo[i]?.any (·.isInstance)
+
+/-- The positions of the instance arguments of the codomain `Y` in the prefix `@R K _ X _ _ Y _ _`
+(those whose type mentions `Y`). -/
+def RelDecl.codInstArgs (rel : RelDecl) : MetaM (Array Nat) := do
+  let insts ← rel.instArgs
+  let sig ← getConstInfo rel.name
+  forallBoundedTelescope sig.type rel.nargs fun ys _ => do
+    let .forallE _ _ Y _ ← inferType ys[rel.fnArg]! | return #[]
+    let some iY := ys.idxOf? Y | return #[]
+    insts.filterM fun q => return (← inferType ys[q]!).containsFVar ys[iY]!.fvarId!
 
 inductive RuleKind where
   /-- `fun x => x` -/
@@ -114,6 +125,10 @@ structure Rule where
   relName : Name
   prio : Nat := 1000
   kind : RuleKind := .other
+  /-- Whether the pattern copies an instance argument of the conclusion's codomain (a `Tensor`
+  class that occurs nowhere else in the rule): the target key then carries the codomain's
+  instances (`mkKey`'s `cod`, synthesized on the target side). -/
+  hasCod : Bool := false
   /-- The head constant of the body (`fn`, `simple`). -/
   head : Name := .anonymous
   /-- The universe parameters of the theorem; `pattern.levelParams` starts with their images, so
@@ -177,8 +192,8 @@ def mkSlot (instArgs : Array Nat) (a pre : Expr) : MetaM Expr := do
 
 /-- The key of an open body: the body and the entries (`mkSlot`) of its arguments that depend on
 the bound variable, in the order of the arguments. Used for the patterns and for the targets. -/
-def mkKey (body : Typed) (slots : Array Expr) : Expr :=
-  mkApp3 (mkConst ``Key [body.lvl]) body.ty body.e (slots.foldr (init := mkConst ``True) mkApp)
+def mkKey (body : Typed) (slots : Array Expr) (cod : Expr := mkConst ``True) : Expr :=
+  mkApp4 (mkConst ``Key [body.lvl]) body.ty body.e (slots.foldr (init := mkConst ``True) mkApp) cod
 
 /-! ## Compilation -/
 
@@ -393,6 +408,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     if Y.hasLooseBVars then return none
     slotTypes := slotTypes.push Y
   let instArgs ← rel.instArgs
+  let codArgs ← rel.codInstArgs
   let slotInfo := slots.map fun p => premInfo[prem.idxOf p]!
   let slotRels := slotInfo.map (·.1.name)
   let slotInstArgs ← slotRels.mapM fun S => do
@@ -433,7 +449,12 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
           wrap (if destr pargs[q]! then some pargs[q]! else none)
         entries := entries.push
           (mkSlotCore (← wrap a) (← wrap pre) (mkInsts insts (← newHole (.sort 0))))
-      return some (← holeify (mkKey (← wrap body) entries))
+      -- the conclusion's codomain instances, when a copy is selected among them (else `True`)
+      let cargs := concl.getAppArgs
+      let cod ← if codArgs.any fun q => destr cargs[q]! then
+          mkInsts <$> codArgs.mapM fun q => wrap (if destr cargs[q]! then some cargs[q]! else none)
+        else pure (mkConst ``True)
+      return some (← holeify (mkKey (← wrap body) entries cod))
     let vars := vars ++ (if simple then #[x] else as)
     let (some key, st) ← (build fun _ => false).run {} | return .ok none
     let missing := vars.filter (!st.seen.contains ·.fvarId!)
@@ -446,10 +467,12 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       let (simplePre?, _) ← (if simple then argPrefix rel concl else pure none).run {}
       let mut needed := missing.map (·.fvarId!)
       let mut selected : Array Expr := #[]
-      for (_, s) in occ do
-        let (pre?, qs) := match s with
+      -- the entries' prefixes, then the conclusion's codomain instances
+      let sources := occ.map (fun (_, s) => match s with
           | some s => (some slotInfo[s]!.2.2.1, slotInstArgs[s]!)
-          | none => (simplePre?, instArgs)
+          | none => (simplePre?, instArgs))
+        |>.push (some concl, codArgs)
+      for (pre?, qs) in sources do
         let some pre := pre? | continue
         let pargs := pre.getAppArgs
         for q in qs.reverse do
@@ -464,9 +487,10 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
           selected := selected.push c
           needed := needed.filter (!gain.contains ·)
       return selected
-    let (some key, st) ← (if missing.isEmpty then pure (some key, st) else do
+    let (some key, st, hasCod) ← (if missing.isEmpty then pure (some key, st, false) else do
       let selected ← selectCopies missing
-      (build (selected.contains ·)).run {}) | return .ok none
+      let (key?, st) ← (build (selected.contains ·)).run {}
+      pure (key?, st, codArgs.any fun q => selected.contains (concl.getArg! q))) | return .ok none
     let unseenProps := propVars.filter fun j => !st.seen.contains xs[j]!.fvarId!
     unless unseenProps.isEmpty do return .error unseenProps
     if st.bad || vars.any (!st.seen.contains ·.fvarId!)
@@ -510,7 +534,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
         binder {binder.map fun e => (toString e).take 600}"
       return .ok none
     return .ok (some { rule with
-      kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size,
+      kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size, hasCod,
       slotRels,
       slotBinders := slotInfo.map (·.2.1), slotPacked := slotInfo.map (·.2.2.2),
       numVars := (args.filter (· matches .var _)).size,

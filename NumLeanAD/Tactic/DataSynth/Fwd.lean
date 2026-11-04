@@ -317,6 +317,8 @@ structure Slot where
 structure Ctx where
   rel : RelDecl
   instArgs : Array Nat
+  /-- The positions of the codomain's instance arguments in the prefix (`RelDecl.codInstArgs`). -/
+  codInstArgs : Array Nat
   (goalPre X x : Expr)
   /-- The scope the engine is in: the root, or the binders of the lambdas it is under. -/
   scope : Scope := {}
@@ -2193,7 +2195,20 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
       logInfo m!"data_synth: {r.thmName}: slot relations {r.slotRels} in {c.rel.name}"
     return none
   let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
-  let key ← share (mkKey { body with e := v } slots)
+  -- the codomain's instances, for a rule whose pattern copies one (synthesized once per type)
+  let cod ← if r.hasCod then do
+      let p ← try some <$> preOf body.ty catch _ => pure none
+      match p with
+      | some p =>
+        let cargs := p.pre.getAppArgs
+        let insts ← c.codInstArgs.mapM fun q => do
+          let e := cargs[q]!
+          let ty ← inCtx (Sym.inferType e)
+          return { e, ty, lvl := ← inCtx (Sym.getLevel ty) : Typed }
+        share (mkInsts insts)
+      | none => pure (mkConst ``True)
+    else pure (mkConst ``True)
+  let key ← share (mkKey { body with e := v } slots cod)
   if (← getOptions).getBool `data_synth.debugMatch then
     let fvars ← inCtx <| (collectFVars {} key).fvarIds.mapM fun x => do
       let d ← x.getDecl
@@ -2264,7 +2279,8 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
     |>.mkLocalDecl dx.fvarId! (xn.appendAfter "'") X
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
-    { rel, instArgs := ← rel.instArgs, goalPre, X, x, dx := some dx, xs := #[x, dx], fRel? := none
+    { rel, instArgs := ← rel.instArgs, codInstArgs := ← rel.codInstArgs, goalPre, X, x,
+      dx := some dx, xs := #[x, dx], fRel? := none
       varBase, normalize, simp?, discharge? }
   let run : FwdM Result := do
     collectLocalRules #[rel.name]

@@ -938,7 +938,8 @@ def synthRev (goal : Expr) (normalize := true) (simp := true)
   let lctx := (← getLCtx).mkLocalDecl x.fvarId! xn X
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
-    { rel := goalRel, instArgs := ← goalRel.instArgs, goalPre, X, x, dx := none, xs := #[x]
+    { rel := goalRel, instArgs := ← goalRel.instArgs, codInstArgs := ← goalRel.codInstArgs, goalPre,
+      X, x, dx := none, xs := #[x]
       fRel? := none, varBase, normalize, simp?, discharge? }
   -- under the engine's relation, with the conversion of the root if the goal is of another
   let core (conv? : Option ConvRule) (g : Pre) : FwdM Result := do

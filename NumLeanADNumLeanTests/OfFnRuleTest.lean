@@ -1,0 +1,36 @@
+module
+
+import NumLeanADNumLean
+
+/-!
+# The `Tensor.ofFn` rules through the engine
+
+`fun x : R^[n] => ⊞ i => x[i] * x[i]` at a generic lawful real scalar `R`: the rule's `Tensor`
+classes occur only in the conclusion's codomain, which the rule compiler now copies into the key
+(`Rule.hasCod`). The pullback accumulates the entries' pullbacks in a fold.
+-/
+
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
+open NumLeanAD
+
+set_option linter.style.haveILetI false
+
+variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}
+
+/-- The reverse output: the entries' pullbacks accumulated in a fold (each `x[i]` is read from the
+variable itself, so the `getElem` update rule applies: one entry written). -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
+    (letI := rclikeOfOps R; fun x =>
+      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]), fun dy =>
+        Fin.foldl n (fun dx i =>
+          let dx := dx.set i (dx[i] + x[i] * dy[i])
+          dx.set i (dx[i] + x[i] * dy[i])) (0 : R^[n]))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+
+/-- The forward output: the entries' tangents, read into a tensor. -/
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]))) =
+    (letI := rclikeOfOps R; fun x dx =>
+      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]), (Tensor.ofFn fun i : Fin n => x[i] * dx[i] + x[i] * dx[i] : R^[n]))) := by
+  letI := rclikeOfOps R
+  simp only [fwdFDeriv_simproc, ops_simp]

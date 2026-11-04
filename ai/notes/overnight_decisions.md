@@ -79,3 +79,14 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   preprocessing unfolds `@[reducible]` heads, not instance-reducible ones, so the pattern compiler can copy the instance and
   see `ToReal R`, `LawfulROps R`; the scalar rules (`ROps.exp`) now compile as `simple` and apply. `assuming`'s normalization
   and the `rfl`s at `ℝ` (`with_reducible_and_instances`) still see through it.
+- **The rule compiler copies instances of the conclusion's codomain too** (`Rule.lean`: `RelDecl.codInstArgs`, `Key`'s third
+  argument, `Rule.hasCod`; `Fwd.lean` `tryRule`: for such a rule the target key carries the codomain's instances from
+  `preOf body.ty`, one synthesis per type and class, and nothing for the other rules, so the match stays synthesis-free for
+  them). `Tensor.ofFn`'s `TensorRingOps Rs R` occurs nowhere but in the codomain `R^[n]`; its rules (pi form, `sorry`:
+  the missing fact is `ofFn` as a continuous linear map with the adjoint `dy ↦ (dy[i])ᵢ`, composed with the `pi_rule`,
+  itself one of the pre-existing `sorry`s of `NumLeanAD/AD/HasRevFDeriv.lean`) now apply. Known limit: `(Tensor.ofFn …)[i]`
+  at the top level of a program (the `comp` path of the `simple` `getElem` rule) still reports "the body does not match",
+  inside a fold it applies; `ode` reads its last component off the fold, so it is unaffected.
+- **A program is unfolded with `dsimp only`, not `simp only`, before the synthesis**: `simp`'s congruence rewriting under
+  `getElem`'s dependent proof argument leaves a term the matcher does not recognize (`gB`/`gD` probes); `dsimp` unfolds
+  definitionally and zeta-reduces the primal's `let`s the same way.
