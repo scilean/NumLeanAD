@@ -129,7 +129,7 @@ BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=p
   `PROF_SIZES` (default `512 1024`), `PROF_REPS` (default 3), `PROF_WARN_SORRY` (`0` turns `warn.sorry` off, so `addDecl`'s
   scan for a `sorry` is excluded), `BENCH_HEARTBEATS`.
 - `benchmarks/RevProf.lean`: kernel-only decomposition of the reverse proof, per part a variant that replaces it by
-  `sorryOf` and the cost attributed to it. `REV_FAMS`, `REV_SIZES` (default `128 256 512`), `REV_CAND` (`proj` or `full`),
+  `sorryOf` and the cost attributed to it. `REV_FAMS`, `REV_SIZES` (default `128 256 512`),
   `REV_VARIANTS` (`;`-separated skip lists), `REV_REPS` (default 3), `BENCH_HEARTBEATS`.
 
 ## Measured scaling

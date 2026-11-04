@@ -86,8 +86,8 @@ def spikeFinal : Synthesizer where
     let (f', proof, _) ← Spike.FinalPass.synth pre
     return (f', proof, {})
 
-/-- Phase 4 spike: reverse mode over the full packed context (`Spike.Rev.synth … false`), the
-output the zeros-removed tape (`Out.tape`: the closures forced under `dz`), the primal and the
+/-- Phase 4 spike: reverse mode over the full packed context (`Spike.Rev.synth`), the output the
+zeros-removed tape (`Out.tape`: the closures forced under `dz`), the primal and the
 output side by per-binding equalities. -/
 def spikeRevFull : Synthesizer where
   name := "spike-rev-full"
@@ -97,26 +97,12 @@ def spikeRevFull : Synthesizer where
   families := some ["let chain", "diamond", "repeated squaring"]
   run rel _ f pre := do
     unless rel == `NumLeanAD.HasRevFDeriv do throwError "spike-rev-full: reverse mode only"
-    let (f', proof) ← Spike.Rev.synth pre f false .tape
-    return (f', proof, {})
-
-/-- Phase 4 spike: reverse mode with the context restricted to the live variables by
-`proj_rule` (`Spike.Rev.synth … true`). -/
-def spikeRevProj : Synthesizer where
-  name := "spike-rev-proj"
-  defaultSizes := #[64, 128, 256, 512]
-  forward := false
-  reverse := true
-  families := some ["let chain", "diamond", "repeated squaring"]
-  run rel _ f pre := do
-    unless rel == `NumLeanAD.HasRevFDeriv do throwError "spike-rev-proj: reverse mode only"
-    let (f', proof) ← Spike.Rev.synth pre f true .tape
+    let (f', proof) ← Spike.Rev.synth pre f .tape
     return (f', proof, {})
 
 /-- All synthesizers the harness can time. -/
 def synthesizers : Array Synthesizer :=
-  #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw, spikeFinal, spikeRevFull,
-    spikeRevProj]
+  #[naive, spikePacking, spikeFnVars, spikeFnVarsEq, fast, fastRaw, spikeFinal, spikeRevFull]
 
 def findSynthesizer? (name : String) : Option Synthesizer :=
   synthesizers.find? (·.name == name)

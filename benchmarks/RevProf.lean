@@ -17,9 +17,9 @@ ms). Then per family the derived tables, in ms and in heartbeats: per variant, a
 attributed to it, the full proof's minus the variant's that skips it, with the exponents between
 the two largest and between the first and the last size; the full proof's kernel ms per source
 binding and its synthesis ms at the largest size. Environment: `REV_FAMS` (comma-separated, default
-`let chain,diamond,repeated squaring`), `REV_SIZES` (default `128 256 512`), `REV_CAND` (`proj`,
-default, or `full`), `REV_VARIANTS` (`;`-separated skip lists, default
-`;e;hf;vG;vp;v;t;hf';h'';upd;hf,hf';hf,hf',upd`, the empty one the full proof), `REV_REPS`
+`let chain,diamond,repeated squaring`), `REV_SIZES` (default `128 256 512`), `REV_VARIANTS`
+(`;`-separated skip lists, default `;e;hf;vG;v;t;hf';upd;hf,hf';hf,hf',upd`, the empty one the full
+proof), `REV_REPS`
 (default 3) and the harness's `BENCH_HEARTBEATS` (a check or synthesis over it is a `timeout`).
 Stdout only. On a hybrid CPU, `taskset` to the performance cores keeps the ms comparable.
 -/
@@ -95,16 +95,13 @@ abbrev Best := Option (Float × Float × String)
 #eval show MetaM Unit from do
   let fams := (← envWords "REV_FAMS" ",").getD ["let chain", "diamond", "repeated squaring"]
   let sizes := (((← envWords "REV_SIZES" " ").getD ["128", "256", "512"]).filterMap String.toNat?).toArray
-  let cand := ((← IO.getEnv "REV_CAND").map (·.trimAscii.toString)).getD "proj"
-  unless ["proj", "full"].contains cand do throwError "REV_CAND: {cand} (proj, full)"
-  let restrict := cand == "proj"
-  let vs := ((← IO.getEnv "REV_VARIANTS").getD ";e;hf;vG;vp;v;t;hf';h'';upd;hf,hf';hf,hf',upd")
+  let vs := ((← IO.getEnv "REV_VARIANTS").getD ";e;hf;vG;v;t;hf';upd;hf,hf';hf,hf',upd")
   let variants := ((vs.splitOn ";").map fun v =>
     (v.splitOn ",").map (·.trimAscii.toString) |>.filter (· ≠ "")).toArray
   let reps := ((← IO.getEnv "REV_REPS").bind (·.trimAscii.toString.toNat?)).getD 3
   let rel := ``NumLeanAD.HasRevFDeriv
   let K := mkConst ``Real
-  say s!"# Reverse spike kernel profile: {cand}, sizes {sizes}, {reps} kernel checks per cell, \
+  say s!"# Reverse spike kernel profile: sizes {sizes}, {reps} kernel checks per cell, \
     {← getRunBudget},000 heartbeats per run, load at start {← loadAvg}"
   for famName in fams do
     let some fam := families.find? (·.name == famName)
@@ -121,7 +118,7 @@ abbrev Best := Option (Float × Float × String)
         let t0 ← IO.monoNanosNow
         let r ← match pre? with
           | some (f, pre) => catchBudget do
-            let (f', proof) ← Spike.Rev.synth pre f restrict .tape v
+            let (f', proof) ← Spike.Rev.synth pre f .tape v
             return (pre, f', proof)
           | none => pure none
         let t1 ← IO.monoNanosNow
