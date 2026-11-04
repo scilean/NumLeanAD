@@ -657,3 +657,32 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   value condition `c x` holding on each branch's domain; or, as the AD tools GradBench compares,
   a documented "branch taken" mode in which the simproc discharges `g x ≠ 0` from a hypothesis
   of the `assuming` block (`(hz : ∀ x, g x ≠ 0)`) that the tool checks on its data at run time.
+## E15: the `ofFn` pullback re-evaluates the component's forward pass
+
+- What: the closure form of `Tensor.ofFn.arg_f.*_rule` (pi shape) applies `f' i x` inside the
+  pullback's fold at every component, so a component whose body has a forward pass of its own
+  (`gmm`'s `qTimesX` with its inner loop, `sqnorm`) is recomputed in the backward pass.
+- Where hit: `gmm` (`ai/notes/tape_reverse_mode.md`: the tape form, which stores the components'
+  forward values, is 2–5× faster for this reason alone).
+- Proposed: the rule's output stores the components' `(y, df')` pairs (a tape over the index) and the
+  pullback reads them; in tape form this is the `ofFn` tape rule.
+
+## E16: a loop result used through several projections is pulled back through the loop once per projection
+
+- What: when a fold's result `a` is consumed as `a.1` and `a.2`, the restriction path
+  (`restrict_fst`/`restrict_snd`) pulls back through the whole loop twice instead of summing the two
+  cotangents of `a` first.
+- Where hit: `lstm` (`Lstm.jacobian`: two passes through the layer loop per step, 20–30% of its time).
+- Proposed: the `let` rule sums the cotangents of a variable used through several projections before
+  pulling back its value (one pass).
+
+## E17: cotangents are built from zero and added instead of accumulated in place
+
+- What: a `simple` rule applied through `comp` (e.g. `sqDist`'s pullback) allocates a full zero
+  tensor, writes into it and adds it to the accumulator, once per application.
+- Where hit: kmeans (`R^[k+1, d]` per point), gmm, lstm: the dominant run-time cost in both the
+  closure and the tape form (`ai/notes/tape_reverse_mode.md`).
+- Proposed: the emitter accumulates in place (the Update form of the rule routed into the
+  accumulator's component, as the restriction step does for projection chains), or the `InjectiveView`
+  add of G22 for slices.
+
