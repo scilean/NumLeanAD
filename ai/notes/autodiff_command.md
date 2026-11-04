@@ -6,7 +6,7 @@ to four.
 
 ## Syntax
 
-`autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?
+`autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd tape)?
 (reducible := true)?`
 
 `foo` is a non-recursive `def` with a binder `[RealModelOps R Rs]`; `x y` are one to four explicit
@@ -20,7 +20,8 @@ by assumption, then `Sym.simp` with `@[data_synth_disch]`, then `tac`) in the pr
 `simp` step of the sequence without a discharger of its own gets `(disch := tac)`, which the
 simprocs hand to the engine) and in the theorems (`data_synth (disch := tac)`), `(assuming := …)`
 adds binders to the theorems only, `(rules := …)` selects `rev`
-(`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule); both by default.
+(`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule), both by default, and
+`tape` (the tape form below, with `rev`).
 `(reducible := true)` keeps the programs reducible: by default each program is made irreducible
 (`setIrreducibleAttribute`) right after its rules are registered, so that its own theorems see its
 body and the theorems of the primitives that call it compare its calls by their arguments (E13).
@@ -101,9 +102,18 @@ reference check green).
 
 ## Planned, and limits met
 
-`@[autodiff in x y]` on the `def` itself, once the customization points settle. The tape form:
-`foo.Tape`, `foo.revDerivPrimal : … → W × foo.Tape`, `foo.revDerivPullback : foo.Tape → W → X × Y`,
-with the rules calling them (the names are free). Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
+`@[autodiff in x y]` on the `def` itself, once the customization points settle. The tape form
+(`(rules := tape)`, implies `rev`): `foo.Tape`, the product of the live values of `foo.revDeriv`'s
+pullback (what its closure captures, the named arguments among them when read) over the binders the
+type needs, `@[reducible]`; `foo.revDerivPrimal (foo's binders) : W × foo.Tape …`, the primal
+telescope returning the tuple; `foo.revDerivPullback (the other binders) (t : foo.Tape …) (dw : W) :
+X × Y`, the pullback's body over the projections of `t`, shared by every call site; and
+`foo.arg_xy.HasRevFDerivTape_uncurried : HasRevFDerivTape R Fu foo.Tape (fun p => foo.revDerivPrimal
+… p.1 p.2 …) (foo.revDerivPullback …)`, proved from the closure theorem by `rfl` before the closure
+program is sealed (`Context.generateTape`, `ai/notes/tape_reverse_mode.md`). It is a theorem, not a
+rule: the engine's relations have one output, and the closure rules stay the ones the engine
+applies; a fold or a nested primitive inside `foo` contributes its closure-form pullback as one slot.
+Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
 the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage, so

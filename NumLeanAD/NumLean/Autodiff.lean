@@ -3,6 +3,7 @@ module
 public import NumLeanAD.NumLean.Basic
 public import NumLeanAD.NumLean.Rules.Scalar
 public import NumLeanAD.NumLean.Autodiff.Lemmas
+public import NumLeanAD.AD.Tape.Basic
 public import NumLeanAD.Tactic.DataSynth.Simproc
 public import NumLeanAD.Tactic.Assuming
 public meta import Lean
@@ -54,6 +55,16 @@ every other binder is fixed; three and four arguments take the right-nested pair
    into it and adding it; elsewhere the `fn` rule of 3 applies. Several named arguments keep the
    `fn` rules (the accumulator of several projection chains is not routed yet).
 
+5. **the tape form** with `(rules := tape)` (`ai/notes/tape_reverse_mode.md`; implies `rev`, the
+   closure form stays the default): `foo.Tape`, the product of the live values of `foo.revDeriv`'s
+   pullback (what its closure captures), `foo.revDerivPrimal : W × foo.Tape` (the primal telescope
+   returning the tuple) and `foo.revDerivPullback : foo.Tape → W → X` (the pullback's body over the
+   tuple's projections, one function shared by every call site, never reading a named argument),
+   with `foo.arg_x.HasRevFDerivTape_uncurried` from the closure theorem by `rfl`
+   (`Context.generateTape`). The tape rule is a theorem only: the engine's relations have one
+   output, so `HasRevFDerivTape` (three) is not registered, and a fold inside `foo` keeps its
+   closure-form pullback as one slot of the tape.
+
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
 (e.g. to unfold helpers of `foo`; it is also applied, step by step under `try`, to the goal of the
@@ -95,14 +106,14 @@ syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSe
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
 syntax autodiffAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"
 
-/-- `(rules := rev fwd)`: the relations to generate. -/
+/-- `(rules := rev fwd tape)`: the relations to generate (`tape`, the tape form, implies `rev`). -/
 syntax autodiffRules := atomic(" (" &"rules" " := ") ident+ ")"
 
 /-- `(reducible := true)`: the programs stay reducible (by default they are made irreducible once
 their theorems are proved). -/
 syntax autodiffReducible := atomic(" (" &"reducible" " := ") ident ")"
 
-/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd)?
+/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
 (reducible := true)?` (the module docstring). -/
 syntax (name := autodiffCmd) "autodiff " ident " in " ident+
   (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)? :
@@ -124,6 +135,8 @@ structure Request where
   rev : Bool
   /-- `fwd` among `(rules := …)`. -/
   fwd : Bool
+  /-- `tape` among `(rules := …)`: the tape form of the reverse derivative (implies `rev`). -/
+  tape : Bool
   /-- `(reducible := true)`: the programs are not made irreducible. -/
   reducible : Bool
 
@@ -365,7 +378,7 @@ def Context.conv (c : Context) (update := false) :
 /-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
 (`revFDeriv`, `fwdFDeriv`). -/
 def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (update := false) :
-    TermElabM Unit := do
+    TermElabM Expr := do
   let R := c.R
   let cs ← c.conv update
   let Dstx := mkIdent D
@@ -376,6 +389,7 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (up
   let value ← step m!"the program {shortName name} (the synthesis, or a normalization survivor)"
     (elabClosedTerm stx none)
   addDefinition name c.xs value doc
+  return value
 
 /-- The `data_synth` call of the uncurried theorems: with `(disch := tac)` added to the engine's
 default discharger of the side conditions (`∀ x, g x ≠ 0` of a division), if the user gave one
@@ -521,6 +535,121 @@ def Context.ruleProof (c : Context) (lem unc : Name) (ys : Array Expr) (ninst : 
     intro $(i.V):ident $holes* $fs* $fs'* $hfs*
     exact $lem (F := $(c.F)) $hF $hfs*)
 
+/-- The binders of `xs` that `e` depends on, with those the types of these depend on, in order. -/
+def usedBinders (xs : Array Expr) (e : Expr) : MetaM (Array Expr) := do
+  let mut used : Array Expr := #[]
+  let mut deps := (collectFVars {} e).fvarSet
+  for i in [0:xs.size] do
+    let x := xs[xs.size - 1 - i]!
+    if deps.contains x.fvarId! then
+      used := used.push x
+      deps := (collectFVars { fvarSet := deps } (← inferType x)).fvarSet
+  return used.reverse
+
+/-- `k` under the `let` telescope of `e` (the lets as local declarations, `vs`), on the body. -/
+partial def withLets (e : Expr) (vs : Array Expr) (k : Array Expr → Expr → TermElabM α) :
+    TermElabM α := do
+  match e.consumeMData with
+  | .letE n t v b nondep =>
+    withLetDecl n t v (nondep := nondep) fun fv => withLets (b.instantiate1 fv) (vs.push fv) k
+  | e => k vs e
+
+/-- `k` under local `let`s of the values `vals` named `names`. -/
+partial def withLetValues (names : Array Name) (vals : Array Expr) (i : Nat) (vs : Array Expr)
+    (k : Array Expr → TermElabM α) : TermElabM α := do
+  if h : i < vals.size then
+    withLetDecl names[i]! (← inferType vals[i]) vals[i] fun fv =>
+      withLetValues names vals (i + 1) (vs.push fv) k
+  else k vs
+
+/-- The tape form of the reverse derivative (`(rules := tape)`, `ai/notes/tape_reverse_mode.md`),
+read off the closure program `revName := fun xs => lets; (y, fun dw => body)` (`value`, over
+`foo`'s binders): the *live set* is the variables of `body` among the lets and the named arguments
+(what the pullback closure captures), `foo.Tape` is their right-nested product (`Unit` when empty)
+over the binders it depends on, `foo.revDerivPrimal (foo's binders) : W × foo.Tape …` runs the lets
+and returns the value with the tuple of the live values, `foo.revDerivPullback (the other binders)
+(t : foo.Tape …) (dw : W) : X` binds the live values to the projections of `t` and runs `body` (it
+never reads a named argument: an input the backward pass needs is a slot of the tape), and
+`foo.arg_x.HasRevFDerivTape_uncurried : HasRevFDerivTape R Fu foo.Tape (fun p => revDerivPrimal …)
+(revDerivPullback …)` follows from the closure theorem `uncName` by `rfl` (the recombined pair
+reduces to the closure program by zeta and the projections of the tuple), before `revName` is sealed.
+Scalars and tensors alike are slots by reference here; a fold inside `foo` keeps its closure-form
+pullback as one slot (the tape rule of the fold is not emitted by the engine yet). -/
+def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name) (value : Expr) :
+    TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let names := c.req.named.toList
+  withLets value #[] fun lets body => do
+    let body := body.consumeMData
+    unless body.isAppOfArity ``Prod.mk 4 do
+      throwError "autodiff: the program {.ofConstName revName} does not end in a pair (its value \
+        and its pullback), so the tape form cannot be read off it:{indentExpr body}"
+    let (W, y, pb) := (body.getArg! 0, body.getArg! 2, body.getArg! 3)
+    let pb ← if pb.isLambda then pure pb else do
+      let PB ← inferType pb
+      pure (.lam `dw PB.bindingDomain! (mkApp pb (.bvar 0)) .default)
+    -- the live set: the named arguments and the lets the pullback reads, in telescope order
+    let fvs := (collectFVars {} pb).fvarSet
+    let live := (c.named ++ lets).filter fun v => fvs.contains v.fvarId!
+    let liveTys ← live.mapM fun v => inferType v
+    let (τ, tuple) ← if live.isEmpty then pure (Lean.mkConst ``Unit, Lean.mkConst ``Unit.unit) else do
+      let mut τ := liveTys.back!
+      let mut t := live.back!
+      for i in [1:live.size] do
+        let j := live.size - 1 - i
+        τ ← mkAppM ``Prod #[liveTys[j]!, τ]
+        t ← mkAppM ``Prod.mk #[live[j]!, t]
+      pure (τ, t)
+    -- `foo.Tape`, reducible, over the binders the tape type depends on
+    let tapeName := foo ++ `Tape
+    let tapeXs ← usedBinders c.xs τ
+    addDefinition tapeName tapeXs τ
+      s!"The tape of `{foo}` in `{names}` (`autodiff`): the values its backward pass \
+        `{foo}.revDerivPullback` reads, the product of the live values of `{foo}.revDeriv`'s \
+        pullback."
+    setReducibleAttribute tapeName
+    let Tape := mkAppN (mkConst tapeName c.lvls) tapeXs
+    -- the forward pass
+    let primalName := foo ++ `revDerivPrimal
+    let pair ← mkAppOptM ``Prod.mk #[W, Tape, y, tuple]
+    addDefinition primalName c.xs (← mkLetFVars lets pair)
+      s!"The forward pass of `{foo}` in `{names}` in tape form (`autodiff`): the value and the \
+        tape `{foo}.Tape`."
+    -- the backward pass: the live values as lets over the projections of the tape
+    let pullbackName := foo ++ `revDerivPullback
+    let liveNames ← live.mapM fun v => do
+      let n ← v.fvarId!.getUserName
+      pure (if n.hasMacroScopes then n.eraseMacroScopes else n)
+    let fB ← withLocalDeclD `t Tape fun t => withLocalDeclD `dw W fun dw => do
+      let mut projs : Array Expr := #[]
+      let mut cur := t
+      for i in [0:live.size] do
+        if i + 1 == live.size then projs := projs.push cur
+        else
+          projs := projs.push (← mkAppM ``Prod.fst #[cur])
+          cur ← mkAppM ``Prod.snd #[cur]
+      withLetValues liveNames projs 0 #[] fun ws => do
+        let pbBody := (pb.bindingBody!.instantiate1 dw).replaceFVars live ws
+        mkLambdaFVars #[t, dw] (← mkLetFVars ws pbBody)
+    addDefinition pullbackName c.others fB
+      s!"The backward pass of `{foo}` in `{names}` in tape form (`autodiff`): the pullback from \
+        the tape `{foo}.Tape`, shared by every call site."
+    -- the tape rule, from the closure theorem
+    let tapeUnc := foo ++ c.argSuffix ++ `HasRevFDerivTape_uncurried
+    let fP ← c.uncurry (← c.overNamed primalName)
+    let fBstx ← exprToSyntax (mkAppN (mkConst pullbackName c.lvls) c.others)
+    let TapeStx ← exprToSyntax Tape
+    let hUnc ← exprToSyntax (mkAppN (mkConst uncName c.lvls) ys)
+    addTheorem tapeUnc ys
+      (← `(letI := NumLeanAD.rclikeOfOps $R
+           NumLeanAD.HasRevFDerivTape $R $(c.Fu) $TapeStx $fP $fBstx))
+      (← `(by
+        let inst := NumLeanAD.rclikeOfOps $R
+        exact NumLeanAD.hasRevFDeriv_from_hasRevFDeriv $hUnc (by funext $(c.ids.p):ident; rfl)))
+      s!"`{primalName}` and `{pullbackName}` are the tape form of the reverse derivative of \
+        `{foo}` uncurried over `{names}` (`autodiff`): the closure form recombined."
+
 /-- The accumulating form of a one-argument primitive (E17): the program `foo.revDerivUpdate`, the
 uncurried theorem and the `simple` rule of `HasRevFDerivUpdate` at priority 1100 (before the `fn`
 rule), which the engine applies at its variable or at a projection chain of it, routing the
@@ -530,7 +659,7 @@ def Context.generateRevUpdate (c : Context) (ys : Array Expr) : TermElabM Unit :
   let R := c.R
   let names := c.req.named.toList
   let updProg := foo ++ `revDerivUpdate
-  c.addProgram updProg ``NumLeanAD.revFDerivUpdate
+  discard <| c.addProgram updProg ``NumLeanAD.revFDerivUpdate
     s!"The accumulating reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
       pullback adding into the cotangent of the named argument in place, a program over the \
       operations classes." (update := true)
@@ -571,7 +700,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let R := c.R
   let names := c.req.named.toList
   let revName := foo ++ `revDeriv
-  c.addProgram revName ``NumLeanAD.revFDeriv
+  let revValue ← c.addProgram revName ``NumLeanAD.revFDeriv
     s!"The reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the pullback of \
       `{foo}` at the named arguments, a program over the operations classes."
   let RD ← c.overNamed revName
@@ -598,6 +727,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
     s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
+  if c.req.tape then c.generateTape ys revName uncName revValue
   sealProgram c.req revName
   if c.arity == 1 then c.generateRevUpdate ys
 
@@ -607,7 +737,7 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let R := c.R
   let names := c.req.named.toList
   let fwdName := foo ++ `fwdDeriv
-  c.addProgram fwdName ``NumLeanAD.fwdFDeriv
+  discard <| c.addProgram fwdName ``NumLeanAD.fwdFDeriv
     s!"The forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the directional \
       derivative of `{foo}` at the named arguments, a program over the operations classes."
   let FD ← c.overNamed fwdName
@@ -717,14 +847,16 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       | none => pure #[]
     let mut rev := true
     let mut fwd := true
+    let mut tape := false
     if let some r := rules? then
       match r with
       | `(autodiffRules| (rules := $rs*)) =>
-        rev := rs.any (·.getId == `rev)
+        tape := rs.any (·.getId == `tape)
+        rev := tape || rs.any (·.getId == `rev)
         fwd := rs.any (·.getId == `fwd)
         for r in rs do
-          unless r.getId == `rev || r.getId == `fwd do
-            throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev` or `fwd`)"
+          unless r.getId == `rev || r.getId == `fwd || r.getId == `tape do
+            throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd` or `tape`)"
       | _ => throwUnsupportedSyntax
     let mut reducible := false
     if let some r := red? then
@@ -738,7 +870,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
     liftTermElabM do
       let foo ← realizeGlobalConstNoOverloadWithInfo fooId
       elabAutodiff
-        { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, reducible }
+        { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible }
   | _ => throwUnsupportedSyntax
 
 end NumLeanAD.Autodiff

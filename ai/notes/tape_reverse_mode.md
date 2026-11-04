@@ -86,15 +86,42 @@ forward pass: always the tape (per-index stack), the closure form recomputes.
 
 ## What the engine needs
 
-1. An emitter output mode producing `(fP, fB, τ)`: the live set (`liveSets`, `Emit.lean`) is the
-   tape; loop constants hoisted, dead slots and dead primal values dropped (`tape` against
-   `tapeAcc` on `llsq`: 2×).
-2. A rule compiler accepting a `Type` output (`out τ fP fB in f`), the stack type emitted
-   explicitly (`instProd` recursion fails past ten tapes), `Vector` for tensor slots.
-3. The tape rule of `Tensor.ofFn` (a `TapeStack` over the index) — the `gmm` gain.
-4. The `let` rule must sum the cotangents of a variable consumed through several projections
-   before pulling back (the closure engine's `restrict_fst`/`restrict_snd` path pulls back twice:
-   `lstm` 20–30%); cotangents accumulated in place, not built from `0` and added (`kmeans`,
-   `gmm`, `lstm`: the dominant cost of both forms). Both are independent of the tape.
-5. `autodiff` emitting `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`
-   (`autodiff_command.md`).
+State after the E16/E17/tape round on `ad/numlean-rules`:
+
+1. Done, independent of the tape (gaps note E16, E17): a value used more than once is let-bound
+   before the reverse telescope (`Rev.shareLets`), so the `let_rule` sums its cotangents and pulls
+   back once (`lstm`'s layer loop runs backward once per step, jacobian 1.6× in a smoke run); a
+   one-argument primitive at the engine's variable or a projection chain of it accumulates in place
+   through its `foo.revDerivUpdate` and `simple` rule (`kmeans`: no zero `R^[k+1, d]` per point;
+   `gmm`'s `expEntries`/`rowSums`). Left of E17: several named arguments on chains (`pointTerm am
+   ql`, `stepBody P s`) keep the `fn` rule's `dx + da`.
+2. Done at the `autodiff` level: `autodiff foo in x (rules := tape)` produces `foo.Tape`,
+   `foo.revDerivPrimal`, `foo.revDerivPullback` and `foo.arg_x.HasRevFDerivTape_uncurried`
+   (`Autodiff.generateTape`): the tape is the live set of the closure program's pullback (the
+   variables its closure captures, named arguments included: an input the backward pass reads is a
+   slot), the primal telescope returns `(y, tuple)`, the pullback's body runs over the tuple's
+   projections, and the theorem is the closure theorem by `rfl` (the recombined pair reduces to the
+   closure program). Every slot is by reference (a tuple of the values, no stack); a fold or a
+   nested primitive inside `foo` contributes its closure-form pullback as one slot of the tape.
+   Checked: `NumLeanADNumLeanTests/AutodiffTest.lean` (`quad`, bit-identical to the closure form).
+3. Left, the engine's tape mode proper, in the order the design needs them:
+   - The rule compiler and `@[data_synth]` take exactly one output (`out f' in f`; `addRelDecl`
+     rejects more), so `HasRevFDerivTape K f τ fP fB` is not registered; the extension is a
+     relation with several outputs, one of them a `Type`, and `Pre`/`Node`/the templates over them.
+   - The fold in tape form is the gain (`llsq` 8–31×, the stack `R^[n]` for scalars by copy,
+     `letI := TapeStack.vector` for tensors) and needs the engine, not a post-pass: at a packed slot
+     (`Fwd.packedSlot`, `famNodePacked`) the forced child closure (`forceFam`) already has the
+     step's live set as the free variables of its tape bindings; the step's `fP i xa = (a, tuple)`
+     and `fB i t dz dxa = let' tuple := t; tape` are that repackaging, and the fold's tape rule
+     (`Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule`) replaces the closure fold rule with the
+     premise `HasRevFDerivTapeUpdate … τ (fP i) (fB i)`, whose proof from the child's
+     `HasRevFDerivUpdate` goes through the family equations `e'ᵢ : F'ᵢ xa = qvᵢ` and the bridges
+     `tᵢ : (qvᵢ).2 dz dx = tapeᵢ` (`Emit.lamBridge`), never by `rfl` against the raw `F'` (the
+     emitter's propositional tier makes the two differ). The stack type `S` is emitted from the
+     components (`instProd` recursion fails past ten tapes), `Unit` slots and loop constants
+     dropped, `0.1`/`0.2` of the virtual pair simplified (`Prod.fst_zero` in the tier).
+   - The `ofFn` tape rule (E15, another branch) for the `gmm` gain, and the `TapeStack` of its
+     index.
+   - `Llsq.gradient` in tape form through the engine, bit-identical to `TapePrograms.gradientTape`,
+     served as `llsq/gradientTape` beside the closure form until the owner switches; the timing
+     against the hand-written program in `tapebench`.

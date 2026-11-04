@@ -16,7 +16,9 @@ function without unfolding the primitive (`data_synth_trace` shows `scale.revDer
 of the bigger function is extracted with `assuming` and checked at `Float64` against the exact
 gradient and central finite differences. The programs are `@[irreducible]` unless
 `(reducible := true)`. The rejections (a recursive definition, a name that is not an argument, an
-implicit binder, five named arguments) are pinned too.
+implicit binder, five named arguments) are pinned too. `autodiff quad in a x (rules := tape)` pins
+the tape form (`quad.Tape`, `quad.revDerivPrimal`, `quad.revDerivPullback`, the tape theorem) and
+runs it at `Float64` against the closure form.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
@@ -586,6 +588,74 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 
 end Options
 
+/-! ### The tape form -/
+
+section Tape
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- `let y := x.dot x; let z := a * y; z * y`: a let telescope whose pullback reads `x`, `y`, `a`
+and `z`. -/
+def quad {n : ℕ} (a : R) (x : R^[n]) : R := let y := x.dot x; let z := a * y; z * y
+
+autodiff quad in a x (rules := tape)
+
+-- The tape is the live set of the closure-form pullback (`x`, `y`, `a`, `z`), over the binders its
+-- type needs.
+/--
+info: @[reducible] private def quad.Tape : {R Rs : Type} → [RealModelOps R Rs] → {n : ℕ} → Type :=
+fun {R Rs} [RealModelOps R Rs] {n} => R^[n] × R × R × R
+-/
+#guard_msgs in
+#print quad.Tape
+
+-- The forward pass: the primal telescope of `quad.revDeriv` returning the value and the tape.
+/--
+info: private def quad.revDerivPrimal : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R × quad.Tape :=
+fun {R Rs} [RealModelOps R Rs] {n} a x =>
+  let y₁ := x;
+  let y₁_1 := y₁.dot y₁;
+  let x₁ := a;
+  let y₁_2 := x₁ * y₁_1;
+  let y₁_3 := y₁_2 * y₁_1;
+  (y₁_3, y₁, y₁_1, x₁, y₁_2)
+-/
+#guard_msgs in
+#print quad.revDerivPrimal
+
+-- The backward pass: the pullback's body over the projections of the tape, without the named
+-- arguments (`x` is read from the tape).
+/--
+info: private def quad.revDerivPullback : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → quad.Tape → R → R × R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} t dw =>
+  let y₁ := t.1;
+  let y₁_1 := t.2.1;
+  let x₁ := t.2.2.1;
+  let y₁_2 := t.2.2.2;
+  let dy₁ := y₁_2 * dw;
+  let dy₂ := y₁_1 * dw;
+  let dy₁_1 := x₁ * dy₂;
+  let dy₂ := y₁_1 * dy₂;
+  let dx₁ := dy₁ + dy₁_1;
+  let dz := dx₁ • y₁;
+  let dy := dx₁ • y₁;
+  let dx₂ := dz + dy;
+  (dy₂, dx₂)
+-/
+#guard_msgs in
+#print quad.revDerivPullback
+
+-- The tape rule, from the closure theorem by `rfl`.
+/--
+info: @quad.arg_ax.HasRevFDerivTape_uncurried : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R],
+  HasRevFDerivTape R (fun p => quad p.1 p.2) quad.Tape (fun p => quad.revDerivPrimal p.1 p.2) quad.revDerivPullback
+-/
+#guard_msgs in
+#check @quad.arg_ax.HasRevFDerivTape_uncurried
+
+end Tape
+
 /-! ### At `Float64` -/
 
 def w3 : Float64^[3] := ⊞[0.5, -1.0, 2.0]
@@ -638,6 +708,23 @@ def ones3 : Float64^[3] := ⊞[1.0, 1.0, 1.0]
 /-- info: [21.000000,-42.000000,84.000000] -/
 #guard_msgs in
 #eval grad4 w3
+
+-- The tape form of `quad` at `(2, w3)` against its closure form: the backward pass on the tape
+-- the forward pass returned, bit-identical (`(y², 4 a y • w)` with `y = ⟪w, w⟫ = 5.25`).
+/-- info: (27.562500, [21.000000,-42.000000,84.000000]) -/
+#guard_msgs in
+#eval (quad.revDeriv 2.0 w3).2 1.0
+
+/-- info: (27.562500, [21.000000,-42.000000,84.000000]) -/
+#guard_msgs in
+#eval let yt := quad.revDerivPrimal 2.0 w3; quad.revDerivPullback yt.2 1.0
+
+/-- info: true -/
+#guard_msgs in
+#eval let yt := quad.revDerivPrimal 2.0 w3
+  let c := (quad.revDeriv 2.0 w3).2 1.0
+  let t := quad.revDerivPullback yt.2 1.0
+  c.1 == t.1 && maxAbsDiff c.2 t.2 == 0
 
 /-- info: true -/
 #guard_msgs in

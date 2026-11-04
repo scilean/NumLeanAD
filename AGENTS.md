@@ -66,7 +66,9 @@ The tree of branch `ad/numlean-rules`.
   programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried theorems by
   `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the programs
   made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
-  `(assuming := …)`, `(rules := rev fwd)`, `(reducible := true)`; for one named argument also
+  `(assuming := …)`, `(rules := rev fwd tape)`, `(reducible := true)`; `tape`: `foo.Tape`,
+  `foo.revDerivPrimal`, `foo.revDerivPullback` read off the closure program's live set, with the
+  tape theorem by `rfl`; for one named argument also
   `foo.revDerivUpdate` and the `simple` rule of `HasRevFDerivUpdate` the engine applies at its
   variable or a projection chain of it, E17); `Autodiff/Lemmas.lean` — the arity lemmas
   (`fn_rule_of_uncurried₁` to `₄` per relation, right-nested pairs) that turn the uncurried theorem
