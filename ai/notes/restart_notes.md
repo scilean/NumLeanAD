@@ -9,7 +9,7 @@ decision with its reason, chronological), then this file for the mechanics.
 |---|---|---|---|
 | `plan/data-synth-fast-plan-phase-6` | `~/Documents/NumLeanAD` | pushed | goal 1 (Lean 4.34.1), the report, decisions, this note |
 | `ad/numlean-rules` | `~/Documents/NumLeanAD-rules` | e1b3c3b, pushed | the integration branch (Lean 4.35.0): engine, rules, GradBench, tape lane, `autodiff`, `derive_ad_structure`, `for_all_fast`; E16, E17 and the tape form of `autodiff` landed last |
-| `ad/ba-ht` | `~/Documents/NumLeanAD-scalar` | 35ec907, pushed, **red** | ba and ht Jacobians (hypotheses form) merged with E15 (`ad/ofFn-forward-tape`); 9 errors in `Ba.lean` from the E15 × ba interaction; a fix agent was on it (see its last commit, if any, on `ad/ba-ht`) |
+| `ad/ba-ht` | `~/Documents/NumLeanAD-scalar` | f1cb5a8, pushed, **red** | ba and ht Jacobians (hypotheses form) merged with E15 (`ad/ofFn-forward-tape`); `Ba.lean:79` fails (E21, cause found, fix pending) |
 | `ad/ofFn-forward-tape` | `~/Documents/NumLeanAD-ofFn` | 4ec1fa7, pushed, green | E15: `ofFn` rules store each component's `(value, pullback)` once; already merged into `ad/ba-ht` |
 | `ad/tape-lane` | `~/Documents/NumLeanAD-derive` | ca057b9, pushed | merged into `ad/numlean-rules`; the hand-written tape programs, `tapebench`, the note |
 | `gradbench/timing`, `gradbench/primals`, `ad/rules-*`, `ad/derive-structure`, `ad/autodiff-command`, `ad/for-all-fast`, `ad/gradients` | (gradbench worktree on `gradbench/timing`) | merged | records only |
@@ -17,27 +17,36 @@ decision with its reason, chronological), then this file for the mechanics.
 Every worktree's `.lake` is built for its branch; `lake build` after the restart is incremental. Never `lake clean`,
 never build Mathlib (`lake exe cache get` only after a manifest change). The shared stash is empty; never bare `git stash`.
 
-## What was in flight at the pause
+## State at the pause (both agents stopped cleanly, every worktree clean and pushed)
 
-1. **Engine lane, `ad/numlean-rules`:** E16 (sum the cotangents of a value used through several projections, 97e3e9e),
-   E17 (route a one-argument primitive's pullback into the accumulator in place, 10a4a5d), the tape form of `autodiff`
-   (`foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`, the tape theorem, e1b3c3b). Its final report may still be
-   missing: check the commits' messages and `ai/notes/tape_reverse_mode.md`'s "What the engine needs" for what is left
-   (the engine-emitted tape form of `Llsq.gradient` against the hand-written one, pins, smoke timings).
-2. **Fix of the E15 × ba interaction, `ad/ba-ht`:** `rodriguesRotatePoint.revDeriv` and `project.revDeriv` fail to
-   synthesize once the `ofFn` rules store the component pairs in a `Vector`; cause unknown at the pause (candidates in
-   the agent's brief: an `assuming` normalization survivor from `Vector`'s instances, the `ite` branch now inside the
-   stored pullback, or the side condition out of the discharger's scope). Also requested in the same files: the wording
-   that the ba/ht hypotheses are used only at the arguments and never to derive a contradiction, with a verification
-   of that claim at every use site.
+1. **Engine lane, `ad/numlean-rules` (e1b3c3b, green):** E16 done (`Rev.shareLets`: a value used more than once is
+   let-bound before the reverse telescope and pulled back once; lstm jacobian 1.6× smoke); E17 done for one-argument
+   primitives (`revFDerivUpdate` + simproc, `autodiff` generates `foo.revDerivUpdate` and a priority-1100 `simple` Update
+   rule applied at the variable or a projection chain; kmeans no zero per point); left: several named arguments on
+   projection chains keep the `fn` rule's `dx + da`. Tape form PARTIAL: `autodiff foo in x (rules := tape)` produces
+   `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback` and `foo.arg_x.HasRevFDerivTape_uncurried` (pinned, Float64
+   bit-identical); NOT done: the engine-level mode (the attribute and rule compiler take one output, so
+   `HasRevFDerivTape` cannot be a registered relation), the fold tape rule at a packed slot, `Llsq.gradient` in tape form
+   through the engine, the engine-vs-hand-written timing. Design of what is left: `ai/notes/tape_reverse_mode.md`
+   "What the engine needs".
+2. **E15 × ba on `ad/ba-ht` (f1cb5a8, red, cause found, not fixed):** `rodriguesRotatePoint.revDeriv` is ill-typed: two
+   `ofFn` rule instances at different let levels share the hash-consed subterm `let dyi := dy[i]; let dx := df' dyi dx; dx`
+   and the inner `let dx` carries the other instance's context type (an engine cache keyed by the shared subterm;
+   gaps note **E21** with the reproducer `scratchpad/Min.lean`-shape: `let a := rot.dot rot; let w := ⊞ i => rot[i] * a;
+   let tmp := w.dot pt; ⊞ i => pt[i] * tmp + w[i]`). Proposed rule-side workaround: spell the four reverse `ofFn` rules'
+   fold bodies without a `let` of the rule's `X` (`Fin.foldl n (fun dx i => ydf[i].2 dy[i] dx) dx`), re-pin
+   `OfFnRuleTest`; or fix the engine cache. Also not done there: the ba/ht wording on the hypotheses (used only at the
+   arguments, never to derive a contradiction) and its verification over the proofs' use sites (`Ba.lean` partially
+   verified: `hrot` enters only through `simp [hrot, ite_true]` at the single branch condition and the dischargers at the
+   divided quantities; `Ht.lean` not inspected).
 3. **Pinned quiet timings owed** (the other account ran Houdini all afternoon): `gradbench-time` for gmm, lstm, det,
-   kmeans, ba, ht against `scripts/gradbench_manual_time.py`; `tapebench` for the tape-form numbers (`benchmarks/GRADBENCH.md`
-   and the report carry smoke numbers flagged as such for E15, E16, E17, the tape forms, ba, ht). Quiet rule: 1- and 5-min
-   load under 1.5, no other `lean`/`lake`, `taskset -c 3`, 50 reps.
+   kmeans, ba, ht against `scripts/gradbench_manual_time.py`; `tapebench`; the E15/E16/E17 before/after. `benchmarks/GRADBENCH.md`
+   and the report carry smoke numbers flagged as such. Quiet rule: 1- and 5-min load under 1.5, no other `lean`/`lake`,
+   `taskset -c 3`, 50 reps.
 
 ## Next steps, in order (decided)
 
-1. Merge `ad/ba-ht` into `ad/numlean-rules` once it is green (the fix above), full build of every target
+1. Fix E21 (rule-side workaround or the engine cache), the ba/ht wording and verification, then merge `ad/ba-ht` into `ad/numlean-rules`, full build of every target
    (`lake build NumLeanAD NumLeanADTests NumLeanADNumLean NumLeanADNumLeanTests NumLeanADGradBench NumLeanADGradBenchTests gradbench gradbench-time microbench tapebench`), push.
 2. **The `ofFn` sweep** (Tomáš: "too fond of `Tensor.ofFn`"): the primals spell elementwise arithmetic as `ofFn`
    (Ba 66, 69, 72, 122, 128, 132, 142, 216; GradientDescent 38, 48, 61; Ht 85; Saddle 32; Lstm 117, 123; and any
