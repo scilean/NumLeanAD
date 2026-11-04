@@ -8,6 +8,8 @@ public import NumLeanAD.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
+public import NumLeanAD.AD.Tape.Basic
+public import NumLeanAD.AD.Tape.Stack
 public import NumLeanAD.Tactic.DataSynth.Rule
 public import NumLeanAD.Tactic.DataSynth.Attr
 public import NumLeanAD.Tactic.DataSynth.Close
