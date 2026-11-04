@@ -47,7 +47,8 @@ syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tacti
     | some d => pure (some (Mathlib.Meta.FunProp.tacticToDischarge ⟨d[3]⟩))
     | none => some <$> defaultDischarger
   let g ← getMainGoal
-  let goal ← instantiateMVars (← g.getType)
+  -- (`letI` in the tactic block leaves the goal under `mdata`)
+  let goal := (← instantiateMVars (← g.getType)).consumeMData
   let pre := goal.appFn!
   let r ← match goal.getAppFn.constName? with
     | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)

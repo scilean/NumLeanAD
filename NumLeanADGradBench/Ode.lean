@@ -34,10 +34,9 @@ def odeFun {n : Nat} (x y : R^[n]) : R^[n] :=
 autodiff odeFun in x y
 
 /-- One RK4 step of size `h` from `y`: the stages are tensor sums and scalings (`y + (h / 2) • k1`),
-not entrywise `ofFn`s (the engine cannot take the `let`s of the stages when their bodies are
-`ofFn`s, `ai/notes/numlean_gaps.md`, E10), and the step fractions are the constants `h / 2`,
-`h / 6` (not `h * k / 2`: a division of the differentiated quantity by a numeral leaves a side
-condition `2 ≠ 0` that the engine's discharger cannot see, E9). -/
+not entrywise `ofFn`s: the engine differentiates the entrywise form (`h * k1[i] / 2`, the `let`s
+of the stages), but `autodiff`'s uncurried theorem does not close the program against the engine's
+output within the heartbeat budget on four such stages (`ai/notes/numlean_gaps.md`, E12). -/
 def rk4Step {n : Nat} (x : R^[n]) (h : R) (y : R^[n]) : R^[n] :=
   let k1 := odeFun x y
   let k2 := odeFun x (y + (h / 2) • k1)

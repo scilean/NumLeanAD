@@ -786,13 +786,26 @@ partial def forceLevel (lvls : Array ChainLevel) (N : Node) (Tn dz : Expr) (k : 
   let (r₁, recs) ← match L.lift? with
     | some (p₁, _, _, _) => forceLevel lvls N Tn dz (k + 1) (← applyLambda `a L.T₁ p₁ #[arg])
     | none => forceLevel lvls N Tn dz (k + 1) arg
+  -- the continuation's cotangent `(dy, dc')`: the type of the first let of `D_k`'s body
+  let TYT := L.Dv.bindingBody!.bindingBody!.letType!
   let full ← match L.lift? with
     | some (_, p₂, q, _) =>
       let TD := q.bindingBody!.bindingDomain!
-      applyLambda `dx (L.Dv.bindingBody!.bindingBody!.letType!) q #[r₁, ← applyLambda `b TD p₂ #[arg]]
+      applyLambda `dx TYT q #[r₁, ← applyLambda `b TD p₂ #[arg]]
     | none => pure r₁
-  let (some dy, some dc') := (full.proj? 0, full.proj? 1)
-    | throwError "data_synth: the cotangent of a let level is not a pair"
+  -- a cotangent that is not a pair (the body's pullback is a fold, `Tensor.ofFn`, `∑`, into the
+  -- context's cotangent: a computation bound as a variable) is split by its projections, which the
+  -- emitter binds or reduces
+  let (dy, dc') ← match full.proj? 0, full.proj? 1 with
+    | some dy, some dc' => pure (dy, dc')
+    | _, _ =>
+      unless TYT.isAppOfArity ``Prod 2 do
+        throwError "data_synth: the cotangent of a let level is not of a product type{indentExpr TYT}"
+      let proj (i : Nat) (n : Name) : EmitM Value :=
+        emitValue n (TYT.getArg! i)
+          (mkApp3 (mkConst (if i == 0 then ``Prod.fst else ``Prod.snd) TYT.getAppFn.constLevels!)
+            (TYT.getArg! 0) (TYT.getArg! 1) (.bvar 0)) #[full]
+      pure (← proj 0 `dy, ← proj 1 `dc)
   let (r, lrec) ← run L.T (← clo L.Gp) #[dy, dc']
   return (r, recs.push lrec)
 

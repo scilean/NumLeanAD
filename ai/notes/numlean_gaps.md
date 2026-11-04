@@ -453,33 +453,38 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   variables (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`) and could prove nothing.
 - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
   `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`);
-  `NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`.
+  `NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`. Also `log` and `sqrt` of a non-constant
+  (`RealFunRuleTest.lean`), where no discharger can prove `x * x ≠ 0`.
 - Fix: a side condition is a placeholder input of the rule's node template (`InstTmpl.sides`,
   `Fwd.lean`); each node discharges it on its own inputs (`applyInst`, `dischargeSide`) with the
   slots' functions unfolded to the source (`unfoldDecls`: the let-bound `F`s of `decls` replaced
   by their values and beta-reduced, so the goal is `∀ x, (fun x => 2) x ≠ 0` over the engine's
   variable, the scope's parameters and the caller's context; the kernel identifies the two forms by
   zeta and beta), the proofs cached by statement (`State.sideCache`). `autodiff half in x` is
-  proved with the default discharger (`AutodiffTest.lean`, pinned).
+  proved with the default discharger (`AutodiffTest.lean`, pinned); `rk4Step`'s `h * k1[i] / 2`
+  is differentiated (its theorem meets E12). On the way: a bare variable of the caller's context (`h`) read in
+  two `let` levels was a `const` leaf of the first, registered as an atom by its term, which the
+  second level took for a dependency on `x` (`isConst`, `dependsX`: only the engine's own
+  variables are atoms, `isEngineVar`).
 
 ## E10: a `let` telescope whose body is a `Tensor.ofFn` reading the `let` variable
 
-- What: `fun x => let k := g x; Tensor.ofFn fun i => … k[i] …` fails in reverse mode with
+- What: `fun x => let k := g x; Tensor.ofFn fun i => … k[i] …` failed in reverse mode with
   "data_synth: the cotangent of a let level is not a pair" (`Rev.lean`, `forceLevel`): the
   pullback of the `ofFn` rule (`Rules/OfFn.lean`, the `pi_rule` shape) is a `Fin.foldl` over the
-  entries that accumulates into the context's cotangent, and at a `let` level the engine expects
-  that cotangent as a syntactic pair `(dy, dc)` to split between the level and the context. Without
-  the `let` (`fun x => Tensor.ofFn fun i => … (g x)[i] …`) and with a `let` whose body is tensor
-  arithmetic (`let k := g x; k + x`) the same functions are differentiated.
+  entries that accumulates into the context's cotangent, and at a `let` level the engine expected
+  that cotangent as a syntactic pair `(dy, dc)` to split between the level and the context. The
+  same for a `∑` body (`fun x : ℝ × ℝ => let k := x.1 * x.2; ∑ i, x.1 * k`).
 - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` under `autodiff rk4Step in x y`: the stages
   `let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h / 2 * k1[i])`, kept as `let`s on purpose
   (`simp -zeta only [rk4Step]` is the default unfolding of `autodiff`, so that the engine's
   `let_rule` shares the stages).
-- Workaround: the stages are tensor sums and scalings, `let k2 := odeFun x (y + (h / 2) • k1)`,
-  and the step `y + (h / 6) • (k1 + 2 • k2 + 2 • k3 + k4)`: kernels (`+`, `•`) instead of entrywise
-  loops, which is also what the working rules prefer.
-- Proposed: in `forceLevel`, accept a cotangent value that is not a syntactic pair by projecting
-  it (`.1`, `.2` of the fold's result) instead of requiring `Value.pair`.
+- Fix: `forceLevel` takes a cotangent that is not a pair by its projections `Prod.fst`/`Prod.snd`
+  of the product type of the level's let (`emitValue`: a computation is bound, `let dy := dx.1;
+  let dc := dx.2`, a tuple reduces); the kernel identifies the projections with the pair by one
+  projection reduction. Pinned in `NumLeanADNumLeanTests/OfFnRuleTest.lean` (the let level lifted:
+  `RCLike R` as a local instance in the tactic block, E8); `rk4Step`'s entrywise stages are
+  differentiated (their theorem meets E12).
 
 ## E11: a closed proof argument of a rule's body is matched syntactically
 
@@ -494,3 +499,20 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   stays `True.intro`); `zeta` is then on, which inlines the constant `h := 2 / s` into the step.
 - Proposed: treat proof arguments of a pattern (`Prop`-typed, closed or not) as holes, as the
   instance arguments are; proof irrelevance makes the match sound.
+
+## E12: `autodiff`'s uncurried theorem on an entrywise `rk4Step`
+
+- What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,
+  four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)
+  the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,
+  `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,
+  `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,
+  and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'
+  bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions.
+- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference.
+- Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are
+  small (the form in the tree).
+- Proposed: close the program against the engine's output without `rfl` on the telescopes:
+  normalize the instances of the engine's output as `assuming` does and compare syntactically, or
+  state the uncurried theorem on the engine's output and prove the program equal to it binding by
+  binding.

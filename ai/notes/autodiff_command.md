@@ -74,6 +74,9 @@ the options) and `NumLeanADGradBench/Ode.lean` (`autodiff odeFun in x y`, `autod
 `foo.Tape`, `foo.revDerivPrimal : … → W × foo.Tape`, `foo.revDerivPullback : foo.Tape → W → X × Y`,
 with the rules calling them (the names are free). A third named argument when the engine takes
 three function slots (E2): the arity lemmas take `(f v, (g v, h v))` with two `Prod.mk` steps.
-Limits met (gaps note): E9 (a side condition under the engine's binders reaches no discharger:
-`h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument of `getElem`
-after `simp`); the ode primal is written around them (`(h / 2) • k`, tensor sums, `dsimp only`).
+Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
+discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
+of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
+the theorems' `data_synth` (`intros; first | assumption | norm_num`, `Elab.lean`) after `simp`'s.
+Limit met: E12, the uncurried theorem's `try rfl` (the program against the engine's output) on four
+entrywise RK4 stages exceeds the heartbeat budget, so the ode primal keeps its tensor form.

@@ -68,3 +68,36 @@ info: fun x =>
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n])) f' :=
   ⟨_, by data_synth_trace⟩
+
+-- A `let` telescope whose body is an `ofFn` reading the `let` variable: the body's pullback is a
+-- fold into the context's cotangent, a computation and not a syntactic pair, which the let level
+-- splits by its projections (`Rev.lean`, `forceLevel`); the level is lifted (`x` is dead in the
+-- body), so the proof needs `RCLike R` as a local instance (`letI` in the tactic block).
+/--
+info: fun x =>
+  let y₁ := x + x;
+  let y₁_1 :=
+    ⊞ i =>
+      let y₁ := y₁[i];
+      let y₁ := y₁ * y₁;
+      y₁;
+  (y₁_1, fun dy =>
+    let dx :=
+      Fin.foldl n
+        (fun dx i =>
+          let y₁ := y₁[i];
+          let dyi := dy[i];
+          let dy₁ := (starRingEnd R) y₁ • dyi;
+          let dy₂ := (starRingEnd R) y₁ • dyi;
+          let dx := dx.set i (dx[i] + dy₁);
+          let dx := dx.set i (dx[i] + dy₂);
+          dx)
+        0;
+    let dx := dx + dx;
+    dx)
+-/
+#guard_msgs in
+example : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R
+      (fun x : R^[n] => let y := x + x; (Tensor.ofFn fun i : Fin n => y[i] * y[i] : R^[n])) f' :=
+  ⟨_, by letI := rclikeOfOps R; data_synth_trace⟩

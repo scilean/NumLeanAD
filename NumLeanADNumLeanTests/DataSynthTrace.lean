@@ -22,7 +22,7 @@ an info message. -/
 syntax (name := dataSynthTrace) "data_synth_trace" : tactic
 
 @[tactic dataSynthTrace] def evalDataSynthTrace : Tactic := fun _ => withMainContext do
-  let synthesized := (← instantiateMVars (← getMainTarget)).appArg!
+  let synthesized := (← instantiateMVars (← getMainTarget)).consumeMData.appArg!
   evalTactic (← `(tactic| data_synth))
   logInfo m!"{← instantiateMVars synthesized}"
 

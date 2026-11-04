@@ -1969,13 +1969,24 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Arr
   addNode { atom := ya, p, qv, F := Fa, F' := F'a, h, Fx, e, F'xdx, e', pre, slot := ya, D, chain }
     v
 
+/-- Whether `f` is one of the engine's variables (`varBase.k`). A variable of the caller's context
+is never one, even when a `const` leaf of another domain or scope registered it as its atom
+(`addNode` stores a leaf by its term): it stays a constant everywhere. -/
+def isEngineVar (f : FVarId) : FwdM Bool := do
+  let base := (← read).varBase
+  return match f.name with
+    | .num p _ => p == base
+    | _ => false
+
 /-- Whether the open term `e` mentions an atom or a family (then it depends on `x`), by a
 traversal cached by pointer: the decision under a scope, where `getMaxFVar?` gives a parameter. -/
 partial def dependsX (e : Expr) : FwdM Bool := do
   unless e.hasFVar do return false
   if let some b := (← get).dependsX[(⟨e⟩ : ExprPtr)]? then return b
   let r ← match e with
-    | .fvar f => let s ← get; pure (s.atoms.contains f || s.families.contains f)
+    | .fvar f =>
+      let s ← get
+      pure ((s.atoms.contains f || s.families.contains f) && (← isEngineVar f))
     | .app f a => dependsX f <||> dependsX a
     | .lam _ t b _ | .forallE _ t b _ => dependsX t <||> dependsX b
     | .letE _ t v b _ => dependsX t <||> dependsX v <||> dependsX b
@@ -1990,7 +2001,7 @@ def isConst (e : Expr) : FwdM Bool := do
   if !e.hasFVar then return true
   let some m ← inCtx (getMaxFVar? e) | return true
   let s ← get
-  if s.atoms.contains m || s.families.contains m then return false
+  if s.atoms.contains m || s.families.contains m then return !(← isEngineVar m)
   if s.params.contains m then return !(← dependsX e)
   return true
 
