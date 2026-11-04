@@ -111,8 +111,10 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallback
 def elabFn (stx : TSyntax `term) : MetaM Expr :=
   Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
 
--- the hand-written forward inputs of `NaiveTest.lean`
+-- the hand-written forward inputs of `NaiveTest.lean` (the divisions' side conditions
+-- `x * x ≠ 0`, `2 ≠ 0` have no discharger here: `data_synth.sorrySides` closes them with `sorry`)
 #eval show MetaM Unit from do
+  withOptions (·.setBool `data_synth.sorrySides true) do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
       ← `(fun x : ℝ => let y := x * x; y + x),
@@ -126,8 +128,9 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
 
 -- nested `let`s, a repeated value, a variable, constants (of a type that has occurred: no
 -- synthesis; of a new type: its instances are synthesized once), a rule parameter, a side
--- condition and an eta-reduced function
+-- condition (`x ≠ 0` of `2 / x`, `sorry` under `data_synth.sorrySides`) and an eta-reduced function
 #eval show MetaM Unit from do
+  withOptions (·.setBool `data_synth.sorrySides true) do
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let y := (let a := x * x; a + x); y • x)))
     true).stats
   unless s.nodes == 4 do throwError "{s.nodes} nodes"

@@ -130,7 +130,9 @@ The tree of branch `ad/numlean-rules`.
   `ai/notes/numlean_gaps.md` (what, where hit, proposed signature); a general Mathlib fact goes to
   `NumLeanAD/Mathlib/`.
 - Rules are proved; no `axiom`, no `native_decide`; a statement believed false stays `sorry` with a
-  `-- FALSE/INCOMPLETE: <why>` comment, never patched silently.
+  `-- FALSE/INCOMPLETE: <why>` comment, never patched silently. A side condition the engine cannot
+  discharge fails the rule; `set_option data_synth.sorrySides true` (exploration only) closes it
+  with `sorry` and is set in a test only where the pin says so.
 - Derivatives use NumLean's kernels (`dot`, `axpy`, `matVecMul`, …), never hand-written numeric
   loops; `R^[n, m]` and `x[i, j]`, never flat indices by hand.
 - Timings (`scripts/bench.sh`, `gradbench-time`) run on a quiet machine, pinned, with the machine

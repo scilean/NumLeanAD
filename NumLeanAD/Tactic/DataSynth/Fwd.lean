@@ -215,6 +215,11 @@ register_option data_synth.debugMatch : Bool := {
   descr := "data_synth: log each rule tried on a body, the key it is matched against and why it \
     is rejected" }
 
+register_option data_synth.sorrySides : Bool := {
+  defValue := false
+  descr := "data_synth: close a side condition that no discharger proves with `sorryAx` (the \
+    declaration then uses `sorry`) instead of failing the rule" }
+
 structure Stats where
   isDefEqFallbacks : Nat := 0
   instSyntheses : Nat := 0
@@ -953,9 +958,10 @@ def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInsta
 /-- A hypothesis of the rule `rule` that is neither a premise nor an instance: proved by the
 caller's discharger (run in the engine's context) if it gives a proof, else, for a class (a `Prop`
 class such as `CompleteSpace X` or NumLean's `LawfulROps R`), by instance synthesis in the engine's
-context, else closed with `sorry` (what `mkSorry` gives for a proposition), as the naive synthesizer
-does: a side condition that stays `sorry` is not an error. `type` is closed over the engine's
-context (`dischargeSide` unfolds the engine's functions out of it first). -/
+context. Otherwise the rule fails, naming the condition (the rule loop records it and tries the
+next rule), unless `data_synth.sorrySides` is set: then the condition is closed with `sorryAx`
+(what `mkSorry` gives for a proposition) and the declaration uses `sorry`. `type` is closed over
+the engine's context (`dischargeSide` unfolds the engine's functions out of it first). -/
 def discharge (type : Expr) (rule : Name) : FwdM Expr := do
   if let some d := (← read).discharge? then
     -- a discharger that throws has not proved it
@@ -964,8 +970,14 @@ def discharge (type : Expr) (rule : Name) : FwdM Expr := do
   if (← inCtx (isClass? type)).isSome then
     if let some p ← inCtx (try Meta.synthInstance? type catch _ => pure none) then
       return ← shareCommon (← instantiateMVars p)
-  let _ := rule
-  mkAppS₂ (← mkConstS ``sorryAx [.zero]) type (← mkConstS ``Bool.false)
+  if (← getOptions).getBool `data_synth.sorrySides then
+    return ← mkAppS₂ (← mkConstS ``sorryAx [.zero]) type (← mkConstS ``Bool.false)
+  let msg := s!"the side condition {← ppFlat type} was not discharged (prove it with \
+    `(disch := tac)`, or set `data_synth.sorrySides` to close it with `sorry`)"
+  modify fun s => { s with failure := some msg }
+  inCtx <| throwError "data_synth: {rule}: the side condition{indentExpr type}\nwas not \
+    discharged: prove it with `(disch := tac)`, or set `data_synth.sorrySides` to close it with \
+    `sorry`"
 
 /-- All redexes of `e` reduced. -/
 partial def betaAll (e : Expr) : Expr :=

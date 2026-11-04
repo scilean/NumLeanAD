@@ -10,8 +10,8 @@ meta import NumLean
 The engine's pullbacks of `exp`, `log`, `sqrt` at the scalar `R` itself (`fun x : R => ROps.exp x`,
 the `simple` rules of `Rules/RealFun.lean` through `assuming`), synthesized under the lawful
 assumptions and freed of them, run at `Float64` against the exact derivatives and against central
-finite differences at `x = 0.3` (`log` and `sqrt` carry the side condition `x ≠ 0`, the engine's
-`sorry` fallback here, as in `RealFunRuleTest.lean`). The compositions are pinned through the
+finite differences at `x = 0.3` (`log` and `sqrt` carry the side condition `x ≠ 0`, closed with
+`sorry` under `data_synth.sorrySides`, as in `RealFunRuleTest.lean`). The compositions are pinned through the
 simproc in `RealFunRuleTest.lean`.
 -/
 
@@ -29,6 +29,7 @@ def pullbackExp {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackExp x dr = dr * ROps.exp x := rfl
 
 set_option linter.unusedVariables false in
+set_option data_synth.sorrySides true in
 /-- The pullback of `log x` at `x`, applied to `dr`. -/
 def pullbackLog {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
@@ -39,6 +40,7 @@ def pullbackLog {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackLog x dr = dr * x⁻¹ := rfl
 
 set_option linter.unusedVariables false in
+set_option data_synth.sorrySides true in
 /-- The pullback of `sqrt x` at `x`, applied to `dr`. -/
 def pullbackSqrt {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in

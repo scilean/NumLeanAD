@@ -115,8 +115,10 @@ info: fun x =>
   unless Bench.countLets r.out == 7 && Bench.countTrivialLets r.out == 0 do
     throwError "update: {Bench.countLets r.out} bindings in{indentExpr r.out}"
 
--- the hand-written reverse inputs of `NaiveTest.lean` without lets, for both relations
+-- the hand-written reverse inputs of `NaiveTest.lean` without lets, for both relations (the
+-- divisions' side conditions have no discharger here: `data_synth.sorrySides`)
 #eval show MetaM Unit from do
+  withOptions (·.setBool `data_synth.sorrySides true) do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
       ← `(fun x : ℝ => -x - x),

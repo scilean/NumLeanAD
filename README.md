@@ -214,16 +214,18 @@ The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchToo
   rule and both conversions. Of the `from_has*` theorems, `hasFwdFDeriv_from_hasFDerivAt`, `hasFwdFDeriv_from_hasFwdFDeriv`,
   `hasRevFDeriv_from_hasRevFDeriv` and `hasRevFDerivUpdate_from_hasRevFDerivUpdate` are proved; the simprocs'
   `fwdFDeriv_from_hasFwdFDeriv` and `revFDeriv_from_hasRevFDeriv` are `sorry`.
-- Side conditions of rules without a discharger (the `x ≠ 0` of `/`): `discharge` in `NumLeanAD/Tactic/DataSynth/Fwd.lean`
-  (line 845) runs the caller's discharger if there is one and otherwise closes the condition with `sorryAx`, so a
-  synthesized proof can contain `sorry` (the declaration gets the `declaration uses sorry` warning; the simproc form
-  uses `simp`'s discharger the same way). The engine's and the closer's source contain no `sorry` term (grep finds only
-  comments), but that is a statement about the source, not about every proof it produces.
+- Side conditions of rules (the `x ≠ 0` of `/`, `log`, `sqrt`): `discharge` in `NumLeanAD/Tactic/DataSynth/Fwd.lean`
+  runs the caller's discharger (`data_synth (disch := tac)`; the simproc form uses `simp`'s) on the condition stated
+  over the source, then instance synthesis for a `Prop` class, and otherwise fails the rule, naming the condition.
+  `set_option data_synth.sorrySides true` restores the exploration behaviour: the condition is closed with `sorryAx`
+  and the declaration gets the `declaration uses sorry` warning (`NumLeanADNumLeanTests/RealFunRuleTest.lean`,
+  `RealFunTest.lean` and the division inputs of `NumLeanADTests/DataSynth/FwdTest.lean`, `RevTest.lean` set it).
+  The engine's and the closer's source contain no `sorry` term (grep finds only comments).
 - The `hp₁ : IsContinuousLinearMap K p₁` of the reverse `proj` rule, which every lifted `let` level of a reverse proof
   uses: `clmProof` (`Rev.lean`) proves it as a term over `IsContinuousLinearMap.{id_rule, fst_rule, snd_rule, prod_mk_rule}`
   when `p₁` is a lambda of projection chains into a tuple (every lift the engine builds; `RevTest` asserts the reverse
-  families' proofs have no `sorry` term), and goes to `discharge` for a `hp₁` of any other form, so without a
-  discharger such a one is `sorry`.
+  families' proofs have no `sorry` term), and goes to `discharge` for a `hp₁` of any other form, which fails
+  without a discharger (or is `sorry` under `data_synth.sorrySides`).
 
 The plan is [ai/notes/data_synth_fast_plan.md](ai/notes/data_synth_fast_plan.md) (its predecessor,
 `data_synth_symm_plan.md`, is archived at tag `archive/data-synth-arena-v1`).

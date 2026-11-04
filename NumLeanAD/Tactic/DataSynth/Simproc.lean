@@ -3,6 +3,7 @@ module
 public meta import Lean
 public meta import NumLeanAD.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Tactic.DataSynth.Rev
+public meta import NumLeanAD.Tactic.DataSynth.Elab
 import NumLeanAD.AD.HasFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
 
@@ -12,8 +13,10 @@ import NumLeanAD.AD.HasRevFDeriv
 `fwdFDeriv K f` and `revFDeriv K f` are rewritten to the engine's output: `fwdFDeriv_simproc` and
 `revFDeriv_simproc` take the relation prefix `@HasFwdFDeriv K _ X _ _ Y _ _ f` from the arguments of
 the term (the instances are the term's), run the engine with `Simp`'s discharger for the side
-conditions, and return `f'` with the proof `fwdFDeriv_from_hasFwdFDeriv … h`. An engine failure is
-logged (its message names the rule and the premise) and the term is left alone.
+conditions (`simp (disch := tac) only [revFDeriv_simproc]`), then `defaultDischarger` (`Elab.lean`;
+the `2 ≠ 0` of a division by a numeral), and return `f'` with the proof
+`fwdFDeriv_from_hasFwdFDeriv … h`. An engine failure is logged (its message names the rule and the
+premise) and the term is left alone.
 -/
 
 public meta section
@@ -37,8 +40,10 @@ def dataSynthSimproc (rel thm : Name) (synth : Expr → Option (Expr → MetaM (
   let pre := mkAppN (mkConst rel ls) args
   let ctx ← Simp.getContext
   let methods ← Simp.getMethods
+  let fallback ← defaultDischarger
   let disch : Expr → MetaM (Option Expr) := fun t => do
-    return (← (methods.discharge? t |>.run ctx {} methods)).1
+    if let some p := (← (methods.discharge? t |>.run ctx {} methods)).1 then return some p
+    fallback t
   let r ← try synth pre (some disch) catch ex =>
     logError m!"failed to transform{indentExpr e}\n{ex.toMessageData}"
     return .continue
