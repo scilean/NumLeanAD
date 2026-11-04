@@ -3,19 +3,21 @@
 Read first: `ai/notes/overnight_report.md` (status, numbers, next steps), `ai/notes/overnight_decisions.md` (every
 decision with its reason, chronological), then this file for the mechanics.
 
-## Update 2026-11-04 evening (read this first; supersedes the state table and step 1 below)
+## Update 2026-11-04 evening (read this first; supersedes the state table and next steps 1-3 below)
 
-**Step 1 done: `ad/ba-ht` merged, `ad/numlean-rules` at d23598d, pushed, every target green incl. `tapebench`.** E21 worked
-around on the rule side (reverse `ofFn` folds' bodies have no `let` of the rule's `X`; the engine cache bug stays open). New
-E22: E16's `shareLets` undid E18's workaround in `rodriguesRotatePoint`, so the divisor is the primitive `Ba.invNorm`. KMeans'
-`sqDist` pin took E15's stored pairs, which there allocate closures with no forward value to keep: **time this quiet**
-(E15 may need a case for pullbacks reading no forward value). Hypotheses wording done in Ba/Ht, enforced by
-`NumLeanADGradBenchTests/HypothesesUseTest.lean` (walks the proof terms; three negative cases confirmed it fails).
-Now: step 2, the `ofFn` sweep, on `ad/numlean-rules` in `~/Documents/NumLeanAD-rules`.
+**Next steps 1, 2 and 3 are done. `ad/numlean-rules` at fd083e3, pushed, every target green incl. `tapebench`.** What is next is step 4,
+by Tomas's decision; nothing was started on it.
 
-Tomas left for the night and asked for the work to continue; a session-only resume check runs hourly (20:37 to about 08:30), so
-a closed session needs `claude --continue`. The memory directory was found empty. `NumLeanAD-gradbench` has a stray
-`#Llsq.lean#` and is one commit behind origin: left alone.
+- E21 worked around on the rule side; the engine cache bug stays open. E22 (new): `shareLets` undid E18's workaround, so `Ba.invNorm`
+  is a primitive. Hypotheses wording done in Ba/Ht and enforced by `HypothesesUseTest` over the proof terms.
+- Sweep done (`Ba`, `Ht`, `GradientDescent`, `Saddle`). Not swept, by reason: gathers (no slice rules until the views lane), `Lstm` 117/123
+  (elementwise product has no rule), `Ht` 207/235/247 (index maps).
+- Quiet numbers in `benchmarks/GRADBENCH.md`, last section. **For Tomas's eye: E15's default was reversed** (his 14:55 decision, made before
+  these numbers). Stored pairs are opt-in, `gmm` opts in. Reason and how to undo: `overnight_decisions.md`, last entries.
+- Not done: E15/E16/E17 timed in isolation is only partly done (E16, E17 bisected; E15 attributed by removing it, not timed alone). `microbench`
+  ran at its default 20 reps. `ht`'s jacobian at 74-97x C++ is the largest gap and is uninvestigated.
+- Machine: the memory directory was found empty. `NumLeanAD-gradbench` has a stray `#Llsq.lean#` and is one commit behind origin: left alone.
+  `NumLeanAD-derive` was used for the bisect and restored to `ad/tape-lane`; its `.lake` is now built for 45275eb, so it rebuilds incrementally.
 
 ## Where everything is
 

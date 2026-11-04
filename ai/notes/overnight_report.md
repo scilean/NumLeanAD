@@ -22,6 +22,19 @@ read the private NumLean), on every branch; green needs that secret in the repos
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 
+## 0. Evening update (2026-11-04, latest; §4b's tables below are older)
+
+`ad/numlean-rules` at fd083e3: ba and ht merged, the `ofFn` sweep done, quiet timings done, every target green. Current quiet numbers,
+50 reps, CPU 3, against C++ (`benchmarks/GRADBENCH.md`, last section; C++ under about 1 µs is at the clock's resolution):
+ode n16 s10 gradient 6.0 µs (C++ closed form), det l5 20.5 / 2.7, kmeans k3 dir 2.7 / 0.1, gmm d10 188 / 4.2, lstm l4 c16 141 / 116 (1.2×),
+ba 42.9 ms / 4.0 ms (10.7×), ht 18.4–23.9 ms / 0.25 ms (74–97×, the largest gap left, not investigated), llsq n64 m128 478 / 9.2 (52×).
+
+**Needs your eye: I reversed E15's default.** The quiet run showed stored pairs on every `ofFn` cost ode 5.8×, lstm 2.7×, det 1.9×, kmeans 1.7×,
+ba 1.5× and gained only gmm. The reference checks could not see it, since the results are unchanged. Recomputing is the default again;
+`gmm` opts in to the stored rules and keeps its gain; no eval got slower. Undo: give the `*_stored_rule`s `@[data_synth]`.
+Also: E22, `shareLets` undoing E18's workaround (`Ba.invNorm`); `HypothesesUseTest` enforces your 16:05 condition over the proof terms, with
+limits stated in the file; the E21 engine cache bug remains open, worked around in the rules.
+
 ## 1. Result per goal
 
 - **Goal 1: done.** `plan/data-synth-fast-plan-phase-6` at `e6b47c8` (s8) plus report commits, pushed, build green, Phase 6
