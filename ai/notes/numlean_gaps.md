@@ -756,3 +756,30 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 - Proposed: the rule matcher compares the slot's types up to reducible unfolding (or
   `unfoldReducible` is applied to the types of the engine's variables as it is to the term).
 
+
+## E21: two `ofFn` rule instances at different `let` levels share one `let` type
+
+- What: a program with a `Tensor.ofFn` as a `let` value and another `ofFn` as the body,
+  `let a := rot.dot rot; let w := ⊞ i => rot[i] * a; let tmp := w.dot pt; ⊞ i => pt[i] * tmp +
+  w[i]`, fails `autodiff` in reverse mode with `invalid let declaration, term df' dyi dx has type
+  R × R^[3] × R^[3] but is expected to have type R × R^[3] × R^[3] × R^[3]` (`Meta.letToHave`,
+  which `simp`'s traversal of the engine's output runs on a dependent `let`). The engine's output
+  (`set_option NumLeanAD.assuming.check false` with `simp -zeta (letToHave := false)` shows it)
+  has the two `Vector (R × (R → X → X)) n` tapes at their own context types `X` (the outer
+  `ofFn`'s `X` has one more component than the `let` value's) and the two folds at their own
+  initial values, but the inner `let dx := df' dyi dx` of the *second* fold (the `let` value's,
+  `HasRevFDerivUpdate_rule`) carries the type `X` of the *first* one (the body's,
+  `HasRevFDeriv_rule`): one `let` type is shared across two rule instances of different `X` and
+  even different rules, so the stale annotation is not the rule template (the templates are
+  distinct) but a cache keyed by the shared (hash-consed) subterm `let dyi := dy[i]; let dx := df'
+  dyi dx; dx`, identical in both outputs up to bound variables.
+- Where hit: `NumLeanADGradBench/Ba.lean`, `rodriguesRotatePoint` (`w := ⊞ i => rot[i] * thetaInv`
+  under the `let`s, the body `⊞ i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp`), after
+  E15's forward-tape form of the `ofFn` rules; the tape form alone and the ba primitives alone
+  built. Reproducer: the `two` program above (`autodiff two in rot pt (rules := rev)`).
+- Workaround (open): spell the folds' bodies of the four reverse rules of `Rules/OfFn.lean` so
+  that no `let` has the rule's `X` as its type (`fun dx i => ydf[i].2 dy[i] dx`), or so that the
+  two rules' bodies differ; to be verified against the `OfFnRuleTest` pins and the `lamBridge`
+  pairing E15 relies on.
+- Proposed: the engine's type (or prefix) cache of a `let` value must be keyed by the instance,
+  not by the pointer of a term with loose bound variables shared between rule outputs.
