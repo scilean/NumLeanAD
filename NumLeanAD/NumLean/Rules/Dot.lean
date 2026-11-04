@@ -1,6 +1,7 @@
 module
 
 public import NumLeanAD.NumLean.Basic
+public import NumLeanAD.NumLean.Rules.Scalar
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
 public import Mathlib.Analysis.Calculus.FDeriv.Bilinear
@@ -53,10 +54,8 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
 
 namespace Tensor
 
-/-- Conjugation is the identity on a NumLean real scalar. -/
-theorem conj_eq_self (c : R) : letI := rclikeOfOps R; (starRingEnd R) c = c :=
-  LawfulROps.star_eq c
-
+/-- `(x, y) ↦ x.dot y` is a bounded bilinear map: the inner product of `R^[n]` at a real scalar
+(`conj_eq_self`, `Rules/Scalar.lean`), bounded by Cauchy–Schwarz (`norm_inner_le_norm`). -/
 theorem isBoundedBilinearMap_dot :
     letI := rclikeOfOps R
     IsBoundedBilinearMap R (fun p : R^[n] × R^[n] => p.1.dot p.2) := by

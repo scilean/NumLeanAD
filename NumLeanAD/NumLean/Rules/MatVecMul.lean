@@ -46,17 +46,13 @@ theorem finiteDimensional : letI := rclikeOfOps R; FiniteDimensional R (Tensor R
   letI := rclikeOfOps R
   exact (NumLean.Tensor.linearEquivFun (K := R) (X := R) (I := I)).symm.finiteDimensional
 
-/-- `star` is the identity on a NumLean real scalar (the `Star` of `rclikeOfOps R`). -/
-theorem star_eq_self (c : R) : letI := rclikeOfOps R; star c = c :=
-  LawfulROps.star_eq c
-
 /-- `⟪x, y⟫ = ∑ i, x[i] * y[i]` at a real scalar. -/
 theorem inner_eq_sum (x y : Tensor R I) :
     letI := rclikeOfOps R
     inner R x y = ∑ i : I, x[i] * y[i] := by
   letI := rclikeOfOps R
   rw [NumLean.Tensor.inner_eq_sum_star]
-  simp only [star_eq_self]
+  simp only [LawfulROps.star_eq]
 
 /-! ### `matVecMul` is bounded bilinear, and its adjoints -/
 
@@ -83,6 +79,8 @@ noncomputable def matVecMulₗ :
       simp only [NumLean.Tensor.getElem_matVecMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
 
+/-- `(A, x) ↦ A *ᵥ x` is a bounded bilinear map: `matVecMulₗ` out of finite-dimensional tensors
+(`LinearMap.isBoundedBilinearMap_of_finiteDimensional`). -/
 theorem isBoundedBilinearMap_matVecMul :
     letI := rclikeOfOps R
     IsBoundedBilinearMap R (fun p : Tensor R (I × J) × Tensor R J => p.1 *ᵥ p.2) := by

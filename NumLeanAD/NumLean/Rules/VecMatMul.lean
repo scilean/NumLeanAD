@@ -54,6 +54,8 @@ noncomputable def vecMatMulₗ :
       simp only [NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
 
+/-- `(x, A) ↦ x *ᵥ A` is a bounded bilinear map: `vecMatMulₗ` out of finite-dimensional tensors
+(`LinearMap.isBoundedBilinearMap_of_finiteDimensional`). -/
 theorem isBoundedBilinearMap_vecMatMul :
     letI := rclikeOfOps R
     IsBoundedBilinearMap R (fun p : Tensor R I × Tensor R (I × J) => p.1 *ᵥ p.2) := by

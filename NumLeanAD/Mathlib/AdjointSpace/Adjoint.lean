@@ -229,7 +229,8 @@ noncomputable def HasAdjoint.clm {A : E →L[𝕜] F} {f' : F → E} (hf : HasAd
 theorem HasAdjoint.clm_apply {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoint 𝕜 A f') (y : F) :
     hf.clm y = f' y := rfl
 
-lemma HasAdjoint.sum {ι : Type*} [Fintype ι] {f : ι → E → F} {f' : ι → F → E}
+/-- The adjoint of a finite sum of maps is the sum of the adjoints. -/
+theorem HasAdjoint.sum {ι : Type*} [Fintype ι] {f : ι → E → F} {f' : ι → F → E}
     (hf : ∀ i, HasAdjoint 𝕜 (f i) (f' i)) :
     HasAdjoint 𝕜 (fun x => ∑ i, f i x) (fun y => ∑ i, f' i y) := by
   constructor

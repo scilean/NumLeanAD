@@ -330,6 +330,8 @@ lemma inner_sum'{ι : Type*} [Fintype ι] (x : E) (g : ι → E) :
     simp
   · rfl
 
+/-- The inner product is additive in its first argument over a finite sum (the `AdjointSpace`
+form of `sum_inner`). -/
 lemma sum_inner' {ι : Type*} [Fintype ι] (g : ι → E) (x : E) :
     ⟪∑ i, g i, x⟫ = ∑ i, ⟪g i, x⟫ := by
   rw [← inner_conj_symm', inner_sum', map_sum]

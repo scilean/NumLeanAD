@@ -7,8 +7,9 @@ public import Mathlib.Topology.Algebra.Module.FiniteDimension
 # Bilinear maps out of finite-dimensional spaces are bounded
 
 A bilinear map `B : E →ₗ[𝕜] F →ₗ[𝕜] G` with `E` and `F` finite-dimensional is an
-`IsBoundedBilinearMap`: each partial map is continuous (`LinearMap.continuous_of_finiteDimensional`),
-and so is `E → (F →L[𝕜] G)`, which gives the bound. The tensor kernels `matVecMul`, `vecMatMul`,
+`IsBoundedBilinearMap`: each partial map is continuous
+(`LinearMap.continuous_of_finiteDimensional`), and so is `E → (F →L[𝕜] G)`, which gives the
+bound. The tensor kernels `matVecMul`, `vecMatMul`,
 `matMul` are bilinear in finite dimensions and take their derivatives from this.
 -/
 
@@ -26,10 +27,13 @@ noncomputable def toContinuousLinearMap₂ (B : E →ₗ[𝕜] F →ₗ[𝕜] G)
   LinearMap.toContinuousLinearMap
     ((LinearMap.toContinuousLinearMap : (F →ₗ[𝕜] G) ≃ₗ[𝕜] (F →L[𝕜] G)).toLinearMap ∘ₗ B)
 
+/-- `toContinuousLinearMap₂ B` applies as `B`. -/
 @[simp]
 theorem toContinuousLinearMap₂_apply (B : E →ₗ[𝕜] F →ₗ[𝕜] G) (x : E) (y : F) :
     toContinuousLinearMap₂ B x y = B x y := rfl
 
+/-- A bilinear map out of finite-dimensional spaces is bounded: `(x, y) ↦ B x y` is
+`IsBoundedBilinearMap`, by `toContinuousLinearMap₂`. -/
 theorem isBoundedBilinearMap_of_finiteDimensional (B : E →ₗ[𝕜] F →ₗ[𝕜] G) :
     IsBoundedBilinearMap 𝕜 fun p : E × F => B p.1 p.2 :=
   (toContinuousLinearMap₂ B).isBoundedBilinearMap
