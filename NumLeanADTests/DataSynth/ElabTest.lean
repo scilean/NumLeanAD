@@ -187,3 +187,43 @@ example : HasFwdFDeriv ℝ (fun x : ℝ => let a := x * 2; let b := a + 3; b * b
       let y₂ := y₁ * y₂ + y₁ * y₂
       (y₁_1, y₂)) := by
   data_synth
+
+/-! ### The side conditions -/
+
+-- a division by a numeral (reverse mode: the forward rule for a constant divisor has no condition):
+-- the division rule's `∀ x, g x ≠ 0` reaches the default discharger as `∀ x, 2 ≠ 0` (`g`
+-- unfolded to the source), which `Sym.simp` with the `@[data_synth_disch]` set closes; no tactic
+-- runs (the default discharger has none, `Discharge.lean`)
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / 2) f' := ⟨_, by data_synth⟩
+
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x * x / 2 ^ 2) f' := ⟨_, by data_synth⟩
+
+#guard_msgs in
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / (2 * 3)⁻¹) f' := ⟨_, by data_synth⟩
+
+-- under a let level: the condition is over the level's product domain, `∀ x : ℝ × ℝ, 2 ≠ 0`
+#guard_msgs in
+example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => let y := x * x; y / 2 + x * y) f' :=
+  ⟨_, by data_synth⟩
+
+-- a hypothesis of the context closes the condition under its binder (`intros; assumption`)
+set_option linter.unusedVariables false in
+#guard_msgs in
+example (c : ℝ) (hc : c ≠ 0) : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / c) f' := ⟨_, by data_synth⟩
+
+-- without one, the rule fails naming the condition
+/--
+error: data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
+  x / c
+  HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule: the side condition ∀ (x : ℝ), c ≠ 0 was not discharged (prove it with `(disch := tac)`, or set `data_synth.sorrySides` to close it with `sorry`)
+-/
+#guard_msgs in
+example (c : ℝ) : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / c) f' := ⟨_, by data_synth⟩
+
+-- `(disch := tac)` runs after the default discharger
+set_option linter.unusedVariables false in
+#guard_msgs in
+example (c : ℝ) (hc : 0 < c) : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / c) f' :=
+  ⟨_, by data_synth (disch := intros; exact hc.ne')⟩

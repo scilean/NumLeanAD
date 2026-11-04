@@ -261,8 +261,8 @@ variable {R Rs : Type} [RealModelOps R Rs]
 def half (x : R) : R := x / 2
 
 -- The division rule's side condition `∀ x, g x ≠ 0` reaches the default discharger as
--- `∀ x, (fun x => 2) x ≠ 0` (the engine's function `g` unfolded to the source), which
--- `intros; norm_num` proves, so the uncurried theorem and the rules are proved.
+-- `∀ x, (fun x => 2) x ≠ 0` (the engine's function `g` unfolded to the source), which `Sym.simp`
+-- with the `@[data_synth_disch]` set proves, so the uncurried theorem and the rules are proved.
 autodiff half in x
 
 /--
