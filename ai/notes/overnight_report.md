@@ -2,8 +2,11 @@
 
 Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
 hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
-Status at the last update (08:50): goal 1 done; goal 2 crux answered, rules proved and reviewed, `ad/rules-linear` merged;
-goal 3 primals done, three gradients done, NumLean-vs-C++ timing comparison and microbenchmark done (§4b). **What went wrong:** the eval agent's last round
+Status at the last update (10:00): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
+`sorry` in `NumLeanAD/AD` and `NumLeanAD/NumLean/Rules`), the restriction step in the engine (llsq gradient 4× faster);
+goal 3 primals done, three gradients done, NumLean-vs-C++ comparison and microbenchmark done (§4b). Morning work after
+your return (restriction step, `proj_rule` fix, `ofFn`/`replicate`/`sin`/`cos`/`tanh`/`ite` rules, structure derivation
+prototype) ran as four parallel agents on four worktrees; merged into `ad/numlean-rules` at 3afc948. **What went wrong:** the eval agent's last round
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 
@@ -85,7 +88,7 @@ protocol's `evaluate` nanoseconds). Medians, µs. Full tables and the microbench
 | eval, function | input | NumLean | C++ | ratio |
 |---|---|---:|---:|---:|
 | llsq primal | n64 m128 | 8.8 | 4.5 | 2.0 |
-| llsq gradient | n16 m4 → n64 m128 | 5.0 → 1955 | 0.1 → 9.2 | 50 → 212 |
+| llsq gradient | n16 m4 → n64 m128 | 2.9 → 479 (5.0 → 1955 before the restriction step) | 0.1 → 9.2 | 29 → 52 |
 | lse primal | n128 | 0.6 | 0.6 | 1.0 |
 | lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
 | ode primal | n16 s10 | 1.3 | 0.4 | 3.3 |
@@ -97,11 +100,13 @@ protocol's `evaluate` nanoseconds). Medians, µs. Full tables and the microbench
 | ht objective | simple | 581 | 60 | 9.7 |
 
 Three separate causes, each measured:
-1. **The llsq gradient (50–212×) is the AD side.** Inside a fold the engine's variable is the rule's pair `xa : X × A`, so
-   `x[j]` is `getElem xa.1 j`, not at `x`; a `simple` rule not at `x` goes through `comp`, whose `f` premise is the plain
-   `HasRevFDeriv` form: one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update. The one-entry update
-   rule never becomes a candidate. Fix: a projection-aware step (Update form of the simple rule routed into the component,
-   `fun dz dx => ((f' xa.1).2 dz dx.1, dx.2)`), a new rule next to the `proj_rule`s — proof-shape territory, yours.
+1. **The llsq gradient was 50–212× because of the AD side; the restriction step (34c19ce) took it to 29–52×.** Inside a
+   fold the engine's variable is the rule's pair `xa : X × A`, so `x[j]` was `getElem xa.1 j`, not at `x`; a `simple` rule
+   not at `x` went through `comp`, whose `f` premise is the plain `HasRevFDeriv` form: one-hot `(0).set j dr` per read.
+   Your design (projections simple-only, domain restriction by a cheap check on the argument) is implemented: proved
+   `HasRevFDerivUpdate.restrict_fst/snd`, `tryRule` applies a simple rule at a projection chain of the variable and wraps
+   it along the chain; every read is now `dx.set j (dx[j] + dr)`, the gradient is linear in `m` (quiet: 2.9 → 118.8 µs for
+   m = 4 → 128 at n = 16). The rest is the tape: one heap closure per fold iteration.
 2. **Product indices cost 4× in NumLean** (`microbench`, `NumLeanADMicroBench.lean`, quiet): `Tensor.ofFn` over
    `Fin n × Fin m` 2.43 ns/element against 0.49 flat; `getElem` sum with `A[i, j]` 2.19 against 0.54 flat; raw `USize`
    loop 0.36. `IndexType.instProd` (`NumLean/Interfaces/IndexType.lean`) encodes/decodes in `Fin`, so every element does
@@ -118,21 +123,25 @@ Profiling: `perf` needs `kernel.perf_event_paranoid ≤ 1` (it is 4), no valgrin
 
 ## 5. `sorry` count; rules
 
-`NumLeanAD/AD/*`: **65 before (20 forward, 45 reverse) → 2 after** (`ad/rules-linear` 8cd849c, 6396135, 39334f6; 25 min; no
-statement changed, every engine pin unchanged). Proved: every forward rule and conversion incl. `Fin.foldl`; every reverse rule
-and conversion incl. `Fin.foldl`, except the two reverse `proj_rule`s. **Those two are false as stated**: nothing relates `q`, `p₂`
-to `p₁` (the `Decomposition p₁ p₂ q` hypothesis is commented out), so with `q := fun _ _ => 0` the claimed pullback is `0`
-while the adjoint of `dg ∘ p₁` is `p₁† ∘ dg'`. They need `∀ x, q (p₁ x) (p₂ x) = x` with `p₁, p₂` the orthogonal projections,
-and the engine's `liftCont` would then have to supply that proof as it supplies `hp₁`. The engine's reverse `let` machinery
-uses this rule at every lifted level, so every reverse proof it builds rests on a false lemma; the kernel accepts them only
-because the lemma is `sorry`. Left untouched on purpose: it is the reverse proof shape, which you review yourself
-(`OVERNIGHT.md`); marked `-- FALSE/INCOMPLETE` in the file. New general helpers: `HasAdjoint.continuous/clm/sum`,
-`sum_inner'`, `pi_inner_apply'`, `Fin.foldl_add_eq_add_sum` (`NumLeanAD/Mathlib/...`).
-NumLean rules (`NumLeanAD/NumLean/Rules/*`, 3 relations each), all proved: `dot`, `getElem` (`x[i]`), `matVecMul`,
-`vecMatMul`, `matMul`, `sumExp`, `logSumExp` (gradient `softmax`), `+ − neg •` on tensors, `axpy`, `reshape`/`reindex`,
-scalar `exp`/`log`/`sqrt`. **`sorry` (3, one rule): `Tensor.ofFn` forward, reverse, reverse-update** (`Rules/OfFn.lean`).
+`NumLeanAD/AD/*`: **65 before → 0 after.** `ad/rules-linear` proved every forward and reverse rule and conversion incl.
+`Fin.foldl` except the two reverse `proj_rule`s (8cd849c, 6396135, 39334f6); those two were false as stated (nothing
+related `q`, `p₂` to `p₁`; with `q := fun _ _ => 0` the claimed pullback was `0`) and are proved since 9dd46af under
+`Decomposition K p₁ p₂ q` (the three re-assembly laws, linearity of `p₁`, `p₂`, `q`, and `adj₁ : HasAdjoint K p₁
+(fun a => q a 0)`, the orthogonality in adjoint form, needed because the laws alone admit `X = ℝ²`, `p₁ x = x.1`,
+`p₂ x = x.2 − x.1`, `q a b = (a, a + b)`); `liftCont` builds the proof next to `hp₁` (`decompProof`), no emitted program
+changed. New general helpers: `HasAdjoint.continuous/clm/sum`, `sum_inner'`, `pi_inner_apply'`, `Fin.foldl_add_eq_add_sum`.
+NumLean rules (`NumLeanAD/NumLean/Rules/*`, 3 relations each), **all proved, zero `sorry`**: `dot` (generic index),
+`getElem`, `matVecMul`, `vecMatMul`, `matMul`, `sumExp`, `logSumExp` (gradient `softmax`), `+ − neg •`, `axpy`,
+`reshape`/`reindex`, `Tensor.ofFn` (pi form, `ofFnCLM`, `hasAdjoint_ofFn`), `Tensor.replicate` (sum of entries as
+`dot (replicate 1)`), scalar `exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`, `ite` on an index condition; `dite` proved but the
+rule compiler cannot select it (E7). No rule for `maxEntry`/`min` (false at ties), by design.
+Two items for your veto (engine agent, flagged): (a) `NumLeanADTests/Spike/Rev.lean`, the kept design spike, applies the
+reverse `proj_rule` with a non-decomposition `q`, so it now passes `hdec` as a `sorryOf` term next to its existing `hp₁`
+`sorry` — an added `sorry` in a record file; I recommend deleting the spike's lift path. (b) `Prod.fst_zero`/`Prod.snd_zero`
+joined the `data_synth_simp` tier (the component update needs them to erase the conversion's zero cotangent); three Tensor
+rule-test pins lost `dx' := 0.1; dy' := 0.2` bindings and `(0 : …).1 +` prefixes — strictly simpler outputs.
 The engine's `discharge` still closes an undischarged side condition with `sorryAx` (the agreed change to an error by
-default was not done: no eval needed it and it touches the proof side).
+default was not done: no eval needed it).
 
 ## 6. Decisions you may want to reverse (full log: `ai/notes/overnight_decisions.md`, 111 lines, same on both branches)
 
@@ -162,11 +171,11 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 
 ## 8. Next
 
-**First: the reverse `proj_rule` is false (§5)** — fix the statement with the decomposition hypothesis and make `liftCont`
-prove it, as part of your proof-shape review. **Second: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
-stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: the projection-aware
-Update step for `simple` rules (the llsq 212×, §4b.1); a `for_all_fast` derivative rule (§4b.3; the `IndexType`
-indexing cost is kept as is, your call); `Rules/TensorOps.lean` still states its rules with `rclikeOfRCOps` where every other file uses
-`rclikeOfOps` (builds, but inconsistent); prove the `ofFn` rules (needs `ofFn`
+**Done this morning: `proj_rule` (§5) and the restriction step (§4b).** **First now: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
+stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: engine items E6 (scalar-slot simple rules do not match under `assuming`; until fixed `TensorOps.lean` and
+`Replicate.lean` state rules with `rclikeOfRCOps`, the rest with `rclikeOfOps`) and E7 (`dite` not selectable; ode's
+`if h :`); a `for_all_fast` derivative rule (§4b.3; the `IndexType`
+indexing cost is kept as is, your call); the structure derivation
+(`ad/derive-structure`, in progress: `Vector3`, then `Particle (X)` with a fresh scalar, L2 norm) (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
 make the engine's `sorryAx` discharge an error by default.
