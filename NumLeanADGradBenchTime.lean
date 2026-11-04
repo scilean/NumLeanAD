@@ -7,9 +7,9 @@ import NumLeanADGradBench.Json
 `lake build gradbench-time && .lake/build/bin/gradbench-time [--inputs llsq,lse-n128] [--reps N]`.
 One row per reference input (`benchmarks/gradbench/reference/index.json`) and served function, the primal and the gradient where the tool has it (decoded by
 `NumLeanADGradBench.prepare`, as in the tool) runs once as a warm-up, then `BENCH_REPS` times
-(default 20, or `--reps`); the table has the median and minimum wall time in µs and the start of the
-output. Single-threaded, so `taskset -c <core>` pins it to a quiet core. The closure includes the
-output encoding (a few scalars except for `ode`, `ht`).
+(default 20, or `--reps`); the table has the median and minimum wall time of the computation in µs,
+the median time of encoding its result to `Json` (measured separately, outside the computation), and
+the start of the output. Single-threaded, so `taskset -c <core>` pins it to a quiet core.
 -/
 
 open Lean NumLeanADGradBench
@@ -53,27 +53,31 @@ def main (args : List String) : IO Unit := do
     return (s.splitOn " ").take 3 |> String.intercalate " ") <|> pure "?"
   IO.println s!"GradBench primals at Float64, compiled (`gradbench-time`), {reps} reps after one warm-up, load average {load}"
   IO.println ""
-  IO.println "| eval | function | input | median µs | min µs | output |"
-  IO.println "|---|---|---|---:|---:|---|"
+  IO.println "| eval | function | input | median µs | min µs | encode µs | output |"
+  IO.println "|---|---|---|---:|---:|---:|---|"
   for file in files do
     let j ← loadJson file
     let ev ← NumLeanADGradBench.ofExcept (j.getObjVal? "eval" >>= Json.getStr?)
     let input ← NumLeanADGradBench.ofExcept (j.getObjVal? "input")
     let some info := findModule ev
-      | IO.println s!"| {ev} | — | {file} | — | — | unknown module |"; continue
+      | IO.println s!"| {ev} | — | {file} | — | — | — | unknown module |"; continue
     -- the primal, then the gradient where the tool serves it
     for fn in info.functions do
       let some p ← prepare ev fn input
-        | IO.println s!"| {ev} | {fn} | {file} | — | — | unsupported |"; continue
-      let v ← call p
+        | IO.println s!"| {ev} | {fn} | {file} | — | — | — | unsupported |"; continue
+      let v := (← call p).get
       let mut times : Array Nat := #[]
+      let mut encodeTimes : Array Nat := #[]
       let mut sink : Nat := 0
       for _ in [0:reps] do
         let t0 ← IO.monoNanosNow
-        let y ← call p
+        let r ← call p
         let t1 ← IO.monoNanosNow
+        let y ← call fun _ => r.get
+        let t2 ← IO.monoNanosNow
         sink := sink + y.compress.length
         times := times.push (t1 - t0)
+        encodeTimes := encodeTimes.push (t2 - t1)
       if sink = 0 then IO.println "(empty output)"
       let mn := times.foldl min (times.getD 0 0)
-      IO.println s!"| {ev} | {fn} | {file} | {micros (median times)} | {micros mn} | `{v.compress.take 36}` |"
+      IO.println s!"| {ev} | {fn} | {file} | {micros (median times)} | {micros mn} | {micros (median encodeTimes)} | `{v.compress.take 36}` |"

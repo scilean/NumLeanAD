@@ -20,13 +20,13 @@ def runsOf (input : Json) : Nat × Float :=
   let s := (input.getObjVal? "min_seconds" >>= getFloat).toOption.getD 0
   (r, s)
 
-/-- Run the prepared primal `min_runs` times and until `min_seconds`; the first output and the
-timings. -/
-def timed (p : Unit → Json) (minRuns : Nat) (minSeconds : Float) : IO (Json × Array Json) := do
+/-- Run the prepared primal `min_runs` times and until `min_seconds`, timing the computation alone;
+the first run's output, encoded after the loop, and the timings. -/
+def timed (p : Prepared) (minRuns : Nat) (minSeconds : Float) : IO (Json × Array Json) := do
   let mut runs := 0
   let mut totalNs : Nat := 0
   let mut timings : Array Json := #[]
-  let mut result : Json := Json.null
+  let mut result : Thunk Json := Thunk.pure Json.null
   while runs < minRuns || totalNs.toFloat < 1e9 * minSeconds do
     let t0 ← IO.monoNanosNow
     let y ← call p
@@ -36,7 +36,7 @@ def timed (p : Unit → Json) (minRuns : Nat) (minSeconds : Float) : IO (Json ×
     totalNs := totalNs + ns
     runs := runs + 1
     timings := timings.push (Json.mkObj [("name", "evaluate"), ("nanoseconds", toJson ns)])
-  return (result, timings)
+  return (result.get, timings)
 
 /-- A string field of a message, `""` if absent. -/
 def str (j : Json) (field : String) : String := (j.getObjVal? field >>= Json.getStr?).toOption.getD ""
