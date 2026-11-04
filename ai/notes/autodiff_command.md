@@ -6,9 +6,7 @@ and two.
 
 ## Syntax
 
-```
-autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?
-```
+`autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := [insts]*)? (rules := rev fwd)?`
 
 `foo` is a non-recursive `def` with a binder `[RealModelOps R Rs]`; `x y` are explicit binders of
 `foo` whose types are modules over `R` (`R`, `Tensor R I`, products of those), taken in binder
