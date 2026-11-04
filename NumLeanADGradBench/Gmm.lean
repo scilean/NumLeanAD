@@ -50,6 +50,13 @@ def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+-- gmm's `ofFn` entries have expensive forward passes, so storing each entry's value and pullback
+-- once pays here (E15; quiet, 268 → 188 µs on the jacobian at d10), unlike the evals with cheap entries.
+attribute [local data_synth 1200] Tensor.ofFn.arg_f.HasRevFDeriv_stored_rule
+  Tensor.ofFn.arg_f.HasRevFDerivUpdate_stored_rule
+  Tensor.ofFn.arg_f.HasRevFDeriv_index_stored_rule
+  Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_stored_rule
+
 /-- `log Γ(s/2)` for `s ≥ 1` by `Γ(x + 1) = x Γ(x)`, `Γ(1/2) = √π`, `Γ(1) = 1` (`0` at `s = 0`,
 never used). A constant of the sizes, not of the parameters. -/
 def logGammaHalf : Nat → R

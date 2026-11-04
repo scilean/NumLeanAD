@@ -689,6 +689,11 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   cotangent tuples each component's pullback allocates and adds (item 4 of
   `tape_reverse_mode.md`, E17).
 
+- Then reversed as the default (quiet numbers in `benchmarks/GRADBENCH.md`): the stored form allocates a closure per entry, which
+  beats recomputing only for an expensive forward pass. Stored everywhere cost `ode` 5.8×, `lstm` 2.7×, `det` 1.9×, `kmeans` 1.7×,
+  `ba` 1.5×. The recompute rules are the default again, the stored ones are `*_stored_rule`, opt-in per file; `gmm` opts in. The choice
+  is manual; the tape form's `ofFn` rule would remove it.
+
 ## E16: a loop result used through several projections is pulled back through the loop once per projection
 
 - What: when a fold's result `a` is consumed as `a.1` and `a.2`, the restriction path

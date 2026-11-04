@@ -109,35 +109,29 @@ set_option pp.maxSteps 100000 in
 #print gradient
 
 -- The accumulating program of `sqDist`: the pullback writes `d` entries of the accumulator.
--- The `ofFn` rule's stored pairs (E15): here the entries' pullbacks read no forward value, so the
--- `Vector` of closures costs an allocation the earlier inline form did not; timed quiet before keeping.
 /--
 info: @[irreducible] def NumLeanADGradBench.KMeans.sqDist.revDerivUpdate : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
     {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → Fin n → Fin (k + 1) → R × (R → R^[k + 1, d] → R^[k + 1, d]) :=
 fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
-  let ydf :=
-    Vector.ofFn fun i_1 =>
+  let y₁ :=
+    ⊞ i_1 =>
       let y₁ := points[(i, i_1)];
       let y₁_1 := centroids[(j, i_1)];
       let y₁ := y₁ - y₁_1;
-      (y₁, fun dyi dx =>
-        let dr := -dyi;
-        have dx := dx.set (j, i_1) (dx[(j, i_1)] + dr);
-        dx);
-  have y₁ := ⊞ i => ydf[i].1;
-  have x := sqnorm.revDeriv y₁;
-  have w := x.1;
-  have dF := x.2;
+      y₁;
+  let x := sqnorm.revDeriv y₁;
+  let w := x.1;
+  let dF := x.2;
   (w, fun dw dv =>
-    have da := dF dw;
-    have dv :=
+    let da := dF dw;
+    let dv :=
       Fin.foldl d
         (fun dx i =>
-          have x := ydf[i];
-          have df' := x.2;
-          have dyi := da[i];
-          df' dyi dx)
+          let dyi := da[i];
+          let dr := -dyi;
+          have dx := dx.set (j, i) (dx[(j, i)] + dr);
+          dx)
         dv;
     dv)
 -/

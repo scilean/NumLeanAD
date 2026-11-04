@@ -353,3 +353,75 @@ Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-
 | lstm | lstm-l4-c16.json | 363.14 | 360.05 | 177.65 | 176.72 | 2.04 | 154.43 | 153.53 | 2.35 | tape2: 268.95 | 267.03 (1.35) | 0.000000 |
 ```
 
+## Current numbers: recompute default, `gmm` opting in (2026-11-04 18:35)
+
+Replaces the 45275eb tables above, which stay as the record of the regression. The stored rules (E15) are opt-in now. `gradbench-time
+--reps 50` and `tapebench`, CPU 3, no other `lean`/`lake`, load 0.74 1.49 1.26 at the start (the 5-minute figure only just inside the
+rule) and 0.78 1.48 1.26 at the end. Timed on the working tree that became this commit, before its comment-only edits. C++ values from the 45275eb run, unchanged binaries.
+
+| eval | function | input | NumLean µs | C++ µs | ratio |
+|---|---|---|---:|---:|---:|
+| llsq | primal | llsq-n16-m4 | 0.1 | 0.1 | 1.0 |
+| llsq | gradient | llsq-n16-m4 | 2.9 | 0.1 | 29.0 |
+| llsq | primal | llsq-n64-m128 | 8.5 | 4.5 | 1.9 |
+| llsq | gradient | llsq-n64-m128 | 477.9 | 9.2 | 51.9 |
+| lse | primal | lse-n128 | 0.6 | 0.6 | 1.0 |
+| lse | gradient | lse-n128 | 1.0 | 0.4 | 2.5 |
+| ode | primal | ode-n4-s10 | 1.0 | 0.3 | 3.3 |
+| ode | gradient | ode-n4-s10 | 3.5 | 0.0 | — |
+| ode | primal | ode-n16-s10 | 1.8 | 0.4 | 4.5 |
+| ode | gradient | ode-n16-s10 | 6.0 | 0.0 | — |
+| det | primal | det-l5 | 4.4 | 0.6 | 7.3 |
+| det | gradient | det-l5 | 20.5 | 2.7 | 7.6 |
+| kmeans | cost | kmeans-k3-n16-d4 | 0.9 | 0.1 | 9.0 |
+| kmeans | dir | kmeans-k3-n16-d4 | 2.7 | 0.1 | 27.0 |
+| gmm | objective | gmm-d10-k5-n10 | 15.3 | 2.6 | 5.9 |
+| gmm | jacobian | gmm-d10-k5-n10 | 188.1 | 4.2 | 44.8 |
+| lstm | objective | lstm-l4-c16 | 42.2 | 13.0 | 3.2 |
+| lstm | jacobian | lstm-l4-c16 | 140.9 | 116.2 | 1.2 |
+| ba | objective | ba-ba1 | 8143.6 | 613.0 | 13.3 |
+| ba | jacobian | ba-ba1 | 42860.7 | 4015.6 | 10.7 |
+| ht | objective | ht-simple-small-hand1 | 256.1 | 59.6 | 4.3 |
+| ht | jacobian | ht-simple-small-hand1 | 18441.9 | 248.8 | 74.1 |
+| ht | objective | ht-complicated-small-hand1 | 274.3 | 58.2 | 4.7 |
+| ht | jacobian | ht-complicated-small-hand1 | 23884.8 | 245.6 | 97.3 |
+
+Against the 45275eb column: `ode` n16 s10 35.1 → 6.0, `lstm` l4 c16 377 → 141, `kmeans` k3 4.6 → 2.7, `det` l5 39.0 → 20.5, `ba` jacobian
+65349 → 42861, llsq n64 m128 506 → 478; `gmm` d10 192 → 188 and `ht` (forward mode) unchanged within noise. C++ values under about 1 µs
+are at the clock's resolution. `ht`'s jacobian at 74–97× is the largest gap left.
+
+`tapebench`, same run:
+
+```
+Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-up, load average 0.78 1.48 1.26
+
+| eval | input | closure med | min µs | tape med | min µs | closure/tape | variant med | min µs | closure/variant | closure again med | min µs | max |tape − closure| |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| llsq | llsq-n16-m4.json | 2.59 | 2.52 | 0.33 | 0.31 | 7.85 | 0.92 | 0.87 | 2.82 | 2.57 | 2.52 | 0.000000 |
+| llsq | llsq-n16-m8.json | 4.56 | 4.49 | 0.42 | 0.39 | 10.86 | 1.09 | 1.03 | 4.18 | 4.57 | 4.49 | 0.000000 |
+| llsq | llsq-n16-m16.json | 8.94 | 8.79 | 0.60 | 0.58 | 14.90 | 1.47 | 1.42 | 6.08 | 8.94 | 8.83 | 0.000000 |
+| llsq | llsq-n16-m32.json | 24.67 | 24.52 | 0.99 | 0.97 | 24.92 | 2.42 | 2.39 | 10.19 | 24.66 | 24.58 | 0.000000 |
+| llsq | llsq-n16-m64.json | 55.04 | 54.77 | 1.87 | 1.86 | 29.43 | 4.04 | 3.99 | 13.62 | 55.01 | 54.86 | 0.000000 |
+| llsq | llsq-n16-m128.json | 116.45 | 116.06 | 4.05 | 4.02 | 28.75 | 8.31 | 8.29 | 14.01 | 116.43 | 115.93 | 0.000000 |
+| llsq | llsq-n64-m4.json | 11.19 | 11.10 | 1.14 | 1.08 | 9.82 | 3.32 | 3.28 | 3.37 | 11.22 | 11.11 | 0.000000 |
+| llsq | llsq-n64-m8.json | 18.94 | 18.82 | 1.41 | 1.38 | 13.43 | 4.07 | 4.00 | 4.65 | 19.01 | 18.84 | 0.000000 |
+| llsq | llsq-n64-m16.json | 37.98 | 37.39 | 2.18 | 2.14 | 17.42 | 5.50 | 5.43 | 6.91 | 38.23 | 37.63 | 0.000000 |
+| llsq | llsq-n64-m32.json | 101.08 | 100.53 | 3.72 | 3.69 | 27.17 | 8.60 | 8.50 | 11.75 | 100.91 | 100.61 | 0.000000 |
+| llsq | llsq-n64-m64.json | 228.99 | 228.25 | 7.15 | 7.11 | 32.03 | 16.88 | 16.78 | 13.57 | 228.56 | 227.58 | 0.000000 |
+| llsq | llsq-n64-m128.json | 478.45 | 476.12 | 15.67 | 15.63 | 30.53 | 30.11 | 29.97 | 15.89 | 478.65 | 476.54 | 0.000000 |
+| ode | ode-n4-s1.json | 0.41 | 0.36 | 0.51 | 0.49 | 0.80 | — | — | 0.40 | 0.36 | 0.000000 |
+| ode | ode-n4-s10.json | 3.39 | 3.26 | 4.08 | 4.03 | 0.83 | — | — | 3.37 | 3.29 | 0.000000 |
+| ode | ode-n16-s1.json | 0.68 | 0.63 | 0.85 | 0.80 | 0.80 | — | — | 0.67 | 0.61 | 0.000000 |
+| ode | ode-n16-s10.json | 5.96 | 5.73 | 6.94 | 6.84 | 0.86 | — | — | 5.78 | 5.52 | 0.000000 |
+| kmeans | kmeans-k2-n8-d2.json | 1.04 | 1.01 | 0.99 | 0.95 | 1.05 | 0.98 | 0.93 | 1.06 | 1.04 | 1.01 | 0.000000 |
+| kmeans | kmeans-k3-n16-d4.json | 2.57 | 2.51 | 2.56 | 2.51 | 1.00 | 2.53 | 2.48 | 1.02 | 2.55 | 2.51 | 0.000000 |
+| lse | lse-n4.json | 0.06 | 0.05 | 0.10 | 0.09 | 0.60 | — | — | 0.06 | 0.05 | 0.000000 |
+| lse | lse-n16.json | 0.16 | 0.15 | 0.25 | 0.24 | 0.64 | — | — | 0.16 | 0.15 | 0.000000 |
+| lse | lse-n128.json | 1.05 | 1.03 | 1.73 | 1.72 | 0.61 | — | — | 1.04 | 1.04 | 0.000000 |
+| gmm | gmm-d2-k5-n10.json | 28.53 | 28.15 | 13.19 | 13.05 | 2.16 | 12.35 | 12.26 | 2.31 | 28.63 | 28.16 | 0.000000 |
+| gmm | gmm-d10-k5-n10.json | 200.58 | 199.10 | 57.58 | 57.39 | 3.48 | 58.41 | 55.97 | 3.43 | 200.38 | 198.01 | 0.000000 |
+| lstm | lstm-l2-c4.json | 11.96 | 11.89 | 17.12 | 16.86 | 0.70 | 14.61 | 14.33 | 0.82 | tape2: 25.45 | 24.49 (0.47) | 0.000000 |
+| lstm | lstm-l2-c16.json | 57.53 | 57.14 | 82.58 | 81.33 | 0.70 | 69.28 | 68.51 | 0.83 | tape2: 121.16 | 119.35 (0.47) | 0.000000 |
+| lstm | lstm-l4-c16.json | 140.22 | 139.40 | 181.93 | 180.28 | 0.77 | 161.41 | 158.90 | 0.87 | tape2: 280.22 | 278.24 (0.50) | 0.000000 |
+```
+

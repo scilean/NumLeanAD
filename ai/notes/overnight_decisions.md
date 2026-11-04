@@ -121,3 +121,12 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   re-assembly laws. The structure derivation takes the scalar explicitly (`scalar := …`, a parameter, a concrete type or
   a fresh variable), L2 norm so the structure is a Mathlib `InnerProductSpace`, `Particle (X)` with a fresh scalar is the
   second target. Pending Tomáš's veto: the `sorryOf` term in the design spike, the `Prod.*_zero` tier lemmas.
+
+- **Evening, Tomáš away, work continued at his request. E15 default reversed, for his eye.** The quiet run found E15's stored pairs
+  cost `ode` 5.8×, `lstm` 2.7×, `det` 1.9×, `kmeans` 1.7×, `ba` 1.5×, gaining only `gmm`; a closure per entry outweighs a cheap forward
+  pass. His 14:55 decision for E15 predates these numbers. Recompute rules are default again, stored rules opt-in, `gmm` opts in; every
+  eval is as fast or faster (`ad/ofFn-recompute-default`, merged). To undo: give the `*_stored_rule`s `@[data_synth]`.
+- **Sweep: slices and `⊙` stay `ofFn`.** No slice rules until the views lane, so gathers stay (as `let`s); `Lstm.inScale`/`outAffine`
+  are elementwise products with no rule. Reference checks unchanged, no pin changed.
+- **E22 fixed in the primal, not the engine:** `Ba.invNorm` is its own primitive, keeping `shareLets` as it is (lstm's 1.6×).
+- **Hypotheses (his 16:05 condition) are now a test,** `HypothesesUseTest`, over the proof terms rather than a reading of the source.
