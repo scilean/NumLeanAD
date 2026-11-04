@@ -489,16 +489,19 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 ## E11: a closed proof argument of a rule's body is matched syntactically
 
 - What: the `getElem` rules are `fun x => x[i]` with the bound proof `True.intro` of `GetElem`'s
-  validity; the pattern keeps a closed proof as a constant, so `xs[i]` whose proof is another
-  term does not match ("the body does not match"). `simp only [primal]` on `(primal x s)[i]`
+  validity; the pattern kept a closed proof as a constant, so `xs[i]` whose proof is another
+  term did not match ("the body does not match"). `simp only [primal]` on `(primal x s)[i]`
   rewrites under `getElem` with a congruence and transports the proof, `(primal x s)[i]` becomes
-  `(Fin.foldl …)[i]` with a cast proof, and the simple rule is refused.
+  `(Fin.foldl …)[i]` with a cast proof, and the simple rule was refused; `dsimp only` (a
+  definitional rewrite, no congruence) kept `True.intro`.
 - Where hit: `NumLeanADGradBench/Ode.lean`, `gradient`: `revFDeriv R (fun x => (primal x s)[last])`
   unfolded by `simp only [primal]`.
-- Workaround: unfold with `dsimp only [primal]` (a definitional rewrite, no congruence, the proof
-  stays `True.intro`); `zeta` is then on, which inlines the constant `h := 2 / s` into the step.
-- Proposed: treat proof arguments of a pattern (`Prop`-typed, closed or not) as holes, as the
-  instance arguments are; proof irrelevance makes the match sound.
+- Fix: every proof argument of a pattern is a hole (`Rule.lean`, `holeify`: closed ones too; proof
+  irrelevance makes the match sound, the kernel identifies the proofs by their types), and the
+  engine lets a proof argument of the body (`Rule.proofArgs`, read at compilation) depend on its
+  variable (`Fwd.lean`, `tryRule`: the proof side's equations are under `x`). Pinned in
+  `NumLeanADNumLeanTests/GetElemRuleTest.lean` (`simp only [plus]` on `(plus x)[i]`); `Ode.lean`
+  keeps `dsimp only [primal]` so that `h := 2 / s` stays inlined in the step.
 
 ## E12: `autodiff`'s uncurried theorem on an entrywise `rk4Step`
 

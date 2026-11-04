@@ -2526,8 +2526,10 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
     if (← getOptions).getBool `data_synth.debugMatch then
       logInfo m!"data_synth: {r.thmName}: {args.size} arguments, positions {r.pos}"
     return none
+  -- a proof argument (`Rule.proofArgs`) may depend on `x`: the pattern holes it, and the proof
+  -- side's equations are under `x`
   for h : j in [0:args.size] do
-    unless r.pos.contains j || (← isConst args[j]) do
+    unless r.pos.contains j || r.proofArgs.contains j || (← isConst args[j]) do
       if (← getOptions).getBool `data_synth.debugMatch then
         logInfo m!"data_synth: {r.thmName}: the argument {j} is not constant{indentExpr args[j]}"
       return none

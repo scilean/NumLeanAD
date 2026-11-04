@@ -161,6 +161,9 @@ structure Rule where
   position of its argument among the arguments of the body. -/
   entries : Array Nat := #[]
   pos : Array Nat := #[]
+  /-- The positions of the proof arguments of the body (`getElem`'s validity proof): irrelevant to
+  the match (a hole in the pattern), and the engine lets them depend on its variable. -/
+  proofArgs : Array Nat := #[]
   /-- The number of arguments of the theorem. -/
   numArgs : Nat
   /-- The conclusion `pre fn out`, raw, over the arguments as loose bvars. -/
@@ -262,10 +265,11 @@ partial def holeify (e : Expr) : HoleM Expr := do
       let ai := info?.bind (·.argsInfo[i]?)
       if ai.any (·.isProof) then
         -- a proof (a `Prop` class instance included) is irrelevant to the match; a bare hypothesis
-        -- of the rule is read like an instance variable, a proof with free variables is a hole
-        -- (else it would be a free variable of the pattern), a closed one stays
+        -- of the rule is read like an instance variable, any other proof is a hole (a closed one
+        -- too: the target's proof of the same statement may be another term, `getElem`'s validity
+        -- proof after `simp` transported it; proof irrelevance makes the match sound)
         if a.isFVar then discard <| holeify a
-        else if a.hasFVar then args := args.set! i (← newHole (← inferType a))
+        else args := args.set! i (← newHole (← inferType a))
       else if ai.any (·.isInstance) then
         if a.isFVar then discard <| holeify a else args := args.set! i (← newHole (← inferType a))
       else
@@ -435,6 +439,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     unless slots.contains p do slots := slots.push p
     occ := occ.push (i, slots.idxOf? p)
   let simple := occ.all (·.2.isNone)
+  let proofArgs ← (Array.range bargs.size).filterM fun i => isProof bargs[i]!
   if occ.isEmpty || (simple && !prem.isEmpty) || (!simple && occ.any (·.2.isNone))
     || slots.size != prem.size then
     trace[Meta.debug] "compileHead: occurrences {occ.size}, simple {simple}, premises {prem.size}, \
@@ -583,7 +588,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       slotBinders := slotInfo.map (·.k), slotPacked := slotInfo.map (·.shape.packed),
       slotFirst := slotInfo.map (·.shape.bindersFirst),
       numVars := (args.filter (· matches .var _)).size,
-      entries := occ.map (·.2.getD 0), pos := occ.map (·.1) })
+      entries := occ.map (·.2.getD 0), pos := occ.map (·.1), proofArgs })
   match ← attempt propClasses with
   | .ok r => return r
   | .error unseen =>

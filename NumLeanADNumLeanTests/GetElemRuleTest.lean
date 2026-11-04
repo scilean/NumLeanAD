@@ -109,3 +109,16 @@ example (j : Fin n) :
       (xa.1[j] * xa.2, fun dr => ((0 : R^[n]).set j (xa.2 * dr), xa.1[j] * dr))) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
+
+/-- `x + x`, a primal to unfold under `getElem`. -/
+def plus (x : R^[n]) : R^[n] := x + x
+
+/-- A read `(plus x)[i]` unfolded by `simp only [plus]`: the rewrite under `getElem` transports
+the validity proof (a cast of `True.intro`), which the `getElem` rules' pattern holes
+(`Rule.proofArgs`), so the rule applies as on `x[i]`. -/
+example (i : Fin n) : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (plus x)[i])) =
+    (letI := rclikeOfOps R; fun x =>
+      ((plus x)[i], fun dr => (0 : R^[n]).set i dr + (0 : R^[n]).set i dr)) := by
+  letI := rclikeOfOps R
+  simp only [plus]
+  simp only [revFDeriv_simproc, ops_simp]
