@@ -189,3 +189,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   major refactor that would cause many issues.** The hypotheses form of ba/ht (`∀ rot, 0 < rot.dot rot`) is vacuous: a
   global relation cannot be rescued by a data hypothesis. ba and ht stay served as programs with the run-time `domainCheck`
   and no theorem of value, marked as such. The design note `ai/notes/domain_restricted_ad.md` records the pointwise design.
+- **Tomáš (16:00): continue; an "unsafe mode AD" that ignores data-dependent side conditions is wanted** (hard in practice,
+  other tools ignore them). Plan: ba/ht drop the vacuous universal hypotheses and use the unsafe mode instead, where an
+  undischarged side condition is closed with `sorryAx` (visible in `#print axioms`), made first-class in `autodiff`
+  (`(unsafe := true)`, theorem docstring listing the assumed conditions, the engine option named for what it does, today
+  `data_synth.sorrySides`). Programs unchanged (the smooth branch), `domainCheck` kept.
