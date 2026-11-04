@@ -171,3 +171,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   `comp`/`let`/folds store every intermediate input). Engine step awaits Tomáš's go. `autodiff`: programs irreducible by
   default (`(reducible := true)` to keep them open), arities one to four. Quiet timings deferred: the other Ubuntu account
   runs Houdini (load 2.5–2.8), the queued run was cancelled rather than recorded loaded.
+- **Tomáš (13:40): the backward pass takes only the tape; if it needs the point, the point is a tape slot.** And: measure the
+  tape form on the evals that do not obviously benefit (gmm, lstm, kmeans, lse; det if time) against the closure form, with
+  a by-reference tape variant where a step tapes large tensors, to rule out regressions before the engine step. Running on
+  `ad/tape-lane`.
