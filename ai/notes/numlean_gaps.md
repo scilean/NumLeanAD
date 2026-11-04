@@ -28,10 +28,11 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`); `Fin.foldl` (scalar,
-product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
+`log`, `sqrt` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`), `Tensor.replicate`
+(proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the constant seed
+`replicate 0` of a fold, which the engine's `const` rule covers); `Fin.foldl` (scalar, product and
+tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
 
-- `Tensor.replicate`: every eval.
 - `RNorm.rnorm`: the gradient-descent solver (particle, saddle).
 - `Tensor.maxEntry`: lse, gmm (through `Lse.primal`); see G2 (no rule by design).
 - A batched `matMul` over a stacked `R^[22, 4, 4]` (or a tensor-of-matrices `ofFn`) would let the
@@ -87,6 +88,17 @@ product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic r
 - Proposed: `rclikeOfRCOps` as `instanceReducible` (`@[instance_reducible]` or a local instance
   wrapper) rather than `@[reducible]`, if `with_reducible_and_instances rfl` at `ℝ` still holds;
   then the wrapper goes.
+
+## G21: no `Tensor`-level sum of the entries
+
+- What: the flat buffers have `TensorRingOps.tensorSum` and views have `View.sum`
+  (`NumLean/Data/Tensor/View.lean:252`), but there is no `Tensor.sum (x : Tensor R I) : R` with a
+  `getElem`-level specification `x.sum = ∑ i, x[i]`.
+- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean`: the adjoint of `c ↦ replicate c` is the
+  sum of the entries of `dy`; the rules state it as the kernel `dy.dot (replicate 1)`
+  (`dot_replicate_one`), one allocation of a tensor of ones per pullback.
+- Proposed: `Tensor.sum (x : Tensor X I) : X` through `tensorSum`, with
+  `theorem sum_eq_sum (x : Tensor R I) : x.sum = ∑ i, x[i]` at the lawful tier.
 
 ## G18: two `AdjointSpace`, two `HasAdjoint`
 
@@ -320,6 +332,26 @@ copy of an instance whose head is `.reducible` (G20).
 - Proposed: let `holeify` read bare variables inside an instance argument whose head is an
   instance (`instProd I J nI nJ inst_I inst_J`), as `selectCopies` does for a premise's instance
   copies; or match product index instances structurally.
+
+## E6: a `simple` rule with a scalar slot at `rclikeOfOps R` does not match under `assuming`
+
+- What: the key of a `simple` rule `fun c : R => body` copies the normed instances of its slot
+  `c : R` from the rule's prefix (`selectCopies`, to expose `LawfulROps R`); stated with
+  `letI := rclikeOfOps R` (`@[instance_reducible]`, so copied) that copy is `rclikeOfOps R` and
+  its derived instances. In `assuming … (_ : RCLike R := rclikeOfOps R) in … rewrite_by` the
+  instance of the target is the assumed local variable, which the copy never matches: "the body
+  does not match" on `Tensor.replicate c` and on `ROps.exp (x.dot y)` (`Rules/RealFun.lean`),
+  while the same goals under a plain `letI := rclikeOfOps R` match. A `fn` rule whose slot is a
+  scalar function `f : X → R` behaves the same.
+- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean` (`ReplicateTest`, the `Float64` check
+  extracts the pullback with `assuming`); the `getElem` and `ROps.*` simple rules have no
+  `assuming` test.
+- Workaround: the `replicate` rules are stated with `letI := rclikeOfRCOps R` (`@[reducible]`,
+  never copied: G20), as the `•` rules of `Rules/TensorOps.lean` are; they then match under both
+  `letI := rclikeOfOps R` and `assuming`.
+- Proposed: let `assuming` register the assumed `RCLike R` as the value of its let variable for
+  the matcher (zeta-delta of the local instance in `Sym`'s preprocessing), or let `selectCopies`
+  skip a copy headed by an `@[instance_reducible]` definition the way it skips `@[reducible]` ones.
 
 ## E5: `RealModelOps R Rs` is invisible to the rule compiler
 
