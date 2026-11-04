@@ -140,7 +140,13 @@ Three separate causes, each measured:
    per step and the tape form is 12% slower (five tensor copies per step): tape form for folds, closure form for one-call
    steps. Engine step (your go): emitter output mode `(fP, fB, τ)` from the live set, rule compiler with a `Type` output and
    `TapeStack` synthesis, `autodiff` emitting `foo.Tape`/`foo.revDerivPrimal`/`foo.revDerivPullback`; the emitter must prune
-   dead tape slots and hoist loop constants (2× between the two measured tape variants).
+   dead tape slots and hoist loop constants (2× between the two measured tape variants). Regression check on the other
+   evals (ca057b9, smoke, bit-identical results): kmeans 1.2×, gmm 2–5× (the closure `ofFn` pullback recomputes each
+   component's forward pass, E15), lstm 1.3× copied / 1.5× by reference (the closure form pulls back through the layer loop
+   twice, E16), lse neutral; the only losses are slab copies of tensor tapes for one-call steps (ode 0.95, lstm replaying
+   the two passes 0.86). Rule for the emitter: scalars by copy in `R^[n]`, tensors by reference (`Vector`), an `ofFn` with a
+   forward pass always taped. Independent of the form: accumulate cotangents in place instead of build-from-zero-and-add
+   (E17, the dominant cost in kmeans, gmm, lstm).
 What the numbers rule out: generic code (the primals are specialized to `Float64` down to `Buffer.ofUFn_loop`, no
 dictionary calls, unboxed floats), `softmax` (2.5× with encoding apart; it read 73× with it), and the vector outputs of ode.
 Profiling: `perf` needs `kernel.perf_event_paranoid ≤ 1` (it is 4), no valgrind; the IR and the microbenchmark stood in.
