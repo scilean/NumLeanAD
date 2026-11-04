@@ -2,7 +2,7 @@
 
 Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
 hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
-Status at the last update (13:30; quiet timings of the four new gradients owed: the other account runs Houdini): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
+Status at the last update (16:30, paused for a machine restart; `ai/notes/restart_notes.md` says how to resume):
 `sorry` in `NumLeanAD/AD` and `NumLeanAD/NumLean/Rules`), the restriction step in the engine (llsq gradient 4× faster);
 goal 3 primals done, three gradients done, NumLean-vs-C++ comparison and microbenchmark done (§4b). Morning work after
 your return (restriction step, `proj_rule` fix, `ofFn`/`replicate`/`sin`/`cos`/`tanh`/`ite` rules, structure derivation
