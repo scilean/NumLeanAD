@@ -140,6 +140,10 @@ instance {n : Nat} : ToJson (Float64^[n]) := ⟨fun x => toJson (toArray x)⟩
 /-- A matrix tensor encodes as the flat JSON array of its row-major entries. -/
 instance {r c : Nat} : ToJson (Float64^[r, c]) := ⟨fun x => toJson (toArrayMat x)⟩
 
+/-- A matrix tensor as a JSON array of rows (the shape of `gmm`'s `mu`, `q`, `l`). -/
+def toRows {r c : Nat} (x : Float64^[r, c]) : Json :=
+  toJson (Array.ofFn fun (i : Fin r) => Array.ofFn fun (j : Fin c) => x[i, j])
+
 /-- A GradBench module as the tool knows it: its name, the functions the tool implements, and the
 primal among them (the one the reference checks and the timing driver run). -/
 structure ModuleInfo where
@@ -157,7 +161,7 @@ def registry : List ModuleInfo :=
    ⟨"ode", ["primal", "gradient"], "primal"⟩,
    ⟨"det", ["primal"], "primal"⟩,
    ⟨"kmeans", ["cost"], "cost"⟩,
-   ⟨"gmm", ["objective"], "objective"⟩,
+   ⟨"gmm", ["objective", "jacobian"], "objective"⟩,
    ⟨"lstm", ["objective"], "objective"⟩,
    ⟨"ba", ["objective"], "objective"⟩,
    ⟨"ht", ["objective"], "objective"⟩,
@@ -249,7 +253,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
       return some (ready fun _ => KMeans.cost P C)
-  | "gmm", "objective" =>
+  | "gmm", "objective" | "gmm", "jacobian" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
     let n ← ofExcept (getField input "n" >>= Json.getNat?)
@@ -268,7 +272,14 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
       let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
       let x' ← ofExcept (matrixOf "x" x n d)
-      return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
+      if function = "objective" then
+        return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
+      else
+        -- `gmm.hpp` `to_json`: `alpha` flat, `mu`, `q`, `l` as rows per component
+        let encode (g : Gmm.Params Float64 d k') : Json :=
+          Json.mkObj [("alpha", toJson g.1.1), ("mu", toRows g.1.2), ("q", toRows g.2.1),
+            ("l", toRows g.2.2)]
+        return some fun _ => stage encode (Gmm.jacobian alpha' mu' q' l' x' m gamma)
   | "lstm", "objective" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
     let ep ← ofExcept (getField input "extra_params" >>= getRows)

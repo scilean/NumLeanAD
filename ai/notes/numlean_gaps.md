@@ -17,8 +17,10 @@ limits of the engine met while writing the rules are in the second section.
   the `for_all_fast` loop `Id.run do let mut s := 0; for_all_fast h : i in 0...n do s := s + f
   (finOfMem i h); return s` (`ForAllIn'.forAllIn'` over `Std.Rco Nat`, the loop NumLean's own
   `Tensor.sumExp` runs), differentiated by the `forAllInAcc` rules
-  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block, with
-  one closure per iteration on the tape; the engine's `Finset.sum` rule
+  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block (or
+  `sum_eq_forAllInAcc`, `Common.lean`, has rewritten the call in one step, leaving no `have` of
+  the block behind: a gradient that keeps the primal's `let`s with `-zeta` needs that), with one
+  closure per iteration on the tape; the engine's `Finset.sum` rule
   (`NumLeanAD/AD/HasRevFDeriv.lean`, `Finset.sum.arg_f.*`) is not reached.
 - Proposed: `def Tensor.sum {R Rs : Type} [RealModelOps R Rs] {n : Nat} (x : R^[n]) : R` as the
   same loop and `def Fin.sumOps {R : Type} [AddMonoidOps R] (n : Nat) (f : Fin n → R) : R`, with
@@ -64,7 +66,9 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`),
+`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`;
+at `Fin n`, and at any `IndexType I nI` by the `*_index_rule`s at priority 900, whose pullback
+folds over `Fin nI` and reads `fromFin j`: `R^[k, d]` is `I = Fin k × Fin d`),
 `Tensor.replicate` (proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the
 constant seed `replicate 0` of a fold, which the engine's `const` rule covers), `ite` on an index
 condition (proved, `Rules/Ite.lean`, `ite` and `dite`); `Fin.foldl` (scalar, product and
@@ -511,9 +515,18 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h / 2 * k1[i])`, kept as `let`s on purpose
   (`simp -zeta only [rk4Step]` is the default unfolding of `autodiff`, so that the engine's
   `let_rule` shares the stages).
+  Also `NumLeanADGradBench/Gmm.lean`, `objective`: `let qdiag := ⊞ ij => exp q[ij]; …; let slse :=
+  forAllInAcc … (fun acc i h => acc + pointTerm … (qdiag, l) …); …` fails the same way (the
+  `forAllInAcc` rules' pullback is a fold into the context's cotangent, like `ofFn`'s): a `let`
+  level whose continuation holds a loop reading the variable, even through further `let`s
+  (`let a := ⊞ i => exp p[i]; let z := forAllInAcc … (fun acc i h => acc + sqnorm a); z - sqnorm
+  p` fails; `let s := forAllInAcc …; s * s` and `let a := ⊞ i => …; sqnorm a` work).
 - Workaround: the stages are tensor sums and scalings, `let k2 := odeFun x (y + (h / 2) • k1)`,
   and the step `y + (h / 6) • (k1 + 2 • k2 + 2 • k3 + k4)`: kernels (`+`, `•`) instead of entrywise
   loops, which is also what the working rules prefer.
+  In `gmm`, every `let` value and every loop is an `autodiff` primitive (`expEntries`, `rowSums`,
+  `sumPoints`, `logWishartPrior`): the rules' pullbacks are opaque calls, so the `let` levels see
+  pairs.
 - Proposed: in `forceLevel`, accept a cotangent value that is not a syntactic pair by projecting
   it (`.1`, `.2` of the fold's result) instead of requiring `Value.pair`.
 

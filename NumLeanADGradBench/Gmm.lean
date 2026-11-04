@@ -23,7 +23,7 @@ strictly lower triangle packed column by column in `l_k`),
 
 namespace NumLeanADGradBench.Gmm
 
-open NumLean
+open NumLean NumLeanAD
 
 /-- Entries of the strict lower triangle of a `d × d` matrix. -/
 def triSize (d : Nat) : Nat := d * (d - 1) / 2
@@ -63,46 +63,185 @@ def logGammaHalf : Nat → R
 def logGammaDistrib (nw d : Nat) : R :=
   ((d * (d - 1) : Nat) : R) / 4 * ROps.log ROps.pi + sum d fun j => logGammaHalf (nw - j.val)
 
-/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`). -/
-def qTimesX {k d : Nat} (qdiag : R^[k, d]) (l : R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) :
-    R^[d] :=
-  Tensor.ofFn fun j =>
-    qdiag[ik, j] * xc[j] +
-      sum j.val fun i =>
-        let i' : Fin d := ⟨i.val, Nat.lt_trans i.isLt j.isLt⟩
-        l[ik, triIdx i' j i.isLt] * xc[i']
+/-- `‖v‖²` (`sqnorm` of `gmm.hpp`), an AD primitive so that its argument is computed once. -/
+def sqnorm {n : Nat} (v : R^[n]) : R := v.dot v
 
-/-- `log_wishart_prior` of `gmm.hpp`. -/
-def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R^[k, d])
+autodiff sqnorm in v
+
+/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`); `ql` is the
+pair `(diag(exp q), l)` of all components (one argument: `autodiff` takes two). -/
+def qTimesX {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) : R^[d] :=
+  Tensor.ofFn fun j =>
+    ql.1[ik, j] * xc[j] +
+      sum j.val fun i =>
+        ql.2[ik, triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
+          xc[(⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)]
+
+autodiff qTimesX in ql xc
+  (conv := simp -zeta only [qTimesX, NumLeanADGradBench.sum_eq_forAllInAcc]
+           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+
+/-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
+`am = (as, μ)`, `ql = (diag(exp q), l)`. -/
+def compTerm {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triSize d])
+    (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
+  let qx := qTimesX ql ik (Tensor.ofFn fun j => x[ix, j] - am.2[ik, j])
+  am.1[ik] - sqnorm qx / 2
+
+autodiff compTerm in am ql
+
+/-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
+def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
+    (ql : R^[k + 1, d] × R^[k + 1, triSize d]) (x : R^[n, d]) (ix : Fin n) : R :=
+  Lse.primal (Tensor.ofFn fun ik => compTerm am ql x ix ik)
+
+autodiff pointTerm in am ql
+  (conv := simp -zeta only [pointTerm, Lse.primal]
+           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+
+/-- `log_wishart_prior` of `gmm.hpp`; `sq = (Σ_j q_·j, diag(exp q))`, both computed once by the
+objective. -/
+def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sq : R^[k] × R^[k, d])
     (l : R^[k, triSize d]) : R :=
   let nw := d + m + 1
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
   let prior := sum k fun ik =>
-    let qrow : R^[d] := Tensor.ofFn fun j => qdiag[ik, j]
-    let lrow : R^[triSize d] := Tensor.ofFn fun p => l[ik, p]
-    let frob := qrow.dot qrow + lrow.dot lrow
-    gamma * gamma / 2 * frob - (m : R) * sumQs[ik]
+    gamma * gamma / 2 *
+        (sqnorm (Tensor.ofFn fun j : Fin d => sq.2[ik, j]) +
+          sqnorm (Tensor.ofFn fun p : Fin (triSize d) => l[ik, p])) -
+      (m : R) * sq.1[ik]
   (k : R) * C - prior
 
+autodiff logWishartPrior in sq l
+  (conv := simp only [logWishartPrior, NumLeanADGradBench.sum_eq_forAllInAcc]
+           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+
+/-- `diag(exp q)` of every component (`Qdiags` of `gmm.hpp`). -/
+def expEntries {k d : Nat} (q : R^[k, d]) : R^[k, d] := Tensor.ofFn fun ij => ROps.exp q[ij]
+
+autodiff expEntries in q
+
+/-- The row sums `Σ_j q_kj` (`sum_qs` of `gmm.hpp`). -/
+def rowSums {k d : Nat} (q : R^[k, d]) : R^[k] := Tensor.ofFn fun ik => sum d fun j => q[ik, j]
+
+autodiff rowSums in q
+  (conv := simp -zeta only [rowSums, NumLeanADGradBench.sum_eq_forAllInAcc]
+           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+
+/-- `slse` of `gmm.hpp`: the sum of the points' log-sum-exp terms. -/
+def sumPoints {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
+    (ql : R^[k + 1, d] × R^[k + 1, triSize d]) (x : R^[n, d]) : R :=
+  sum n fun ix => pointTerm am ql x ix
+
+autodiff sumPoints in am ql
+  (conv := simp -zeta only [sumPoints, NumLeanADGradBench.sum_eq_forAllInAcc]
+           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+
 /-- GradBench `gmm/objective`: the log posterior of the mixture with a Wishart prior. The
-differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. -/
+differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. `diag(exp q)` and
+the row sums of `q` are computed once and shared by the points and the prior; every `let` value
+is an AD primitive (a `let` whose continuation holds a loop reading the variable is E10,
+`ai/notes/numlean_gaps.md`). -/
 def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : R :=
-  let qdiag : R^[k + 1, d] := Tensor.ofFn fun ij => ROps.exp q[ij]
-  let sumQs : R^[k + 1] := Tensor.ofFn fun ik => sum d fun j => q[ik, j]
+  let qdiag := expEntries q
+  let sumQs := rowSums q
   let constant : R := -((n * d : Nat) : R) / 2 * ROps.log (2 * ROps.pi)
-  let slse := sum n fun ix =>
-    let mainTerm : R^[k + 1] := Tensor.ofFn fun ik =>
-      let xc : R^[d] := Tensor.ofFn fun j => x[ix, j] - mu[ik, j]
-      let qx := qTimesX qdiag l ik xc
-      alpha[ik] + sumQs[ik] - qx.dot qx / 2
-    Lse.primal mainTerm
-  constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma sumQs qdiag l
+  let slse := sumPoints (alpha + sumQs, mu) (qdiag, l) x
+  constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma (sumQs, qdiag) l
 
--- AD rules the jacobian (w.r.t. `alpha`, `mu`, `q`, `l`) needs: `Tensor.ofFn`, `getElem` (pair
--- index, and the constant index `triIdx`), `sum` (also with the bound `j.val` depending on the
--- `ofFn` index), `Tensor.dot` (squared norms), `ROps.exp`, `ROps.log` and `Tensor.maxEntry` through `Lse.primal`, `HMul.hMul`,
--- `HSub.hSub`, `HAdd.hAdd`, `Neg.neg`, division by constants; `logGammaHalf`/`logGammaDistrib`
--- and `ROps.pi` are constants.
+-- AD rules the jacobian (w.r.t. `alpha`, `mu`, `q`, `l`) needs: `expEntries`, `rowSums`,
+-- `sumPoints` and `logWishartPrior` (their `autodiff` rules; inside them `pointTerm`, `compTerm`,
+-- `qTimesX`, `sqnorm`, `Tensor.ofFn` at a pair index, `getElem`, `sum`, `ROps.exp`), `let`,
+-- `Tensor.logSumExp` through `Lse.primal`, `HMul.hMul`, `HSub.hSub`, `HAdd.hAdd`, `Prod.mk`;
+-- `logGammaHalf`/`logGammaDistrib` and `ROps.pi` are constants.
+
+/-- The parameters of the mixture as one product: `((alpha, mu), (q, l))`. -/
+abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
+  (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d])
+
+/-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`,
+synthesized through the rules of the four `let` values (`sumPoints.revDeriv` holds the tape of
+the points). -/
+def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
+    (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun p : Params (Rs := Rs) R d k =>
+      objective (Rs := Rs) p.1.1 p.1.2 p.2.1 p.2.2 x m gamma) ((alpha, mu), (q, l))).2 1
+  rewrite_by
+    simp -zeta only [objective, Lse.primal]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
+-- The synthesized program: the four `let` values call their `revDeriv`s (`expEntries`, `rowSums`,
+-- `sumPoints`, `logWishartPrior`), the log-sum-exp of `alpha` pulls back as `softmax`, and the
+-- pullback routes the cotangents to `((alpha, mu), (q, l))`.
+/--
+info: @[expose] def NumLeanADGradBench.Gmm.jacobian : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {d k n : ℕ} → R^[k + 1] → R^[k + 1, d] → R^[k + 1, d] → R^[k + 1, triSize d] → R^[n, d] → ℕ → R → Params R d k :=
+fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
+  (have y₁ := (q, l);
+      have x₁ := y₁.1;
+      have x_1 := expEntries.revDeriv x₁;
+      have w := x_1.1;
+      have dF := x_1.2;
+      have x₁ := (q, l);
+      have x₁ := x₁.1;
+      have x_2 := rowSums.revDeriv x₁;
+      have w_1 := x_2.1;
+      have dF_1 := x_2.2;
+      have y₁ := -↑(n * d) / 2 * ROps.log (2 * ROps.pi);
+      have x₁ := (alpha, mu);
+      have x₁_1 := x₁.1;
+      have y₁_1 := x₁_1 + w_1;
+      have x₁ := x₁.2;
+      have x₁_2 := (q, l);
+      have x₁_3 := x₁_2.2;
+      have x := sumPoints.revDeriv (y₁_1, x₁) (w, x₁_3) x;
+      have w_2 := x.1;
+      have dF_2 := x.2;
+      have y₁ := y₁ + w_2;
+      have y₁_2 := ↑n;
+      have x₁ := (alpha, mu);
+      have x₁ := x₁.1;
+      have y₁_3 := x₁.logSumExp;
+      have y₁_4 := y₁_2 * y₁_3;
+      have y₁ := y₁ - y₁_4;
+      have x₁_4 := (q, l);
+      have x₁_5 := x₁_4.2;
+      have x := logWishartPrior.revDeriv m gamma (w_1, w) x₁_5;
+      have w := x.1;
+      have dF_3 := x.2;
+      have y₁ := y₁ + w;
+      (y₁, fun dy =>
+        have dy_1 := -dy;
+        have dy₁ := y₁_2 * dy_1;
+        have dz := dy₁ • x₁.softmax;
+        have x := dF_3 dy;
+        have da := x.1;
+        have db := x.2;
+        have dy_2 := da.1;
+        have dz_1 := da.2;
+        have x := dF_2 dy;
+        have da := x.1;
+        have db_1 := x.2;
+        have dy := da.1;
+        have dz_2 := da.2;
+        have dx₂₂₂₁₁ := dz + dy;
+        have dx₂₁ := dy_2 + dy;
+        have dy := db_1.1;
+        have dz := db_1.2;
+        have dx₂₂₁ := dz_1 + dy;
+        have dx₂₂₂₂₂ := db + dz;
+        have da := dF_1 dx₂₁;
+        have da_1 := dF dx₂₂₁;
+        have dv₂₁ := da + da_1;
+        ((dx₂₂₂₁₁, dz_2), dv₂₁, dx₂₂₂₂₂))).2
+    1
+-/
+#guard_msgs in
+set_option pp.deepTerms true in
+set_option pp.maxSteps 100000 in
+#print jacobian
 
 end NumLeanADGradBench.Gmm

@@ -68,3 +68,34 @@ info: fun x =>
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => (Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n])) f' :=
   ⟨_, by data_synth_trace⟩
+
+/-! ### A pair index
+
+`fun x : R^[m, n] => ⊞ ij => x[ij] * x[ij]`: the `Fin n` rules do not apply (the index is
+`Fin m × Fin n`), the `IndexType` rules (`Tensor.ofFn.arg_f.*_index_rule`, priority 900) do: the
+pullback's fold runs over `Fin (m * n)` and reads the entry `fromFin j`. -/
+
+/-- The reverse output at a pair index. -/
+example {m : ℕ} :
+    (letI := rclikeOfOps R;
+      revFDeriv R (fun x : R^[m, n] =>
+        (Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * x[ij] : R^[m, n]))) =
+    (letI := rclikeOfOps R; fun x =>
+      ((Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * x[ij] : R^[m, n]), fun dy =>
+        Fin.foldl (m * n) (fun dx j =>
+          let i : Fin m × Fin n := NumLean.IndexType.fromFin j
+          let dx := dx.set i (dx[i] + x[i] * dy[i])
+          dx.set i (dx[i] + x[i] * dy[i])) (0 : R^[m, n]))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+
+/-- The forward output at a pair index: the same shape as at `Fin n`. -/
+example {m : ℕ} :
+    (letI := rclikeOfOps R;
+      fwdFDeriv R (fun x : R^[m, n] =>
+        (Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * x[ij] : R^[m, n]))) =
+    (letI := rclikeOfOps R; fun x dx =>
+      ((Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * x[ij] : R^[m, n]),
+        (Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * dx[ij] + x[ij] * dx[ij] : R^[m, n]))) := by
+  letI := rclikeOfOps R
+  simp only [fwdFDeriv_simproc, ops_simp]
