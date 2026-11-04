@@ -188,7 +188,7 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
       exact Finset.sum_congr rfl fun i _ => (hda i x).adjoint_inner_left dx (dy i)
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_sum']
+    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -818,7 +818,7 @@ theorem Finset.sum.arg_f.HasRevFDeriv_rule {n : ℕ}
       simp only [_root_.sum_apply]
     refine HasAdjoint.congr_adj _ _ _ (e2 ▸ h) ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_sum']
+    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
