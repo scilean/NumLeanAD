@@ -1,0 +1,120 @@
+# NumLeanAD: file map and working rules
+
+The tree as of branch `ad/rules-linear` merged with `origin/ad/numlean-rules`. A module marked
+**(numlean-rules)** is on `origin/ad/numlean-rules` only.
+
+## Libraries and executables (`lakefile.lean`)
+
+| target | kind | root | holds |
+|---|---|---|---|
+| `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | the engine: relations, generic rules, `data_synth`, the simprocs, `assuming`; Mathlib only |
+| `NumLeanADTests` | `lean_lib` (default) | `NumLeanADTests.lean` | the engine's tests and benchmark harness |
+| `NumLeanADNumLean` | `lean_lib` | `NumLeanADNumLean.lean` | the AD rules for NumLean's `Tensor`; the one library that imports NumLean |
+| `NumLeanADNumLeanTests` | `lean_lib` | `NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
+| `NumLeanADGradBench` | `lean_lib` | `NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
+| `NumLeanADGradBenchTests` | `lean_lib` | `NumLeanADGradBenchTests.lean` | the primals at `Float64` against `benchmarks/gradbench/reference` |
+| `gradbench` | `lean_exe` | `NumLeanADGradBenchTool.lean` | the GradBench tool `numlean` (JSON lines on stdin/stdout) |
+| `gradbench-time` | `lean_exe` | `NumLeanADGradBenchTime.lean` | compiled timing of the primals on the reference inputs |
+
+## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
+
+- `AD/HasFwdFDeriv.lean` — `HasFwdFDeriv K f f'`, `fwdFDeriv`, the generic forward rules (`id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`, `+ − neg • * /`, `Real.exp/sin/cos`, `Finset.sum`, `Fin.foldl`), all proved.
+- `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, the two conversions and the generic reverse rules, proved except the two `proj_rule`s (`-- FALSE/INCOMPLETE`: no decomposition hypothesis).
+- `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition of `proj_rule`.
+- `Notation/LetPrime.lean` — `let' (x, y) := v` as projections, the shape of every witness.
+- `Mathlib/AdjointSpace/Basic.lean` — `AdjointSpace 𝕜 E` (an inner product up to norm equivalence), its `Prod` and `Pi` instances, `WithLp 2` bridge, inner-product lemmas (`inner_add_left'`, `sum_inner'`, `pi_inner_apply'`, …).
+- `Mathlib/AdjointSpace/Adjoint.lean` — `HasAdjoint 𝕜 f f'`, `adjoint`, the adjoint calculus (`comp`, `prodMk`, `add`, `smul_left`, `sum`, …), `HasAdjoint.clm` (the adjoint of a continuous linear map is continuous), `toContinuousLinearMap` (finite dimension).
+- `Mathlib/Analysis/BoundedBilinear.lean` — a bilinear map out of finite-dimensional spaces is `IsBoundedBilinearMap`.
+- `Mathlib/Data/Fin/Foldl.lean` — `Fin.foldl` of an addition is `init + ∑`.
+- `Tactic/DataSynth/Attr.lean` — `@[data_synth]`: relations, rules, priority and selection order.
+- `Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key.
+- `Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), `data_synth.debugMatch`.
+- `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`.
+- `Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
+- `Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.
+- `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — `@[data_synth_simp]`, the propositional tier applied on emit.
+- `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`.
+- `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic, `data_synth.check`.
+- `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by conv`: elaborate under assumed instances, then check and normalize the result free of them.
+
+## `NumLeanAD/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
+
+- `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
+- `Rules/Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfRCOps R`, `fn` form, bilinear proof).
+- `Rules/MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
+- `Rules/VecMatMul.lean` — `x *ᵥ A`.
+- `Rules/MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
+- `Rules/LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
+- `Rules/TensorOps.lean` — `•` at a real scalar (priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
+- `Rules/GetElem.lean` **(numlean-rules)** — `x[i]`.
+- `Rules/RealFun.lean` **(numlean-rules)** — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
+- `Rules/Scalar.lean` **(numlean-rules)** — scalar normalization of a synthesized derivative to the Ops tier.
+- `SimpAttr.lean` **(numlean-rules)** — `@[ops_simp]`, the normalization simp set.
+
+## `NumLeanADNumLeanTests/`
+
+- `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`.
+- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`, outputs pinned through `revFDeriv_simproc`/`fwdFDeriv_simproc`: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`; `GetElem`, `RealFun`, `Scalar` **(numlean-rules)**.
+- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`.
+
+## `NumLeanADTests/` — the engine's tests
+
+- `DataSynth/RuleTest.lean` — rule compilation: kinds, patterns, sample matches.
+- `DataSynth/FwdTest.lean`, `DataSynth/RevTest.lean` — the two engines on first-order bodies, let telescopes, the proof's shape, scaling.
+- `DataSynth/CloseTest.lean`, `DataSynth/EmitTest.lean`, `DataSynth/Oracle.lean` — telescope closing, normalization on emit, the pure reference for let normalization.
+- `DataSynth/SimpTest.lean`, `DataSynth/SimpFixturesTest.lean` — the propositional tier and its user-level fixtures.
+- `DataSynth/SimprocTest.lean` — the simproc form.
+- `DataSynth/ElabTest.lean` — the `data_synth` tactic.
+- `DataSynth/LocalHypTest.lean` — local hypotheses of the relations.
+- `DataSynth/PortedTest.lean` — SciLean's `data_synth` tests, ported.
+- `DataSynth/RevFixturesTest.lean` — user-level fixtures of reverse mode.
+- `DataSynth/LLSQTest.lean` — GradBench's `llsq` at `m = 4`, end to end.
+- `AssumingTest.lean` — `assuming … in … rewrite_by …` with plain Mathlib instances.
+- `Naive.lean`, `NaiveTest.lean` — the naive reference synthesizer.
+- `Bench/Generators.lean`, `Bench/Harness.lean`, `Bench/Synthesizers.lean`, `Bench/GeneratorsTest.lean` — benchmark inputs, the timing harness, the registry of synthesizers.
+- `Spike/FinalPass.lean`, `Spike/FunVars.lean`, `Spike/Packing.lean`, `Spike/Rev.lean` (each with a `*Test.lean`) — design spikes kept as records: one final simplification pass, function variables, packing, reverse mode over packed contexts.
+
+## `NumLeanADGradBench/` — the primals
+
+- `Common.lean` — the shared surface (`sum`, index helpers) of the primals; `Json.lean` — GradBench inputs as `Float64` tensors.
+- `Hello.lean`, `Llsq.lean`, `Lse.lean`, `Det.lean`, `Ode.lean`, `KMeans.lean`, `Gmm.lean`, `Lstm.lean`, `Ba.lean`, `Ht.lean`, `Particle.lean`, `Saddle.lean` — one eval each, generic over `[RealModelOps R Rs]`; `GradientDescent.lean` — the solver of `particle` and `saddle`.
+- `NumLeanADGradBenchTests/Common.lean`, `<Eval>Test.lean` — the reference checks at `Float64` (`#guard_msgs`).
+- `NumLeanADGradBenchTool.lean`, `NumLeanADGradBenchTime.lean` — the tool and the timing executable.
+
+## `benchmarks/`, `scripts/`, `.github/`
+
+- `benchmarks/RESULTS.md` — engine benchmark sections (`## <name>`), written by the scripts; `benchmarks/GRADBENCH.md` — one table per GradBench eval.
+- `benchmarks/Run.lean` — the benchmark driver; `Profile.lean` — where the time of one cell goes; `RevProf.lean` — kernel-only decomposition of the reverse spike's proof; `scilean/LLSQ.lean` — `llsq` through SciLean's `data_synth`, for the side-by-side.
+- `benchmarks/gradbench/reference/*.json` — GradBench reference outputs, one file per eval and size.
+- `scripts/bench.sh` — build, run the driver, update `RESULTS.md`; `scripts/ab.sh` — A/B against an older commit, interleaved on one quiet machine; `scripts/merge_results.sh` — merge sections into `RESULTS.md`; `scripts/example_llsq.sh`, `scripts/scilean_llsq.sh` — the `llsq` example side by side with SciLean; `scripts/gradbench_reference.py` — the reference outputs from GradBench's tools; `scripts/gradbench_run.py` — run the `gradbench` executable on an eval.
+- `.github/workflows/lean_action_ci.yml` — CI: the default targets.
+
+## `ai/notes/`
+
+- `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
+- `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
+- `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
+- `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
+- `data_synth_fast_plan.md` — the plan of the fast `data_synth` (current engine); `data_synth_symm_plan.md` — its predecessor, archived; `data_synth_retention.md` — baseline and retention inventory.
+- `HasFwdDeriv.md`, `FwdDerivTacticPlan.md`, `FwdDerivTacticPlanNew.md`, `FwdDerivSymMRedesign.md`, `FwdDerivBenchmarks.md` — the forward-derivative design records and benchmarks that preceded the engine.
+- `lean_sym_simp_tohave_bug.md` — a Lean bug report draft (`Sym.simp` on `have` telescopes); `DataSynthSymmProbe.lean` — its probe.
+- `ai/data-synth-symm-4.34.1-investigation.md` — the source investigation of `SymM` behind the engine.
+
+## How to work here
+
+- Build: `lake build NumLeanAD NumLeanADTests` (the engine and its tests, the default targets),
+  `lake build NumLeanADNumLean NumLeanADNumLeanTests` (the Tensor rules and their pins),
+  `lake build NumLeanADGradBench` (the primals), `lake build NumLeanADGradBenchTests` (the
+  reference checks at `Float64`), `lake build gradbench gradbench-time` (the executables).
+- Never build Mathlib: `lake exe cache get` first; never `lake clean`.
+- Never edit NumLean (`.lake/packages/NumLean`): a missing or awkward thing goes to
+  `ai/notes/numlean_gaps.md` (what, where hit, proposed signature); a general Mathlib fact goes to
+  `NumLeanAD/Mathlib/`.
+- Rules are proved; no `axiom`, no `native_decide`; a statement believed false stays `sorry` with a
+  `-- FALSE/INCOMPLETE: <why>` comment, never patched silently.
+- Derivatives use NumLean's kernels (`dot`, `axpy`, `matVecMul`, …), never hand-written numeric
+  loops; `R^[n, m]` and `x[i, j]`, never flat indices by hand.
+- Timings (`scripts/bench.sh`, `gradbench-time`) run on a quiet machine, pinned, with the machine
+  recorded; a loaded number is never presented as a result.
+- A new Tensor rule gets a `<Op>RuleTest.lean` (pinned engine output) and a `<Op>Test.lean`
+  (`assuming`-extracted program at `Float64` against finite differences).

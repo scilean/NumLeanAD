@@ -16,3 +16,5 @@ import NumLeanADNumLeanTests.MatMulRuleTest
 import NumLeanADNumLeanTests.MatMulTest
 import NumLeanADNumLeanTests.LogSumExpRuleTest
 import NumLeanADNumLeanTests.LogSumExpTest
+import NumLeanADNumLeanTests.TensorOpsRuleTest
+import NumLeanADNumLeanTests.TensorOpsTest

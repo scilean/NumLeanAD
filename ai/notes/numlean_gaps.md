@@ -78,6 +78,46 @@ differentiated relation and passed in as data, and the differentiated function i
 squared distances to the assigned centroids; `dir` is then formed from the engine's `J` and a diagonal
 `H` outside the relation, not as the derivative of a `min`.
 
+## (Engine) a constant of type `R` has no `NormedAddCommGroup R` for the engine
+
+- **What.** For a constant argument `c : R` of a rule (`c • x`, `axpy c x y`) the engine applies the
+  `const` rule and synthesizes its `[NormedAddCommGroup Y]` at `Y := R`; at a generic real scalar
+  this instance exists only through `rclikeOfRCOps R`, which is inlined in the statements and not a
+  local instance, so the synthesis fails ("premise hf on c: failed to synthesize NormedAddCommGroup
+  R"). Tensor-typed constants are fine (`Tensor.instNormedAddCommGroup` is global).
+- **Where hit.** `NumLeanAD/NumLean/Rules/TensorOps.lean`: `•` and `axpy` with a constant scalar.
+- **Workaround.** Rules with the scalar as a plain (non-function) argument: `HSMul.hSMul.arg_a1.*`
+  (priority 1100, one function argument, tried first) and `Axpy.axpy.arg_a1a2.*`.
+- **Proposed.** Engine side: read the instances of a constant slot off the rule's premise prefix
+  (as `selectCopies` does for matching) instead of synthesizing them, or let `assuming` register
+  `rclikeOfRCOps R` as a local instance for the engines.
+
+## (Engine) rules with three function arguments, and `Prop` arguments in the body
+
+- **What.** Both engines reject a rule with three function arguments at use time ("not supported
+  yet: a rule with 3 function arguments"), so `Axpy.axpy.arg_a0a1a2` cannot be used; and the output
+  of a rule whose body carries a `Prop` argument (`Tensor.reshape x shape (h : nI = nJ)`) may not
+  mention that argument: the matcher treats it as a side condition and never reads it, so an output
+  `dy.reindex h.symm` is emitted with a dummy (`(kernel) unknown constant '_inhabitedExprDummy'`),
+  with or without a discharger.
+- **Where hit.** `NumLeanAD/NumLean/Rules/TensorOps.lean`: `axpy` (reverse rules in `x`, `y` with
+  `a` constant only) and `reshape`/`reindex` (rules for the same cardinality variable, output proof
+  `rfl`); `TensorOpsRuleTest` has no reshape pin, `TensorOpsTest` pins the extracted program.
+- **Proposed.** Engine side: a third function slot, and reading a `Prop` argument of the body as a
+  variable of the pattern when the output mentions it.
+
+## (Engine) the generic `•` rule at a real scalar leaves `conj` and `inner`
+
+- **What.** `HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule`'s pullback is `conj y • dy` and `⟪z, dy⟫`
+  (`starRingEnd R`, `inner R` of the lawful instances), which `assuming` cannot normalize to the
+  Ops tier ("the instance subterm `Field.toSemifield.toNonAssocSemiring` could not be normalized");
+  composed with `dot` the proof term was also rejected by the kernel (a `DenselyNormedField` field
+  of `rclikeOfRCOps R` stated with `toReal (rnorm a)` against `‖a‖`).
+- **Where hit.** `NumLeanAD/NumLean/Rules/TensorOps.lean`.
+- **Workaround.** Tensor rules for `•` at priority 1100 with the pullback `(c • dy, x.dot dy)`
+  (`conj c = c`, `conj ⟪dy, x⟫ = x.dot dy`). `+`, `-`, unary `-` need none: the generic rules'
+  outputs are `dy`, `dy`, `-dy`, Ops-tier after `assuming`.
+
 ## (Engine) the rule compiler sees no `IndexType` instance of a product index type
 
 - **What.** A rule over `Tensor R (I × J)` and `Tensor R (J × L)` (the `matMul` rules) compiles to

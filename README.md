@@ -197,6 +197,16 @@ is 0.01 forward (160 vs 17,304 ms) and 0.06 reverse (1,065 vs 19,011 ms); it tim
 definition `llsq_128` fails to elaborate at the default 200,000 heartbeats. Binding counts (1152 / 1797 vs 514 / 419) are
 skewed (ours at m = 128, theirs at 32); its exponent 16→32 is 2.9: both are superlinear in m on this encoding.
 
+## NumLean rules
+
+The derivative rules of NumLean's `Tensor` live in `NumLeanAD/NumLean/` (library `NumLeanADNumLean`), stated
+at a generic lawful real scalar `R` through `rclikeOfRCOps R` and proved; `ai/notes/numlean_ad_rules.md` is the
+design. `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by …`
+(`NumLeanAD/Tactic/Assuming.lean`) runs the engine under the lawful instances and returns an Ops-tier program
+that runs at `Float64`; `NumLeanADNumLeanTests/` pins the outputs and checks them against finite differences.
+The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchTool.lean` and
+`benchmarks/GRADBENCH.md`; the file map of the whole tree and the working rules are in `AGENTS.md`.
+
 ## What is still `sorry`
 
 - The proofs of the rules in `NumLeanAD/AD/HasFwdFDeriv.lean` and `HasRevFDeriv.lean` (statements ported from SciLean):
