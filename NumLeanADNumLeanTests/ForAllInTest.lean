@@ -103,7 +103,9 @@ def pullbackLoopSumProd {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) 
 
 /-- The extracted program: the `MProd` state `⟨s, p⟩`, each iteration's closure pulling `⟨ds, dp⟩`
 back through the constructor, the reads and the projections (the seed's `(0 : MProd R R)`
-projections read by `ops_simp`); the pullback seeds the two results `⟨dr, 0⟩`, `⟨0, dr⟩`. -/
+projections read by `ops_simp`); the loop's result is used as `a.fst + a.snd`, so the engine
+let-binds it (E16) and the pullback seeds the loop once with `⟨dr, dr⟩`, assembled by the two
+projections' updates. -/
 example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) :
     pullbackLoopSumProd x dr =
       (let y₁ : MProd R R := ⟨0, 1⟩
@@ -136,15 +138,17 @@ example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) :
             (da, dx))
       let a := r.1
       let df := r.2
-      let x₁ := a.fst
-      let x₁_1 := a.snd
-      let y₁ := x₁ + x₁_1
+      let y₁ := a.fst
+      let y₁_1 := a.snd
+      let y₁ := y₁ + y₁_1
       (y₁, fun dy =>
-        let dy_1 : MProd R R := ⟨dy, 0⟩
-        let r := df dy_1 0
-        let dx := r.2
-        let dy : MProd R R := ⟨0, dy⟩
-        let r := df dy dx
+        let dx' : R := 0
+        let dy' : R := 0
+        let dx : MProd R R := ⟨dx' + dy, dy'⟩
+        let dx' := dx.fst
+        let dy' := dx.snd
+        let dx : MProd R R := ⟨dx', dy' + dy⟩
+        let r := df dx 0
         let dx := r.2
         dx)).2 dr := rfl
 

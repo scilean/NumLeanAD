@@ -30,16 +30,17 @@ example (f : ℝ → ℝ) (f') (hf : HasFwdFDeriv ℝ f f') :
     ∃ f', HasFwdFDeriv ℝ (fun x => f x + f x) f' := ⟨_, by data_synth⟩
 
 -- reverse (accumulating relation), the output pinned: `f' x` once (the second occurrence is the
--- same node), bound with its projections, its pullback applied to both cotangents
+-- same node), bound with its projections; the value `f x` is used twice, so it is let-bound by
+-- the engine (`shareLets`, E16) and its pullback applied once to the summed cotangent
 set_option linter.unusedTactic false in
 /--
 info: fun x =>
   let r := f' x;
   let y₁ := r.1;
   let y₁ := y₁ + y₁;
-  (y₁, fun dy dx =>
-    let dx := r.2 dy dx;
-    let dx := r.2 dy dx;
+  (y₁, fun dz dx =>
+    let dx_1 := dz + dz;
+    let dx := r.2 dx_1 dx;
     dx)
 -/
 #guard_msgs in

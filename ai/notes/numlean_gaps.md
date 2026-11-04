@@ -673,8 +673,10 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   (`restrict_fst`/`restrict_snd`) pulls back through the whole loop twice instead of summing the two
   cotangents of `a` first.
 - Where hit: `lstm` (`Lstm.jacobian`: two passes through the layer loop per step, 20–30% of its time).
-- Proposed: the `let` rule sums the cotangents of a variable used through several projections before
-  pulling back its value (one pass).
+- Fixed: `synthRev` let-binds every value that depends on the variables and is used more than once
+  before building the let telescope (`Rev.shareLets`: the `let` level then sums the cotangents and
+  pulls back once; a term inside a proof or under a binder it reads is left alone), so the zeta-reduced
+  `stepBody` runs its layer loop backward once per step (`lstm` jacobian 1.6× in a smoke run).
 
 ## E17: cotangents are built from zero and added instead of accumulated in place
 

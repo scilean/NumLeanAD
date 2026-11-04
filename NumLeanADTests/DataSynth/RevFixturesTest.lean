@@ -381,4 +381,84 @@ info: fun x =>
 #eval show MetaM Unit from do
   logInfo m!"{← revOut (← `(fun x : ℝ => Fin.foldl 2 (fun acc i => acc + x * x) (x * 2)))}"
 
+
+-- (15) a value used more than once is let-bound by the engine (E16): the fold's result consumed
+-- as `a.1 + a.2` is pulled back once, on the summed cotangent `(dy, dy)`, whether the program
+-- writes the `let` or not (the zeta-reduced form of (16) gives the same output)
+/--
+info: fun x =>
+  let x :=
+    Fin.foldl 3
+      (fun adf i =>
+        let a := adf.1;
+        let df := adf.2;
+        let x₁ := a.1;
+        let x₁_1 := x.1;
+        let y₁ := x₁ * x₁_1;
+        let x₁_2 := a.2;
+        let x₁_3 := x.2;
+        let y₁_1 := x₁_3 * x₁;
+        let y₁_2 := x₁_2 + y₁_1;
+        ((y₁, y₁_2), fun da dx =>
+          let dy := da.1;
+          let dz := da.2;
+          let dy₁ := (starRingEnd ℝ) x₁ • dy;
+          let dy₂ := (starRingEnd ℝ) x₁_1 • dy;
+          let dx' := dx.1;
+          let dy' := dx.2;
+          let dx₁₁ := dx' + dy₁;
+          let dx' := 0.1;
+          let dy'_1 := 0.2;
+          let dx₂₁ := dx' + dy₂;
+          let dx₂₂ := dy'_1 + dz;
+          let dy₁ := (starRingEnd ℝ) x₁_3 • dz;
+          let dy₂ := (starRingEnd ℝ) x₁ • dz;
+          let dx₂₁ := dx₂₁ + dy₁;
+          let dx₁₂ := dy' + dy₂;
+          let x := df (dx₂₁, dx₂₂) (dx₁₁, dx₁₂);
+          let da := x.1;
+          let dx := x.2;
+          (da, dx)))
+      (x, fun da dx => (da, dx));
+  let a := x.1;
+  let df := x.2;
+  let y₁ := a.1;
+  let y₁_1 := a.2;
+  let y₁ := y₁ + y₁_1;
+  (y₁, fun dy =>
+    let x := df (dy, dy) 0;
+    let da := x.1;
+    let dx := x.2;
+    let dx := dx + da;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  let step ← `(fun (s : ℝ × ℝ) (i : Fin 3) => (s.1 * x.1, s.2 + x.2 * s.1))
+  let f₁ ← `(fun x : ℝ × ℝ => let a := Fin.foldl 3 $step x; a.1 + a.2)
+  let f₂ ← `(fun x : ℝ × ℝ => (Fin.foldl 3 $step x).1 + (Fin.foldl 3 $step x).2)
+  let (o₁, o₂) := (← revOut f₁, ← revOut f₂)
+  unless o₁ == o₂ do throwError "the let form and the zeta-reduced form differ"
+  logInfo m!"{o₁}"
+
+-- (16) the same for a value used twice outside projections: `(exp x - x) * (exp x - x)` pulls
+-- back through `exp` once, on `dy₁ + dy₂`
+/--
+info: fun x =>
+  let y := Real.exp x;
+  let y₁ := y - x;
+  let y₁_1 := y₁ * y₁;
+  (y₁_1, fun dy =>
+    let dy₁ := (starRingEnd ℝ) y₁ • dy;
+    let dy₂ := (starRingEnd ℝ) y₁ • dy;
+    let dx := dy₁ + dy₂;
+    let dx_1 := dx * y;
+    let dx := -dx;
+    let dx := dx_1 + dx;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  logInfo m!"{← revOut (← `(fun x : ℝ => (Real.exp x - x) * (Real.exp x - x)))}"
+
 end

@@ -31,7 +31,7 @@ The tree of branch `ad/numlean-rules`.
 - `Tactic/DataSynth/Attr.lean` — `@[data_synth]`: relations, rules, priority and selection order.
 - `Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key; slots with binders (`∀ i`), packed (the folds) and binders-first (`dite`).
 - `Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), the node machinery both engines share (rule instances, `comp` and the restriction to a component of a projection chain), `data_synth.debugMatch`.
-- `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`.
+- `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`; `shareLets`, the values used more than once let-bound before the telescope (E16).
 - `Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
 - `Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.
 - `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — the attributes `@[data_synth_simp]` and `@[data_synth_disch]`; the propositional tier applied on emit.

@@ -174,7 +174,8 @@ example : (fun x : R^[n] => loopSumProd x) =
   simp only [loopSumProd, for_all_simp]
 
 -- The raw reverse output: one loop on the `MProd` state, each closure pulling `⟨ds, dp⟩` back
--- through `MProd.mk`, the reads and the projections; the pullback seeds the two results.
+-- through `MProd.mk`, the reads and the projections; the loop's result, used through both
+-- projections, is let-bound by the engine (E16) and the pullback seeds it once with `⟨dy, dy⟩`.
 /--
 info: fun x =>
   let y₁ := ⟨0, 1⟩;
@@ -207,15 +208,17 @@ info: fun x =>
         (da, dx));
   let a := x.1;
   let df := x.2;
-  let x₁ := a.fst;
-  let x₁_1 := a.snd;
-  let y₁ := x₁ + x₁_1;
+  let y₁ := a.fst;
+  let y₁_1 := a.snd;
+  let y₁ := y₁ + y₁_1;
   (y₁, fun dy =>
-    let dy_1 := ⟨dy, 0⟩;
-    let x := df dy_1 0;
-    let dx := x.2;
-    let dy := ⟨0, dy⟩;
-    let x := df dy dx;
+    let dx' := MProd.fst 0;
+    let dy' := MProd.snd 0;
+    let dx := ⟨dx' + dy, dy'⟩;
+    let dx' := dx.fst;
+    let dy' := dx.snd;
+    let dx := ⟨dx', dy' + dy⟩;
+    let x := df dx 0;
     let dx := x.2;
     dx)
 -/

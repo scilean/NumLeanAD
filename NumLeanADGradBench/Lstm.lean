@@ -145,6 +145,92 @@ autodiff stepBody in P s
            simp -zeta only [revFDeriv_simproc, ops_simp])
   (rules := rev)
 
+-- The synthesized step: `simp only [stepBody, runLayers]` inlines `let r`, so the layer loop
+-- appears under `r.1` and `r.2`; the engine let-binds the shared loop (E16) and its pullback `df`
+-- runs once per step, on the cotangent `(db, dz)` of both uses.
+/--
+info: @[irreducible] def NumLeanADGradBench.Lstm.stepBody.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {l b c : ℕ} →
+      Params R l b →
+        R × R^[l, 2, b] →
+          R^[c + 1, b] →
+            Fin c → (R × R^[l, 2, b]) × (R × R^[l, 2, b] → (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b]) :=
+fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
+  let y₁ := P;
+  let x₁ := y₁.2;
+  let x := inScale.revDeriv x₁ ⊞ j => seq[(t.castSucc, j)];
+  let w := x.1;
+  let dF := x.2;
+  let y₁ := s;
+  let x₁ := y₁.2;
+  let x :=
+    forAllInAcc (0...l) ((w, x₁), fun da dx => (da, dx)) fun adf i h =>
+      let a := adf.1;
+      let df := adf.2;
+      let x₁ := P;
+      let x₁ := x₁.1;
+      let x := layerBody.revDeriv x₁ a (finOfMem i h);
+      let w := x.1;
+      let dF := x.2;
+      (w, fun da dx =>
+        let x := dF da;
+        let da := x.1;
+        let db := x.2;
+        let dxy := dx.1;
+        let dx' := dxy.1;
+        let dy' := dxy.2;
+        let dv₁₁₁ := dx' + da;
+        have dv₁₂ := dx.2;
+        have dv₂ := db;
+        have x := df dv₂ ((dv₁₁₁, dy'), dv₁₂);
+        have da := x.1;
+        have dx := x.2;
+        (da, dx));
+  let a := x.1;
+  let df := x.2;
+  let x₁ := s;
+  let x₁ := x₁.1;
+  let x₁_1 := P;
+  let x₁_2 := x₁_1.2;
+  let x₁_3 := a.1;
+  let x := outAffine.revDeriv x₁_2 x₁_3;
+  let w := x.1;
+  let dF_1 := x.2;
+  let x := stepLoss.revDeriv w ⊞ j => seq[(t.succ, j)];
+  let w := x.1;
+  let dF_2 := x.2;
+  let y₁ := x₁ - w;
+  let x₁ := a.2;
+  ((y₁, x₁), fun dy =>
+    let dy_1 := dy.1;
+    let dz := dy.2;
+    let dw := -dy_1;
+    let da := dF_2 dw;
+    let x := dF_1 da;
+    let da := x.1;
+    let db := x.2;
+    let x := df (db, dz) ((0, da), dy_1, 0);
+    let da := x.1;
+    let dx := x.2;
+    let dy := da.1;
+    let dz := da.2;
+    let da := dF dy;
+    let dxy := dx.1;
+    let dx' := dxy.1;
+    let dy' := dxy.2;
+    let dv₁₂ := dy' + da;
+    let dv₂ := dx.2;
+    let dx'_1 := dv₂.1;
+    let dy' := dv₂.2;
+    let dx₂₂ := dy' + dz;
+    ((dx', dv₁₂), dx'_1, dx₂₂))
+-/
+#guard_msgs in
+set_option pp.deepTerms true in
+set_option pp.maxSteps 100000 in
+#print stepBody.revDeriv
+
 /-- GradBench `lstm/objective`: the mean negative log-likelihood of the next character over `c`
 steps. The differentiated inputs are `W` and `E`; `state0` and `seq` are data. -/
 def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b])

@@ -54,6 +54,13 @@ revisited before Phase 5):
   of the conversion's `D` and zeta, and the proof ends in `revTransport R h A B`, `A` as in
   forward and `B` ending in `e''`.
 
+Before the telescope is built, a value that depends on the variables and is used more than once is
+let-bound (`shareLets`, E16): the reverse rules compose the pullbacks along the rule tree, so a
+shared node is pulled back once per use (a fold whose result is consumed as `a.1` and `a.2` through
+the `comp` rule with `Prod.fst`/`Prod.snd` ran its backward loop twice), while a `let` level sums
+the cotangents of its variable and pulls back once; a value used once is left inlined, whose output
+is the same.
+
 A let telescope (`letChain`) is the chain of the Update `let_rule` over the live context of
 each level (`liveSets`: the variables the rest of the program uses, the plan's domain
 restriction), the value of each `let` and the body synthesized by the node machinery over the
@@ -181,6 +188,138 @@ partial def peelLets (e : Expr) (acc : Array Expr := #[]) : Array Expr × Expr :
   | .letE _ _ v b _ => peelLets b (acc.push v)
   | .mdata _ e => peelLets e acc
   | e => (acc, e)
+
+/-! ## Sharing: a value used more than once is let-bound (E16) -/
+
+/-- Whether `e` is a projection chain (`Prod.fst`/`Prod.snd`, possibly empty) of one of `vars`. -/
+partial def isVarChain (vars : Array Expr) (e : Expr) : Bool :=
+  if e.isFVar then vars.contains e
+  else (e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3) && isVarChain vars e.appArg!
+
+/-- The state of `countShared`: the candidates with their occurrence count and the ordinal of
+their first occurrence, the next ordinal, and per head constant which of its arguments are proofs
+(`Prop`-typed binders), read once per run. -/
+structure ShareCount where
+  counts : Std.HashMap Expr (Nat × Nat) := {}
+  next : Nat := 0
+  propArgs : Std.HashMap Name (Array Bool) := {}
+
+/-- Which of the first `n` binders of the constant `c` are propositions (the validity proof of
+`getElem`, the membership proof of a loop body): a shared value inside a proof is never let-bound
+(the rules hole their proof arguments, `Rule.proofArgs`, and the engine would visit the value). -/
+def propArgMask (ref : IO.Ref ShareCount) (c : Name) (n : Nat) : FwdM (Array Bool) := do
+  if let some m := (← ref.get).propArgs[c]? then return m
+  let info ← getConstInfo c
+  let m ← inCtx <| forallBoundedTelescope info.type n fun xs _ =>
+    xs.mapM fun x => do Meta.isProp (← Meta.inferType x)
+  ref.modify fun s => { s with propArgs := s.propArgs.insert c m }
+  return m
+
+/-- The occurrences of the candidate subterms of `e` for `shareLets`: an application without loose
+bound variables that mentions one of the telescope's variables `vars` and is not a projection chain
+of one, counted at every occurrence (the term is hash-consed, so a traversal by pointer would see
+a shared subterm once) with the ordinal of its first occurrence; an application's spine is one
+node, its head and its arguments that are not proofs (`propArgMask`) are visited. Returns whether
+`e` mentions a variable outside a proof. -/
+partial def countShared (vars : Array Expr) (ref : IO.Ref ShareCount) (e : Expr) : FwdM Bool := do
+  match e with
+  | .fvar _ => return vars.contains e
+  | .app .. =>
+    let f := e.getAppFn
+    let args := e.getAppArgs
+    let mask ← match f with
+      | .const c _ => propArgMask ref c args.size
+      | _ => pure #[]
+    let mut dep ← countShared vars ref f
+    for h : j in [0:args.size] do
+      if mask[j]?.getD false then continue
+      dep := (← countShared vars ref args[j]) || dep
+    if dep && !e.hasLooseBVars && !isVarChain vars e then
+      ref.modify fun s => match s.counts[e]? with
+        | some (c, o) => { s with counts := s.counts.insert e (c + 1, o) }
+        | none => { s with counts := s.counts.insert e (1, s.next), next := s.next + 1 }
+    return dep
+  | .lam _ t b _ | .forallE _ t b _ =>
+    let d₁ ← countShared vars ref t
+    let d₂ ← countShared vars ref b
+    return d₁ || d₂
+  | .letE _ t v b _ =>
+    let d₁ ← countShared vars ref t
+    let d₂ ← countShared vars ref v
+    let d₃ ← countShared vars ref b
+    return d₁ || d₂ || d₃
+  | .mdata _ e | .proj _ _ e => countShared vars ref e
+  | _ => return false
+
+/-- Whether a shared value may be let-bound: its type is a `Type` that is not a function type (a
+proposition, a function or a type is never a `let` level of the chain). -/
+def shareOk (e : Expr) : FwdM Bool := do
+  let ty ← inCtx (Sym.inferType e)
+  if ty.isSort || ty.isForall then return false
+  return !(← Sym.getLevel ty).isZero
+
+/-- The let telescope `x; vals; body` (the values under `x` and the lets before them, the body
+under all, as loose bound variables, `peelLets`) with every value that depends on the telescope's
+variables and is used more than once let-bound (E16, `ai/notes/numlean_gaps.md`): the reverse
+rules compose the pullbacks along the rule tree, so a shared node (a fold whose result is consumed
+as `a.1` and `a.2`, a residual `r` in `r * r`) is pulled back once per use, while the `let_rule`
+sums the cotangents of a let-bound variable first and pulls back once. Rounds to a fixpoint: the
+candidates (`countShared`: applications without loose bound variables, so a term under a binder
+that reads the binder stays, one that does not is hoisted) that occur at least twice, are not
+inside another such candidate and may be let-bound (`shareOk`), each bound right before the first
+value or the body that mentions it, in order of first occurrence; a value used once is left
+inlined (the engine's output of a single-use `let` is the inlined one). The telescope is worked on
+with fresh variables declared in the engine's context, abstracted back at the end. -/
+def shareLets (x : Expr) (vals₀ : Array Expr) (body₀ : Expr) : FwdM (Array Expr × Expr) := do
+  let mut vars : Array Expr := #[x]
+  let mut vals : Array Expr := #[]
+  for v in vals₀ do
+    let v := v.instantiateRev vars
+    let y ← mkFVarS (← mkFreshFVarId)
+    let ty ← inCtx (Sym.inferType v)
+    modify fun s => { s with lctx := s.lctx.mkLocalDecl y.fvarId! `y ty }
+    vals := vals.push v
+    vars := vars.push y
+  let mut body := body₀.instantiateRev vars
+  let mut changed := false
+  let ref ← IO.mkRef ({} : ShareCount)
+  repeat
+    let comps := vals.push body
+    ref.modify fun s => { s with counts := {}, next := 0 }
+    for c in comps do discard <| countShared vars ref c
+    let mut all : Array (Expr × Nat) := #[]
+    for (e, (c, o)) in (← ref.get).counts do
+      if c ≥ 2 && (← shareOk e) then all := all.push (e, o)
+    let maximal := all.filter fun (e, _) =>
+      !all.any fun (e', _) => e' != e && (e'.find? (· == e)).isSome
+    if maximal.isEmpty then break
+    changed := true
+    let cands := maximal.qsort (·.2 < ·.2)
+    -- the position of each candidate: the first component that mentions it
+    let pos (e : Expr) : Nat := (comps.findIdx? fun c => (c.find? (· == e)).isSome).getD vals.size
+    let mut vars' : Array Expr := #[x]
+    let mut vals' : Array Expr := #[]
+    let mut comps := comps
+    for k in [0:comps.size] do
+      for (e, _) in cands do
+        if pos e == k then
+          let y ← mkFVarS (← mkFreshFVarId)
+          let ty ← inCtx (Sym.inferType e)
+          modify fun s => { s with lctx := s.lctx.mkLocalDecl y.fvarId! `y ty }
+          vals' := vals'.push e
+          vars' := vars'.push y
+          comps := comps.map fun c => c.replace fun e' => if e' == e then some y else none
+      if k + 1 < comps.size then
+        vals' := vals'.push comps[k]!
+        vars' := vars'.push vars[k + 1]!
+    vars := vars'
+    vals := vals'
+    body := comps.back!
+  unless changed do return (vals₀, body₀)
+  let mut res : Array Expr := #[]
+  for k in [0:vals.size] do
+    res := res.push (← shareCommon (vals[k]!.abstract (vars.extract 0 (k + 1))))
+  return (res, ← shareCommon (body.abstract vars))
 
 /-- The right-nested tuple types of the suffixes of `tys`: `tails[i] = T(tys[i:])`
 (`tails[m-1] = tys[m-1]`, `tails[i] = tys[i] × tails[i+1]`). -/
@@ -1030,6 +1169,7 @@ def synthRev (goal : Expr) (normalize := true) (simp := true)
   -- under the engine's relation, with the conversion of the root if the goal is of another
   let core (conv? : Option ConvRule) (g : Pre) : FwdM Result := do
     let (vals, body) := peelLets body
+    let (vals, body) ← shareLets x vals body
     let (nu, N, lvls) ← letChain x X body vals
     let (nr, gPre) ← match conv? with
       | none => pure (nu, g)
