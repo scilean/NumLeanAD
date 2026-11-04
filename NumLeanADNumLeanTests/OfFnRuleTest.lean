@@ -42,7 +42,7 @@ example :
   simp only [fwdFDeriv_simproc, ops_simp]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
--- `DataSynthTrace.lean`): the entries' pullbacks accumulated in a fold (the rule is `sorry`).
+-- `DataSynthTrace.lean`): the entries' pullbacks accumulated in a fold.
 /--
 info: fun x =>
   let y₁ :=

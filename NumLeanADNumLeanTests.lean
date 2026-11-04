@@ -19,3 +19,5 @@ import NumLeanADNumLeanTests.LogSumExpRuleTest
 import NumLeanADNumLeanTests.LogSumExpTest
 import NumLeanADNumLeanTests.TensorOpsRuleTest
 import NumLeanADNumLeanTests.TensorOpsTest
+import NumLeanADNumLeanTests.ReplicateRuleTest
+import NumLeanADNumLeanTests.ReplicateTest

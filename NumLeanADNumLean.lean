@@ -13,3 +13,4 @@ public import NumLeanAD.NumLean.Rules.VecMatMul
 public import NumLeanAD.NumLean.Rules.MatMul
 public import NumLeanAD.NumLean.Rules.LogSumExp
 public import NumLeanAD.NumLean.Rules.TensorOps
+public import NumLeanAD.NumLean.Rules.Replicate
