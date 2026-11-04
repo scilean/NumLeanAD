@@ -10,6 +10,7 @@ public import NumLeanAD.NumLean.Rules.RealFun
 public import NumLeanAD.NumLean.Rules.Trig
 public import NumLeanAD.NumLean.Rules.Ite
 public import NumLeanAD.NumLean.Rules.ForAllIn
+public import NumLeanAD.NumLean.Rules.MProd
 public import NumLeanAD.NumLean.Rules.OfFn
 public import NumLeanAD.NumLean.Rules.MatVecMul
 public import NumLeanAD.NumLean.Rules.VecMatMul

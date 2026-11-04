@@ -13,10 +13,10 @@ reference: `W : R^[l, 2, 4, b]` is `main_params` as `[layer, weight|bias, forget
 `R^[l, 2, b]` as `[layer, hidden|cell, j]`, and the sequence is `R^[c + 1, b]` (`c + 1` characters,
 `c` prediction steps). Per step `t`: `ypred = predict(seq[t])`, `lse = log(Tensor.sumExp ypred + 2)`
 (the reference's unshifted form, with its `+ 2`), `total −= Σ_j seq[t+1]_j (ypred_j − lse)` (the sign folded into the
-accumulation); `loss = total / (b c)`. The `c` steps are a `for_all_fast` loop with state
-`(total, state)`; the `l` layers are a `for_all_fast` loop with state `(layer input, state)`, each
-a pair in one mutable variable; the state tensor of a layer is rebuilt by `Tensor.ofFn` with a
-branch on the index only.
+accumulation); `loss = total / (b c)`. The `c` steps are a `for_all_fast` loop with the mutable
+variables `total` and `state`; the `l` layers are a `for_all_fast` loop with the mutable variables
+`input` (the layer input) and `st` (the state); the state tensor of a layer is rebuilt by
+`Tensor.ofFn` with a branch on the index only.
 -/
 
 namespace NumLeanADGradBench.Lstm
@@ -61,17 +61,18 @@ def predict {l b : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state : R^[l, 2, b]
     (input : R^[b]) : R^[b] × R^[l, 2, b] :=
   let x0 : R^[b] := Tensor.ofFn fun j => input[j] * E[inWeight, j]
   let r := Id.run do
-    let mut acc : R^[b] × R^[l, 2, b] := (x0, state)
+    let mut input : R^[b] := x0
+    let mut st : R^[l, 2, b] := state
     for_all_fast h : i in 0...l do
       let i := finOfMem i h
-      let st := acc.2
       let hidden : R^[b] := Tensor.ofFn fun j => st[i, hiddenIx, j]
       let cell : R^[b] := Tensor.ofFn fun j => st[i, cellIx, j]
-      let hc := layerStep W i hidden cell acc.1
+      let hc := layerStep W i hidden cell input
       let st' : R^[l, 2, b] := Tensor.ofFn fun idx =>
         if idx.1 = i then (if idx.2.1 = hiddenIx then hc.1[idx.2.2] else hc.2[idx.2.2]) else st[idx]
-      acc := (hc.1, st')
-    return acc
+      input := hc.1
+      st := st'
+    return (input, st)
   (Tensor.ofFn fun j => r.1[j] * E[outWeight, j] + E[outBias, j], r.2)
 
 /-- GradBench `lstm/objective`: the mean negative log-likelihood of the next character over `c`
@@ -79,21 +80,23 @@ steps. The differentiated inputs are `W` and `E`; `state0` and `seq` are data. -
 def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b])
     (seq : R^[c + 1, b]) : R :=
   let r := Id.run do
-    let mut acc : R × R^[l, 2, b] := (0, state0)
+    let mut total : R := 0
+    let mut state := state0
     for_all_fast h : t in 0...c do
       let t := finOfMem t h
-      let p := predict W E acc.2 (Tensor.ofFn fun j => seq[t.castSucc, j])
+      let p := predict W E state (Tensor.ofFn fun j => seq[t.castSucc, j])
       let ypred := p.1
       let lse := ROps.log (Tensor.sumExp ypred + 2)
       let ynorm : R^[b] := Tensor.ofFn fun j => ypred[j] - lse
       let gold : R^[b] := Tensor.ofFn fun j => seq[t.succ, j]
-      let total := acc.1 - gold.dot ynorm
-      acc := (total, p.2)
-    return acc
+      total := total - gold.dot ynorm
+      state := p.2
+    return (total, state)
   r.1 / ((b * c : Nat) : R)
 
--- AD rules the jacobian (w.r.t. `W`, `E`) needs: `for_all_fast` loops with product states
--- `R × R^[l, 2, b]` (the tape of `c` steps) and `R^[b] × R^[l, 2, b]` (the layers), `Tensor.ofFn`
+-- AD rules the jacobian (w.r.t. `W`, `E`) needs: `for_all_fast` loops with two mutable variables
+-- (the `MProd` states `MProd R (R^[l, 2, b])`, the tape of `c` steps, and `MProd (R^[b])
+-- (R^[l, 2, b])`, the layers), `Tensor.ofFn`
 -- (with an `ite` on the index), `getElem` with 2-, 3- and 4-component indices, `Tensor.sumExp`,
 -- `Tensor.dot`, `ROps.exp`,
 -- `ROps.log`, `ROps.tanh`, `sigmoid` (division, `exp`, `Neg.neg`), `HMul.hMul`, `HAdd.hAdd`,
