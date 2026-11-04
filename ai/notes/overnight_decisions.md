@@ -185,3 +185,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   recorded: the universal hypotheses are false over `R^[3]`, the theorems vacuous as propositions; the proper design is the
   domain-restricted relation (note written). E15 landed on `ad/ofFn-forward-tape`; merging it with ba broke
   `rodriguesRotatePoint.revDeriv` (fix in progress). Engine lane (E16, E17, tape emitter mode) running.
+- **Tomáš (15:55): pointwise `HasRevFDerivAt` rules are the direction for data-dependent side conditions, but NOT now — a
+  major refactor that would cause many issues.** The hypotheses form of ba/ht (`∀ rot, 0 < rot.dot rot`) is vacuous: a
+  global relation cannot be rescued by a data hypothesis. ba and ht stay served as programs with the run-time `domainCheck`
+  and no theorem of value, marked as such. The design note `ai/notes/domain_restricted_ad.md` records the pointwise design.
