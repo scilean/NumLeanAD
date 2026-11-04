@@ -129,3 +129,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   `foo.Tape` structure; the closure form a theorem) is a separate experimental lane after version one, together with the
   tape fold rule and the `for_all_fast` rule. Acceptance test of version one: ode's gradient through an `autodiff rk4Step
   in y` rule, Float64 check against the reference finishing.
+- **Tomáš (11:10):** remote sub-branches and worktrees: no preference (kept). `for_all_fast`: the `ForAllIn'.forAllIn'` rule
+  in closure form plus `MProd` rules, and the primals rewritten from `Fin.foldl` to `for_all_fast`, as one agent once E7
+  (slots under a `Prop` binder) has landed. Gradients after ode in GradBench order through `autodiff` on sub-functions:
+  gmm, lstm, det (recursion unrolled per size), kmeans `dir`, ba, ht, then particle and saddle (nested AD).
