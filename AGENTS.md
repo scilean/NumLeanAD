@@ -52,8 +52,10 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
 - `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
 - `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` with the branches under the proof binder (a binders-first slot, `Rule.slotFirst`).
+- `Rules/MProd.lean` — `MProd α β` (the state of a `for_all_fast` loop with several mutable variables) in the analytic hierarchy: the componentwise operations, `AddCommGroup`/`Module`/`NormedAddCommGroup`/`NormedSpace`/`AdjointSpace` along `toProd` (a linear isometry equivalence to `α × β`), the `MProd.mk`/`fst`/`snd` rules mirroring the `Prod` ones, and the two-variable loop as `forAllInAcc` (`@[for_all_simp] forAllIn'_mprod2_eq_forAllInAcc`).
+- `Rules/ForAllIn.lean` — `for_all_fast` loops: `forAllInAcc` (NumLean's `ForAllIn'.forAllIn'` over a native range `Std.Rco α` with the accumulator first, the engine's packed-slot shape), its three rules in the `Fin.foldl` shape with the membership proof a binder of the premise, the `@[for_all_simp]` set (the `do` block's `Id` wrappers, `forAllIn'` as `forAllInAcc`, a `Nat`-indexed read as a `Fin` read) and `finOfMem`; proved through `forAllInAcc_eq_fin_foldl` (NumLean's `foldRcoNativeLoop_eq_foldl`).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
-- `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
+- `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set; `@[for_all_simp]`, a `for_all_fast` block to the shape of the `forAllInAcc` rules.
 - `Derive/ProdEquiv.lean` — `ProdEquiv K S P`: a structure as its product of fields; the Mathlib tier of `S` (`addCommGroup`, `module`, `normedAddCommGroup`, `normedSpace`, `innerProductSpace`, inner product the sum of the fields', `L₂` norm) and the transport lemmas (`has*_toFun`/`_invFun`, `hasRevFDerivUpdate_of_hasRevFDeriv`).
 - `Derive/Structure.lean` — `derive_ad_structure S (scalar := R)`: generates the Ops-tier instances, `S.prodEquiv`, the Mathlib instances and the `@[data_synth]` rules of the projections and the constructor (`ai/notes/derive_ad_structure.md`).
 - `Autodiff.lean` — the command `autodiff foo in x y`: a user function as an AD primitive (the
@@ -66,9 +68,12 @@ The tree of branch `ad/numlean-rules`.
 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
-  `Ite`, `Scalar`, `OfFn`, `Replicate`.
+  `Ite`, `Scalar`, `OfFn`, `Replicate`, `ForAllIn` (a `for_all_fast` sum and a two-variable
+  `MProd` loop, `for_all_simp` first).
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
-  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3).
+  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `ForAllIn` (a
+  `for_all_fast` sum of squares and a two-variable sum-plus-product, the closure-form tapes pinned
+  by `rfl`).
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure` on `Vector3 (R : Type)` (the scalar a parameter) and `Particle (X : Type)` (a fresh scalar, `X := R^[3]` at the test): pins of the generated names, the two tiers' coincidence by `rfl`, the engine's output, the `assuming`-extracted program at `Float64`.
 - `AutodiffTest.lean` — `autodiff` end to end: the generated programs and rules pinned, the rules
   applied inside a bigger function (`data_synth_trace`), the extracted gradient at `Float64`, the

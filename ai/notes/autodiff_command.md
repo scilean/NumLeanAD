@@ -78,5 +78,5 @@ Limits met and fixed (gaps note): E9 (a side condition under the engine's binder
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
 the theorems' `data_synth` (`intros; first | assumption | norm_num`, `Elab.lean`) after `simp`'s.
-Limit met: E12, the uncurried theorem's `try rfl` (the program against the engine's output) on four
+Limit met: E13, the uncurried theorem's `try rfl` (the program against the engine's output) on four
 entrywise RK4 stages exceeds the heartbeat budget, so the ode primal keeps its tensor form.

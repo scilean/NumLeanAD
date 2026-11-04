@@ -13,14 +13,50 @@ limits of the engine met while writing the rules are in the second section.
   (`NumLean/Interfaces/Algebra/Group/Lawful.lean:91`), and `Float64` has no `LawfulAddMonoidOps`,
   so no primal that runs at `Float64` can contain `∑`. NumLean has `View.sum` only
   (`Data/Tensor/View.lean:252`).
-- Where hit: every eval (`NumLeanADGradBench.sum n f = Fin.foldl n (fun s i => s + f i) 0`,
-  `NumLeanADGradBench/Common.lean`); the AD engine's sum rule is stated on `Finset.sum`
-  (`NumLeanAD/AD/HasRevFDeriv.lean`, `Finset.sum.arg_f.*`).
-- Proposed: `def Tensor.sum {R Rs : Type} [RealModelOps R Rs] {n : Nat} (x : R^[n]) : R :=
-  Fin.foldl n (fun s i => s + x[i]) 0` and `def Fin.sumOps {R : Type} [AddMonoidOps R] (n : Nat)
-  (f : Fin n → R) : R`, with the Lawful-tier lemmas `theorem Tensor.sum_eq_finset_sum
-  [LawfulAddMonoidOps R] : x.sum = ∑ i, x[i]` and `Fin.sumOps_eq_sum`, so one AD rule transports
-  the `Finset.sum` rule.
+- Where hit: every eval. `NumLeanADGradBench.sum n f` (`NumLeanADGradBench/Common.lean`) is now
+  the `for_all_fast` loop `Id.run do let mut s := 0; for_all_fast h : i in 0...n do s := s + f
+  (finOfMem i h); return s` (`ForAllIn'.forAllIn'` over `Std.Rco Nat`, the loop NumLean's own
+  `Tensor.sumExp` runs), differentiated by the `forAllInAcc` rules
+  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block, with
+  one closure per iteration on the tape; the engine's `Finset.sum` rule
+  (`NumLeanAD/AD/HasRevFDeriv.lean`, `Finset.sum.arg_f.*`) is not reached.
+- Proposed: `def Tensor.sum {R Rs : Type} [RealModelOps R Rs] {n : Nat} (x : R^[n]) : R` as the
+  same loop and `def Fin.sumOps {R : Type} [AddMonoidOps R] (n : Nat) (f : Fin n → R) : R`, with
+  the Lawful-tier lemmas `theorem Tensor.sum_eq_finset_sum [LawfulAddMonoidOps R] : x.sum = ∑ i,
+  x[i]` and `Fin.sumOps_eq_sum`, so one AD rule transports the `Finset.sum` rule (a sum's pullback
+  needs no tape: `dx + ∑ i, (f i)' dy`).
+
+## G23: a `for_all_fast` loop over `0...n` gives `i : Nat`, the primals index with `Fin n`
+
+- What: `for_all_fast i in 0...n` ranges over `Std.Rco Nat` (the native ranges are `Nat`, `Int`,
+  `UInt64`, `USize`; no `RcoNativeStep (Fin n)`, and a `Fin` range could not be written as
+  `0...n` anyway), so the index is `i : Nat` with `h : i ∈ 0...n`. `x[i]` works through the
+  `UntypedIndex` instance (`get_elem_tactic` proves `i < n` from `h`), but `x[i, j]`, `i.succ`,
+  `i.rev`, `i.castSucc` and `Fin`-indexed helpers need a `Fin n`; NumLean has only
+  `Fin.equivZeroRange n : Fin n ≃ {i // i ∈ 0...n}` (`Interfaces/Fold/RcoNative.lean`), an
+  `Equiv` to apply at every use.
+- Where hit: every rewritten loop of the primals (`NumLeanADGradBench/Common.lean` `sum`, Horner
+  in `Llsq.lean`, `KMeans.lean`, `Lstm.lean`, `Ht.lean`, `Det.lean`): `for_all_fast h : i in
+  0...n do let i := finOfMem i h; …` with `NumLeanAD.finOfMem i h : Fin n := ⟨i, h.2⟩`
+  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`).
+- Proposed: `def Std.Rco.toFin {n : Nat} (i : Nat) (h : i ∈ (0...n : Std.Rco Nat)) : Fin n` (or
+  `Fin.ofMem`), or a `for_all_fast i : Fin n in …` form of the elaborator that binds the index as
+  `Fin n` over a `Nat` range `0...n`.
+
+## G24: the `do` sugar of `for_all_fast` has no unfolding lemmas
+
+- What: a `for_all_fast` block elaborates to `Id.run (bind (ForAllIn'.forAllIn' xs init (fun i h
+  acc => Id.run (have …; pure acc'))) (fun acc => …))`. To state anything about the loop (here: to
+  hand it to the AD engine) the `Id` wrappers must go; core has `Id.run_pure`/`Id.run_bind` but no
+  `bind x f = f x`/`pure a = a` for `Id`, and NumLean has no simp set for its own `do` elements.
+- Where hit: `@[for_all_simp]` (`NumLeanAD/NumLean/Rules/ForAllIn.lean`): `Id.run`'s unfolding,
+  `Id.bind_eq_apply`, `Id.pure_eq_val`, `forAllIn'_eq_forAllInAcc` and the `Nat`-indexed read as
+  a `Fin` read; `simp only [primal, …, for_all_simp]` before the engine in every gradient. The
+  block's `have`s must be zeta-reduced (the engine takes `let` telescopes, not `have`), which
+  duplicates a loop result read twice (`r.1`, `r.2`); the emitter shares the copies again.
+- Proposed: a NumLean simp set `for_all_simp` (or `@[simp]` lemmas) with `Id.bind_eq`,
+  `Id.pure_eq` and `forAllIn'` over `Std.Rco α` as `foldRcoNativeLoop`/the `List.foldl` of
+  `rcoNativeEntries`, so that a user reasons about `for_all_fast` without knowing its elaboration.
 
 ## G12: kernels in use whose AD rules do not exist
 
@@ -503,7 +539,36 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `NumLeanADNumLeanTests/GetElemRuleTest.lean` (`simp only [plus]` on `(plus x)[i]`); `Ode.lean`
   keeps `dsimp only [primal]` so that `h := 2 / s` stays inlined in the step.
 
-## E12: `autodiff`'s uncurried theorem on an entrywise `rk4Step`
+- Workaround: unfold with `dsimp only [primal]` (a definitional rewrite, no congruence, the proof
+  stays `True.intro`); `zeta` is then on, which inlines the constant `h := 2 / s` into the step.
+- Proposed: treat proof arguments of a pattern (`Prop`-typed, closed or not) as holes, as the
+  instance arguments are; proof irrelevance makes the match sound.
+
+## E12: the packed slot takes the accumulator first; `ForAllIn'.forAllIn'`'s body takes it last
+
+- What: a fold rule's packed premise `∀ is, R K (fun xa : X × A => f xa.1 xa.2 is) (f' is)`
+  (`Rule.slotPacked`, `premFn?`) is matched against a body argument `fun acc is => f x acc is`:
+  `compileHead` strips the lambdas of the argument and requires `F x b₁ … bₖ` with the lambda's
+  binders in order, so the accumulator must be the first binder. NumLean's `for_all_fast`
+  elaborates to `ForAllIn'.forAllIn' xs init (fun i h acc => …)` (`Interfaces/Fold/ForAllIn.lean`:
+  `f : (a : α) → a ∈ xs → β → β`), the accumulator last; a rule stated on it with the body
+  `fun i h acc => f x acc i h` compiles to `other` ("the argument … is not `F x is`") and is never
+  selected.
+- Where hit: `NumLeanAD/NumLean/Rules/ForAllIn.lean`.
+- Workaround: `forAllInAcc xs init (fun acc i h => …) := forAllIn' xs init (fun i h acc => …)`,
+  the rules stated on it, and `@[for_all_simp] forAllIn'_eq_forAllInAcc` (`rfl`) applied with the
+  `do` block's `Id` wrappers before the engine (`simp only [for_all_simp]` in the `rewrite_by`).
+  The compiled code is the same loop (`@[inline]`); the instance of the state is a hole of the
+  pattern, so the rules cover the `instForAllIn'RcoNative` states (one `mut` variable); a
+  two-variable loop (`MProd`, NumLean's arity loop `instForAllIn'RcoNativeMProd2`) is rewritten to
+  `forAllInAcc` by `forAllIn'_mprod2_eq_forAllInAcc` (`Rules/MProd.lean`, through
+  `forAllInRcoNativeMProd2Loop_eq_foldRcoNativeLoop`), so the derivative program runs the base loop
+  on the `MProd` state; three to six variables would need the same lemma per arity.
+- Fix: `premFn?`/`compileHead` accept a packed premise whose body argument is
+  `fun is acc => f x acc is` (the accumulator's position among the lambda's binders recorded in
+  the slot), or a permutation of the slot's binders in general.
+
+## E13: `autodiff`'s uncurried theorem on an entrywise `rk4Step`
 
 - What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,
   four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)
