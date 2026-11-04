@@ -24,6 +24,7 @@ the bone count is fixed; vertex, triangle and point counts are generic. Index ma
 namespace NumLeanADGradBench.Ht
 
 open NumLean
+open NumLeanAD (finOfMem)
 
 /-- Bones of the ADBench hand. -/
 abbrev nBones : Nat := 22
@@ -118,16 +119,18 @@ def posedRelatives {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
 
 /-- `relatives_to_absolutes`: a fold over the bones, parents first. -/
 def relativesToAbsolutes (parents : Tensor.LookupMap nBones (nBones + 1))
-    (rel : R^[nBones, 4, 4]) : R^[nBones, 4, 4] :=
-  Fin.foldl nBones (fun acc b =>
-      let par := parents.get b
-      let relB : R^[4, 4] := Tensor.ofFn fun ij => rel[b, ij.1, ij.2]
-      let absB : R^[4, 4] :=
-        if h : par.val < nBones then
-          Tensor.matMul (Tensor.ofFn fun ij => acc[(⟨par.val, h⟩ : Fin nBones), ij.1, ij.2]) relB
-        else relB
-      Tensor.ofFn fun bij => if bij.1 = b then absB[bij.2] else acc[bij])
-    (Tensor.replicate 0)
+    (rel : R^[nBones, 4, 4]) : R^[nBones, 4, 4] := Id.run do
+  let mut acc : R^[nBones, 4, 4] := Tensor.replicate 0
+  for_all_fast hb : b in 0...nBones do
+    let b := finOfMem b hb
+    let par := parents.get b
+    let relB : R^[4, 4] := Tensor.ofFn fun ij => rel[b, ij.1, ij.2]
+    let absB : R^[4, 4] :=
+      if h : par.val < nBones then
+        Tensor.matMul (Tensor.ofFn fun ij => acc[(⟨par.val, h⟩ : Fin nBones), ij.1, ij.2]) relB
+      else relB
+    acc := Tensor.ofFn fun bij => if bij.1 = b then absB[bij.2] else acc[bij]
+  return acc
 
 /-- `absolute_b · inverseBaseAbsolute_b`. -/
 def transforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[nBones, 4, 4]) :
@@ -174,7 +177,7 @@ def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
 -- AD rules the jacobian (w.r.t. `theta`, and `us` in the complicated variant) needs:
 -- `Tensor.ofFn` (with `ite`/`dite` on indices and `LookupMap.get` constant indices), `getElem`
 -- with pair and triple indices, `sum`, `Tensor.matMul` (`3 × 3`, `4 × 4`, and `nv × 3` by `3 × 3`),
--- `Fin.foldl` with tensor state `R^[22, 4, 4]` (the skeleton fold), `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
+-- a `for_all_fast` loop with tensor state `R^[22, 4, 4]` (the skeleton fold), `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
 -- `Neg.neg`, `Tensor.replicate` (constant), `ite` on the value condition `norm < 0.0001` (the
 -- reference's branch), and the model's tensors as constants.
 

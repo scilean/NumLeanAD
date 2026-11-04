@@ -57,9 +57,12 @@ The `#eval` reference checks interpret the primals (`ba1` takes 3 s there); the 
 
 ## Decisions
 
-- Sums are `NumLeanADGradBench.sum n f = Fin.foldl n (fun s i => s + f i) 0`, not `∑ i, f i`: `Float64` has no
+- Sums are `NumLeanADGradBench.sum n f`, a `for_all_fast h : i in 0...n` loop adding `f (finOfMem i h)`
+  (NumLean's `ForAllIn'.forAllIn'`: erased bound, unboxed counter), not `∑ i, f i`: `Float64` has no
   `AddCommMonoid` (no `LawfulAddMonoidOps`), so `Finset.sum` does not typecheck in a program that runs at
-  `Float64`. One helper, one future AD rule (G1).
+  `Float64`. One helper, differentiated through the `forAllInAcc` rules (G1). The other loops of the primals
+  (Horner, `kmeans`'s minimum, `lstm`'s steps and layers, `ht`'s skeleton, `det`'s expansion) are
+  `for_all_fast` as well, a pair state in one mutable variable where there are two.
 - `lse` takes `R^[n+1]` and `kmeans` takes centroids `R^[k+1, d]`, the convention of `Tensor.maxEntry` (G2); the
   reference's `+∞` initial minimum is replaced by the distance to centroid `0`.
 - `det`: `R^[m+1, m+1]` recursion on `m` (so the base case is `A[0, 0]` without casts); `primal 0 _ = 1`; the
