@@ -388,11 +388,13 @@ structure LetRule where
 
 /-- The `proj` rule of a relation (`HasRevFDerivUpdate.proj_rule`: `f = fun x => g (p₁ x)` with
 `p₂`, `q` decomposing `X` into `X₁ × X₂`), read once: the rule, the positions of
-`f g p₁ p₂ q g' hg hf hp₁` and of the type `X₂`, and the prefix of the premise `hg : S K g g'`
-over the arguments as loose bvars. -/
+`f g p₁ p₂ q g' hg hf hp₁` and of the type `X₂`, that of the hypothesis `hdec : Decomposition K p₁
+p₂ q` if the rule has one, and the prefix of the premise `hg : S K g g'` over the arguments as
+loose bvars. -/
 structure ProjRule where
   rule : Rule
   (f g p₁ p₂ q g' hg hf hp₁ X₂ : Nat)
+  hdec? : Option Nat
   pg : Expr
 
 /-- A restriction lemma of a relation (`HasRevFDerivUpdate.restrict_fst`: `R K g g' →
@@ -1436,14 +1438,17 @@ def projRuleOf (rel : RelDecl) : FwdM ProjRule := do
   let mut p₂? : Option (Nat × Nat) := none
   let mut q? : Option Nat := none
   let mut hp₁? : Option Nat := none
+  let mut hdec? : Option Nat := none
   for h in [0:n] do
     if h == f || h == g || h == p₁ || h == hf || h == hg || h == g' then continue
     match types[h]! with
     | .forallE _ (.bvar a) (.bvar b) _ => if a == kX then p₂? := some (h, n - b)
     | .forallE _ (.bvar a) (.forallE _ _ (.bvar b) _) _ => if a == kX₁ && b == kX + 2 then q? := some h
-    | ty => if ty.hasLooseBVar (n - 1 - p₁) then hp₁? := some h
+    | ty =>
+      if ty.isAppOf `NumLeanAD.Decomposition then hdec? := some h
+      else if ty.hasLooseBVar (n - 1 - p₁) then hp₁? := some h
   let (some (p₂, X₂), some q, some hp₁) := (p₂?, q?, hp₁?) | unsupported c.fn
-  return { rule := c, f, g, p₁, p₂, q, g', hg, hf, hp₁, X₂, pg }
+  return { rule := c, f, g, p₁, p₂, q, g', hg, hf, hp₁, X₂, hdec?, pg }
 
 /-- The `proj` rule of the engine's relation, read once per run. -/
 def projRule : FwdM ProjRule := do

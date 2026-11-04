@@ -61,7 +61,8 @@ context tuple (`withDomain`; the context variables are registered with the emitt
 tuples, so the primal bindings are emitted over the atoms and the pullback chain stays lazy until
 the root is forced), the continuation lifted from its live context to `Y × T(L_k)` by the
 `proj_rule` where they differ (`liftCont`: `p₁`, `p₂`, `q` closed lambdas the emitter replays on
-virtual tuples, `hp₁ : IsContinuousLinearMap K p₁` proved over the projection chains, `clmProof`).
+virtual tuples, `hp₁ : IsContinuousLinearMap K p₁` proved over the projection chains, `clmProof`,
+and `hdec : Decomposition K p₁ p₂ q` by the `Decomposition` lemmas along the tuple, `decompProof`).
 Proof side of the chain (the
 plan's `### Spike` choice): each continuation `F_k` is an opaque binder `(fun F dF => …) value
 (Eq.refl value)` (`Binder.opaqueLvl`; a let-bound one is beta-reduced by the kernel through the whole
@@ -385,10 +386,86 @@ def clmProof (ty : Expr) : FwdM Expr := do
   modify fun s => { s with clmProofs := s.clmProofs.insert ⟨p₁⟩ p }
   return p
 
+/-- A lemma `c` applied to the arguments `assign` gives by binder name (the types, the maps and
+the hypothesis of a `Decomposition` lemma), the other binders instances: one of `known` whose type
+is the binder's, else synthesized (`synthInst`); the universe levels are the type arguments'
+(`levelsOfTypes`). Kernel-only. -/
+def instLemma (c : Name) (assign : Name → Option Expr) (known : Array Expr) : FwdM Expr := do
+  let ci ← getConstInfo c
+  let mut ty := ci.type
+  let mut tys := #[]
+  while ty.isForall do
+    if let .sort (.succ (.param _)) := ty.bindingDomain! then
+      let some v := assign ty.bindingName!
+        | throwError "data_synth: {c}: no value for the type {ty.bindingName!}"
+      tys := tys.push v
+    ty := ty.bindingBody!
+  let us ← levelsOfTypes c tys
+  let knownTys ← known.mapM fun k => inCtx (Sym.inferType k)
+  let mut rest := ci.type.instantiateLevelParams ci.levelParams us
+  let mut args := #[]
+  while rest.isForall do
+    let d := rest.bindingDomain!
+    let v ← match assign rest.bindingName! with
+      | some v => pure v
+      | none =>
+        match knownTys.findIdx? (· == d) with
+        | some i => pure known[i]!
+        | none => synthInst (← shareCommon d)
+    args := args.push v
+    rest := rest.bindingBody!.instantiate1 v
+  return mkAppN (mkConst c us) args
+
+/-- The maps of a lift (`liftCont`) over the right-nested tuple of the positions `full`, of which
+`live` are live (both in decreasing order, `Ys` the types by position): `p₁` selects the live
+entries by projection chains, `p₂` the dead ones, `q` reassembles them; then the types of the live
+and of the dead tuple. -/
+def liftMaps (full live : Array Nat) (Ys : Array Expr) :
+    FwdM (Expr × Expr × Expr × Expr × Expr) := do
+  let dead := full.filter (!live.contains ·)
+  let (tysF, tys₁, tysD) := (full.map (Ys[·]!), live.map (Ys[·]!), dead.map (Ys[·]!))
+  let (TYT, T₁, TD) := (← tupleTy tysF, ← tupleTy tys₁, ← tupleTy tysD)
+  let chF ← chains tysF (.bvar 0)
+  let at_ (j : Nat) := chF[(full.idxOf? j).getD 0]!
+  let p₁ ← shareCommon (.lam `yc TYT (← tupleTerm tys₁ (live.map at_)) .default)
+  let p₂ ← shareCommon (.lam `yc TYT (← tupleTerm tysD (dead.map at_)) .default)
+  let (ch₁, chD) := (← chains tys₁ (.bvar 1), ← chains tysD (.bvar 0))
+  let q ← shareCommon (.lam `a T₁ (.lam `b TD (← tupleTerm tysF (full.map fun j =>
+    match live.idxOf? j with
+    | some i => ch₁[i]!
+    | none => chD[(dead.idxOf? j).getD 0]!)) .default) .default)
+  return (p₁, p₂, q, T₁, TD)
+
+/-- The proof of the lift's `hdec : Decomposition K p₁ p₂ q` (`liftCont`) for the maps of
+`liftMaps full live Ys` (`full` has live and dead positions): `Decomposition.fst` or `snd` at the
+first position after which only the other kind is left, `consLive` or `consDead` at each position
+before it on the decomposition of the rest (whose maps are `liftMaps` of the rest: the lemmas'
+maps beta-reduce to them, which the kernel checks); `known` holds the instance of `K`. -/
+partial def decompProof (K : Expr) (known : Array Expr) (full live : Array Nat) (Ys : Array Expr) :
+    FwdM Expr := do
+  let j := full[0]!
+  let rest := full.extract 1 full.size
+  let restLive := rest.filter live.contains
+  let Y := Ys[j]!
+  let X ← tupleTy (rest.map (Ys[·]!))
+  let assign (m : List (Name × Expr)) : Name → Option Expr := fun n => m.lookup n
+  if restLive.isEmpty then
+    instLemma `NumLeanAD.Decomposition.fst (assign [(`K, K), (`X, Y), (`Y, X)]) known
+  else if restLive.size == rest.size then
+    instLemma `NumLeanAD.Decomposition.snd (assign [(`K, K), (`X, Y), (`Y, X)]) known
+  else
+    let h ← decompProof K known rest restLive Ys
+    let (p₁, p₂, q, X₁, X₂) ← liftMaps rest restLive Ys
+    let c := if live.contains j then `NumLeanAD.Decomposition.consLive
+      else `NumLeanAD.Decomposition.consDead
+    instLemma c (assign [(`K, K), (`Y, Y), (`X, X), (`X₁, X₁), (`X₂, X₂), (`p₁, p₁), (`p₂, p₂),
+      (`q, q), (`h, h)]) known
+
 /-- The continuation `cur` over `T(L_{k+1})` lifted to `Y_{k+1} × T(L_k)` by the `proj` rule
 (module doc): `p₁`, `p₂` select the live and the dead entries by projection chains, `q`
-reassembles them; `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`, `h''` its
-instance (`hf := Eq.refl Fp`, `hp₁` by `clmProof`, the instances of `X₂ := T(dead)` synthesized);
+reassembles them (`liftMaps`); `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`,
+`h''` its instance (`hf := Eq.refl Fp`, `hp₁` by `clmProof`, `hdec` by `decompProof`, the
+instances of `X₂ := T(dead)` synthesized);
 the output is the rule's output body at `x := (a, c_k)` (registered as a pair) over the
 continuation's pair, and `e'' : F'' (a, c_k) = qv''` is `Eq.trans (congrArg Cp (congrArg F' (Eq.refl
 c_{k+1}))) (congrArg Cp e')` with `Cp` the rule's body after `let x₁ := p₁ x` as a function of
@@ -399,18 +476,7 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
   let pr ← projRule
   let (Lk, L₁) := (Ls[k]!, Ls[k+1]!)
   let full := #[k + 1] ++ Lk
-  let dead := full.filter (!L₁.contains ·)
-  let (tysF, tys₁, tysD) := (full.map (Ys[·]!), L₁.map (Ys[·]!), dead.map (Ys[·]!))
-  let (T₁, TD) := (← tupleTy tys₁, ← tupleTy tysD)
-  let chF ← chains tysF (.bvar 0)
-  let at_ (j : Nat) := chF[(full.idxOf? j).getD 0]!
-  let p₁ ← shareCommon (.lam `yc TYT (← tupleTerm tys₁ (L₁.map at_)) .default)
-  let p₂ ← shareCommon (.lam `yc TYT (← tupleTerm tysD (dead.map at_)) .default)
-  let (ch₁, chD) := (← chains tys₁ (.bvar 1), ← chains tysD (.bvar 0))
-  let q ← shareCommon (.lam `a T₁ (.lam `b TD (← tupleTerm tysF (full.map fun j =>
-    match L₁.idxOf? j with
-    | some i => ch₁[i]!
-    | none => chD[(dead.idxOf? j).getD 0]!)) .default) .default)
+  let (p₁, p₂, q, T₁, TD) ← liftMaps full L₁ Ys
   -- the rule's arguments: the blocks of `X`, `Y` from `preXX`, of `X₁` from the continuation's
   -- prefix, then `f g p₁ p₂ q g' hg X₂`, and in binder order the rest: `hf`, `hp₁`, the instances
   let (args₀, ls) := bare pr.rule.numArgs #[(pr.rule.pre, preXX), (pr.pg, cur.pre.pre)]
@@ -427,6 +493,9 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     let v ← if h == pr.hf then
         pure (mkApp2 (mkConst ``Eq.refl [← Sym.getLevel (ty.getArg! 0)]) (ty.getArg! 0) Fp)
       else if h == pr.hp₁ then clmProof (← shareCommon ty)
+      else if pr.hdec? == some h then
+        let c ← read
+        decompProof (c.goalPre.getArg! 0) #[c.goalPre.getArg! 1] full L₁ Ys
       else synthInst (← shareCommon ty)
     args := args.set! h v
   let args' := args.map (·.getD default)

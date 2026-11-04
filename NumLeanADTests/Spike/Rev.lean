@@ -136,7 +136,8 @@ public def shapes (bs : Array Binding) (p : Nat) (restrict : Bool) : Array Ctx :
 
 /-- The rules at universe level zero, the context types and their instances: `T[m]` is the
 context type with `m + 1` components (`T[0] = ℝ`, `T[m+1] = ℝ × T[m]`) with its three instances;
-`projTy` is the type of `proj_rule`, for the type of its `hp₁` argument; `zero` is `(0 : ℝ)`. -/
+`projTy` is the type of `proj_rule`, for the types of its `hp₁` and `hdec` arguments; `zero` is
+`(0 : ℝ)`. -/
 public structure Env where
   (R rc nagR nsR adjR : Expr)
   (T nag ns adj : Array Expr)
@@ -763,7 +764,10 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         let a := #[R, E.rc] ++ E.X sE ++ E.XR ++ E.X sN ++ E.XR ++
           #[r lFp 0, r lF 0, p₁, p₂, q, r lF' 0, r lh 0,
             mkApp2 (mkConst ``Eq.refl [1]) (fnT sE) (r lFp 0)]
-        a.push (mkApp2 (mkConst ``sorryAx [0]) (binderTy E.projTy 26 a) (mkConst ``Bool.false))
+        let a := a.push (sorryOf (binderTy E.projTy 26 a))
+        -- `hdec : Decomposition K p₁ p₂ q`, skipped as `hp₁`: the spike's `p₂ := 0` and `q`
+        -- dropping the dead entries are no decomposition (the zeros-removed tape)
+        a.push (sorryOf (binderTy E.projTy 27 a))
       let lF'' := L
       decls := decls.push (.letB `F'' (fnT' sE)
         (E.projR.concl.appArg!.instantiateRev (projArgs (ref lF''))) false)
@@ -935,7 +939,7 @@ public def build (pre f : Expr) (restrict : Bool) (mode : Out := .tape) (skip : 
         let D := b.next
         let projOut := E.projR.concl.appArg!.instantiateRev
           (#[R, E.rc] ++ E.X (L.s + 1) ++ E.XR ++ E.X (ctxs[k+1]!.size) ++ E.XR
-            ++ #[dummy, dummy, p₁, p₂, q] ++ Array.replicate 4 dummy)
+            ++ #[dummy, dummy, p₁, p₂, q] ++ Array.replicate 5 dummy)
         let (body, m) := peelOut projOut 4
         let Dp := substM m #[dummy, dummy, dummy, dummy, var b D (.D (k + 1))] (body.getArg! 3)
         b := b.push (.Dp (k + 1)) `Dp (pbT TE) Dp false

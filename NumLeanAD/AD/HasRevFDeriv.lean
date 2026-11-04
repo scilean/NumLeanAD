@@ -98,6 +98,102 @@ theorem HasRevFDerivUpdate.toHasRevFDeriv {f : X → Y} {f' : X → Y×(Y→X→
 
 
 ----------------------------------------------------------------------------------------------------
+-- Decompositions: the hypothesis of the `proj_rule`s ---------------------------------------------
+----------------------------------------------------------------------------------------------------
+
+variable (K) in
+/-- `X` decomposed as `X₁ × X₂` by the projections `p₁`, `p₂` and the pairing `q`, orthogonally:
+the three laws of the pairing, the three maps continuous linear, and `fun a => q a 0` the adjoint
+of `p₁`, so that the adjoint of `g ∘ p₁` is `dy ↦ q (g† dy) 0` (the pullback the `proj_rule`s
+state; the laws alone do not give it: `p₁ x = x.1`, `p₂ x = x.2 - x.1`, `q a b = (a, a + b)` on
+`ℝ × ℝ` satisfy them with `q dy 0 = (dy, dy) ≠ (dy, 0)`). The engine's instances are the
+projection chains of a right-nested tuple and their reassembly (`Rev.liftCont`), built from
+`Decomposition.fst`, `snd`, `consLive` and `consDead`. -/
+structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) : Prop where
+  mk_proj : ∀ x, q (p₁ x) (p₂ x) = x
+  proj₁_mk : ∀ a b, p₁ (q a b) = a
+  proj₂_mk : ∀ a b, p₂ (q a b) = b
+  p₁_clm : IsContinuousLinearMap K p₁
+  p₂_clm : IsContinuousLinearMap K p₂
+  q_clm : IsContinuousLinearMap K (fun ab : X₁ × X₂ => q ab.1 ab.2)
+  adj₁ : HasAdjoint K p₁ (fun a => q a 0)
+
+namespace Decomposition
+
+variable
+  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+
+/-- `q` is additive: `q (a + a') (b + b') = q a b + q a' b'`. -/
+theorem q_add {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
+    (a a' : X₁) (b b' : X₂) : q (a + a') (b + b') = q a b + q a' b' :=
+  h.q_clm.linear.map_add (a, b) (a', b')
+
+/-- A pair, split into its components: the first live, the second dead. -/
+theorem fst : Decomposition K (fun xy : X × Y => xy.1) (fun xy => xy.2) (fun a b => (a, b)) where
+  mk_proj _ := rfl
+  proj₁_mk _ _ := rfl
+  proj₂_mk _ _ := rfl
+  p₁_clm := by fun_prop
+  p₂_clm := by fun_prop
+  q_clm := by fun_prop
+  adj₁ := HasAdjoint.fst hasAdjoint_id
+
+/-- A pair, split into its components: the second live, the first dead. -/
+theorem snd : Decomposition K (fun xy : X × Y => xy.2) (fun xy => xy.1) (fun a b => (b, a)) where
+  mk_proj _ := rfl
+  proj₁_mk _ _ := rfl
+  proj₂_mk _ _ := rfl
+  p₁_clm := by fun_prop
+  p₂_clm := by fun_prop
+  q_clm := by fun_prop
+  adj₁ := HasAdjoint.snd hasAdjoint_id
+
+/-- One more entry in front of a decomposed tuple, live: it joins the live part. -/
+theorem consLive {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q) :
+    Decomposition K (fun yx : Y × X => (yx.1, p₁ yx.2)) (fun yx => p₂ yx.2)
+      (fun a b => (a.1, q a.2 b)) where
+  mk_proj yx := Prod.ext rfl (h.mk_proj yx.2)
+  proj₁_mk a b := Prod.ext rfl (h.proj₁_mk a.2 b)
+  proj₂_mk a b := h.proj₂_mk a.2 b
+  p₁_clm := by have := h.p₁_clm; fun_prop
+  p₂_clm := by have := h.p₂_clm; fun_prop
+  q_clm :=
+    IsContinuousLinearMap.prod_mk_rule (fun ab : (Y × X₁) × X₂ => ab.1.1) (by fun_prop)
+      (fun ab : (Y × X₁) × X₂ => q ab.1.2 ab.2)
+      (IsContinuousLinearMap.comp_rule (fun ab : (Y × X₁) × X₂ => (ab.1.2, ab.2)) (by fun_prop)
+        (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm)
+  adj₁ := by
+    refine HasAdjoint.congr_adj _ _ _
+      (HasAdjoint.prodMk (HasAdjoint.fst hasAdjoint_id)
+        (HasAdjoint.comp h.adj₁ (HasAdjoint.snd hasAdjoint_id))) ?_
+    funext a
+    exact Prod.ext (add_zero a.1) (zero_add (q a.2 0))
+
+/-- One more entry in front of a decomposed tuple, dead: it joins the dead part. -/
+theorem consDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q) :
+    Decomposition K (fun yx : Y × X => p₁ yx.2) (fun yx => (yx.1, p₂ yx.2))
+      (fun a b => (b.1, q a b.2)) where
+  mk_proj yx := Prod.ext rfl (h.mk_proj yx.2)
+  proj₁_mk a b := h.proj₁_mk a b.2
+  proj₂_mk a b := Prod.ext rfl (h.proj₂_mk a b.2)
+  p₁_clm := by have := h.p₁_clm; fun_prop
+  p₂_clm := by have := h.p₂_clm; fun_prop
+  q_clm :=
+    IsContinuousLinearMap.prod_mk_rule (fun ab : X₁ × (Y × X₂) => ab.2.1) (by fun_prop)
+      (fun ab : X₁ × (Y × X₂) => q ab.1 ab.2.2)
+      (IsContinuousLinearMap.comp_rule (fun ab : X₁ × (Y × X₂) => (ab.1, ab.2.2)) (by fun_prop)
+        (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm)
+  adj₁ := by
+    refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj₁ (HasAdjoint.snd hasAdjoint_id)) ?_
+    funext a
+    simp only [Prod.fst_zero, Prod.snd_zero]
+
+end Decomposition
+
+----------------------------------------------------------------------------------------------------
 -- Lambda Theorems ---------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------------
 
@@ -197,7 +293,7 @@ theorem proj_rule
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
     (f : X → Y) (g : X₁ → Y) (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) {g'}
     (hg : HasRevFDeriv K g g') (hf : f = fun x => g (p₁ x) := by rfl)
-    (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) /- (hdec : Decomposition p₁ p₂ q) -/ :
+    (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) (hdec : Decomposition K p₁ p₂ q) :
     HasRevFDeriv K f
       (fun x =>
         let x₁ := p₁ x
@@ -206,11 +302,12 @@ theorem proj_rule
           let dx₁ := dg' dy
           let dx := q dx₁ 0
           dx)) := by
-  -- FALSE/INCOMPLETE: nothing relates `q` and `p₂` to `p₁` (the commented `Decomposition`);
-  -- with `q := fun _ _ => 0` the stated pullback is `0`, but the adjoint of `dg ∘ p₁` is
-  -- `p₁† ∘ dg'`, nonzero in general. Needs `hdec : ∀ x, q (p₁ x) (p₂ x) = x` with `p₁`, `p₂`
-  -- the orthogonal projections of a decomposition `X ≃ X₁ × X₂`.
-  sorry
+  obtain ⟨hgv, dg, hgd, hga⟩ := hg
+  let P : X →L[K] X₁ := ⟨IsLinearMap.mk' p₁ hp₁.linear, hp₁.cont⟩
+  subst hf
+  exact ⟨fun x => hgv (p₁ x), fun x => (dg (p₁ x)).comp P,
+    fun x => (hgd (p₁ x)).comp x P.hasFDerivAt,
+    fun x => ⟨fun dx dy => (HasAdjoint.comp (hga (p₁ x)) hdec.adj₁).adjoint_inner_left dx dy⟩⟩
 
 end HasRevFDeriv
 
@@ -317,7 +414,7 @@ theorem proj_rule
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
     (f : X → Y) (g : X₁ → Y) (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) {g'}
     (hg : HasRevFDerivUpdate K g g') (hf : f = fun x => g (p₁ x) := by rfl)
-    (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) :
+    (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) (hdec : Decomposition K p₁ p₂ q) :
     HasRevFDerivUpdate K f
       (fun x =>
         let x₁ := p₁ x
@@ -328,9 +425,15 @@ theorem proj_rule
           let dx₁ := dg' dy dx₁
           let dx := q dx₁ dx₂
           dx)) := by
-  -- FALSE/INCOMPLETE: as `HasRevFDeriv.proj_rule`, nothing relates `q` and `p₂` to `p₁`; with
-  -- `q := fun _ _ => 0` the update is `0`, not `dx + p₁† (dg' dy)`.
-  sorry
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  let P : X →L[K] X₁ := ⟨IsLinearMap.mk' p₁ hp₁.linear, hp₁.cont⟩
+  subst hf
+  have ha : ∀ x, HasAdjoint K ((dg (p₁ x)).comp P) (fun dy => q (dg' (p₁ x) dy) 0) :=
+    fun x => ⟨fun dx dy => (HasAdjoint.comp (hga (p₁ x)) hdec.adj₁).adjoint_inner_left dx dy⟩
+  refine ⟨fun x => hgv (p₁ x), fun x => (dg (p₁ x)).comp P,
+    fun x => (hgd (p₁ x)).comp x P.hasFDerivAt, fun x => (ha x).clm, ha, fun x dy dx => ?_⟩
+  show q ((g' (p₁ x)).2 dy (p₁ dx)) (p₂ dx) = dx + q (dg' (p₁ x) dy) 0
+  rw [hgu, ← add_zero (p₂ dx), hdec.q_add, hdec.mk_proj]
 
 end HasRevFDerivUpdate
 
