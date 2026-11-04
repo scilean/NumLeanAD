@@ -54,6 +54,11 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` proved, kind `other` (E7).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
+- `Autodiff.lean` — the command `autodiff foo in x y`: a user function as an AD primitive (the
+  programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried theorems by
+  `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument; `(conv := …)`,
+  `(assuming := …)`, `(rules := rev fwd)`); `Autodiff/Lemmas.lean` — the arity lemmas
+  (`fn_rule_of_uncurried₁`, `₂` per relation) that turn the uncurried theorem into the rule.
 
 ## `NumLeanADNumLeanTests/`
 
@@ -62,6 +67,9 @@ The tree of branch `ad/numlean-rules`.
   `Ite`, `Scalar`, `OfFn`, `Replicate`.
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
   `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3).
+- `AutodiffTest.lean` — `autodiff` end to end: the generated programs and rules pinned, the rules
+  applied inside a bigger function (`data_synth_trace`), the extracted gradient at `Float64`, the
+  rejections.
 
 ## `NumLeanADTests/` — the engine's tests
 

@@ -1,0 +1,584 @@
+module
+
+public import NumLeanAD.NumLean.Basic
+public import NumLeanAD.NumLean.Rules.Scalar
+public import NumLeanAD.NumLean.Autodiff.Lemmas
+public import NumLeanAD.Tactic.DataSynth.Simproc
+public import NumLeanAD.Tactic.Assuming
+public meta import Lean
+public meta import NumLeanAD.Tactic.DataSynth.Attr
+public meta import NumLeanAD.Tactic.DataSynth.Elab
+public meta import NumLeanAD.NumLean.SimpAttr
+
+/-!
+# `autodiff foo in x y`: a user function as an AD primitive
+
+```
+def scale {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R^[n] := a • x
+autodiff scale in a x
+```
+
+generates, for `foo … (x : X) (y : Y) … : W` with the named arguments `x y` (explicit binders of
+`foo` whose types are modules over the scalar: `R`, tensors over `R`, products of those; every
+other binder is fixed):
+
+1. **the programs**, with exactly `foo`'s binders: `foo.revDeriv : W × (W → X × Y)`, the value and
+   the pullback of `fun p : X × Y => foo … p.1 p.2 …` at `(x, y)`, and `foo.fwdDeriv :
+   X × Y → W × W`, its forward derivative at `(x, y)`; both are `assuming [ToReal R]
+   [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in revFDeriv R … rewrite_by simp only
+   [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`
+   (`Tactic/Assuming.lean`), so they are programs over the operations classes only and run at
+   `Float64`;
+2. **the uncurried theorems** `foo.arg_xy.HasRevFDeriv_uncurried : HasRevFDeriv R (fun p => foo …
+   p.1 p.2 …) (fun p => foo.revDeriv … p.1 p.2 …)` (likewise `HasFwdFDeriv_uncurried`), at the
+   lawful tier: `foo`'s remaining binders, `[ToReal R] [LawfulRealModelOps R]`, `letI :=
+   rclikeOfOps R`; proved by `data_synth` (the engine) and the equality of the program with the
+   engine's output;
+3. **the rules** `@[data_synth] foo.arg_xy.HasRevFDeriv_rule`, `HasRevFDerivUpdate_rule`,
+   `HasFwdFDeriv_rule`, in the compositional (`fn`) form with one premise per named argument,
+   `HasRevFDeriv R (fun v => foo … (f v) (g v) …) (fun v => let' (a, df) := f' v; let' (b, dg) :=
+   g' v; let' (w, dfoo) := foo.revDeriv … a b …; (w, fun dw => let' (da, db) := dfoo dw; dg db
+   (df da)))` (the `Update` form accumulates into `dv`), derived from the uncurried theorem by the
+   arity lemmas of `Autodiff/Lemmas.lean`. A program that calls `foo` then differentiates through
+   the rule, with `foo.revDeriv` in its output and no inlined body.
+
+The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
+the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
+(e.g. to unfold helpers of `foo`), `(assuming := [insts])` adds binders to the theorems only (the
+side conditions the engine discharges by instance synthesis), `(rules := rev fwd)` selects the
+relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default).
+Rejected: a recursive `foo`, a named argument that is not an explicit binder or not a module over
+the scalar, a binder or the result type that depends on a named argument. On failure the error
+names the step: the program (synthesis or a normalization survivor, `assuming`'s message), a side
+condition left as `sorry` (named), the uncurried theorem (the program and the engine's output
+differ), or the rule's compilation (kind `other`: the engine would never select it).
+-/
+
+public meta section
+
+namespace NumLeanAD.Autodiff
+
+open Lean Meta Elab Command Term
+
+initialize registerTraceClass `NumLeanAD.autodiff
+
+/-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
+syntax autodiffConv := " (" &"conv" " := " Lean.Parser.Tactic.Conv.convSeq ")"
+
+/-- `(assuming := [insts]*)`: binders added to the theorems. -/
+syntax autodiffAssuming := " (" &"assuming" " := " (ppSpace bracketedBinder)* ")"
+
+/-- `(rules := rev fwd)`: the relations to generate. -/
+syntax autodiffRules := " (" &"rules" " := " ident+ ")"
+
+/-- `autodiff foo in x y (conv := cs)? (assuming := bs)? (rules := rev fwd)?` (the module
+docstring). -/
+syntax (name := autodiffCmd) "autodiff " ident " in " ident+
+  (autodiffConv)? (autodiffAssuming)? (autodiffRules)? : command
+
+/-- The request, parsed. -/
+structure Request where
+  /-- The function. -/
+  foo : Name
+  /-- The named arguments. -/
+  named : Array Name
+  /-- `(conv := cs)`. -/
+  conv? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)
+  /-- `(assuming := bs)`. -/
+  extra : Array (TSyntax ``Lean.Parser.Term.bracketedBinder)
+  /-- `rev` among `(rules := …)`. -/
+  rev : Bool
+  /-- `fwd` among `(rules := …)`. -/
+  fwd : Bool
+
+/-- `k`, with a failure reported as the failure of the step `what`. -/
+def step (what : MessageData) (k : TermElabM α) : TermElabM α := do
+  try k catch
+    | .error ref msg => throw (.error ref m!"autodiff: {what} failed:{indentD msg}")
+    | e => throw e
+
+/-- The type of the first `sorry` in `e`, if any. -/
+def findSorry? (e : Expr) : Option Expr :=
+  (e.find? fun s => s.isAppOfArity ``sorryAx 2).map (·.getArg! 0)
+
+/-- Is `T` a module over the scalar `R` for the purposes of `autodiff`: `R`, a tensor over `R`, or a
+product of those? -/
+partial def isModuleType (R T : Expr) : MetaM Bool := do
+  if T == R then return true
+  let T ← whnfR T
+  if T.isAppOfArity ``Prod 2 then
+    return (← isModuleType R (T.getArg! 0)) && (← isModuleType R (T.getArg! 1))
+  if T.isAppOf ``NumLean.Tensor then
+    return T.getAppArgs[0]? == some R
+  return false
+
+/-- Elaborates `t` as a type in the current context, every metavariable resolved. -/
+def elabClosedType (t : Term) : TermElabM Expr := do
+  let e ← withoutErrToSorry (elabType t)
+  synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
+  if e.hasMVar then throwError "the statement has unresolved metavariables{indentExpr e}"
+  return e
+
+/-- Elaborates `t` against `type`, every metavariable resolved, and fails on a `sorry`. -/
+def elabClosedTerm (t : Term) (type? : Option Expr) : TermElabM Expr := do
+  let e ← withoutErrToSorry (elabTermEnsuringType t type?)
+  synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
+  if e.hasMVar then throwError "the term has unresolved metavariables{indentExpr e}"
+  if let some side := findSorry? e then
+    throwError "a side condition was left undischarged (`sorry`):{indentExpr side}\n\
+      add the assumption that proves it with `(assuming := [...])`"
+  return e
+
+/-- Adds the theorem `name : ∀ xs, stmt` with the proof `proof`, both elaborated here. -/
+def addTheorem (name : Name) (xs : Array Expr) (stmt proof : Term) (doc : String) :
+    TermElabM Unit := do
+  let type ← step m!"the statement of {name}" (elabClosedType stmt)
+  let value ← step m!"the proof of {name}" (elabClosedTerm proof type)
+  -- the binders' types may carry assigned metavariables (`exprToSyntax`): instantiate again
+  let type ← instantiateMVars (← mkForallFVars xs type)
+  let value ← instantiateMVars (← mkLambdaFVars xs value)
+  if type.hasMVar || value.hasMVar then
+    throwError "autodiff: {name} has metavariables{indentExpr type}\n:={indentExpr value}"
+  let levelParams := (collectLevelParams {} type).params.toList
+  trace[NumLeanAD.autodiff] "{name} :{indentExpr type}\n:={indentExpr value}"
+  addDecl (.thmDecl { name, levelParams, type, value })
+  addDocStringCore name doc
+
+/-- Adds and compiles the definition `name := fun xs => value`. -/
+def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String) :
+    TermElabM Unit := do
+  let value ← instantiateMVars (← mkLambdaFVars xs value)
+  let type ← instantiateMVars (← inferType value)
+  if type.hasMVar || value.hasMVar then
+    throwError "autodiff: {name} has metavariables{indentExpr type}\n:={indentExpr value}"
+  let levelParams := (collectLevelParams (collectLevelParams {} type) value).params.toList
+  let defn ← mkDefinitionValInferringUnsafe name levelParams type value (.regular 0)
+  let defn := { defn with hints := .regular (getMaxHeight (← getEnv) value + 1) }
+  addDecl (.defnDecl defn)
+  enableRealizationsForConst name
+  step m!"the compilation of {name}" (compileDecl (.defnDecl defn))
+  addDocStringCore name doc
+
+/-- Registers `thm` as a `@[data_synth]` rule of `rel` and checks that it compiled to a selectable
+kind (`fn`) under the head `head`. -/
+def addRule (thm rel head : Name) : TermElabM Unit := do
+  DataSynth.addRule thm 1000 .global
+  let rules ← DataSynth.getRules rel head
+  unless rules.any (·.thmName == thm) do
+    throwError "autodiff: the rule {.ofConstName thm} compiled to kind `other` (not selectable \
+      by the engine): a variable of the statement is not determined by a match of the body\n\
+      {(← getConstInfo thm).type}"
+
+/-- The identifiers of the generated statements (hygiene-free, so that `#print` shows them). -/
+structure Idents where
+  v := mkIdent `v
+  dv := mkIdent `dv
+  p := mkIdent `p
+  dp := mkIdent `dp
+  V := mkIdent `V
+  f := mkIdent `f
+  g := mkIdent `g
+  f' := mkIdent `f'
+  g' := mkIdent `g'
+  hf := mkIdent `hf
+  hg := mkIdent `hg
+  a := mkIdent `a
+  b := mkIdent `b
+  da := mkIdent `da
+  db := mkIdent `db
+  df := mkIdent `df
+  dg := mkIdent `dg
+  w := mkIdent `w
+  dw := mkIdent `dw
+  dF := mkIdent `dF
+
+/-- What the generation needs of `foo`, inside the telescope of its binders. -/
+structure Context where
+  req : Request
+  /-- `foo`'s binders, in order. -/
+  xs : Array Expr
+  /-- The named arguments, in binder order. -/
+  named : Array Expr
+  /-- The remaining binders of `foo`, in order. -/
+  others : Array Expr
+  /-- The scalar. -/
+  R : Term
+  /-- The types of the named arguments. -/
+  types : Array Term
+  /-- `fun x y => foo … x y …` over the named arguments. -/
+  F : Term
+  /-- `fun p : X × Y => foo … p.1 p.2 …` (`fun p : X => …` for one argument). -/
+  Fu : Term
+  /-- `(x, y)`, the point. -/
+  pt : Term
+  /-- `arg_xy`. -/
+  argSuffix : Name
+  /-- `foo`'s universe levels. -/
+  lvls : List Level
+  ids : Idents := {}
+
+/-- The uncurried domain `X × Y`. -/
+def Context.domain (c : Context) : TermElabM Term :=
+  match c.types with
+  | #[X] => pure X
+  | #[X, Y] => `($X × $Y)
+  | _ => throwError "autodiff: {c.types.size} named arguments; one or two are supported"
+
+/-- `F' p.1 p.2` for the lambda `F'` over the named arguments: `fun p => F' p.1 p.2`. -/
+def Context.uncurry (c : Context) (F' : Term) : TermElabM Term := do
+  let p := c.ids.p
+  let D ← c.domain
+  match c.types.size with
+  | 1 => `(fun ($p : $D) => $F' $p)
+  | _ => `(fun ($p : $D) => $F' $p.1 $p.2)
+
+/-- `fun x y => d … x y …` for the constant `d` over the binders of `foo`. -/
+def Context.overNamed (c : Context) (d : Name) : TermElabM Term := do
+  exprToSyntax (← mkLambdaFVars c.named (mkAppN (mkConst d c.lvls) c.xs))
+
+/-- `simp only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or the
+user's sequence. -/
+def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
+  if let some cs := c.req.conv? then return cs
+  let foo := mkIdent c.req.foo
+  let rev := mkIdent ``NumLeanAD.revFDeriv_simproc
+  let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
+  let ops := mkIdent `ops_simp
+  `(Lean.Parser.Tactic.Conv.convSeq|
+    simp only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+
+/-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
+(`revFDeriv`, `fwdFDeriv`). -/
+def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : TermElabM Unit := do
+  let R := c.R
+  let cs ← c.conv
+  let Dstx := mkIdent D
+  let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
+      (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
+      $Dstx $R $(c.Fu) $(c.pt)
+    rewrite_by $cs)
+  let value ← step m!"the program {name} (the synthesis, or a normalization survivor)"
+    (elabClosedTerm stx none)
+  addDefinition name c.xs value doc
+
+/-- The program's `conv` sequence with every step under `try`: applied to the goal of the
+uncurried theorem, it unfolds `foo` (and whatever else the sequence unfolds) as it did in the
+program, and its derivative steps, which find no `revFDeriv` there, do nothing. -/
+def Context.convOnGoal (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
+  let cs ← c.conv
+  let elems := match cs.raw with
+    | .node _ ``Lean.Parser.Tactic.Conv.convSeq1Indented #[seq] => seq.getSepArgs
+    | .node _ ``Lean.Parser.Tactic.Conv.convSeqBracketed #[_, seq, _] => seq.getSepArgs
+    | _ => #[cs.raw]
+  let tried ← elems.mapM fun e => `(conv| try $(⟨e⟩))
+  return ⟨mkNode ``Lean.Parser.Tactic.Conv.convSeq
+    #[mkNode ``Lean.Parser.Tactic.Conv.convSeq1Indented #[Syntax.mkSep tried (mkAtom "; ")]]⟩
+
+/-- The proof of an uncurried theorem: the program's `conv` on the goal (unfolding `foo`), the
+engine, then the program against the engine's output (`simp` with the program unfolded and
+`ops_simp`; the instance normalization of `assuming` is closed by `rfl` at default
+transparency). -/
+def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Term := do
+  let R := c.R
+  let conv := mkIdent fromThm
+  let prog := mkIdent program
+  let ops := mkIdent `ops_simp
+  let cs ← c.convOnGoal
+  `(by
+    let inst := NumLeanAD.rclikeOfOps $R
+    conv => $cs
+    refine $conv (by data_synth) ?_
+    funext $(c.ids.p):ident
+    simp -zeta only [$prog:ident, $ops:ident]
+    try rfl)
+
+/-- The rule's proof: the arity lemma `lemma` applied to the uncurried theorem `unc` (at the
+theorem's binders `ys`) and the premises. -/
+def Context.ruleProof (c : Context) (lem unc : Name) (ys : Array Expr) (ninst : Nat) :
+    TermElabM Term := do
+  let R := c.R
+  let i := c.ids
+  let lem := mkIdent lem
+  let hF ← exprToSyntax (mkAppN (mkConst unc c.lvls) ys)
+  match c.types.size with
+  | 1 =>
+    if ninst == 3 then
+      `(by
+        let inst := NumLeanAD.rclikeOfOps $R
+        intro $(i.V):ident _ _ _ $(i.f):ident $(i.f'):ident $(i.hf):ident
+        exact $lem (F := $(c.F)) $hF $(i.hf))
+    else
+      `(by
+        let inst := NumLeanAD.rclikeOfOps $R
+        intro $(i.V):ident _ _ $(i.f):ident $(i.f'):ident $(i.hf):ident
+        exact $lem (F := $(c.F)) $hF $(i.hf))
+  | _ =>
+    if ninst == 3 then
+      `(by
+        let inst := NumLeanAD.rclikeOfOps $R
+        intro $(i.V):ident _ _ _ $(i.f):ident $(i.g):ident $(i.f'):ident $(i.g'):ident
+          $(i.hf):ident $(i.hg):ident
+        exact $lem (F := $(c.F)) $hF $(i.hf) $(i.hg))
+    else
+      `(by
+        let inst := NumLeanAD.rclikeOfOps $R
+        intro $(i.V):ident _ _ $(i.f):ident $(i.g):ident $(i.f'):ident $(i.g'):ident
+          $(i.hf):ident $(i.hg):ident
+        exact $lem (F := $(c.F)) $hF $(i.hf) $(i.hg))
+
+/-- The reverse programs and rules. -/
+def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let i := c.ids
+  let names := c.req.named.toList
+  let revName := foo ++ `revDeriv
+  c.addProgram revName ``NumLeanAD.revFDeriv
+    s!"The reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the pullback of \
+      `{foo}` at the named arguments, a program over the operations classes."
+  let RD ← c.overNamed revName
+  let RDu ← c.uncurry RD
+  -- the uncurried theorem
+  let uncName := foo ++ c.argSuffix ++ `HasRevFDeriv_uncurried
+  addTheorem uncName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasRevFDeriv $R $(c.Fu) $RDu))
+    (← c.uncurriedProof ``NumLeanAD.hasRevFDeriv_from_hasRevFDeriv revName)
+    s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+  -- the rules
+  let X := c.types[0]!
+  let ruleName := foo ++ c.argSuffix ++ `HasRevFDeriv_rule
+  let updName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_rule
+  let fnBody ← match c.types.size with
+    | 1 => `(fun $(i.v) => $(c.F) ($(i.f) $(i.v)))
+    | _ => `(fun $(i.v) => $(c.F) ($(i.f) $(i.v)) ($(i.g) $(i.v)))
+  let ruleStmt ← match c.types.size with
+    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          [_root_.AdjointSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) {$(i.f')} ($(i.hf) : NumLeanAD.HasRevFDeriv $R $(i.f) $(i.f')),
+        NumLeanAD.HasRevFDeriv $R $fnBody
+          (fun $(i.v) =>
+            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
+            let' ($(i.w), $(i.dF)) := $RD $(i.a)
+            ($(i.w), fun $(i.dw) =>
+              let $(i.da) := $(i.dF) $(i.dw)
+              let $(i.dv) := $(i.df) $(i.da)
+              $(i.dv))))
+    | _ =>
+      let Y := c.types[1]!
+      `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          [_root_.AdjointSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
+          ($(i.hf) : NumLeanAD.HasRevFDeriv $R $(i.f) $(i.f'))
+          ($(i.hg) : NumLeanAD.HasRevFDerivUpdate $R $(i.g) $(i.g')),
+        NumLeanAD.HasRevFDeriv $R $fnBody
+          (fun $(i.v) =>
+            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
+            let' ($(i.b), $(i.dg)) := $(i.g') $(i.v)
+            let' ($(i.w), $(i.dF)) := $RD $(i.a) $(i.b)
+            ($(i.w), fun $(i.dw) =>
+              let' ($(i.da), $(i.db)) := $(i.dF) $(i.dw)
+              let $(i.dv) := $(i.df) $(i.da)
+              let $(i.dv) := $(i.dg) $(i.db) $(i.dv)
+              $(i.dv))))
+  let lem := if c.types.size == 1 then ``NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₁
+    else ``NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₂
+  addTheorem ruleName ys ruleStmt (← c.ruleProof lem uncName ys 3)
+    s!"The `HasRevFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
+      `{revName}`."
+  addRule ruleName ``NumLeanAD.HasRevFDeriv foo
+  let updStmt ← match c.types.size with
+    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          [_root_.AdjointSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) {$(i.f')}
+          ($(i.hf) : NumLeanAD.HasRevFDerivUpdate $R $(i.f) $(i.f')),
+        NumLeanAD.HasRevFDerivUpdate $R $fnBody
+          (fun $(i.v) =>
+            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
+            let' ($(i.w), $(i.dF)) := $RD $(i.a)
+            ($(i.w), fun $(i.dw) $(i.dv) =>
+              let $(i.da) := $(i.dF) $(i.dw)
+              let $(i.dv) := $(i.df) $(i.da) $(i.dv)
+              $(i.dv))))
+    | _ =>
+      let Y := c.types[1]!
+      `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          [_root_.AdjointSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
+          ($(i.hf) : NumLeanAD.HasRevFDerivUpdate $R $(i.f) $(i.f'))
+          ($(i.hg) : NumLeanAD.HasRevFDerivUpdate $R $(i.g) $(i.g')),
+        NumLeanAD.HasRevFDerivUpdate $R $fnBody
+          (fun $(i.v) =>
+            let' ($(i.a), $(i.df)) := $(i.f') $(i.v)
+            let' ($(i.b), $(i.dg)) := $(i.g') $(i.v)
+            let' ($(i.w), $(i.dF)) := $RD $(i.a) $(i.b)
+            ($(i.w), fun $(i.dw) $(i.dv) =>
+              let' ($(i.da), $(i.db)) := $(i.dF) $(i.dw)
+              let $(i.dv) := $(i.df) $(i.da) $(i.dv)
+              let $(i.dv) := $(i.dg) $(i.db) $(i.dv)
+              $(i.dv))))
+  let lem := if c.types.size == 1
+    then ``NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₁
+    else ``NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₂
+  addTheorem updName ys updStmt (← c.ruleProof lem uncName ys 3)
+    s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
+      `{revName}` and accumulates."
+  addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
+
+/-- The forward program and rule. -/
+def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let i := c.ids
+  let names := c.req.named.toList
+  let fwdName := foo ++ `fwdDeriv
+  c.addProgram fwdName ``NumLeanAD.fwdFDeriv
+    s!"The forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the directional \
+      derivative of `{foo}` at the named arguments, a program over the operations classes."
+  let FD ← c.overNamed fwdName
+  let FDu ← c.uncurry FD
+  let uncName := foo ++ c.argSuffix ++ `HasFwdFDeriv_uncurried
+  addTheorem uncName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasFwdFDeriv $R $(c.Fu) $FDu))
+    (← c.uncurriedProof ``NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv fwdName)
+    s!"`{fwdName}` is the forward derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+  let X := c.types[0]!
+  let ruleName := foo ++ c.argSuffix ++ `HasFwdFDeriv_rule
+  let ruleStmt ← match c.types.size with
+    | 1 => `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) {$(i.f')} ($(i.hf) : NumLeanAD.HasFwdFDeriv $R $(i.f) $(i.f')),
+        NumLeanAD.HasFwdFDeriv $R (fun $(i.v) => $(c.F) ($(i.f) $(i.v)))
+          (fun $(i.v) $(i.dv) =>
+            let' ($(i.a), $(i.da)) := $(i.f') $(i.v) $(i.dv)
+            $FD $(i.a) $(i.da)))
+    | _ =>
+      let Y := c.types[1]!
+      `(letI := NumLeanAD.rclikeOfOps $R
+        ∀ {$(i.V) : Type} [NormedAddCommGroup $(i.V)] [NormedSpace $R $(i.V)]
+          ($(i.f) : $(i.V) → $X) ($(i.g) : $(i.V) → $Y) {$(i.f') $(i.g')}
+          ($(i.hf) : NumLeanAD.HasFwdFDeriv $R $(i.f) $(i.f'))
+          ($(i.hg) : NumLeanAD.HasFwdFDeriv $R $(i.g) $(i.g')),
+        NumLeanAD.HasFwdFDeriv $R (fun $(i.v) => $(c.F) ($(i.f) $(i.v)) ($(i.g) $(i.v)))
+          (fun $(i.v) $(i.dv) =>
+            let' ($(i.a), $(i.da)) := $(i.f') $(i.v) $(i.dv)
+            let' ($(i.b), $(i.db)) := $(i.g') $(i.v) $(i.dv)
+            $FD $(i.a) $(i.b) ($(i.da), $(i.db))))
+  let lem := if c.types.size == 1 then ``NumLeanAD.Autodiff.HasFwdFDeriv.fn_rule_of_uncurried₁
+    else ``NumLeanAD.Autodiff.HasFwdFDeriv.fn_rule_of_uncurried₂
+  addTheorem ruleName ys ruleStmt (← c.ruleProof lem uncName ys 2)
+    s!"The `HasFwdFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the derivative calls \
+      `{fwdName}`."
+  addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
+
+/-- Checks the request against `foo` and generates everything. -/
+def elabAutodiff (req : Request) : TermElabM Unit := do
+  let foo := req.foo
+  let info ← getConstInfo foo
+  let some info := (match info with | .defnInfo d => some d | _ => none)
+    | throwError "autodiff: {.ofConstName foo} is not a definition"
+  if ← isRecursiveDefinition foo then
+    throwError "autodiff: {.ofConstName foo} is recursive (a loop is a `Fin.foldl`, which has \
+      its rule)"
+  if req.named.isEmpty then throwError "autodiff: no named argument"
+  let lvls := info.levelParams.map Level.param
+  forallTelescope info.type fun xs W => do
+    let userNames ← xs.mapM (·.fvarId!.getUserName)
+    -- the named arguments, in binder order
+    for n in req.named do
+      let some k := userNames.idxOf? n
+        | throwError "autodiff: {.ofConstName foo} has no argument `{n}`"
+      unless (← xs[k]!.fvarId!.getBinderInfo).isExplicit do
+        throwError "autodiff: the argument `{n}` of {.ofConstName foo} is not an explicit binder"
+    if req.named.toList.eraseDups.length != req.named.size then
+      throwError "autodiff: a named argument is repeated"
+    let isNamed (x : Expr) : TermElabM Bool := return req.named.contains (← x.fvarId!.getUserName)
+    let named ← xs.filterM isNamed
+    let others ← xs.filterM fun x => return !(← isNamed x)
+    unless named.size ≤ 2 do
+      throwError "autodiff: {named.size} named arguments; one or two are supported"
+    -- the scalar
+    let some inst ← xs.findM? fun x => return (← inferType x).isAppOfArity ``NumLean.RealModelOps 2
+      | throwError "autodiff: {.ofConstName foo} has no `[RealModelOps R Rs]` binder"
+    let R := (← inferType inst).getArg! 0
+    for x in named do
+      unless ← isModuleType R (← inferType x) do
+        throwError "autodiff: the named argument `{x} : {← inferType x}` is not a module over the \
+          scalar `{R}` (`R`, a tensor over `R`, or a product of those)"
+    for y in others do
+      if (← inferType y).hasAnyFVar (fun f => named.any (·.fvarId! == f)) then
+        throwError "autodiff: the binder `{y}` depends on a named argument"
+    if W.hasAnyFVar (fun f => named.any (·.fvarId! == f)) then
+      throwError "autodiff: the result type depends on a named argument"
+    -- the context
+    let namedNames ← named.mapM (·.fvarId!.getUserName)
+    let argSuffix := Name.mkSimple (namedNames.foldl (fun s n => s ++ n.toString) "arg_")
+    let F ← exprToSyntax (← mkLambdaFVars named (mkAppN (mkConst foo lvls) xs))
+    let types ← named.mapM fun x => do exprToSyntax (← inferType x)
+    let pts ← named.mapM exprToSyntax
+    let pt ← match pts with
+      | #[x] => pure x
+      | #[x, y] => `(($x, $y))
+      | _ => unreachable!
+    let Rstx ← exprToSyntax R
+    let req' : Request := { req with named := namedNames }
+    let c : Context := {
+      req := req'
+      xs := xs
+      named := named
+      others := others
+      R := Rstx
+      types := types
+      F := F
+      Fu := default
+      pt := pt
+      argSuffix := argSuffix
+      lvls := lvls }
+    let c := { c with Fu := ← c.uncurry F }
+    -- the theorems' binders: the remaining binders of `foo`, the lawful tier, the extras
+    -- the lawful tier in its component form, which the rule compiler reads (`Rules/Dot.lean`,
+    -- E5): a bundled `[LawfulRealModelOps R]` occurs in the rule only under a projection
+    let Rs ← exprToSyntax ((← inferType inst).getArg! 1)
+    let lawful ← `(bracketedBinder| [NumLean.ToReal $Rstx])
+    let lawful' ← `(bracketedBinder| [NumLean.LawfulROps $Rstx])
+    let lawful'' ← `(bracketedBinder| [NumLean.LawfulTensorRingOps $Rs $Rstx])
+    elabBinders ((#[lawful, lawful', lawful''] ++ req.extra).map (·.raw)) fun zs => do
+      let ys := others ++ zs
+      if req.rev then c.generateRev ys
+      if req.fwd then c.generateFwd ys
+
+@[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
+  match stx with
+  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$assum?]? $[$rules?]?) =>
+    let conv? ← conv?.mapM fun c => match c with
+      | `(autodiffConv| (conv := $cs)) => pure cs
+      | _ => throwUnsupportedSyntax
+    let extra ← match assum? with
+      | some a => match a with
+        | `(autodiffAssuming| (assuming := $bs*)) => pure bs
+        | _ => throwUnsupportedSyntax
+      | none => pure #[]
+    let mut rev := true
+    let mut fwd := true
+    if let some r := rules? then
+      match r with
+      | `(autodiffRules| (rules := $rs*)) =>
+        rev := rs.any (·.getId == `rev)
+        fwd := rs.any (·.getId == `fwd)
+        for r in rs do
+          unless r.getId == `rev || r.getId == `fwd do
+            throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev` or `fwd`)"
+      | _ => throwUnsupportedSyntax
+    liftTermElabM do
+      let foo ← realizeGlobalConstNoOverloadWithInfo fooId
+      elabAutodiff { foo, named := args.map (·.getId), conv?, extra, rev, fwd }
+  | _ => throwUnsupportedSyntax
+
+end NumLeanAD.Autodiff
