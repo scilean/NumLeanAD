@@ -25,8 +25,8 @@ other binder is fixed):
 1. **the programs**, with exactly `foo`'s binders: `foo.revDeriv : W × (W → X × Y)`, the value and
    the pullback of `fun p : X × Y => foo … p.1 p.2 …` at `(x, y)`, and `foo.fwdDeriv :
    X × Y → W × W`, its forward derivative at `(x, y)`; both are `assuming [ToReal R]
-   [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in revFDeriv R … rewrite_by simp only
-   [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`
+   [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in revFDeriv R … rewrite_by simp -zeta
+   only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`
    (`Tactic/Assuming.lean`), so they are programs over the operations classes only and run at
    `Float64`;
 2. **the uncurried theorems** `foo.arg_xy.HasRevFDeriv_uncurried : HasRevFDeriv R (fun p => foo …
@@ -44,8 +44,11 @@ other binder is fixed):
 
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
-(e.g. to unfold helpers of `foo`), `(assuming := [insts])` adds binders to the theorems only (the
-side conditions the engine discharges by instance synthesis), `(rules := rev fwd)` selects the
+(e.g. to unfold helpers of `foo`; it is also applied, step by step under `try`, to the goal of the
+uncurried theorems), `(disch := tac)` replaces the discharger of the engine's side conditions in
+the uncurried theorems (`intros; first | assumption | norm_num`, which proves the `2 ≠ 0` of a
+division by a numeral), `(assuming := [insts])` adds binders to the theorems only (the side
+conditions the engine discharges by instance synthesis), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default).
 Rejected: a recursive `foo`, a named argument that is not an explicit binder or not a module over
 the scalar, a binder or the result type that depends on a named argument. On failure the error
@@ -65,16 +68,19 @@ initialize registerTraceClass `NumLeanAD.autodiff
 /-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
 syntax autodiffConv := " (" &"conv" " := " Lean.Parser.Tactic.Conv.convSeq ")"
 
+/-- `(disch := tac)`: the discharger of the engine's side conditions in the uncurried theorems. -/
+syntax autodiffDisch := " (" &"disch" " := " Lean.Parser.Tactic.tacticSeq ")"
+
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
 syntax autodiffAssuming := " (" &"assuming" " := " (ppSpace bracketedBinder)* ")"
 
 /-- `(rules := rev fwd)`: the relations to generate. -/
 syntax autodiffRules := " (" &"rules" " := " ident+ ")"
 
-/-- `autodiff foo in x y (conv := cs)? (assuming := bs)? (rules := rev fwd)?` (the module
-docstring). -/
+/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd)?`
+(the module docstring). -/
 syntax (name := autodiffCmd) "autodiff " ident " in " ident+
-  (autodiffConv)? (autodiffAssuming)? (autodiffRules)? : command
+  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? : command
 
 /-- The request, parsed. -/
 structure Request where
@@ -84,6 +90,8 @@ structure Request where
   named : Array Name
   /-- `(conv := cs)`. -/
   conv? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)
+  /-- `(disch := tac)`. -/
+  disch? : Option (TSyntax ``Lean.Parser.Tactic.tacticSeq)
   /-- `(assuming := bs)`. -/
   extra : Array (TSyntax ``Lean.Parser.Term.bracketedBinder)
   /-- `rev` among `(rules := …)`. -/
@@ -238,8 +246,9 @@ def Context.uncurry (c : Context) (F' : Term) : TermElabM Term := do
 def Context.overNamed (c : Context) (d : Name) : TermElabM Term := do
   exprToSyntax (← mkLambdaFVars c.named (mkAppN (mkConst d c.lvls) c.xs))
 
-/-- `simp only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or the
-user's sequence. -/
+/-- `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or
+the user's sequence (`-zeta`: the `let`s of `foo`'s body are the sharing the engine's `let_rule`
+keeps). -/
 def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
   if let some cs := c.req.conv? then return cs
   let foo := mkIdent c.req.foo
@@ -247,7 +256,7 @@ def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.co
   let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
   let ops := mkIdent `ops_simp
   `(Lean.Parser.Tactic.Conv.convSeq|
-    simp only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+    simp -zeta only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
 
 /-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
 (`revFDeriv`, `fwdFDeriv`). -/
@@ -262,6 +271,12 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : T
   let value ← step m!"the program {name} (the synthesis, or a normalization survivor)"
     (elabClosedTerm stx none)
   addDefinition name c.xs value doc
+
+/-- `intros; first | assumption | norm_num`, or the user's discharger: the engine's side conditions
+(`∀ x, g x ≠ 0` of a division, with `g` a numeral here) in the uncurried theorems. -/
+def Context.disch (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.tacticSeq) := do
+  if let some tac := c.req.disch? then return tac
+  `(Lean.Parser.Tactic.tacticSeq| intros; first | assumption | norm_num)
 
 /-- The program's `conv` sequence with every step under `try`: applied to the goal of the
 uncurried theorem, it unfolds `foo` (and whatever else the sequence unfolds) as it did in the
@@ -286,10 +301,11 @@ def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Te
   let prog := mkIdent program
   let ops := mkIdent `ops_simp
   let cs ← c.convOnGoal
+  let disch ← c.disch
   `(by
     let inst := NumLeanAD.rclikeOfOps $R
     conv => $cs
-    refine $conv (by data_synth) ?_
+    refine $conv (by data_synth (disch := $disch)) ?_
     funext $(c.ids.p):ident
     simp -zeta only [$prog:ident, $ops:ident]
     try rfl)
@@ -556,9 +572,12 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
 
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
   match stx with
-  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$assum?]? $[$rules?]?) =>
+  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?) =>
     let conv? ← conv?.mapM fun c => match c with
       | `(autodiffConv| (conv := $cs)) => pure cs
+      | _ => throwUnsupportedSyntax
+    let disch? ← disch?.mapM fun d => match d with
+      | `(autodiffDisch| (disch := $tac)) => pure tac
       | _ => throwUnsupportedSyntax
     let extra ← match assum? with
       | some a => match a with
@@ -578,7 +597,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       | _ => throwUnsupportedSyntax
     liftTermElabM do
       let foo ← realizeGlobalConstNoOverloadWithInfo fooId
-      elabAutodiff { foo, named := args.map (·.getId), conv?, extra, rev, fwd }
+      elabAutodiff { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd }
   | _ => throwUnsupportedSyntax
 
 end NumLeanAD.Autodiff

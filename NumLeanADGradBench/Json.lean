@@ -154,7 +154,7 @@ def registry : List ModuleInfo :=
   [⟨"hello", ["square", "double"], "square"⟩,
    ⟨"llsq", ["primal", "gradient"], "primal"⟩,
    ⟨"lse", ["primal", "gradient"], "primal"⟩,
-   ⟨"ode", ["primal"], "primal"⟩,
+   ⟨"ode", ["primal", "gradient"], "primal"⟩,
    ⟨"det", ["primal"], "primal"⟩,
    ⟨"kmeans", ["cost"], "cost"⟩,
    ⟨"gmm", ["objective"], "objective"⟩,
@@ -227,6 +227,13 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     let s ← ofExcept (getField input "s" >>= Json.getNat?)
     let xs := ofArray x
     return some (ready fun _ => Ode.primal xs s)
+  | "ode", "gradient" =>
+    let x ← ofExcept (getField input "x" >>= getFloats)
+    let s ← ofExcept (getField input "s" >>= Json.getNat?)
+    if h : 0 < x.size then
+      let xs := ofArrayPos x h
+      return some (ready fun _ => Ode.gradient xs s)
+    else throw (IO.userError "ode: empty input")
   | "det", "primal" =>
     let a ← ofExcept (getField input "A" >>= getFloats)
     let ell ← ofExcept (getField input "ell" >>= Json.getNat?)
