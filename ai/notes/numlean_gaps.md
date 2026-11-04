@@ -595,3 +595,25 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   are proved (the programs are compiled, never unfolded by the engine; the rules carry their
   calls as opaque terms), or close the theorems with the programs' defining equations instead of
   `rfl`.
+
+## E14: a side condition that holds only on the data (or in a branch) cannot be discharged
+
+- What: the division, `log` and `sqrt` rules carry `∀ x, g x ≠ 0` over the whole domain, and a
+  side condition the discharger does not prove stays `sorry` (`revFDeriv_simproc` runs `Simp`'s
+  discharger; `autodiff` refuses the `sorry`). `scalar_ne_zero` (`Rules/Positivity.lean`) covers
+  the conditions that hold everywhere by positivity (`1 + exp (−x)`, `sumExp y + 2`), and the
+  constant rule (`Rules/DivConst.lean`) the constant divisors; a divisor that is nonzero only on
+  the data (`ba`'s depth `Xcam[2]`, `ht`'s `aa[i] / norm`) or only inside a branch (`ba`'s
+  `1 / theta`, `sqrt sqtheta` under `if 0 < sqtheta`; `ht`'s `n = aa / norm` under
+  `if norm < 0.0001 then I else …`) has no honest universal statement, and the branch itself
+  is on a value, which the `ite` rule (`Rules/Ite.lean`, condition independent of `x`) does not
+  take; selecting the branch on the data first (`kmeans`'s `argmin`) does not help, since the
+  divisions remain.
+- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
+  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`): the `ba` and `ht` jacobians are not
+  synthesized.
+- Proposed: a relation restricted to a domain (`HasRevFDerivOn K s f f'`, or the side conditions
+  as hypotheses of the extracted program's specification, `∀ x ∈ s`), with the `ite` rule on a
+  value condition `c x` holding on each branch's domain; or, as the AD tools GradBench compares,
+  a documented "branch taken" mode in which the simproc discharges `g x ≠ 0` from a hypothesis
+  of the `assuming` block (`(hz : ∀ x, g x ≠ 0)`) that the tool checks on its data at run time.
