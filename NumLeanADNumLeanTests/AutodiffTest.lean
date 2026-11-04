@@ -249,7 +249,57 @@ autodiff scale in z
 #guard_msgs in
 autodiff scale in n
 
+/-- `x / 2`: a division of the differentiated quantity by a numeral. -/
+def half (x : R) : R := x / 2
+
+-- The engine's side condition `∀ x, 2 ≠ 0` reaches the discharger with the engine's own
+-- variables unbound (gaps note E8), so the uncurried theorem is refused, naming the condition.
+/--
+error: autodiff: the proof of half.arg_x.HasRevFDeriv_uncurried failed:
+  a side condition was left undischarged (`sorry`):
+    ∀ (x : R), @#4 x ≠ 0
+  add the assumption that proves it with `(assuming := [...])`
+-/
+#guard_msgs in
+autodiff half in x
+
 end Rejections
+
+/-! ### The options -/
+
+section Options
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- `x + x`. -/
+def twice {n : ℕ} (x : R^[n]) : R^[n] := x + x
+
+-- `(conv := …)` replaces the program's rewrite sequence, `(disch := …)` the discharger (never
+-- run here: `twice` has no side condition, so the linters would flag the tactic), `(rules := rev)`
+-- skips the forward program and rule.
+set_option linter.unreachableTactic false in
+set_option linter.unusedTactic false in
+autodiff twice in x
+  (conv := simp -zeta only [twice]; simp -zeta only [revFDeriv_simproc, ops_simp])
+  (disch := intros; norm_num)
+  (rules := rev)
+
+/--
+info: private def twice.revDeriv : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let y₁ := x + x;
+  (y₁, fun dy =>
+    let dx := dy + dy;
+    dx)
+-/
+#guard_msgs in
+#print twice.revDeriv
+
+/-- error: Unknown constant `_private.NumLeanADNumLeanTests.AutodiffTest.0.twice.fwdDeriv` -/
+#guard_msgs in
+#check twice.fwdDeriv
+
+end Options
 
 /-! ### At `Float64` -/
 

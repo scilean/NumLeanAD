@@ -66,16 +66,16 @@ open Lean Meta Elab Command Term
 initialize registerTraceClass `NumLeanAD.autodiff
 
 /-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
-syntax autodiffConv := " (" &"conv" " := " Lean.Parser.Tactic.Conv.convSeq ")"
+syntax autodiffConv := atomic(" (" &"conv" " := ") Lean.Parser.Tactic.Conv.convSeq ")"
 
 /-- `(disch := tac)`: the discharger of the engine's side conditions in the uncurried theorems. -/
-syntax autodiffDisch := " (" &"disch" " := " Lean.Parser.Tactic.tacticSeq ")"
+syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSeq ")"
 
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
-syntax autodiffAssuming := " (" &"assuming" " := " (ppSpace bracketedBinder)* ")"
+syntax autodiffAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"
 
 /-- `(rules := rev fwd)`: the relations to generate. -/
-syntax autodiffRules := " (" &"rules" " := " ident+ ")"
+syntax autodiffRules := atomic(" (" &"rules" " := ") ident+ ")"
 
 /-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd)?`
 (the module docstring). -/
@@ -98,6 +98,10 @@ structure Request where
   rev : Bool
   /-- `fwd` among `(rules := …)`. -/
   fwd : Bool
+
+/-- `n` without its private prefix, for the messages (the generated names are not constants yet
+when a step fails). -/
+def shortName (n : Name) : Name := (privateToUserName? n).getD n
 
 /-- `k`, with a failure reported as the failure of the step `what`. -/
 def step (what : MessageData) (k : TermElabM α) : TermElabM α := do
@@ -142,13 +146,14 @@ def elabClosedTerm (t : Term) (type? : Option Expr) : TermElabM Expr := do
 /-- Adds the theorem `name : ∀ xs, stmt` with the proof `proof`, both elaborated here. -/
 def addTheorem (name : Name) (xs : Array Expr) (stmt proof : Term) (doc : String) :
     TermElabM Unit := do
-  let type ← step m!"the statement of {name}" (elabClosedType stmt)
-  let value ← step m!"the proof of {name}" (elabClosedTerm proof type)
+  let type ← step m!"the statement of {shortName name}" (elabClosedType stmt)
+  let value ← step m!"the proof of {shortName name}" (elabClosedTerm proof type)
   -- the binders' types may carry assigned metavariables (`exprToSyntax`): instantiate again
   let type ← instantiateMVars (← mkForallFVars xs type)
   let value ← instantiateMVars (← mkLambdaFVars xs value)
   if type.hasMVar || value.hasMVar then
-    throwError "autodiff: {name} has metavariables{indentExpr type}\n:={indentExpr value}"
+    throwError "autodiff: {shortName name} has metavariables{indentExpr type}\n:=\
+      {indentExpr value}"
   let levelParams := (collectLevelParams {} type).params.toList
   trace[NumLeanAD.autodiff] "{name} :{indentExpr type}\n:={indentExpr value}"
   addDecl (.thmDecl { name, levelParams, type, value })
@@ -160,13 +165,14 @@ def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String) 
   let value ← instantiateMVars (← mkLambdaFVars xs value)
   let type ← instantiateMVars (← inferType value)
   if type.hasMVar || value.hasMVar then
-    throwError "autodiff: {name} has metavariables{indentExpr type}\n:={indentExpr value}"
+    throwError "autodiff: {shortName name} has metavariables{indentExpr type}\n:=\
+      {indentExpr value}"
   let levelParams := (collectLevelParams (collectLevelParams {} type) value).params.toList
   let defn ← mkDefinitionValInferringUnsafe name levelParams type value (.regular 0)
   let defn := { defn with hints := .regular (getMaxHeight (← getEnv) value + 1) }
   addDecl (.defnDecl defn)
   enableRealizationsForConst name
-  step m!"the compilation of {name}" (compileDecl (.defnDecl defn))
+  step m!"the compilation of {shortName name}" (compileDecl (.defnDecl defn))
   addDocStringCore name doc
 
 /-- Registers `thm` as a `@[data_synth]` rule of `rel` and checks that it compiled to a selectable
@@ -268,13 +274,13 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : T
       (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
       $Dstx $R $(c.Fu) $(c.pt)
     rewrite_by $cs)
-  let value ← step m!"the program {name} (the synthesis, or a normalization survivor)"
+  let value ← step m!"the program {shortName name} (the synthesis, or a normalization survivor)"
     (elabClosedTerm stx none)
   addDefinition name c.xs value doc
 
 /-- `intros; first | assumption | norm_num`, or the user's discharger: the engine's side conditions
 (`∀ x, g x ≠ 0` of a division, with `g` a numeral here) in the uncurried theorems. -/
-def Context.disch (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.tacticSeq) := do
+def Context.discharger (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.tacticSeq) := do
   if let some tac := c.req.disch? then return tac
   `(Lean.Parser.Tactic.tacticSeq| intros; first | assumption | norm_num)
 
@@ -301,11 +307,11 @@ def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Te
   let prog := mkIdent program
   let ops := mkIdent `ops_simp
   let cs ← c.convOnGoal
-  let disch ← c.disch
+  let dischTac ← c.discharger
   `(by
     let inst := NumLeanAD.rclikeOfOps $R
     conv => $cs
-    refine $conv (by data_synth (disch := $disch)) ?_
+    refine $conv (by data_synth (disch := $dischTac)) ?_
     funext $(c.ids.p):ident
     simp -zeta only [$prog:ident, $ops:ident]
     try rfl)

@@ -107,6 +107,7 @@ The tree of branch `ad/numlean-rules`.
 
 - `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
+- `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
 - `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.
