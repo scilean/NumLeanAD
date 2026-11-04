@@ -20,7 +20,8 @@ well, the index as `Fin n` through `finOfMem`.
 
 The gradients are synthesized here as well (`NumLeanADNumLean`: the rules, `assuming` and the
 simprocs): `def gradient … := assuming [ToReal R] [LawfulRealModelOps R]
-(_ : RCLike R := rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp only [f, sum, for_all_simp]; simp -zeta only
+(_ : RCLike R := rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp only [f, sum,
+for_all_simp]; simp -zeta only
 [revFDeriv_simproc, ops_simp]`, a program over `[RealModelOps R Rs]` only (`-zeta`: the engine's
 `let`s are the program's sharing; `simp`'s zeta would duplicate every taped closure), with the spec
 theorem by `data_synth` at the lawful tier (`NumLeanADNumLeanTests/DotTest.lean` is the

@@ -177,7 +177,8 @@ def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
 -- AD rules the jacobian (w.r.t. `theta`, and `us` in the complicated variant) needs:
 -- `Tensor.ofFn` (with `ite`/`dite` on indices and `LookupMap.get` constant indices), `getElem`
 -- with pair and triple indices, `sum`, `Tensor.matMul` (`3 × 3`, `4 × 4`, and `nv × 3` by `3 × 3`),
--- a `for_all_fast` loop with tensor state `R^[22, 4, 4]` (the skeleton fold), `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
+-- a `for_all_fast` loop with tensor state `R^[22, 4, 4]` (the skeleton fold), `ROps.sqrt`,
+-- `ROps.sin`, `ROps.cos`, division, `HMul.hMul`, `HAdd.hAdd`, `HSub.hSub`,
 -- `Neg.neg`, `Tensor.replicate` (constant), `ite` on the value condition `norm < 0.0001` (the
 -- reference's branch), and the model's tensors as constants.
 
