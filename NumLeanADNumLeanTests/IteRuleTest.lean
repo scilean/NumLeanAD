@@ -131,26 +131,30 @@ example (n : Nat) : letI := rclikeOfOps R
 -- A bound index inside `Tensor.ofFn`: the branch inside the per-entry pullback.
 /--
 info: fun x =>
-  let y₁ :=
-    ⊞ i =>
+  let ydf :=
+    Vector.ofFn fun i =>
       let y₁ := x[i];
       let y₁_1 := y₁ * y₁;
-      let y₁ := if ↑i = 0 then y₁_1 else y₁;
-      y₁;
+      let y₁_2 := if ↑i = 0 then y₁_1 else y₁;
+      (y₁_2, fun dyi dx =>
+        let dx :=
+          if ↑i = 0 then
+            let dy₁ := (starRingEnd R) y₁ • dyi;
+            let dy₂ := (starRingEnd R) y₁ • dyi;
+            let dx := dx.set i (dx[i] + dy₁);
+            let dx := dx.set i (dx[i] + dy₂);
+            dx
+          else dx.set i (dx[i] + dyi);
+        dx);
+  let y₁ := ⊞ i => ydf[i].1;
   (y₁, fun dy =>
     let dx :=
       Fin.foldl n
         (fun dx i =>
-          let y₁ := x[i];
+          let x := ydf[i];
+          let df' := x.2;
           let dyi := dy[i];
-          let dx :=
-            if ↑i = 0 then
-              let dy₁ := (starRingEnd R) y₁ • dyi;
-              let dy₂ := (starRingEnd R) y₁ • dyi;
-              let dx := dx.set i (dx[i] + dy₁);
-              let dx := dx.set i (dx[i] + dy₂);
-              dx
-            else dx.set i (dx[i] + dyi);
+          let dx := df' dyi dx;
           dx)
         0;
     dx)
@@ -245,8 +249,8 @@ example (n : Nat) : letI := rclikeOfOps R
 -- of the `else` branch's pullback.
 /--
 info: fun x =>
-  let y₁ :=
-    ⊞ i =>
+  let ydf :=
+    Vector.ofFn fun i =>
       let y₁ :=
         if h : ↑i = 0 then
           let y₁ := x[i];
@@ -254,19 +258,24 @@ info: fun x =>
         else
           let y₁ := x[⟨↑i - 1, ⋯⟩];
           y₁;
-      y₁;
+      (y₁, fun dyi dx =>
+        let dx :=
+          if h : ↑i = 0 then
+            let dx := dx.set i (dx[i] + dyi);
+            dx
+          else
+            let dx := dx.set ⟨↑i - 1, ⋯⟩ (dx[⟨↑i - 1, ⋯⟩] + dyi);
+            dx;
+        dx);
+  let y₁ := ⊞ i => ydf[i].1;
   (y₁, fun dy =>
     let dx :=
       Fin.foldl n
         (fun dx i =>
+          let x := ydf[i];
+          let df' := x.2;
           let dyi := dy[i];
-          let dx :=
-            if h : ↑i = 0 then
-              let dx := dx.set i (dx[i] + dyi);
-              dx
-            else
-              let dx := dx.set ⟨↑i - 1, ⋯⟩ (dx[⟨↑i - 1, ⋯⟩] + dyi);
-              dx;
+          let dx := df' dyi dx;
           dx)
         0;
     dx)
