@@ -1,19 +1,22 @@
 module
 
 import NumLeanADNumLeanTests.TapeKMeans
+import NumLeanADNumLeanTests.TapeGmm
 import NumLeanADNumLeanTests.FiniteDifference
 import NumLeanADGradBenchTests.Common
 meta import NumLeanADNumLeanTests.TapeKMeans
+meta import NumLeanADNumLeanTests.TapeGmm
 meta import NumLeanADNumLeanTests.FiniteDifference
 meta import NumLeanADGradBenchTests.Common
 meta import NumLeanADGradBench.Json
 meta import NumLean
 
 /-!
-# The tape-form gradients of `kmeans` and `lse` at `Float64`
+# The tape-form gradients of `kmeans`, `lse` and `gmm` at `Float64`
 
-`dirTape`/`dirTapeRef` (`TapeKMeans.lean`) against the closure-form `KMeans.dir`, and
-`lseGradientTape` against `Lse.gradient`, on the reference files of `benchmarks/gradbench/reference`
+`dirTape`/`dirTapeRef` (`TapeKMeans.lean`) against the closure-form `KMeans.dir`,
+`lseGradientTape` against `Lse.gradient`, and `jacobianTape`/`jacobianTapeRef` (`TapeGmm.lean`)
+against `Gmm.jacobian`, on the reference files of `benchmarks/gradbench/reference`
 (GradBench's criterion, `NumLeanADGradBenchTests.check`) and entry by entry against the closure
 form (identical to the last bit: the same operations in the same order).
 -/
@@ -79,3 +82,56 @@ ok lse-n128.json tape vs closure: 0.000000
 -/
 #guard_msgs in
 #eval ["lse-n4.json", "lse-n16.json", "lse-n128.json"].forM checkLse
+
+/-! ## `gmm` -/
+
+/-- The maximal entry distance between two parameter tuples of `gmm`. -/
+def gmmDist {d k : Nat} (a b : Gmm.Params Float64 d k) : Float :=
+  max (max (maxAbsDiff a.1.1 b.1.1) (maxAbsDiff a.1.2 b.1.2))
+    (max (maxAbsDiff a.2.1 b.2.1) (maxAbsDiff a.2.2 b.2.2))
+
+/-- Decode a `gmm` reference file (as `Json.lean`'s `prepare` does), run the jacobian in the three
+forms and compare: the tape forms against the reference field by field (`alpha` flat, `mu`, `q`,
+`l` as rows) and against the closure form by the maximal entry distance. -/
+def checkGmm (file : String) : IO Unit := do
+  let j ← loadJson file
+  let input ← ofExcept (j.getObjVal? "input")
+  let d ← ofExcept (getField input "d" >>= Lean.Json.getNat?)
+  let k ← ofExcept (getField input "k" >>= Lean.Json.getNat?)
+  let n ← ofExcept (getField input "n" >>= Lean.Json.getNat?)
+  let m ← ofExcept (getField input "m" >>= Lean.Json.getNat?)
+  let gamma ← ofExcept (getField input "gamma" >>= getFloat)
+  let alpha ← ofExcept (getField input "alpha" >>= getFloats)
+  let mu ← ofExcept (getField input "mu" >>= getRows)
+  let q ← ofExcept (getField input "q" >>= getRows)
+  let l ← ofExcept (getField input "l" >>= getRows)
+  let x ← ofExcept (getField input "x" >>= getRows)
+  let outJ ← ofExcept (getOutput j "jacobian")
+  match k with
+  | 0 => throw (IO.userError s!"{file}: k = 0")
+  | k' + 1 =>
+    let alpha' ← ofExcept (vectorOf "alpha" alpha (k' + 1))
+    let mu' ← ofExcept (matrixOf "mu" mu (k' + 1) d)
+    let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
+    let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
+    let x' ← ofExcept (matrixOf "x" x n d)
+    let closure := Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let tape := NumLeanADNumLeanTests.Tape.Gmm.jacobianTape alpha' mu' q' l' x' m gamma
+    let tapeRef := NumLeanADNumLeanTests.Tape.Gmm.jacobianTapeRef alpha' mu' q' l' x' m gamma
+    for (name, g) in [("tape", tape), ("tapeRef", tapeRef)] do
+      let fields : List (String × Array Float) :=
+        [("alpha", toArray g.1.1), ("mu", toArrayMat g.1.2), ("q", toArrayMat g.2.1),
+          ("l", toArrayMat g.2.2)]
+      for (field, got) in fields do
+        let expected := flattenJson (← ofExcept (outJ.getObjVal? field))
+        if let some (i, a, b) := firstMismatch got expected then
+          throw (IO.userError s!"MISMATCH {file} {name} {field} at {i}: got {a}, expected {b}")
+    let dist := max (gmmDist tape closure) (gmmDist tapeRef closure)
+    IO.println s!"ok {file} tape vs closure: {dist}"
+
+/--
+info: ok gmm-d2-k5-n10.json tape vs closure: 0.000000
+ok gmm-d10-k5-n10.json tape vs closure: 0.000000
+-/
+#guard_msgs in
+#eval ["gmm-d2-k5-n10.json", "gmm-d10-k5-n10.json"].forM checkGmm

@@ -2,6 +2,7 @@ import NumLeanADGradBench
 import NumLeanADGradBench.Json
 import NumLeanADNumLeanTests.TapePrograms
 import NumLeanADNumLeanTests.TapeKMeans
+import NumLeanADNumLeanTests.TapeGmm
 
 /-!
 # The tape form against the closure form, compiled, at `Float64`
@@ -13,8 +14,10 @@ One row per `llsq` reference input (`benchmarks/gradbench/reference/llsq-*.json`
 `Unit`) and `gradientTapeAcc` (the accumulator taped per Horner step), and the `ode` inputs:
 `Ode.gradient` against `odeGradientTape` (`NumLeanADNumLeanTests/TapePrograms.lean`), the `kmeans`
 inputs: `KMeans.dir` against `dirTape` (the point tapes copied into the slab) and `dirTapeRef` (by
-reference), and the `lse` inputs: `Lse.gradient` against `lseGradientTape`
-(`NumLeanADNumLeanTests/TapeKMeans.lean`). Each runs once as a warm-up and then `reps` times
+reference), the `lse` inputs: `Lse.gradient` against `lseGradientTape`
+(`NumLeanADNumLeanTests/TapeKMeans.lean`), and the `gmm` inputs: `Gmm.jacobian` against
+`jacobianTape` (the point tapes in the dense stacks) and `jacobianTapeRef` (by reference,
+`NumLeanADNumLeanTests/TapeGmm.lean`). Each runs once as a warm-up and then `reps` times
 (default 50); the table has the median and minimum wall time in µs and the ratio of medians,
 closure over tape; the `variant` columns hold the second tape form of the row (`tapeAcc` for
 `llsq`, the by-reference tape for `kmeans`). `check` is the maximal entry distance between the tape
@@ -148,6 +151,44 @@ def lseRow (reps : Nat) (file : String) : IO Unit := do
     IO.println s!"| lse | {file} | {cell tc} | {cell tt} | {ratio tc tt} | — | — | {cell tc2} | \
       {maxAbsDiff rt rc} |"
 
+/-- The maximal entry distance between two parameter tuples of `gmm`. -/
+def gmmDist {d k : Nat} (a b : Gmm.Params Float64 d k) : Float :=
+  max (max (maxAbsDiff a.1.1 b.1.1) (maxAbsDiffIdx a.1.2 b.1.2))
+    (max (maxAbsDiffIdx a.2.1 b.2.1) (maxAbsDiffIdx a.2.2 b.2.2))
+
+/-- The `gmm` rows: the jacobian in the closure form, with the copied tapes and with the tapes by
+reference. -/
+def gmmRow (reps : Nat) (file : String) : IO Unit := do
+  let j ← loadJson file
+  let input ← ofExcept (j.getObjVal? "input")
+  let d ← ofExcept (getField input "d" >>= Json.getNat?)
+  let k ← ofExcept (getField input "k" >>= Json.getNat?)
+  let n ← ofExcept (getField input "n" >>= Json.getNat?)
+  let m ← ofExcept (getField input "m" >>= Json.getNat?)
+  let gamma ← ofExcept (getField input "gamma" >>= getFloat)
+  let alpha ← ofExcept (getField input "alpha" >>= getFloats)
+  let mu ← ofExcept (getField input "mu" >>= getRows)
+  let q ← ofExcept (getField input "q" >>= getRows)
+  let l ← ofExcept (getField input "l" >>= getRows)
+  let x ← ofExcept (getField input "x" >>= getRows)
+  match k with
+  | 0 => throw (IO.userError s!"{file}: k = 0")
+  | k' + 1 =>
+    let alpha' ← ofExcept (vectorOf "alpha" alpha (k' + 1))
+    let mu' ← ofExcept (matrixOf "mu" mu (k' + 1) d)
+    let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
+    let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
+    let x' ← ofExcept (matrixOf "x" x n d)
+    let (tc, rc) ← timeIt reps fun _ => Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let (tt, rt) ← timeIt reps fun _ =>
+      NumLeanADNumLeanTests.Tape.Gmm.jacobianTape alpha' mu' q' l' x' m gamma
+    let (tr, rr) ← timeIt reps fun _ =>
+      NumLeanADNumLeanTests.Tape.Gmm.jacobianTapeRef alpha' mu' q' l' x' m gamma
+    let (tc2, _) ← timeIt reps fun _ => Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let check := max (gmmDist rt rc) (gmmDist rr rc)
+    IO.println s!"| gmm | {file} | {cell tc} | {cell tt} | {ratio tc tt} | {cell tr} | \
+      {ratio tc tr} | {cell tc2} | {check} |"
+
 /-- `--reps N`. -/
 def parseReps (args : List String) : Option Nat :=
   match args with
@@ -179,3 +220,5 @@ def main (args : List String) : IO Unit := do
     kmeansRow reps file
   for file in ["lse-n4.json", "lse-n16.json", "lse-n128.json"] do
     lseRow reps file
+  for file in ["gmm-d2-k5-n10.json", "gmm-d10-k5-n10.json"] do
+    gmmRow reps file
