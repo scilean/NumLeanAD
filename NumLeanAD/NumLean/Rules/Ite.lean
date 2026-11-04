@@ -13,10 +13,12 @@ derivative is the derivative of the branch taken, `fun x => if c then f' x else 
 relations. The output is in the engine's pair shape: both branches' primals are computed
 (`let' (y, df) := f' x`, `let' (z, dg) := g' x`) and the `ite` selects among them, in the primal and
 in the pullback; an `ite` of pairs is refused by the reverse engine ("the output is not a pair").
-The `dite` rules below are proved but compile to kind `other` (the function slots are under the
-binder `h`) and the engine never selects them (`ai/notes/numlean_gaps.md`, E7). The rules have no
-NumLean content (they are stated over the engine's `[RCLike K]` spaces); they live here because
-the generic rule files are the engine's.
+The `dite` rules take the branches under the proof binder `h` (`f : c → X → Y`, premise
+`∀ h, HasRevFDeriv K (f h) (f' h)`): a binders-first slot of the rule compiler (`Rule.slotFirst`),
+which the engine visits in a scope with `h` as a parameter, so the output keeps the `dite` and the
+branch proof reaches the branch's pullback (`IteRuleTest`). The rules have no NumLean content (they
+are stated over the engine's `[RCLike K]` spaces); they live here because the generic rule files
+are the engine's.
 -/
 
 @[expose] public section
@@ -59,8 +61,7 @@ theorem ite.arg_te.HasRevFDerivUpdate_rule (c : Prop) [Decidable c] (f g : X →
 /-! ### `dite`: `fun x => if h : c then f h x else g h x`
 
 The branches take the proof `h`, so neither can be evaluated outside its branch: the output is
-the pair of two `dite`s, with the projections of `f' h x` and `g' h x` under the binder. Proved;
-kind `other` for the engine (E7). -/
+the pair of two `dite`s, with the projections of `f' h x` and `g' h x` under the binder. -/
 
 omit [AdjointSpace K X] [AdjointSpace K Y] in
 @[data_synth]

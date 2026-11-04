@@ -27,7 +27,7 @@ The tree of branch `ad/numlean-rules`.
 - `Mathlib/Analysis/BoundedBilinear.lean` — a bilinear map out of finite-dimensional spaces is `IsBoundedBilinearMap`.
 - `Mathlib/Data/Fin/Foldl.lean` — `Fin.foldl` of an addition is `init + ∑`.
 - `Tactic/DataSynth/Attr.lean` — `@[data_synth]`: relations, rules, priority and selection order.
-- `Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key.
+- `Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key; slots with binders (`∀ i`), packed (the folds) and binders-first (`dite`).
 - `Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), the node machinery both engines share (rule instances, `comp` and the restriction to a component of a projection chain), `data_synth.debugMatch`.
 - `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`.
 - `Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
@@ -51,7 +51,7 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
 - `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
-- `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` proved, kind `other` (E7).
+- `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` with the branches under the proof binder (a binders-first slot, `Rule.slotFirst`).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
 

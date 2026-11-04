@@ -110,11 +110,12 @@ inductive ArgSource where
   | side
   deriving Inhabited, BEq, Repr
 
-/-- A compiled rule. `head`, `pattern`, `args`, `numSlots`, `slotRels`, `slotBinders`, `slotPacked`
-and `entries` are set for `fn` and `simple`. The pattern variables are the arguments of the theorem with the source
-`var`, then the slot variables `a₀ a₁ …` (`fn`) or `x` (`simple`), then the holes. A rule compiled
-from a local hypothesis has `thm` the hypothesis, `thmName` its `FVarId`'s name and no level
-parameters; the free variables of its type stay constants of the pattern. -/
+/-- A compiled rule. `head`, `pattern`, `args`, `numSlots`, `slotRels`, `slotBinders`,
+`slotPacked`, `slotFirst` and `entries` are set for `fn` and `simple`. The pattern variables are
+the arguments of the theorem with the source `var`, then the slot variables `a₀ a₁ …` (`fn`) or `x`
+(`simple`), then the holes. A rule compiled from a local hypothesis has `thm` the hypothesis,
+`thmName` its `FVarId`'s name and no level parameters; the free variables of its type stay
+constants of the pattern. -/
 structure Rule where
   thmName : Name
   /-- The proof term: `.const thmName` at the level parameters (instantiate with
@@ -151,6 +152,11 @@ structure Rule where
   with `f : X → A → ∀ is, A` an argument (the fold rules). The slot variable `aᵢ : A → ∀ is, A`
   stands for the argument `f x` (or `fun acc is => f x acc is`) of the body. -/
   slotPacked : Array Bool := #[]
+  /-- Whether each slot's premise takes its binders *first*: `∀ is, S K (f is) (f' is)` with
+  `f : ∀ is, X → Y` an argument (the `dite` rules, `is` the proof of the condition). The slot
+  variable `aᵢ : ∀ is, Y` stands for the argument `fun is => f is x` of the body, and the engine
+  instantiates `f` with the family `F : ∀ is, X → Y` of the slot's node as it is. -/
+  slotFirst : Array Bool := #[]
   /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`) and the
   position of its argument among the arguments of the body. -/
   entries : Array Nat := #[]
@@ -332,25 +338,55 @@ def premBinders? (rels : Name → Option RelDecl) (t : Expr) : Option (RelDecl �
 /-- The bound variables `i₁ … iₖ` of `k` nested binders, as seen inside the innermost one. -/
 def binderVars (k : Nat) : Array Expr := (Array.range k).map fun j => mkBVar (k - 1 - j)
 
+/-- The shape of a premise `∀ i₁ … iₖ, S … fn out` with the function argument `F`. -/
+structure PremShape where
+  /-- The function argument of the rule. -/
+  F : Expr
+  /-- `fn = fun xa : X × A => F xa.1 xa.2 i₁ … iₖ` (`Rule.slotPacked`). -/
+  packed : Bool := false
+  /-- `fn = F i₁ … iₖ` (`Rule.slotFirst`). -/
+  bindersFirst : Bool := false
+  deriving Inhabited, BEq
+
 /-- `F` of a premise function `fun x => F x i₁ … iₖ` under `k` binders (`F` itself for `k = 0`),
 whose conclusion `c` has the function and the output at `S.fnArg`/`S.outArg`; or, *packed*, of
-`fun xa : X × A => F xa.1 xa.2 i₁ … iₖ` (`true` in the second component). -/
-def premFn? (S : RelDecl) (k : Nat) (c : Expr) : Option (Expr × Bool) :=
+`fun xa : X × A => F xa.1 xa.2 i₁ … iₖ`; or, binders *first*, of `F i₁ … iₖ` (`k > 0`). -/
+def premFn? (S : RelDecl) (k : Nat) (c : Expr) : Option PremShape :=
   let fn := c.getArg! S.fnArg
-  if k == 0 && fn.isFVar then some (fn, false) else
+  if k == 0 && fn.isFVar then some { F := fn } else
   match fn with
   | .lam _ _ b _ =>
     let F := b.getAppFn
     -- inside the lambda the premise's binders are shifted by one: `x` is bound variable `0`
     let is := (binderVars k).map (·.liftLooseBVars 0 1)
     if !F.isFVar then none
-    else if b == mkAppN F (#[mkBVar 0] ++ is) then some (F, false)
+    else if b == mkAppN F (#[mkBVar 0] ++ is) then some { F }
     else
       let args := b.getAppArgs
       let proj (e : Expr) (n : Name) := e.isAppOfArity n 3 && e.appArg! == mkBVar 0
       if args.size == k + 2 && proj args[0]! ``Prod.fst && proj args[1]! ``Prod.snd
-          && args.extract 2 == is then some (F, true) else none
-  | _ => none
+          && args.extract 2 == is then some { F, packed := true } else none
+  | _ =>
+    let F := fn.getAppFn
+    if k > 0 && F.isFVar && fn == mkAppN F (binderVars k) then some { F, bindersFirst := true }
+    else none
+
+/-- The information of a premise `h : ∀ i₁ … iₖ, S … F F'` of a rule: its relation, its number of
+binders, its prefix `@S K _ X _ _ Y _ _` (under the binders, which it does not mention) and its
+shape. -/
+structure PremInfo where
+  S : RelDecl
+  k : Nat
+  pre : Expr
+  shape : PremShape
+  deriving Inhabited
+
+/-- `∀ is, Y` from the type `∀ is, X → Y` of a binders-first function argument with `k` binders;
+`none` if `Y` depends on `x`. -/
+def codFirst : Nat → Expr → Option Expr
+  | 0, .forallE _ _ Y _ => if Y.hasLooseBVar 0 then none else some (Y.lowerLooseBVars 1 1)
+  | k + 1, .forallE n d b bi => (codFirst k b).map (.forallE n d · bi)
+  | _, _ => none
 
 /-- The pattern and the plan of a rule whose body is the application `body` of a constant or of a
 free variable of the hypothesis (`outer` is the local context outside the rule); `none` if it is
@@ -359,20 +395,21 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     (rule : Rule) (xs : Array Expr) (concl x body : Expr) : MetaM (Option Rule) := do
   -- the premises `h : ∀ i₁ … iₖ, S … F F'` of a registered relation `S` with arguments `F`, `F'`
   -- (the function and the output under the binders): (function, output, proof), and per premise
-  -- its relation, number of binders and prefix `@S K _ X _ _ Y _ _`
+  -- its relation, number of binders, prefix `@S K _ X _ _ Y _ _` and shape
   let mut prem : Array (Nat × Nat × Nat) := #[]
-  let mut premInfo : Array (RelDecl × Nat × Expr × Bool) := #[]
+  let mut premInfo : Array PremInfo := #[]
   for h : j in [0:xs.size] do
     let some (S, k, c) := premBinders? rels (← inferType xs[j]) | continue
     let pre := c.appFn!.appFn!
     let out := c.getArg! S.outArg
-    let some (F, packed) := premFn? S k c | continue
+    let some shape := premFn? S k c | continue
     unless !pre.hasLooseBVars && out == mkAppN out.getAppFn (binderVars k) do continue
-    if let (some f, some f') := (xs.idxOf? F, xs.idxOf? out.getAppFn) then
+    if let (some f, some f') := (xs.idxOf? shape.F, xs.idxOf? out.getAppFn) then
       prem := prem.push (f, f', j)
-      premInfo := premInfo.push (S, k, pre, packed)
+      premInfo := premInfo.push { S, k, pre, shape }
   -- the arguments with `x`: `x` itself (`none`) or the function of a premise (its slot) at `x`:
-  -- `F x` or `fun i₁ … iₖ => F x i₁ … iₖ` (a packed premise: `F x` or `fun acc i₁ … iₖ => …`)
+  -- `F x` or `fun i₁ … iₖ => F x i₁ … iₖ` (a packed premise: `F x` or `fun acc i₁ … iₖ => …`; a
+  -- binders-first premise: `fun i₁ … iₖ => F i₁ … iₖ x`)
   let bargs := body.getAppArgs
   let mut slots : Array (Nat × Nat × Nat) := #[]
   let mut occ : Array (Nat × Option Nat) := #[]
@@ -387,10 +424,12 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       k := k + 1
     let F := b.getAppFn
     let some q := (Array.range prem.size).find? fun q =>
-      let (_, k', _, packed) := premInfo[q]!
-      xs[prem[q]!.1]! == F && (k == 0 || k' + (if packed then 1 else 0) == k) | do
+      let info := premInfo[q]!
+      xs[prem[q]!.1]! == F && (k == 0 || info.k + (if info.shape.packed then 1 else 0) == k) | do
         trace[Meta.debug] "compileHead: no premise for the argument {a}"; return none
-    unless b == mkAppN F (#[x] ++ binderVars k) do
+    let expected := if premInfo[q]!.shape.bindersFirst then mkApp (mkAppN F (binderVars k)) x
+      else mkAppN F (#[x] ++ binderVars k)
+    unless b == expected do
       trace[Meta.debug] "compileHead: the argument {a} is not `F x is`"; return none
     let p := prem[q]!
     unless slots.contains p do slots := slots.push p
@@ -401,16 +440,21 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     trace[Meta.debug] "compileHead: occurrences {occ.size}, simple {simple}, premises {prem.size}, \
       slots {slots.size}"
     return none
-  -- the slot variables `aᵢ : Yᵢ` for `fᵢ : X → Yᵢ` (`Yᵢ` is `∀ is, Y` under binders)
+  -- the slot variables `aᵢ : Yᵢ` for `fᵢ : X → Yᵢ` (`Yᵢ` is `∀ is, Y` under binders; for
+  -- `fᵢ : ∀ is, X → Y`, binders first, `∀ is, Y`)
   let mut slotTypes := #[]
-  for (f, _) in slots do
-    let .forallE _ _ Y _ ← inferType xs[f]! | return none
-    if Y.hasLooseBVars then return none
+  for p in slots do
+    let t ← inferType xs[p.1]!
+    let info := premInfo[prem.idxOf p]!
+    let some Y := (if info.shape.bindersFirst then codFirst info.k t
+        else match t with
+          | .forallE _ _ Y _ => if Y.hasLooseBVars then none else some Y
+          | _ => none) | return none
     slotTypes := slotTypes.push Y
   let instArgs ← rel.instArgs
   let codArgs ← rel.codInstArgs
   let slotInfo := slots.map fun p => premInfo[prem.idxOf p]!
-  let slotRels := slotInfo.map (·.1.name)
+  let slotRels := slotInfo.map (·.S.name)
   let slotInstArgs ← slotRels.mapM fun S => do
     (rels S).elim (pure instArgs) (·.instArgs)
   -- the `Prop` class hypotheses (`LawfulROps R`): pattern variables when the key determines them
@@ -439,7 +483,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       let mut entries := #[]
       for (_, s) in occ do
         let (a, pre, instArgs) ← match s with
-          | some s => pure (as[s]!, slotInfo[s]!.2.2.1, slotInstArgs[s]!)
+          | some s => pure (as[s]!, slotInfo[s]!.pre, slotInstArgs[s]!)
           | none => let some pre := simplePre? | return none
                     pure (x, pre, instArgs)
         -- the copies up to the last selected one; the rest of the list is one hole
@@ -469,7 +513,7 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       let mut selected : Array Expr := #[]
       -- the entries' prefixes, then the conclusion's codomain instances
       let sources := occ.map (fun (_, s) => match s with
-          | some s => (some slotInfo[s]!.2.2.1, slotInstArgs[s]!)
+          | some s => (some slotInfo[s]!.pre, slotInstArgs[s]!)
           | none => (simplePre?, instArgs))
         |>.push (some concl, codArgs)
       for (pre?, qs) in sources do
@@ -536,7 +580,8 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     return .ok (some { rule with
       kind := if simple then .simple else .fn, head, pattern, args, numSlots := slots.size, hasCod,
       slotRels,
-      slotBinders := slotInfo.map (·.2.1), slotPacked := slotInfo.map (·.2.2.2),
+      slotBinders := slotInfo.map (·.k), slotPacked := slotInfo.map (·.shape.packed),
+      slotFirst := slotInfo.map (·.shape.bindersFirst),
       numVars := (args.filter (· matches .var _)).size,
       entries := occ.map (·.2.getD 0), pos := occ.map (·.1) })
   match ← attempt propClasses with
@@ -640,7 +685,7 @@ def compileRuleCore (rel : RelDecl) (thmName : Name) (thm type : Expr) (levelPar
         unless isArg f && b == mkAppN f (#[x] ++ binderVars k) do return rule
         for h in xs do
           if let some (S, k', c) := premBinders? rels (← inferType h) then
-            if k' == k && premFn? S k c == some (f, false) then return { rule with kind := .pi }
+            if k' == k && premFn? S k c == some { F := f } then return { rule with kind := .pi }
         return rule
       let hd := body.getAppFn
       unless hd.isConst || (hd.isFVar && !xs.contains hd && outer.contains hd.fvarId!) do

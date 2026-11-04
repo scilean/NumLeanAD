@@ -4,15 +4,18 @@ import NumLeanADNumLean
 import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
-# The `ite` rules through the engine
+# The `ite` and `dite` rules through the engine
 
 `fun x => if c then f x else g x` with `c` independent of `x` at a generic lawful real scalar `R`:
 a closed condition (`(0 : ℕ) = 0`), a variable one (`n = 0`), composed with a product, forward, and
 a bound index inside `Tensor.ofFn` (`if i.val = 0 then …`, the shape of `ode`, `lstm`, `ht`). The
 engine selects the rule (the `Prop` and its `Decidable` instance are pattern variables and a hole)
-and pushes the branch into the pullback. Also pinned: the scalar-state `Fin.foldl` over a tensor
-variable, which fails before the `ite` on `NormedAddCommGroup (R^[3] × R)` (gaps note E1), and
-`dite`, whose rules compile to kind `other` and are never selected (E7).
+and pushes the branch into the pullback. `dite` (`if h : c then f h x else g h x`): the rules'
+function slots sit under the proof binder `h` (`Rule.slotFirst`), the engine visits each branch in
+a scope with `h` as a parameter and the output keeps the `dite`, the branch proof passed to the
+branch's pullback (`x[⟨i.val - 1, by omega⟩]` inside `Tensor.ofFn`, the shape of `ode`'s
+right-hand side). Also pinned: the scalar-state `Fin.foldl` over a tensor variable, which fails
+before the `ite` on `NormedAddCommGroup (R^[3] × R)` (gaps note E1).
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps)
@@ -177,22 +180,103 @@ example : letI := rclikeOfOps R
       f' :=
   ⟨_, by data_synth_trace⟩
 
--- `dite`: the rules of `Rules/Ite.lean` compile to kind `other` (the function slots are under
--- the binder `h`) and the engine finds no rule for the head (E7).
+/-- The `dite` reverse output through the simproc and `ops_simp`: the branch proof is bound in the
+primal and in the pullback. -/
+example (n : Nat) :
+    (letI := rclikeOfOps R; revFDeriv R (fun x : R => if _ : n = 0 then x * x else x)) =
+    (letI := rclikeOfOps R; fun x =>
+      (if _ : n = 0 then x * x else x, fun dr => if _ : n = 0 then x * dr + x * dr else dr)) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+
+/-- The `dite` forward output: the pair of the branch taken. -/
+example (n : Nat) :
+    (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => if _ : n = 0 then x * x else x)) =
+    (letI := rclikeOfOps R; fun x dx =>
+      if _ : n = 0 then (x * x, x * dx + x * dx) else (x, dx)) := by
+  letI := rclikeOfOps R
+  simp only [fwdFDeriv_simproc, ops_simp]
+
+-- `dite`, reverse: each branch is a scope over `h`, the `dite` stays in the primal and in the
+-- pullback.
 /--
-error: data_synth: no rule for @dite among the rules of NumLeanAD.HasRevFDerivUpdate, in
-  if x_1 : n = 0 then x * x else x
+info: fun x =>
+  let y₁ :=
+    if h : n = 0 then
+      let y₁ := x * x;
+      y₁
+    else x;
+  (y₁, fun dy =>
+    let dx :=
+      if h : n = 0 then
+        let dy₁ := (starRingEnd R) x • dy;
+        let dy₂ := (starRingEnd R) x • dy;
+        let dx := 0 + dy₁;
+        let dx := dx + dy₂;
+        dx
+      else
+        let dx := 0 + dy;
+        dx;
+    dx)
 -/
 #guard_msgs in
 example (n : Nat) : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R => if _ : n = 0 then x * x else x) f' :=
   ⟨_, by data_synth_trace⟩
 
+-- `dite`, forward: the `dite` of the pairs.
 /--
-error: data_synth: no rule for @dite among the rules of NumLeanAD.HasFwdFDeriv, in
-  if x_1 : n = 0 then x * x else x
+info: fun x x' =>
+  let s :=
+    if h : n = 0 then
+      let y₁ := x * x;
+      let y₂ := x * x' + x * x';
+      (y₁, y₂)
+    else (x, x');
+  s
 -/
 #guard_msgs in
 example (n : Nat) : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R => if _ : n = 0 then x * x else x) f' :=
+  ⟨_, by data_synth_trace⟩
+
+-- `dite` inside `Tensor.ofFn`, the shape of `ode`'s right-hand side (with the constant factor
+-- `y[⟨i.val - 1, _⟩]` of `ode` the engine stops at E1): the branch proof `h` reaches the index
+-- of the `else` branch's pullback.
+/--
+info: fun x =>
+  let y₁ :=
+    ⊞ i =>
+      let y₁ :=
+        if h : ↑i = 0 then
+          let y₁ := x[i];
+          y₁
+        else
+          let y₁ := x[⟨↑i - 1, ⋯⟩];
+          y₁;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl n
+        (fun dx i =>
+          let dyi := dy[i];
+          let dx :=
+            if h : ↑i = 0 then
+              let dx := dx.set i (dx[i] + dyi);
+              dx
+            else
+              let dx := dx.set ⟨↑i - 1, ⋯⟩ (dx[⟨↑i - 1, ⋯⟩] + dyi);
+              dx;
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs in
+set_option linter.unusedVariables false in
+example {n : ℕ} : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R
+      (fun x : R^[n] =>
+        (Tensor.ofFn fun i : Fin n =>
+          if h : i.val = 0 then x[i] else x[(⟨i.val - 1, by omega⟩ : Fin n)] : R^[n]))
+      f' :=
   ⟨_, by data_synth_trace⟩

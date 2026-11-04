@@ -31,7 +31,7 @@ E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved
 `log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`),
 `Tensor.replicate` (proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the
 constant seed `replicate 0` of a fold, which the engine's `const` rule covers), `ite` on an index
-condition (proved, `Rules/Ite.lean`; `dite` not selectable, E7); `Fin.foldl` (scalar, product and
+condition (proved, `Rules/Ite.lean`, `ite` and `dite`); `Fin.foldl` (scalar, product and
 tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
 
 - `RNorm.rnorm`: the gradient-descent solver (particle, saddle).
@@ -40,7 +40,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   skinning of `ht` be one product too.
 - Scalars: `ROps.max`, `min`; `ite` on value conditions (ba, ht, particle, saddle). `ite` on index
   conditions (det, lstm, ht) has its rule (`Rules/Ite.lean`, proved, selected by the engine);
-  `dite` (ode's `if h : i.val = 0`) is proved but not selectable (E7).
+  `dite` (ode's `if h : i.val = 0`) is selectable; the constant factor `y[…]` stops at E1.
 
 ## G2: `Tensor.maxEntry` only on `R^[n + 1]`, no `Tensor.minEntry`, and no derivative rule
 
@@ -373,20 +373,19 @@ copy of an instance whose head is `.reducible` (G20).
 - Proposed: nothing in NumLean; the engine could learn to read a bundled instance off a
   projection (`C.toParent R Rs inst` with `inst` bare), or rules keep the component form.
 
-## E7: `dite` rules compile to kind `other`
+## E7: `dite` rules with the function slots under the proof binder
 
 - What: `dite.arg_te.<Relation>_rule` in `NumLeanAD/NumLean/Rules/Ite.lean`
   (`fun x => if h : c then f h x else g h x` with premises `∀ h, HasRevFDeriv K (f h) (f' h)`,
   output `(if h : c then (f' h x).1 else (g' h x).1, fun dy => if h : c then (f' h x).2 dy else …)`)
-  compile to kind `other` (`compileRule`: head `[anonymous]`, 0 slots): the function slots `f h x`
-  sit under the binder `h` of the `dite`, which the pattern compiler does not treat as a slot
-  (unlike `Fin.foldl`'s body, whose premise is `∀ i`, the slot there is the whole lambda). The
-  engine reports "no rule for @dite among the rules of NumLeanAD.HasRevFDerivUpdate, in
-  if x_1 : n = 0 then x * x else x" (pinned in `IteRuleTest.lean`). The `ite` rules are `fn` rules
-  with 2 slots and are selected: the `Prop` `c` is a pattern variable, its `Decidable` instance a
-  hole; the output must be a pair (an `ite` of pairs is refused by the reverse engine: "the output
-  is not a pair if 0 = 0 then (…) else (…)"), so the rule computes both primals and selects.
+  has its function slots `f h x` under the binder `h` of the `dite`, where the premise's function
+  is `f h` (the binders first, `f : c → X → Y`) and not `fun x => f x h` as in `Fin.foldl`'s
+  `∀ i, R K (fun x => f x i) (f' i)`.
 - Where hit: `ode`'s `if h : i.val = 0 then x[i] else x[i] * y[⟨i.val - 1, by omega⟩]`.
-- Proposed: compile a function slot under a `Prop` binder (`fun h => f h x`) as a slot whose
-  premise is `∀ h, …`, as `Fin.foldl`'s `∀ i`; or let the primals rewrite `dite` to `ite` where
-  the proof is only used in an index (`Fin` arithmetic through `Fin.pred`-style total functions).
+- Fix: the rule compiler accepts a premise `∀ is, S (F is) (F' is)` as a binders-first slot
+  (`Rule.slotFirst`, `premFn?`; the slot variable `aᵢ : ∀ is, Y` stands for `fun is => F is x`),
+  the engine's template takes the slot's family `F : ∀ is, X → Y` as `f` (`Fwd.lean`, `nodePieces`)
+  and visits the branch in a scope with `h` as a parameter (`binderSlot`), so the output keeps the
+  `dite` and passes `h` to the branch's pullback (`IteRuleTest`: the scalar `dite` in the three
+  relations and `Tensor.ofFn fun i => if h : i.val = 0 then x[i] else x[⟨i.val - 1, by omega⟩]`).
+  The full `ode` right-hand side stops at E1 (the constant `y[…] : R`).

@@ -338,6 +338,9 @@ structure Slot where
   `X × A` of `pre`, the slot's atom is `A → ∀ is, A` (the argument `f x` of the body) and its
   output `∀ is, X × A → (X × A →) P`, the premise's output type under the binders. -/
   packed : Bool := false
+  /-- A binders-first slot (`Rule.slotFirst`, the `dite` rules): the premise is `∀ is, S (f is)
+  (f' is)`, so the template takes the family `F : ∀ is, X → Y` of the slot's node as `f`. -/
+  bindersFirst : Bool := false
   (Y P : Expr)
   (uY uP : Level)
   deriving Inhabited
@@ -965,13 +968,15 @@ def getPre (pre : Expr) : FwdM Pre := do
   return r
 
 /-- The slot of the premise prefix `pre` under the binder domains `Ts` (`packed`: `Slot.packed`). -/
-def Slot.ofPre (pre : Pre) (Ts : Array Expr := #[]) (packed := false) : FwdM Slot := do
+def Slot.ofPre (pre : Pre) (Ts : Array Expr := #[]) (packed := false) (bindersFirst := false) :
+    FwdM Slot := do
   if Ts.isEmpty && !packed then
     return { pre, Y := pre.Y, P := pre.P, uY := pre.uY, uP := pre.uP }
   let fa (e : Expr) := Ts.foldr (init := e) fun T b => .forallE `i T b .default
   let (Y, P) := if packed then (.forallE `acc pre.Y (fa pre.Y) .default, fa pre.f'T)
     else (fa pre.Y, fa pre.P)
-  return { pre, Ts, packed, Y, P, uY := ← inCtx (Sym.getLevel Y), uP := ← inCtx (Sym.getLevel P) }
+  return { pre, Ts, packed, bindersFirst, Y, P, uY := ← inCtx (Sym.getLevel Y),
+           uP := ← inCtx (Sym.getLevel P) }
 
 /-- The prefix that all nodes with the codomain of `p` use: the first one that occurs. A rule that
 states other instances for this type (`K` as a normed space over itself) then proves `h` up to
@@ -1303,7 +1308,7 @@ def rulePieces (r : Rule) (us : List Level) (vars phs types : Array Expr) :
       Ts := Ts.push (T.instantiateRev (phs.extract 0 h ++ (Array.range j).map fun m => .bvar (j - 1 - m)))
       t := t'
     let pre ← getPre (← instantiateRevS ((t.appFn!.appFn!).lowerLooseBVars k k) (phs.extract 0 h))
-    Slot.ofPre pre Ts (r.slotPacked[i]?.getD false)
+    Slot.ofPre pre Ts (r.slotPacked[i]?.getD false) (r.slotFirst[i]?.getD false)
   return (← getTmpl r us, args, slots, ← sidesOf r us, infos)
 
 /-- The rules of the hypotheses of the local context (the caller's: the context at the call, one
@@ -1504,8 +1509,9 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   let mut targs := args
   for (f, o, h) in slots, i in [0:m] do
     -- a binder slot's inputs are the families: its function argument is `fun x is => F is x`
+    -- (the family `F` itself for a binders-first slot)
     let k := infos[i]!.Ts.size
-    let fin := if infos[i]!.packed then
+    let fin := if k > 0 && infos[i]!.bindersFirst then sf[10 * i]! else if infos[i]!.packed then
         -- `fun x acc is => F_in is (x, acc)`, the premise's `fun xa => f xa.1 xa.2 is` up to the
         -- kernel's structure eta
         let XA := infos[i]!.pre.fT.bindingDomain!
