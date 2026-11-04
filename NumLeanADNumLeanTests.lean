@@ -36,4 +36,5 @@ import NumLeanADNumLeanTests.TapePrograms
 import NumLeanADNumLeanTests.TapeTest
 import NumLeanADNumLeanTests.TapeKMeans
 import NumLeanADNumLeanTests.TapeGmm
+import NumLeanADNumLeanTests.TapeLstm
 import NumLeanADNumLeanTests.TapeEvalsTest

@@ -16,7 +16,7 @@ in the shape of `TapePrograms.lean`, to be measured against the closure form in 
 `sqnorm`, `dy • v + dy • v`) and the assignment `a i` (data, a constant of the step): its tape is
 `v_i : R^[d]`, and the loop's stack is `Tensor (R^[d]) (Fin n)` (`sqDistP`/`sqDistB`,
 `KMeans.gradientTape`, the tape copied into the slab) or `Vector (R^[d]) n`
-(`KMeans.gradientTapeRef`, by reference, `TapeStack.instVector`). The backward pass is the closure form's algorithm: `sqDist`'s
+(`KMeans.gradientTapeRef`, by reference, `TapeStack.vector`). The backward pass is the closure form's algorithm: `sqDist`'s
 pullback builds the full `R^[k+1, d]` cotangent from `0` and the loop adds it to its accumulator,
 last point first. `dirTape`/`dirTapeRef` are `KMeans.dir` with the tape gradients.
 
@@ -76,7 +76,7 @@ def gradientTape {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
 /-- `kmeans/gradient` in tape form, the tapes by reference in `Vector (R^[d]) n`. -/
 def gradientTapeRef {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (a : Fin n → Fin (k + 1)) : R^[k + 1, d] :=
-  letI : TapeStack (R^[d]) n (Vector (R^[d]) n) := TapeStack.instVector
+  letI : TapeStack (R^[d]) n (Vector (R^[d]) n) := TapeStack.vector
   gradientTapeWith (S := Vector (R^[d]) n) points centroids a
 
 /-- `KMeans.dir` with the gradient `g`: the assignment on the primal distances, the Hessian's

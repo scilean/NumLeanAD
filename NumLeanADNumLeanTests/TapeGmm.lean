@@ -254,7 +254,7 @@ def jacobianTape {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^
 def jacobianTapeRef {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d])
     (l : R^[k + 1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
   letI : TapeStack (PointTape R d (k + 1)) n (Vector (PointTape R d (k + 1)) n) :=
-    TapeStack.instVector
+    TapeStack.vector
   jacobianTapeWith (S := Vector (PointTape R d (k + 1)) n) alpha mu q l x m gamma
 
 end NumLeanADNumLeanTests.Tape.Gmm
