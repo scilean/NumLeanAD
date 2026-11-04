@@ -175,3 +175,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   tape form on the evals that do not obviously benefit (gmm, lstm, kmeans, lse; det if time) against the closure form, with
   a by-reference tape variant where a step tapes large tensors, to rule out regressions before the engine step. Running on
   `ad/tape-lane`.
+- **Tomáš (14:55): go with the recommendation.** One engine lane on `ad/numlean-rules`: E16 (sum cotangents of a variable used
+  through several projections), E17 (accumulate in place), then the tape-form emitter mode `(fP, fB, τ)` with the rule
+  compiler's `Type` output and `autodiff` emitting `foo.Tape`/`foo.revDerivPrimal`/`foo.revDerivPullback`. In parallel: E15
+  (the `ofFn` rule stores the components' forward values) on a rule branch; E14 as "both", the hypotheses form through
+  `autodiff (assuming := …)` first so ba and ht land, the domain-restricted relation as a design note. Views lane (G22) after.
