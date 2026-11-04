@@ -11,4 +11,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+      # `lakefile.lean` requires NumLean from `git@github.com:scilean/NumLean.git`, a private
+      # repository the runner has no SSH key for. Every `git@github.com:` URL is fetched over HTTPS
+      # with a token instead: the secret `NUMLEAN_TOKEN` (a fine-grained token with read access to
+      # `scilean/NumLean`), or the workflow's own token, which reaches this repository only.
+      - name: Fetch private dependencies over HTTPS
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.NUMLEAN_TOKEN || github.token }}@github.com/".insteadOf "git@github.com:"
       - uses: leanprover/lean-action@v1
