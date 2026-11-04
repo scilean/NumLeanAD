@@ -50,14 +50,18 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
 - `Rules/Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules at `rclikeOfRCOps R`; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
+- `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
+- `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` proved, kind `other` (E7).
 - `Rules/Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set.
 
 ## `NumLeanADNumLeanTests/`
 
 - `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
-- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Scalar`, `OfFn`, `Replicate`.
-- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`.
+- `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
+  `Ite`, `Scalar`, `OfFn`, `Replicate`.
+- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`
+  (through `R^[1]`, E6), `Ite` (tensor branches, E3).
 
 ## `NumLeanADTests/` — the engine's tests
 

@@ -7,6 +7,8 @@ public import NumLeanAD.NumLean.Rules.Scalar
 public import NumLeanAD.NumLean.Rules.Dot
 public import NumLeanAD.NumLean.Rules.GetElem
 public import NumLeanAD.NumLean.Rules.RealFun
+public import NumLeanAD.NumLean.Rules.Trig
+public import NumLeanAD.NumLean.Rules.Ite
 public import NumLeanAD.NumLean.Rules.OfFn
 public import NumLeanAD.NumLean.Rules.MatVecMul
 public import NumLeanAD.NumLean.Rules.VecMatMul

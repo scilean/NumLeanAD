@@ -28,17 +28,19 @@ The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdF
 each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
-`log`, `sqrt` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`), `Tensor.replicate`
-(proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the constant seed
-`replicate 0` of a fold, which the engine's `const` rule covers); `Fin.foldl` (scalar, product and
+`log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`),
+`Tensor.replicate` (proved, `simple` rules: `Rules/Replicate.lean`; the evals use it only as the
+constant seed `replicate 0` of a fold, which the engine's `const` rule covers), `ite` on an index
+condition (proved, `Rules/Ite.lean`; `dite` not selectable, E7); `Fin.foldl` (scalar, product and
 tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
 
 - `RNorm.rnorm`: the gradient-descent solver (particle, saddle).
 - `Tensor.maxEntry`: lse, gmm (through `Lse.primal`); see G2 (no rule by design).
 - A batched `matMul` over a stacked `R^[22, 4, 4]` (or a tensor-of-matrices `ofFn`) would let the
   skinning of `ht` be one product too.
-- Scalars: `ROps.sin`, `cos`, `tanh`, `max`, `min`; `ite` on value conditions (ba, ht, particle,
-  saddle) and on index conditions (ode, det, lstm, ht).
+- Scalars: `ROps.max`, `min`; `ite` on value conditions (ba, ht, particle, saddle). `ite` on index
+  conditions (det, lstm, ht) has its rule (`Rules/Ite.lean`, proved, selected by the engine);
+  `dite` (ode's `if h : i.val = 0`) is proved but not selectable (E7).
 
 ## G2: `Tensor.maxEntry` only on `R^[n + 1]`, no `Tensor.minEntry`, and no derivative rule
 
@@ -285,6 +287,9 @@ copy of an instance whose head is `.reducible` (G20).
   NormedAddCommGroup R"). Tensor-typed constants are fine (`Tensor.instNormedAddCommGroup` is
   global).
 - Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `•` and `axpy` with a constant scalar.
+  Also a `Fin.foldl` with a scalar state over a tensor variable at a generic `R`
+  (`fun x : R^[3] => Fin.foldl 3 (fun acc i => acc + …) 0`): "premise hf (∀ i, …) … failed to
+  synthesize NormedAddCommGroup (R^[3] × R)" (`NumLeanADNumLeanTests/IteRuleTest.lean`, pinned).
 - Workaround: rules with the scalar as a plain (non-function) argument:
   `HSMul.hSMul.arg_a1.*_tensor_rule` (priority 1100, one function argument, tried first) and
   `Axpy.axpy.arg_a1a2.*`.
@@ -339,19 +344,25 @@ copy of an instance whose head is `.reducible` (G20).
   `c : R` from the rule's prefix (`selectCopies`, to expose `LawfulROps R`); stated with
   `letI := rclikeOfOps R` (`@[instance_reducible]`, so copied) that copy is `rclikeOfOps R` and
   its derived instances. In `assuming … (_ : RCLike R := rclikeOfOps R) in … rewrite_by` the
-  instance of the target is the assumed local variable, which the copy never matches: "the body
-  does not match" on `Tensor.replicate c` and on `ROps.exp (x.dot y)` (`Rules/RealFun.lean`),
-  while the same goals under a plain `letI := rclikeOfOps R` match. A `fn` rule whose slot is a
-  scalar function `f : X → R` behaves the same.
-- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean` (`ReplicateTest`, the `Float64` check
-  extracts the pullback with `assuming`); the `getElem` and `ROps.*` simple rules have no
-  `assuming` test.
+  instance of the target is the assumed local variable: under `data_synth.debugMatch` the key's
+  slot is `Key.slot x (HasRevFDeriv R) (Key.inst inst (Key.inst
+  NonUnitalNormedRing.toNormedAddCommGroup …))` with `inst : RCLike R := rclikeOfOps R`, which the
+  copy never matches ("the body does not match") on `Tensor.replicate c`, `ROps.exp x`, `sin`,
+  `cos`, `tanh` and `ROps.tanh (x[0] * x[0])` (the slot of the scalar product carries the assumed
+  instances too), while the same goals under a plain `letI := rclikeOfOps R` match, and the
+  engine's generic `[RCLike K]` scalar rules (`x * x`) match under `assuming`. A `fn` rule whose
+  slot is a scalar function `f : X → R` behaves the same; a tensor slot is fine
+  (`fun x : R^[1] => ROps.sin x[(0 : Fin 1)]` extracts to `Tensor.set 0 0 (dr * ROps.cos x[0])`).
+- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean` (`ReplicateTest` extracts the pullback with
+  `assuming`), `NumLeanADNumLeanTests/TrigTest.lean` (the `Float64` checks go through `R^[1]`),
+  `RealFunRuleTest.lean` (no `Float64` companion for the same reason).
 - Workaround: the `replicate` rules are stated with `letI := rclikeOfRCOps R` (`@[reducible]`,
   never copied: G20), as the `•` rules of `Rules/TensorOps.lean` are; they then match under both
-  `letI := rclikeOfOps R` and `assuming`.
-- Proposed: let `assuming` register the assumed `RCLike R` as the value of its let variable for
-  the matcher (zeta-delta of the local instance in `Sym`'s preprocessing), or let `selectCopies`
-  skip a copy headed by an `@[instance_reducible]` definition the way it skips `@[reducible]` ones.
+  `letI := rclikeOfOps R` and `assuming`. The library thus has two conventions until this is fixed.
+- Proposed: hole the instance entries of a `simple` rule's domain slot as the `fn` rules' are, or
+  let `assuming` present `rclikeOfOps R` literally to the engine (zeta-delta of the assumed local
+  instance in `Sym`'s preprocessing), or let `selectCopies` skip a copy headed by an
+  `@[instance_reducible]` definition the way it skips `@[reducible]` ones.
 
 ## E5: `RealModelOps R Rs` is invisible to the rule compiler
 
@@ -367,3 +378,21 @@ copy of an instance whose head is `.reducible` (G20).
   `[RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]` instantiates them by projection.
 - Proposed: nothing in NumLean; the engine could learn to read a bundled instance off a
   projection (`C.toParent R Rs inst` with `inst` bare), or rules keep the component form.
+
+## E7: `dite` rules compile to kind `other`
+
+- What: `dite.arg_te.<Relation>_rule` in `NumLeanAD/NumLean/Rules/Ite.lean`
+  (`fun x => if h : c then f h x else g h x` with premises `∀ h, HasRevFDeriv K (f h) (f' h)`,
+  output `(if h : c then (f' h x).1 else (g' h x).1, fun dy => if h : c then (f' h x).2 dy else …)`)
+  compile to kind `other` (`compileRule`: head `[anonymous]`, 0 slots): the function slots `f h x`
+  sit under the binder `h` of the `dite`, which the pattern compiler does not treat as a slot
+  (unlike `Fin.foldl`'s body, whose premise is `∀ i`, the slot there is the whole lambda). The
+  engine reports "no rule for @dite among the rules of NumLeanAD.HasRevFDerivUpdate, in
+  if x_1 : n = 0 then x * x else x" (pinned in `IteRuleTest.lean`). The `ite` rules are `fn` rules
+  with 2 slots and are selected: the `Prop` `c` is a pattern variable, its `Decidable` instance a
+  hole; the output must be a pair (an `ite` of pairs is refused by the reverse engine: "the output
+  is not a pair if 0 = 0 then (…) else (…)"), so the rule computes both primals and selects.
+- Where hit: `ode`'s `if h : i.val = 0 then x[i] else x[i] * y[⟨i.val - 1, by omega⟩]`.
+- Proposed: compile a function slot under a `Prop` binder (`fun h => f h x`) as a slot whose
+  premise is `∀ h, …`, as `Fin.foldl`'s `∀ i`; or let the primals rewrite `dite` to `ite` where
+  the proof is only used in an index (`Fin` arithmetic through `Fin.pred`-style total functions).
