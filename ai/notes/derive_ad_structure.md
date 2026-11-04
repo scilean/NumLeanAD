@@ -1,5 +1,4 @@
 # Deriving the AD support of a structure
-
 Written 2026-11-04 before the code, updated after it (section "State"). The ask: a mechanism that
 gives `structure Vector3 (R : Type) where (x y z : R)` or `structure Particle (X : Type) where
 (pos vel : X)` the typeclass instances and the `@[data_synth]` rules a `Tensor` has.
