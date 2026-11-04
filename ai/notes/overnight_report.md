@@ -2,11 +2,13 @@
 
 Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
 hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
-Status at the last update (10:00): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
+Status at the last update (11:40): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
 `sorry` in `NumLeanAD/AD` and `NumLeanAD/NumLean/Rules`), the restriction step in the engine (llsq gradient 4× faster);
 goal 3 primals done, three gradients done, NumLean-vs-C++ comparison and microbenchmark done (§4b). Morning work after
 your return (restriction step, `proj_rule` fix, `ofFn`/`replicate`/`sin`/`cos`/`tanh`/`ite` rules, structure derivation
-prototype) ran as four parallel agents on four worktrees; merged into `ad/numlean-rules` at 3afc948. **What went wrong:** the eval agent's last round
+prototype, E6/E7/n-ary slots) ran as parallel agents on separate worktrees; merged into `ad/numlean-rules` at 47e6d65.
+In flight at the last update: the `autodiff` command (`ad/autodiff-command`, ode as its test) and the `for_all_fast` rule
+with the primals' loops rewritten (`ad/for-all-fast`). **What went wrong:** the eval agent's last round
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 
@@ -170,9 +172,15 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 ## 8. Next
 
 **Done this morning: `proj_rule` (§5) and the restriction step (§4b).** **First now: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
-stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: engine items E6 (scalar-slot simple rules do not match under `assuming`; until fixed `TensorOps.lean` and
-`Replicate.lean` state rules with `rclikeOfRCOps`, the rest with `rclikeOfOps`) and E7 (`dite` not selectable; ode's
-`if h :`); a `for_all_fast` derivative rule (§4b.3; the `IndexType`
+stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Done at 11:30 on `ad/numlean-rules`: E6 (root cause: in a file importing NumLean, `assuming bs in t rewrite_by cs`
+parsed as `assuming bs in (t rewrite_by cs)` through NumLean's trailing `rewrite_by`, so the engine saw the let-bound
+instance; the term now parses at `term:2`; one convention `rclikeOfOps R` everywhere; scalar-domain pullbacks of `exp`,
+`log`, `sqrt`, `sin`, `cos`, `tanh`, `replicate` checked at Float64), E7 (a function slot under a `Prop` binder; `dite`
+rules select and keep the `dite`, `h` reaches the branch), the two-slot cap of `fn` rules lifted (`congrSlots` up to
+eight slots, dispatch by arity, nothing else bounded slots; `axpy` in all three arguments proved and checked, a
+three-premise test rule applied; eight is a stated bound, an on-demand congruence would make it unbounded), the design
+spike's unsound lift removed. Structure derivation merged (`derive_ad_structure S (scalar := R)`, `Vector3` and
+`Particle (X)` end to end at Float64, L2 norm; limits E2's `Prop` part, E8). Then: a `for_all_fast` derivative rule (§4b.3; the `IndexType`
 indexing cost is kept as is, your call); the structure derivation
 (`ad/derive-structure`, in progress: `Vector3`, then `Particle (X)` with a fresh scalar, L2 norm) (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
