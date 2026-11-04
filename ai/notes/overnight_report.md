@@ -2,7 +2,7 @@
 
 Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
 hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
-Status at the last update (11:40): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
+Status at the last update (13:30; quiet timings of the four new gradients owed: the other account runs Houdini): goal 1 done; goal 2 crux answered, every rule and every core theorem proved (zero
 `sorry` in `NumLeanAD/AD` and `NumLeanAD/NumLean/Rules`), the restriction step in the engine (llsq gradient 4× faster);
 goal 3 primals done, three gradients done, NumLean-vs-C++ comparison and microbenchmark done (§4b). Morning work after
 your return (restriction step, `proj_rule` fix, `ofFn`/`replicate`/`sin`/`cos`/`tanh`/`ite` rules, structure derivation
@@ -132,6 +132,15 @@ Three separate causes, each measured:
    gradient n64 m128 479 → 474, the rest identical). The loops' bodies are dominated by the pair-index reads, not by the
    counter. `for_all_fast` stays as the primals' loop for NumLean's sake, not as a speed-up. The kmeans `ofFn` temporary
    costs 12% over the fused loop.
+4. **The tape form removes the fold closures: 8–31× on llsq, within 1.7× of C++** (`ad/tape-lane`, merged; smoke run, load
+   2.9, re-run quiet owed: llsq n64 m128 482 → 15.3 µs against C++ 9.2; n16 m4 2.7 → 0.3; results bit-identical). Relation
+   `HasRevFDerivTape K f τ fP fB` with the tape type an output and `fB : τ → Y → X` (no input: `comp`'s tape is `τ_g × τ_f`,
+   the fold's `TapeStack τ_step n`), every core rule proved by `exact` of its closure rule, `TapeStack` with stacked-tensor
+   storage, hand-written llsq and RK4 gradients, `tapebench`. On ode the closure form already pays one `rk4Step.revDeriv`
+   per step and the tape form is 12% slower (five tensor copies per step): tape form for folds, closure form for one-call
+   steps. Engine step (your go): emitter output mode `(fP, fB, τ)` from the live set, rule compiler with a `Type` output and
+   `TapeStack` synthesis, `autodiff` emitting `foo.Tape`/`foo.revDerivPrimal`/`foo.revDerivPullback`; the emitter must prune
+   dead tape slots and hoist loop constants (2× between the two measured tape variants).
 What the numbers rule out: generic code (the primals are specialized to `Float64` down to `Buffer.ofUFn_loop`, no
 dictionary calls, unboxed floats), `softmax` (2.5× with encoding apart; it read 73× with it), and the vector outputs of ode.
 Profiling: `perf` needs `kernel.perf_event_paranoid ≤ 1` (it is 4), no valgrind; the IR and the microbenchmark stood in.
@@ -188,7 +197,8 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 under a binder: a function boundary turns the stages into top-level lets).** **Done (14:00): gmm, lstm, det, kmeans gradients through `autodiff` primitives, reference-checked; `ad/gradients` merged at
 ffefe5e + fix 65af6b5.** **First now: your decision on E14 (ba, ht: differentiability on a domain — `HasRevFDerivOn`-style
 relations, or input hypotheses through `autodiff (assuming := …)`, or both); `let` under a binder in reverse mode remains
-the general fix; `autodiff` should set `attribute [irreducible] foo.revDeriv` itself (E13)** — it blocks `ode` (the RK4
+the general fix; the tape-form engine step (§4b.4)**. `autodiff` now seals its programs irreducible (E13 fixed) and takes
+one to four named arguments (`fn_rule_of_uncurried₁…₄`); gmm's `logWishartPrior` ungrouped as the test. — it blocks `ode` (the RK4
 stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Done at 11:30 on `ad/numlean-rules`: E6 (root cause: in a file importing NumLean, `assuming bs in t rewrite_by cs`
 parsed as `assuming bs in (t rewrite_by cs)` through NumLean's trailing `rewrite_by`, so the engine saw the let-bound
 instance; the term now parses at `term:2`; one convention `rclikeOfOps R` everywhere; scalar-domain pullbacks of `exp`,

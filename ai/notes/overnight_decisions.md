@@ -166,3 +166,8 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   ht blocked (E14, data-dependent side conditions under value branches): options put to Tomáš (domain-restricted relations;
   input hypotheses via `assuming`; "branch taken" mode rejected as a silent sorry). E13 (`rfl` through nested primitives,
   time doubling per level): `attribute [irreducible] foo.revDeriv` after each `autodiff`; to become part of the command.
+- **Tape lane result (13:20):** 8–31× on llsq, within 1.7× of C++ (smoke), nothing to win on ode; recommendation tape form for
+  folds, closure form for one-call steps; `fB : τ → Y → X` without the input (agreed: the brief's `X → τ → …` would make
+  `comp`/`let`/folds store every intermediate input). Engine step awaits Tomáš's go. `autodiff`: programs irreducible by
+  default (`(reducible := true)` to keep them open), arities one to four. Quiet timings deferred: the other Ubuntu account
+  runs Houdini (load 2.5–2.8), the queued run was cancelled rather than recorded loaded.
