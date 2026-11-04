@@ -1,6 +1,7 @@
 import NumLeanADGradBench
 import NumLeanADGradBench.Json
 import NumLeanADNumLeanTests.TapePrograms
+import NumLeanADNumLeanTests.TapeKMeans
 
 /-!
 # The tape form against the closure form, compiled, at `Float64`
@@ -10,10 +11,14 @@ import NumLeanADNumLeanTests.TapePrograms
 One row per `llsq` reference input (`benchmarks/gradbench/reference/llsq-*.json`): the closure-form
 `Llsq.gradient` the engine emits, the hand-written tape form `gradientTape` (Horner's step tape
 `Unit`) and `gradientTapeAcc` (the accumulator taped per Horner step), and the `ode` inputs:
-`Ode.gradient` against `odeGradientTape` (`NumLeanADNumLeanTests/TapePrograms.lean`). Each runs
-once as a warm-up and then `reps` times (default 50); the table has the median and minimum wall time
-in µs and the ratio of medians, closure over tape. `check` is the maximal entry distance between the
-tape result and the closure result. Single-threaded: pin it with `taskset`.
+`Ode.gradient` against `odeGradientTape` (`NumLeanADNumLeanTests/TapePrograms.lean`), the `kmeans`
+inputs: `KMeans.dir` against `dirTape` (the point tapes copied into the slab) and `dirTapeRef` (by
+reference), and the `lse` inputs: `Lse.gradient` against `lseGradientTape`
+(`NumLeanADNumLeanTests/TapeKMeans.lean`). Each runs once as a warm-up and then `reps` times
+(default 50); the table has the median and minimum wall time in µs and the ratio of medians,
+closure over tape; the `variant` columns hold the second tape form of the row (`tapeAcc` for
+`llsq`, the by-reference tape for `kmeans`). `check` is the maximal entry distance between the tape
+results and the closure result. Single-threaded: pin it with `taskset`.
 -/
 
 open Lean NumLean NumLeanADGradBench NumLeanADNumLeanTests.Tape
@@ -28,8 +33,10 @@ def median (xs : Array Nat) : Nat :=
   let s := xs.qsort (· < ·)
   if s.isEmpty then 0 else s[s.size / 2]!
 
-/-- Nanoseconds as `µs` with one decimal. -/
-def micros (ns : Nat) : String := s!"{ns / 1000}.{(ns % 1000) / 100}"
+/-- Nanoseconds as `µs` with two decimals. -/
+def micros (ns : Nat) : String :=
+  let c := (ns + 5) / 10
+  s!"{c / 100}.{(c % 100) / 10}{c % 10}"
 
 /-- A nonnegative float with two decimals. -/
 def fixed2 (x : Float) : String :=
@@ -59,6 +66,15 @@ def maxAbsDiff {n : Nat} (a b : Float64^[n]) : Float := Id.run do
   let mut m : Float := 0
   for k in List.finRange n do
     let d := Float.abs (a[k] - b[k])
+    if d > m then m := d
+  return m
+
+/-- `max |aᵢ − bᵢ|` over the entries of two tensors at any index type. -/
+def maxAbsDiffIdx {I : Type} {nI : Nat} [IndexType I nI] (a b : Tensor Float64 I) : Float := Id.run do
+  let mut m : Float := 0
+  for k in List.finRange nI do
+    let i : I := IndexType.fromFin k
+    let d := Float.abs (a[i] - b[i])
     if d > m then m := d
   return m
 
@@ -98,6 +114,40 @@ def odeRow (reps : Nat) (file : String) : IO Unit := do
     IO.println s!"| ode | {file} | {cell tc} | {cell tt} | {ratio tc tt} | — | — | {cell tc2} | \
       {maxAbsDiff rt rc} |"
 
+/-- The `kmeans` rows: `dir` in the closure form, with the copied tape and with the tape by
+reference. -/
+def kmeansRow (reps : Nat) (file : String) : IO Unit := do
+  let j ← loadJson file
+  let input ← ofExcept (j.getObjVal? "input")
+  let prow ← ofExcept (getField input "points" >>= getRows)
+  let crow ← ofExcept (getField input "centroids" >>= getRows)
+  let d := (prow.getD 0 #[]).size
+  let P ← ofExcept (matrixOf "points" prow prow.size d)
+  match crow.size with
+  | 0 => throw (IO.userError s!"{file}: no centroids")
+  | k + 1 =>
+    let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
+    let (tc, rc) ← timeIt reps fun _ => KMeans.dir P C
+    let (tt, rt) ← timeIt reps fun _ => NumLeanADNumLeanTests.Tape.KMeans.dirTape P C
+    let (tr, rr) ← timeIt reps fun _ => NumLeanADNumLeanTests.Tape.KMeans.dirTapeRef P C
+    let (tc2, _) ← timeIt reps fun _ => KMeans.dir P C
+    let check := max (maxAbsDiffIdx rt rc) (maxAbsDiffIdx rr rc)
+    IO.println s!"| kmeans | {file} | {cell tc} | {cell tt} | {ratio tc tt} | {cell tr} | \
+      {ratio tc tr} | {cell tc2} | {check} |"
+
+/-- The `lse` rows. -/
+def lseRow (reps : Nat) (file : String) : IO Unit := do
+  let j ← loadJson file
+  let input ← ofExcept (j.getObjVal? "input")
+  let x ← ofExcept (getField input "x" >>= getFloats)
+  if h : 0 < x.size then
+    let xs := ofArrayPos x h
+    let (tc, rc) ← timeIt reps fun _ => Lse.gradient xs
+    let (tt, rt) ← timeIt reps fun _ => NumLeanADNumLeanTests.Tape.Lse.lseGradientTape xs
+    let (tc2, _) ← timeIt reps fun _ => Lse.gradient xs
+    IO.println s!"| lse | {file} | {cell tc} | {cell tt} | {ratio tc tt} | — | — | {cell tc2} | \
+      {maxAbsDiff rt rc} |"
+
 /-- `--reps N`. -/
 def parseReps (args : List String) : Option Nat :=
   match args with
@@ -118,10 +168,14 @@ def main (args : List String) : IO Unit := do
     warm-up, load average {load}"
   IO.println ""
   IO.println "| eval | input | closure med | min µs | tape med | min µs | closure/tape | \
-    tapeAcc med | min µs | closure/tapeAcc | closure again med | min µs | max |tape − closure| |"
+    variant med | min µs | closure/variant | closure again med | min µs | max |tape − closure| |"
   IO.println "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
   for n in ["n16", "n64"] do
     for m in ["m4", "m8", "m16", "m32", "m64", "m128"] do
       llsqRow reps s!"llsq-{n}-{m}.json"
   for file in ["ode-n4-s1.json", "ode-n4-s10.json", "ode-n16-s1.json", "ode-n16-s10.json"] do
     odeRow reps file
+  for file in ["kmeans-k2-n8-d2.json", "kmeans-k3-n16-d4.json"] do
+    kmeansRow reps file
+  for file in ["lse-n4.json", "lse-n16.json", "lse-n128.json"] do
+    lseRow reps file
