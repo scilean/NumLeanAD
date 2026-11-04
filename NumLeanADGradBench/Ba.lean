@@ -78,13 +78,13 @@ def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
     let costheta := ROps.cos theta
     let sintheta := ROps.sin theta
     let thetaInv := invNorm rot
-    let w : R^[3] := Tensor.ofFn fun i => rot[i] * thetaInv
+    let w : R^[3] := thetaInv • rot
     let wxp := cross w pt
     let tmp := w.dot pt * (1 - costheta)
-    Tensor.ofFn fun i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp
+    costheta • pt + sintheta • wxp + tmp • w
   else
     let rxp := cross rot pt
-    Tensor.ofFn fun i => pt[i] + rxp[i]
+    pt + rxp
 
 -- Under `hrot` the branch is the smooth one (`simp` rewrites the condition to `True`); the side
 -- conditions `‖rot‖² ≠ 0` (`sqrt`) and `‖rot‖ ≠ 0` (the division) follow from it (the engine's
@@ -134,17 +134,19 @@ info: @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule : ∀ {R Rs : Type} [ins
 def radialDistort (rad proj : R^[2]) : R^[2] :=
   let rsq := proj.dot proj
   let L := 1 + rad[(0 : Fin 2)] * rsq + rad[(1 : Fin 2)] * rsq * rsq
-  Tensor.ofFn fun i => proj[i] * L
+  L • proj
 
 autodiff radialDistort in rad proj (rules := rev)
 
 /-- `project`: the pixel position of `X` in camera `cam`. -/
 def project (cam : R^[11]) (X : R^[3]) : R^[2] :=
-  let Xo : R^[3] := Tensor.ofFn fun i => X[i] - cam[(⟨3 + i.val, by omega⟩ : Fin 11)]
+  let camC : R^[3] := Tensor.ofFn fun i => cam[(⟨3 + i.val, by omega⟩ : Fin 11)]
+  let Xo : R^[3] := X - camC
   let Xcam := rodriguesRotatePoint (Tensor.ofFn fun i : Fin 3 => cam[(⟨i.val, by omega⟩ : Fin 11)]) Xo
   let proj := projectiveToEuclidean Xcam
   let distorted := radialDistort (Tensor.ofFn fun i : Fin 2 => cam[(⟨9 + i.val, by omega⟩ : Fin 11)]) proj
-  Tensor.ofFn fun i => distorted[i] * cam[(6 : Fin 11)] + cam[(⟨7 + i.val, by omega⟩ : Fin 11)]
+  let center : R^[2] := Tensor.ofFn fun i => cam[(⟨7 + i.val, by omega⟩ : Fin 11)]
+  cam[(6 : Fin 11)] • distorted + center
 
 -- The hypotheses of the nested primitives' rules are closed side conditions, found by assumption.
 autodiff project in cam X
@@ -154,7 +156,7 @@ autodiff project in cam X
 /-- `computeReprojError` of one observation: `w (proj(cam, X) − feat)`; `feat` is data. -/
 def reprojErrObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2] :=
   let proj := project cam X
-  Tensor.ofFn fun i => w * (proj[i] - feat[i])
+  w • (proj - feat)
 
 autodiff reprojErrObs in cam X w
   (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
@@ -228,7 +230,8 @@ def domainCheck {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (obs : Obs n m p
     let cam : R^[11] := Tensor.ofFn fun k => cams[obs.cam.get i, k]
     let x : R^[3] := Tensor.ofFn fun k => X[obs.pt.get i, k]
     let rot : R^[3] := Tensor.ofFn fun k : Fin 3 => cam[(⟨k.val, by omega⟩ : Fin 11)]
-    let Xo : R^[3] := Tensor.ofFn fun k => x[k] - cam[(⟨3 + k.val, by omega⟩ : Fin 11)]
+    let camC : R^[3] := Tensor.ofFn fun k => cam[(⟨3 + k.val, by omega⟩ : Fin 11)]
+    let Xo : R^[3] := x - camC
     let depth := (rodriguesRotatePoint rot Xo)[(2 : Fin 3)]
     if bad.isNone ∧ ¬ (0 < rot.dot rot ∧ (depth < 0 ∨ 0 < depth)) then
       bad := some i

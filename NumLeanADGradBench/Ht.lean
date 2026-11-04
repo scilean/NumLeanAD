@@ -84,7 +84,7 @@ def angleAxisToRotationMatrix (aa : R^[3]) : R^[3, 3] :=
   else
     let norm := ROps.sqrt (aa.dot aa)
     let normInv := 1 / ROps.sqrt (aa.dot aa)
-    let n : R^[3] := Tensor.ofFn fun i => aa[i] * normInv
+    let n : R^[3] := normInv • aa
     let s := ROps.sin norm
     let c := ROps.cos norm
     Tensor.ofFn fun ij =>

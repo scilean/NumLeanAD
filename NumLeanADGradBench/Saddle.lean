@@ -29,11 +29,11 @@ def objective (x y : R^[2]) : R :=
 /-! Hand-written derivatives: stand-ins until `data_synth` provides them (nested AD) -/
 
 /-- `∂f/∂y (x, y) = −2y`. -/
-def gradY (_x y : R^[2]) : R^[2] := Tensor.ofFn fun j => -(2 * y[j])
+def gradY (_x y : R^[2]) : R^[2] := -((2 : R) • y)
 
 /-- `∂f/∂x (x, y) = 2x`; by the envelope theorem it is also `∇ₓ max_y f(x, y)` at the inner
 maximiser, which is what the outer descent needs. -/
-def gradX (x _y : R^[2]) : R^[2] := Tensor.ofFn fun j => 2 * x[j]
+def gradX (x _y : R^[2]) : R^[2] := (2 : R) • x
 
 /-! The primal -/
 

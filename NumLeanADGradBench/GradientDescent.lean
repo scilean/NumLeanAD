@@ -35,7 +35,7 @@ def eta₀ : R := 1e-5
 def etaPeriod : Nat := 10
 
 /-- `‖u − v‖`. -/
-def dist {n : Nat} (u v : R^[n]) : R := RNorm.rnorm (Tensor.ofFn fun j => u[j] - v[j] : R^[n])
+def dist {n : Nat} (u v : R^[n]) : R := RNorm.rnorm (u - v)
 
 /-- `multivariate_argmin`'s loop: `x`, `f x`, `g x`, the accepted-step count and the step size. -/
 def argminLoop {n : Nat} (f : R^[n] → R) (g : R^[n] → R^[n]) :
@@ -45,7 +45,7 @@ def argminLoop {n : Nat} (f : R^[n] → R) (g : R^[n] → R^[n]) :
     if RNorm.rnorm gx ≤ gradTol then x
     else if i = etaPeriod then argminLoop f g fuel x fx gx 0 (eta * 2)
     else
-      let x' : R^[n] := Tensor.ofFn fun j => x[j] - eta * gx[j]
+      let x' : R^[n] := x - eta • gx
       if dist x x' ≤ stepTol then x
       else
         let fx' := f x'
@@ -58,6 +58,6 @@ def argmin {n : Nat} (fuel : Nat) (f : R^[n] → R) (g : R^[n] → R^[n]) (x₀ 
 
 /-- `multivariate_argmax f = argmin (−f)`. -/
 def argmax {n : Nat} (fuel : Nat) (f : R^[n] → R) (g : R^[n] → R^[n]) (x₀ : R^[n]) : R^[n] :=
-  argmin fuel (fun x => -f x) (fun x => let gx := g x; Tensor.ofFn fun j => -gx[j]) x₀
+  argmin fuel (fun x => -f x) (fun x => let gx := g x; -gx) x₀
 
 end NumLeanADGradBench.GradientDescent
