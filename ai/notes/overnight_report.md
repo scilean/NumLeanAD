@@ -10,8 +10,15 @@ prototype, E6/E7/n-ary slots) ran as parallel agents on separate worktrees; merg
 Merged at 90e277d: the `autodiff foo in x y` command (`NumLeanAD/NumLean/Autodiff.lean`, note
 `ai/notes/autodiff_command.md`): `foo.revDeriv`/`foo.fwdDeriv` with `foo`'s binders only, uncurried theorems by
 `data_synth`, `@[data_synth]` `fn` rules with one premise per named argument via arity lemmas; options `conv`, `disch`,
-`assuming`, `rules`; recursion rejected. Ode's gradient is its acceptance test (§4). In flight: the `for_all_fast` rule with
-the primals' loops rewritten (`ad/for-all-fast`); an engine agent on E9–E11 and the `sorryAx` discharge default. **What went wrong:** the eval agent's last round
+`assuming`, `rules`; recursion rejected. Ode's gradient is its acceptance test (§4). `for_all_fast` done on `ad/for-all-fast` (pre-merged with
+the rules head at 0e87ee0, every target green): rules for `ForAllIn'.forAllIn'` over `Std.Rco` ranges through a `for_all_simp`
+set (the `Id` `do` sugar unfolded, `forAllInAcc` with the accumulator first because the engine's packed slot wants it so,
+E12), `MProd` in the analytic hierarchy with `Prod`-like rules for two-variable loops, the primals' loops rewritten
+(`sum`, Horner, kmeans, ht, det and lstm with two `mut`s; Ba, Gmm, GradientDescent had no fold), reference checks
+bit-identical, llsq's gradient synthesized through the new rule. In flight: an engine agent on E9–E11 and the `sorryAx`
+discharge default (E9 landed at b25d8b6: side conditions are discharged per node on the source). CI: the workflow fetches
+`git@github.com:` dependencies over HTTPS with the secret `NUMLEAN_TOKEN` (falls back to the workflow token, which cannot
+read the private NumLean), on every branch; green needs that secret in the repository settings. **What went wrong:** the eval agent's last round
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 

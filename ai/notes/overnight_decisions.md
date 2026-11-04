@@ -139,3 +139,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   matched syntactically — `dsimp only` instead of `simp only`), handed to an engine agent together with the agreed
   `sorryAx`-discharge-becomes-an-error default. Gap entries of the structure and autodiff branches renumbered on merge
   (E8 structure fresh scalar; E9–E11 autodiff).
+- **CI (Tomáš, 12:20): the token fix on all branches.** `.github/workflows/lean_action_ci.yml` rewrites `git@github.com:` to
+  HTTPS with `secrets.NUMLEAN_TOKEN || github.token` before `lean-action`; the automatic token cannot read `scilean/NumLean`,
+  so the secret must be added. Applied to every branch (the merged ones through detached worktrees).
+- **`for_all_fast` landed with the loop's index as `Nat`** (`finOfMem i h : Fin n` stands in for a `Fin`-binding form of the
+  elaborator, G23) and `forAllInAcc` as the rule's head (E12: the packed slot's binder order); numbering on merge: the
+  branch's E8 → E12, G22/G23 → G23/G24 (G22 is the views entry).
