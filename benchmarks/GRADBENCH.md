@@ -50,8 +50,8 @@ output). Medians, µs; the full tables are below.
 | eval, function | input | NumLean | C++ | ratio |
 |---|---|---:|---:|---:|
 | llsq primal | n64 m128 | 8.8 | 4.5 | 2.0 |
-| llsq gradient | n16 m4 | 5.0 | 0.1 | 50 |
-| llsq gradient | n64 m128 | 1955 | 9.2 | 212 |
+| llsq gradient | n16 m4 | 2.9 (5.0 before the restriction step) | 0.1 | 29 |
+| llsq gradient | n64 m128 | 479 (1955 before the restriction step) | 9.2 | 52 |
 | lse primal | n128 | 0.6 | 0.6 | 1.0 |
 | lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
 | ode primal | n16 s10 | 1.3 | 0.4 | 3.3 |
@@ -62,10 +62,14 @@ output). Medians, µs; the full tables are below.
 | ba objective | ba1 | 8910 | 613 | 14.5 |
 | ht objective | simple | 581 | 60 | 9.7 |
 
-Reading. The llsq gradient is the AD side: each `x[j]` read inside the folds is `getElem xa.1 j` on the fold rule's pair
-`xa : X × A`, not at the engine's variable, so it goes through `comp`, whose `f` premise is the plain `HasRevFDeriv` form of
-`getElem`: a one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update (`O(m)` per read, `O(m²)` per
-Horner); the one-entry update rule `dx.set j (dx[j] + dr)` is never a candidate. The lse gradient (`x.softmax`) is within
+Reading. The llsq gradient is the AD side. Until 34c19ce each `x[j]` read inside the folds was `getElem xa.1 j` on the
+fold rule's pair `xa : X × A`, not at the engine's variable, so it went through `comp`, whose `f` premise is the plain
+`HasRevFDeriv` form of `getElem`: a one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update (`O(m)`
+per read, `O(m²)` per Horner), 1955 µs at n64 m128. The restriction step (`HasRevFDerivUpdate.restrict_fst`/`restrict_snd`,
+`tryRule` applying a simple rule at a projection chain of the variable) makes every read one `dx.set j (dx[j] + dr)`:
+479 µs at n64 m128, 2.9 at n16 m4 (quiet, 09:56, commit 3afc948; n16: m4 2.9, m8 4.7, m16 9.3, m32 24.7, m64 55.8,
+m128 118.8 µs, linear in `m`). The remaining 29–52× over C++ is the tape: the reverse `Fin.foldl` rule stores one closure
+per iteration of each fold (`m` per Horner, `n` outer), each a heap allocation, where C++ runs two loops over scalars. The lse gradient (`x.softmax`) is within
 2.5× once the encoding is timed apart. The primals are NumLean's own cost: 2–15×, largest where the code reads tensors with
 pair indices (`A[i, j]`) in inner loops (det, kmeans, ba, ht). The microbenchmark below attributes it: a product index
 costs 4× over a flat index in both `Tensor.ofFn` and `getElem` (`IndexType.instProd`'s `toFin`/`fromFin` run in boxed
