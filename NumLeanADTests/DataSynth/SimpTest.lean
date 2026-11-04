@@ -40,11 +40,11 @@ def expectRewrite (xs : Array Expr) (e rhs : Expr) : MetaM Unit := do
     { name := `NumLeanADTests.simpTest.thm, levelParams := [],
       type := ← mkForallFVars xs (← mkEq e e'), value := ← mkLambdaFVars xs h }
 
--- the set contains the 14 default theorems
+-- the set contains the 16 default theorems
 #eval show MetaM Unit from do
   let thms ← DataSynth.getSimpTheorems
   let n := thms.thms.toArray.size
-  unless n == 14 do throwError "{n} theorems"
+  unless n == 16 do throwError "{n} theorems"
   withVars fun _ => do
     let e ← elabIn (← `((0 : ℝ) + $(mkIdent `y)))
     let e ← Sym.SymM.run (Sym.share e)

@@ -19,7 +19,7 @@ The tree of branch `ad/numlean-rules`.
 ## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
 
 - `AD/HasFwdFDeriv.lean` — `HasFwdFDeriv K f f'`, `fwdFDeriv`, the generic forward rules (`id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`, `+ − neg • * /`, `Real.exp/sin/cos`, `Finset.sum`, `Fin.foldl`), all proved.
-- `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, the two conversions and the generic reverse rules, proved except the two `proj_rule`s (`-- FALSE/INCOMPLETE`: no decomposition hypothesis).
+- `AD/HasRevFDeriv.lean` — `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, the two conversions, the generic reverse rules and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component), proved except the two `proj_rule`s (`-- FALSE/INCOMPLETE`: no decomposition hypothesis).
 - `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition of `proj_rule`.
 - `Notation/LetPrime.lean` — `let' (x, y) := v` as projections, the shape of every witness.
 - `Mathlib/AdjointSpace/Basic.lean` — `AdjointSpace 𝕜 E` (an inner product up to norm equivalence), its `Prod` and `Pi` instances, `WithLp 2` bridge, inner-product lemmas (`inner_add_left'`, `sum_inner'`, `pi_inner_apply'`, …).
@@ -28,7 +28,7 @@ The tree of branch `ad/numlean-rules`.
 - `Mathlib/Data/Fin/Foldl.lean` — `Fin.foldl` of an addition is `init + ∑`.
 - `Tactic/DataSynth/Attr.lean` — `@[data_synth]`: relations, rules, priority and selection order.
 - `Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key.
-- `Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), `data_synth.debugMatch`.
+- `Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), the node machinery both engines share (rule instances, `comp` and the restriction to a component of a projection chain), `data_synth.debugMatch`.
 - `Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`.
 - `Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
 - `Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.

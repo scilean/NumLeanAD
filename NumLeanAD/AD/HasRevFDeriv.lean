@@ -435,6 +435,39 @@ theorem Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule :
     fun _ => ContinuousLinearMap.inr K X Y, fun _ => HasAdjoint.snd hasAdjoint_id,
     fun _ dy dxy => Prod.ext (add_zero dxy.1).symm rfl⟩
 
+/-- `g` on the first component of a pair: the update lands on that component, the other passes
+through. The engine applies a `simple` rule whose argument is a projection chain of its variable
+at the component and wraps it along the chain with these two lemmas (`Fwd.restrictPieces`), so
+that a read of one entry of a tensor in a pair writes one entry of its cotangent. -/
+theorem NumLeanAD.HasRevFDerivUpdate.restrict_fst (g : X → Z) {g'}
+    (hg : HasRevFDerivUpdate K g g') :
+    HasRevFDerivUpdate K
+      (fun xy : X×Y => g xy.1)
+      (fun xy =>
+        let' (z, dg) := g' xy.1
+        (z, fun dz dxy => (dg dz dxy.1, dxy.2))) := by
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  refine ⟨fun xy => hgv xy.1, fun xy => (dg xy.1).comp (ContinuousLinearMap.fst K X Y),
+    fun xy => (hgd xy.1).comp xy hasFDerivAt_fst,
+    fun xy => (ContinuousLinearMap.inl K X Y).comp (dg' xy.1),
+    fun xy => HasAdjoint.comp (hga xy.1) (HasAdjoint.fst hasAdjoint_id), fun xy dz dxy => ?_⟩
+  exact Prod.ext (hgu xy.1 dz dxy.1) (add_zero dxy.2).symm
+
+/-- `g` on the second component of a pair (`restrict_fst`). -/
+theorem NumLeanAD.HasRevFDerivUpdate.restrict_snd (g : Y → Z) {g'}
+    (hg : HasRevFDerivUpdate K g g') :
+    HasRevFDerivUpdate K
+      (fun xy : X×Y => g xy.2)
+      (fun xy =>
+        let' (z, dg) := g' xy.2
+        (z, fun dz dxy => (dxy.1, dg dz dxy.2))) := by
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  refine ⟨fun xy => hgv xy.2, fun xy => (dg xy.2).comp (ContinuousLinearMap.snd K X Y),
+    fun xy => (hgd xy.2).comp xy hasFDerivAt_snd,
+    fun xy => (ContinuousLinearMap.inr K X Y).comp (dg' xy.2),
+    fun xy => HasAdjoint.comp (hga xy.2) (HasAdjoint.snd hasAdjoint_id), fun xy dz dxy => ?_⟩
+  exact Prod.ext (add_zero dxy.1).symm (hgu xy.2 dz dxy.2)
+
 @[data_synth]
 theorem HAdd.hAdd.arg_a0a1.HasRevFDeriv_rule
     (f g : X → Y) (f' g')

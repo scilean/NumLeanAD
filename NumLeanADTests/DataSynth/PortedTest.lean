@@ -180,11 +180,13 @@ info: fun x =>
   (y₁_2, fun dy dx =>
     let dy₁ := (starRingEnd ℝ) y₁ • dy;
     let dy₂ := (starRingEnd ℝ) x₁ • dy;
-    let dx' := dx.1;
-    let dy' := dx.2;
-    let dx₂ := dy' + (dy₁, 0);
-    let dx₁ := dx' + dy₂;
-    (dx₁, dx₂))
+    let dx₁ := dx.1;
+    let dxy := dx.2;
+    let dx' := dxy.1;
+    let dy' := dxy.2;
+    let dx₂₁ := dx' + dy₁;
+    let dx₁ := dx₁ + dy₂;
+    (dx₁, dx₂₁, dy'))
 -/
 #guard_msgs (info, drop warning) in
 #eval show MetaM Unit from do
@@ -249,13 +251,13 @@ example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => let y := x * x; let z :
   portOut "fun x : ℝ => let x₁ := x * x; let x₂ := x * x₁; let x₃ := x * x₂; let x₄ := x * x₃; x * x₄" ``NumLeanAD.HasRevFDerivUpdate (full := false)
 example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => let x₁ := x * x; let x₂ := x * x₁; let x₃ := x * x₂; let x₄ := x * x₃; x * x₄) f' := ⟨_, by data_synth⟩
 
-/-- info: 61 bindings, hash 1934123898 -/
+/-- info: 57 bindings, hash 2783795757 -/
 #guard_msgs (info, drop warning) in
 #eval show MetaM Unit from do
   portOut "fun x : ℝ × ℝ × ℝ × ℝ × ℝ => let a := x.1 * x.2.2.2.2; let b := x.2.1 * x.2.2.2.2; let c := x.2.2.1 * x.2.2.2.2; let d := x.2.2.2.1 * x.2.2.2.2; a * b * c * d" ``NumLeanAD.HasRevFDerivUpdate (full := false)
 example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ × ℝ × ℝ × ℝ × ℝ => let a := x.1 * x.2.2.2.2; let b := x.2.1 * x.2.2.2.2; let c := x.2.2.1 * x.2.2.2.2; let d := x.2.2.2.1 * x.2.2.2.2; a * b * c * d) f' := ⟨_, by data_synth⟩
 
-/-- info: 27 bindings, hash 70739776 -/
+/-- info: 27 bindings, hash 4032823750 -/
 #guard_msgs (info, drop warning) in
 #eval show MetaM Unit from do
   portOut "fun x : ℝ × ℝ => let a := x.1 * x.1 * x.2; let b := x.1 * x.2 * x.2; a * b" ``NumLeanAD.HasRevFDerivUpdate (full := false)

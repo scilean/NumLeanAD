@@ -14,7 +14,8 @@ meta import NumLeanAD.Tactic.DataSynth.Attr
 (`Tensor.inner_eq_sum_star`), and the update form writes one entry, `dx.set i (dx[i] + dr)`,
 so that a sum of entries pulls back in time linear in the number of entries read, not in the size
 of the tensor. The rules are `simple` rules (the shape `fun x => c … x …`, applied through the
-`comp` rule) at a generic lawful real scalar `R` with `letI := rclikeOfOps R`, stated for the
+`comp` rule, or at the component when the tensor is a component of the engine's variable, as in a
+fold's packed pair) at a generic lawful real scalar `R` with `letI := rclikeOfOps R`, stated for the
 direct `GetElem` instance of `Tensor` (an index `i : I`; `R^[n, m]` has `I = Fin n × Fin m`).
 -/
 

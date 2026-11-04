@@ -53,16 +53,17 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun A : R^[n, m] => A *ᵥ x)) =
       fun A => (A *ᵥ x, fun dy => Tensor.ofFn fun ij : Fin n × Fin m => dy[ij.1] * x[ij.2])) := by
   simp only [revFDeriv_simproc]
 
-/-- Both arguments (the projections' pullbacks update the zero of the pair). -/
+/-- Both arguments (the projections' pullbacks land on the components of the zero pair, which the
+tier removes). -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n, m] × R^[m] => w.1 *ᵥ w.2)) =
     (letI := rclikeOfOps R;
       fun w => (w.1 *ᵥ w.2, fun dy =>
-        ((0 : R^[n, m] × R^[m]).1 + Tensor.ofFn fun ij : Fin n × Fin m => dy[ij.1] * w.2[ij.2],
-         (0 : R^[n, m] × R^[m]).2 + dy *ᵥ w.1))) := by
+        (Tensor.ofFn fun ij : Fin n × Fin m => dy[ij.1] * w.2[ij.2], dy *ᵥ w.1))) := by
   simp only [revFDeriv_simproc]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
--- `DataSynthTrace.lean`): both arguments: the projections' pullbacks update the zero of the pair.
+-- `DataSynthTrace.lean`): both arguments: the projections' pullbacks land on the components of the
+-- zero pair, which the tier removes.
 /--
 info: fun w =>
   let y₁ := w.1;
@@ -71,11 +72,7 @@ info: fun w =>
   (y₁_2, fun dy =>
     let dx := dy *ᵥ y₁;
     let dA := ⊞ ij => dy[ij.1] * y₁_1[ij.2];
-    let dx' := 0.1;
-    let dy' := 0.2;
-    let dw₂ := dy' + dx;
-    let dw₁ := dx' + dA;
-    (dw₁, dw₂))
+    (dA, dx))
 -/
 #guard_msgs in
 example : letI := rclikeOfOps R

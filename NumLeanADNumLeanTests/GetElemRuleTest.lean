@@ -8,8 +8,9 @@ import NumLeanADNumLeanTests.DataSynthTrace
 
 At a generic lawful real scalar `R` with `letI := rclikeOfOps R` the engine applies
 `GetElem.getElem.arg_xs.*` to `fun x => x[i]`, to a sum of two entries (the update rule writes
-one entry per read) and to a pair index on `R^[n, m]`; the outputs are pinned through the simproc
-forms.
+one entry per read), to a pair index on `R^[n, m]` and to a read of a component of a pair (the
+update rule restricted to the component writes one entry of that component's cotangent); the
+outputs are pinned through the simproc forms.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
@@ -77,3 +78,34 @@ info: fun x =>
 #guard_msgs in
 example (i j : Fin n) : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => x[i] * x[j]) f' := ⟨_, by data_synth_trace⟩
+
+-- A read of a component of a pair: the argument `xa.1` is a projection chain of the variable, so
+-- the update rule applies at the component and writes one entry of `dx.1`; `xa.2`'s update lands
+-- on `dx.2`.
+/--
+info: fun xa =>
+  let y₁ := xa.1;
+  let x₁ := y₁[j];
+  let y₁ := xa.2;
+  let y₁_1 := x₁ * y₁;
+  (y₁_1, fun dy dx =>
+    let dy₁ := (starRingEnd R) x₁ • dy;
+    let dy₂ := (starRingEnd R) y₁ • dy;
+    let dx' := dx.1;
+    let dy' := dx.2;
+    let dx₂ := dy' + dy₁;
+    let dx₁ := dx'.set j (dx'[j] + dy₂);
+    (dx₁, dx₂))
+-/
+#guard_msgs in
+example (j : Fin n) : letI := rclikeOfOps R
+    ∃ f', HasRevFDerivUpdate R (fun xa : R^[n] × R => xa.1[j] * xa.2) f' := ⟨_, by data_synth_trace⟩
+
+/-- The same through the simproc form: the one-hot on the first component, the scalar on the
+second. -/
+example (j : Fin n) :
+    (letI := rclikeOfOps R; revFDeriv R (fun xa : R^[n] × R => xa.1[j] * xa.2)) =
+    (letI := rclikeOfOps R; fun xa =>
+      (xa.1[j] * xa.2, fun dr => ((0 : R^[n]).set j (xa.2 * dr), xa.1[j] * dr))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]

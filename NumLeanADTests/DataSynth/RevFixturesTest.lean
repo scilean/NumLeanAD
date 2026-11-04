@@ -105,10 +105,10 @@ info: fun x =>
   ((y₁_2, y), fun dy =>
     let dy_1 := dy.1;
     let dz := dy.2;
-    let dy := dz * y;
+    let dx₂₂ := dz * y;
     let dy₁ := (starRingEnd ℝ) y₁ • dy_1;
     let dy₂ := (starRingEnd ℝ) y₁_1 • dy_1;
-    let dx₂ := dy + dy₁;
+    let dx₂ := dx₂₂ + dy₁;
     (dy₂, dx₂))
 -/
 #guard_msgs (info, drop warning) in

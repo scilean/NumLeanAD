@@ -15,7 +15,10 @@ The node machinery is the forward engine's (`Fwd.lean`), generalized to outputs 
 `HasRevFDerivUpdate` (the one whose `comp` rule composes with itself); a `simple` rule on an
 argument other than `x` goes through the `comp` rule with the `simple` rule of the relation of its
 `f` premise (`HasRevFDeriv`), looked up with that relation's prefix for the slot (`Ctx.fRel?`,
-`fSlot`); for a `HasRevFDeriv` goal the conversion `toHasRevFDeriv` is applied to the root as one
+`fSlot`), unless the argument is a projection chain of `x`, where the Update `simple` rule applies
+at the component through `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (`Fwd.restrictPieces`:
+the context tuples of a let telescope and the packed pair of a fold are such chains); for a
+`HasRevFDeriv` goal the conversion `toHasRevFDeriv` is applied to the root as one
 more declaration (`convNode`, not counted in `Stats.nodes`).
 
 The output of a reverse node is `(y, D)`: the emitter returns a pair whose second component is a

@@ -52,13 +52,12 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun A : R^[n, m] => x *ᵥ A)) =
 example : (letI := rclikeOfOps R; revFDeriv R (fun w : R^[n] × R^[n, m] => w.1 *ᵥ w.2)) =
     (letI := rclikeOfOps R;
       fun w => (w.1 *ᵥ w.2, fun dy =>
-        ((0 : R^[n] × R^[n, m]).1 + w.2 *ᵥ dy,
-         (0 : R^[n] × R^[n, m]).2 +
-           Tensor.ofFn fun ij : Fin n × Fin m => w.1[ij.1] * dy[ij.2]))) := by
+        (w.2 *ᵥ dy, Tensor.ofFn fun ij : Fin n × Fin m => w.1[ij.1] * dy[ij.2]))) := by
   simp only [revFDeriv_simproc]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
--- `DataSynthTrace.lean`): both arguments: the projections' pullbacks update the zero of the pair.
+-- `DataSynthTrace.lean`): both arguments: the projections' pullbacks land on the components of the
+-- zero pair, which the tier removes.
 /--
 info: fun w =>
   let y₁ := w.1;
@@ -67,11 +66,7 @@ info: fun w =>
   (y₁_2, fun dy =>
     let dA := ⊞ ij => y₁[ij.1] * dy[ij.2];
     let dx := y₁_1 *ᵥ dy;
-    let dx' := 0.1;
-    let dy' := 0.2;
-    let dw₂ := dy' + dA;
-    let dw₁ := dx' + dx;
-    (dw₁, dw₂))
+    (dx, dA))
 -/
 #guard_msgs in
 example : letI := rclikeOfOps R

@@ -28,9 +28,15 @@ application appends O(1) declarations to four telescopes, each closed once at th
 
 `x` and constants are nodes of the `id` and `const` rules; `(x, dx)` and `(c, 0)` go through the
 smart constructor too (a non-atomic constant is bound once, `0` is an atom). A `simple` rule on an
-argument other than `x` is the `comp` rule with the `simple` rule for its outer function. The
-proof ends in `fwdTransport R h A B`. The kernel checks an equation by one unfolding of each side
-and identifies the let telescopes of `f` and `f'` with `A` and `B` by zeta.
+argument other than `x` is the `comp` rule with the `simple` rule for its outer function, unless
+the argument is a projection chain of `x` (`Node.chain`: `x.1`, `x.2.1`, …, the nodes of the
+`Prod.fst`/`Prod.snd` rules of the engine's relation on such a node) and the relation has the
+restriction lemmas `restrict_fst`/`restrict_snd` (`HasRevFDerivUpdate`): then the rule applies at
+the component and is wrapped along the chain (`restrictPieces`), so that its pullback updates that
+component of the cotangent instead of adding a one-hot into the whole (the `getElem` of a tensor in
+a fold's packed pair writes one entry). The proof ends in `fwdTransport R h A B`. The kernel
+checks an equation by one unfolding of each side and identifies the let telescopes of `f` and `f'`
+with `A` and `B` by zeta.
 
 The output is normalized on emit (`Emit.lean`): the body of the rule's output at the slots'
 pairs is emitted through `emitValue` into the engine's scope, with the engine's variable supply,
@@ -208,11 +214,33 @@ structure Node where
   scope : Nat := 0
   /-- Reverse mode: the kernel-only pullback `D` of `qv = (a, D)`, bound in `B`. -/
   D : Expr := default
+  /-- The projection chain of the engine's variable the node is, from the variable outward (`0` a
+  `Prod.fst`, `1` a `Prod.snd`): `#[]` for the variable itself, `#[1, 0]` for `x.2.1`; `none` for
+  any other node. A `simple` rule of the engine's relation on such a node applies at the
+  component (`tryRule`, `restrictPieces`). -/
+  chain : Option (Array Nat) := none
   deriving Inhabited
 
 /-- A rule at its universe levels: the theorem and the templates, maximally shared. -/
 structure Tmpl where
   (thm pre fn «out» : Expr)
+
+/-- How a rule is instantiated: as it is (a `fn` rule, a `simple` rule at `x`), a `simple` rule
+through the `comp` rule, or a `simple` rule on the projection chain `chain` of `x` restricted to
+that component (`restrictPieces`). -/
+inductive InstMode where
+  | direct
+  | comp
+  | restrict (chain : Array Nat)
+  deriving Inhabited
+
+/-- The name of the instance templates of `r` under the mode (`State.instTmpls`, `State.insts`). -/
+def InstMode.name (m : InstMode) (r : Rule) : Name :=
+  match m with
+  | .direct => r.thmName
+  | .comp => r.thmName ++ `comp
+  | .restrict chain =>
+    chain.foldl (fun n i => n.str (if i == 0 then "fst" else "snd")) (r.thmName ++ `restrict)
 
 /-- A rule (after a `simple` rule: the `comp` rule) at given universe levels, as templates over
 the values of its pattern variables (`numVars` loose bvars, in the order of
@@ -367,6 +395,16 @@ structure ProjRule where
   (f g p₁ p₂ q g' hg hf hp₁ X₂ : Nat)
   pg : Expr
 
+/-- A restriction lemma of a relation (`HasRevFDerivUpdate.restrict_fst`: `R K g g' →
+R K (fun xy : X × Y => g xy.1) out`), read once: the rule, the positions of `K`, its instance, `g`,
+`g'`, `hg` and of the type `other` of the component `g` does not read (`Y` for `restrict_fst`), and
+the premise's prefix over the arguments as loose bvars. -/
+structure RestrictRule where
+  rule : Rule
+  (K instK g g' hg other : Nat)
+  pg : Expr
+  deriving Inhabited
+
 /-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
 of `f'`, then `nt` twins, then the `Hₖ`; `rewrites` fired in it. -/
 structure Compiled where
@@ -385,6 +423,10 @@ structure State where
   /-- The nodes by the pointer of the open term and by the atom. -/
   memo : Std.HashMap ExprPtr Node := {}
   atoms : Std.HashMap FVarId Node := {}
+  /-- The keys of the nodes in the order of their creation (`addNode`): a rule that fails after
+  creating nodes drops their program (`outs`), so the rule loop forgets these nodes too
+  (`forgetNodes`). -/
+  created : Array (Option Expr × Expr) := #[]
   pres : Std.HashMap ExprPtr Pre := {}
   /-- The prefix of a codomain, by the domain and the codomain (reverse mode synthesizes under
   several domains in one run): the first one that occurs (the goal's, a rule's conclusion) or else
@@ -400,6 +442,10 @@ structure State where
   comp? : Option CompRule := none
   letR? : Option LetRule := none
   proj? : Option ProjRule := none
+  /-- The relation's restriction lemmas `restrict_fst`, `restrict_snd` (`RestrictRule`), read once;
+  `none` inside for a relation without the lemma (then a `simple` rule on a projection chain goes
+  through `comp`). -/
+  restricts? : Option (Array (Option RestrictRule)) := none
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
   values are the same pointer), followed by the domain's prefix (`Ctx.goalPre`). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
@@ -1074,11 +1120,24 @@ def addNode (n : Node) (value? : Option Expr) : FwdM Node := do
   let n := { n with slot, scope := (← read).scope.id }
   modify fun s => { s with
     stats.nodes := s.stats.nodes + 1
+    created := s.created.push (value?, n.atom)
     atoms := match n.atom with | .fvar x => s.atoms.insert x n | _ => s.atoms
     -- a family atom (an application) is found by its pointer
     memo := (match value? with | some v => s.memo.insert ⟨v⟩ n | none => s.memo)
       |> fun m => if n.atom.isFVar then m else m.insert ⟨n.atom⟩ n }
   return n
+
+/-- Forgets the nodes created since `created` had `k` entries (the rule loop, after a rule failed:
+their bindings of the program are dropped with it, so a later hit on them would leave a dangling
+variable; their declarations stay, dead). -/
+def forgetNodes (k : Nat) : FwdM Unit := modify fun s =>
+  let late := s.created.extract k s.created.size
+  { s with
+    created := s.created.extract 0 k
+    memo := late.foldl (init := s.memo) fun m (v?, a) =>
+      (match v? with | some v => m.erase ⟨v⟩ | none => m) |>.erase ⟨a⟩
+    atoms := late.foldl (init := s.atoms) fun m (_, a) =>
+      match a with | .fvar x => m.erase x | _ => m }
 
 /-- A node without bindings, from a rule without premises whose conclusion at `pre` states its
 arguments as bare variables: `x` (`id`) or a constant (`const`). The atom stands for itself, `p`
@@ -1120,7 +1179,9 @@ def leafNode (kind : RuleKind) (pre atom : Expr) : FwdM Node := do
   let (qv, e'v, D) := (es[0]!, es[1]!, es[2]!)
   modify fun s => { s with outs := s.outs ++ bs, eqB := s.eqB ++ bsB }
   let e' ← newDecl .eqB `e (← mkAppS₂ pre.eqP F'xdx qv) e'v true
-  addNode { atom, p, qv, F, F', h, Fx, e, F'xdx, e', pre, slot := atom, D } atom
+  -- the engine's variable is the empty projection chain of itself
+  let chain := if kind == .id then some #[] else none
+  addNode { atom, p, qv, F, F', h, Fx, e, F'xdx, e', pre, slot := atom, D, chain } atom
 
 /-- Runs `k` with `xs[0] : X` as the engine's variable (and `xs[1]` its tangent in forward mode):
 one level of a let telescope (reverse mode, `Rev.lean`) or the packed domain of a fold's body
@@ -1508,16 +1569,178 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   let pd := outBody.instantiateRev (field 9)
   return (sf ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv, pd])
 
-/-- The template of the rule `r` at the levels `us` (`comp`: through the `comp` rule), built once
-per run on placeholders and abstracted over them. -/
-def mkInstTmpl (r : Rule) (us : List Level) (comp : Bool) : FwdM InstTmpl := do
+/-- The restriction lemma `rel.restrict_fst`/`restrict_snd` (`RestrictRule`): `g`, `g'`, `hg` from
+the premise `hg : R K g g'`, `K` and its instance from the premise's prefix, `Y` from the domain
+`X × Y` of the conclusion's function. -/
+def restrictRuleOf (rel : RelDecl) (name : Name) : FwdM RestrictRule := do
+  let r ← compileRule rel name
+  let n := r.numArgs
+  let types ← argTypes r
+  let pos (e : Expr) : FwdM Nat := do
+    let .bvar k := e | unsupported (mkConst name)
+    return n - 1 - k
+  let some (hg, pg) ← (Array.range n).findSomeM? fun h => do
+      let ty := types[h]!
+      unless ty.isAppOfArity rel.name rel.nargs do return none
+      return some (h, ty.appFn!.appFn!)
+    | unsupported (mkConst name)
+  let ty := types[hg]!
+  let .lam _ XY (.app _ proj) _ := r.fn | unsupported r.fn
+  unless XY.isAppOfArity ``Prod 2 do unsupported r.fn
+  let other ← if proj.isAppOf ``Prod.fst then pos XY.appArg!
+    else if proj.isAppOf ``Prod.snd then pos XY.appFn!.appArg! else unsupported r.fn
+  let (K, instK) := (← pos (pg.getArg! 0), ← pos (pg.getArg! 1))
+  let (g, g') := (← pos (ty.getArg! rel.fnArg), ← pos (ty.getArg! rel.outArg))
+  return { rule := r, K, instK, g, g', hg, other, pg }
+
+/-- The restriction lemma of the engine's relation for a `Prod.fst` (`i = 0`) or `Prod.snd`
+(`i = 1`), read once per run; `none` when the relation has no such lemma. -/
+def restrictRule (i : Nat) : FwdM (Option RestrictRule) := do
+  if let some rs := (← get).restricts? then return rs[i]!
   let c ← read
-  let key := (if comp then r.thmName ++ `comp else r.thmName, us, (⟨c.goalPre⟩ : ExprPtr))
+  let rs ← #[`restrict_fst, `restrict_snd].mapM fun n => do
+    let name := c.rel.name ++ n
+    unless (← getEnv).contains name do return none
+    some <$> restrictRuleOf c.rel name
+  modify fun s => { s with restricts? := some rs }
+  return rs[i]!
+
+/-- The prefix of the engine's relation from the engine's domain (`Ctx.goalPre`: its domain block
+and universe level) to the domain of `pre` (a `simple` rule's conclusion at the rule's domain: the
+domain block of `pre` becomes the codomain block): the prefix of the argument node of a `simple`
+rule restricted to a component. -/
+def atDomain (pre : Expr) : FwdM Expr := do
+  let c ← read
+  let sig ← getConstInfo c.rel.name
+  let tys := binderTypes sig.type c.rel.nargs
+  let .forallE _ (.bvar bX) (.bvar bY) _ := tys[c.rel.fnArg]! | unsupported pre
+  let (iX, iY) := (c.rel.fnArg - 1 - bX, c.rel.fnArg - bY)
+  let (.const _ gls, .const _ pls) := (c.goalPre.getAppFn, pre.getAppFn) | unsupported pre
+  let paramOf (i : Nat) : FwdM Nat := do
+    let .sort u := tys[i]! | unsupported pre
+    let .param n := u.getLevelOffset | unsupported pre
+    return sig.levelParams.idxOf n
+  let (kX, kY) := (← paramOf iX, ← paramOf iY)
+  let ls := pls.zipIdx.map fun (l, j) =>
+    if j == kX then gls[kX]! else if j == kY then pls[kX]! else l
+  let args := (Array.range (c.rel.nargs - 2)).map fun j =>
+    if j < iX then pre.getArg! j else if j < iY then c.goalPre.getArg! j
+    else pre.getArg! (j - (iY - iX))
+  shareCommon (mkAppN (.const c.rel.name ls) args)
+
+/-- Whether `e` is the projection chain `chain` of the engine's variable `x` (`Node.chain`), as a
+term: `x` under `chain.size` applications of `Prod.fst`/`Prod.snd`, the outermost last. -/
+partial def isChainTerm (x e : Expr) (chain : Array Nat) : Bool :=
+  if chain.isEmpty then e == x
+  else e.isAppOfArity (if chain.back! == 0 then ``Prod.fst else ``Prod.snd) 3
+    && isChainTerm x e.appArg! chain.pop
+
+/-- Reads the arguments of a rule off a template `t` (over the arguments as loose bvars) and a
+value `v` of the same shape: a bare bvar is assigned (the first value stays) and applications with
+the same head constant are read argument by argument; where the shapes differ nothing is read.
+`bare` for the instances inside the instances of a product (`Prod.normedAddCommGroup X Y iX iY`:
+the components' instances, which the engine's context may not be able to synthesize). -/
+partial def readArgs (n : Nat) (t v : Expr) (args : Array (Option Expr)) : Array (Option Expr) :=
+  match t with
+  | .bvar k => if args[n - 1 - k]!.isNone then args.set! (n - 1 - k) (some v) else args
+  | .app .. =>
+    let same := match t.getAppFn, v.getAppFn with
+      | .const a _, .const b _ => a == b
+      | _, _ => false
+    if same && t.getAppNumArgs == v.getAppNumArgs then
+      (t.getAppArgs.zip v.getAppArgs).foldl (fun a (ta, va) => readArgs n ta va a) args
+    else args
+  | _ => args
+
+/-- The same for the `simple` rule `r` on the projection chain `chain` of `x` (`Node.chain`,
+`0` a `Prod.fst`, `1` a `Prod.snd`, from the variable outward): the rule at the component, wrapped
+along the chain from the component outward with the relation's restriction lemmas (`restrictRule`;
+`fun xy => g xy.1` with `g` the wrap before). The instances of the other component of each level
+are read off the engine's domain prefix by the lemmas' conclusions (`readArgs`, descending the
+chain by the premises' prefixes), else synthesized at the engine's `K` (the rule's may be a
+placeholder). The result is a one-slot rule over three synthetic arguments (the chain node's
+function, output and proof): its theorem is the wrapped proof under a lambda that ignores them,
+its function the outermost lemma's, and its output the lemmas' outputs beta-reduced at `x` with the
+chain's term replaced by the primal of the slot's output (so that the emitter reads the chain
+node's atom and binds no second projection, and the proof side names it `qv.1`); the slot's prefix
+is the rule's at the engine's domain (`atDomain`). -/
+def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Array Nat) :
+    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Array (Nat × Expr) × Array Slot) := do
+  let c ← read
+  let ts ← getTmpl r us
+  let sargs ← withSides (← sidesOf r us) (r.args.map fun | .var k => vars[k]! | _ => default)
+  let (fs, f's, hs) := (ts.fn.instantiateRev sargs, ts.out.instantiateRev sargs,
+    ← mkAppNS ts.thm sargs)
+  let pre₀ ← instantiateRevS ts.pre sargs
+  let rules ← chain.mapM fun i => do
+    let some rr ← restrictRule i | unsupported (mkConst r.thmName)
+    pure rr
+  -- the types along the chain (`tys[k]` the type of the chain's prefix of length `k`) and the
+  -- lemmas' arguments read at each level off the prefix at that type, the engine's at the root
+  let mut tys := #[c.X]
+  for i in chain do tys := tys.push (tys.back!.getArg! i)
+  let mut reads : Array (Array (Option Expr)) := #[]
+  let mut P := c.goalPre
+  for j in [0:chain.size] do
+    let rr := rules[j]!
+    let args := readArgs rr.rule.numArgs rr.rule.pre P (Array.replicate rr.rule.numArgs none)
+    reads := reads.push args
+    P := rr.pg.instantiateRev (args.map (·.getD default))
+  -- the wraps, from the component outward; in the output `f'` the rule's output stays the
+  -- variable `gv` until the wraps are beta-reduced (`f'h`, with the rule's output, is the proof's)
+  let (gv, gF, g'F, hgF) := (← newVar, ← newVar, ← newVar, ← newVar)
+  let mut (f, f', f'h, h, pre) := (fs, gv, f's, hs, pre₀)
+  for k in [0:chain.size] do
+    let j := chain.size - 1 - k
+    let (i, rr) := (chain[j]!, rules[j]!)
+    let (args, ls) := bare rr.rule.numArgs #[(rr.pg, pre)]
+    let mut args := args.set! rr.g (some f) |>.set! rr.g' (some f') |>.set! rr.hg (some h)
+      |>.set! rr.other (some (tys[j]!.getArg! (1 - i)))
+    let types ← argTypes rr.rule
+    let us ← levelsFromArgs rr.rule ls types args
+    let t ← getTmpl rr.rule us
+    let synthArgs := (args.set! rr.K (some (c.goalPre.getArg! 0))
+      |>.set! rr.instK (some (c.goalPre.getArg! 1))).map (·.getD default)
+    for q in [0:rr.rule.numArgs] do
+      if args[q]!.isSome then continue
+      if let some a := reads[j]![q]! then
+        args := args.set! q (some a)
+        continue
+      let ty := (types[q]!.instantiateLevelParams rr.rule.levelParams us).instantiateRev synthArgs
+      args := args.set! q (some (← synthInst (← shareCommon ty)))
+    let args' := args.map (·.getD default)
+    let argsh := args'.set! rr.g' f'h
+    f := t.fn.instantiateRev args'
+    f' := t.out.instantiateRev args'
+    f'h := t.out.instantiateRev argsh
+    h := mkAppN t.thm argsh
+    pre ← instantiateRevS t.pre args'
+  -- the output at `x`: the wraps beta-reduced, the chain's term the primal of the slot's output,
+  -- the rule's output put back
+  let body ← Core.betaReduce (mkApp f' c.x)
+  let primal := Expr.proj ``Prod 0 (mkApp g'F c.x)
+  let body := (body.replace fun e => if isChainTerm c.x e chain then some primal else none)
+    |>.replaceFVar gv f's
+  let «out» := Expr.lam `x c.X (body.abstract #[gF, g'F, hgF, c.x]) .default
+  -- the slot: the chain node, of the rule's domain at the engine's domain
+  let gPre ← getPre (← atDomain pre₀)
+  let thm := Expr.lam `g gPre.fT (.lam `g' gPre.f'T
+    (.lam `hg (mkApp2 gPre.pre (.bvar 1) (.bvar 0)) h .default) .default) .default
+  return ({ thm, pre, fn := f, «out» }, #[default, default, default], #[(0, 1, 2)], #[],
+    #[← Slot.ofPre gPre])
+
+/-- The template of the rule `r` at the levels `us` under `mode` (through the `comp` rule, or
+restricted to a component), built once per run on placeholders and abstracted over them. -/
+def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl := do
+  let c ← read
+  let key := (mode.name r, us, (⟨c.goalPre⟩ : ExprPtr))
   if let some t := (← get).instTmpls[key]? then return t
   let lctx := (← get).lctx
   let (vars, phs, types) ← varPlaceholders r us
-  let (tmpl, args, slots, sides, infos) ← if comp then compPieces r us vars
-    else rulePieces r us vars phs types
+  let (tmpl, args, slots, sides, infos) ← match mode with
+    | .direct => rulePieces r us vars phs types
+    | .comp => compPieces r us vars
+    | .restrict chain => restrictPieces r us vars chain
   let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
   let (inputs, pieces) ← nodePieces tmpl args slots infos sides pre outBody congA congB
   modify fun s => { s with lctx }
@@ -1547,23 +1770,19 @@ def instantiateInst (key : Name × Array Expr) (t : InstTmpl) (vars : Array Expr
   modify fun s => { s with insts := s.insts.insert key i }
   return i
 
-/-- The rule `r` at the match `res` (`fn`, or `simple` at `x`). -/
-def ruleInst (r : Rule) (res : MatchUnifyResult) : FwdM RuleInst := do
+/-- The rule `r` at the match `res` under `mode`: `fn` or `simple` at `x` as it is; the `comp` rule
+with the `simple` rule `r` for `f`, the slot `g`; or `r` restricted to the component of `x` that a
+projection chain selects, the slot the chain's node (`restrictPieces`). -/
+def ruleInst (r : Rule) (res : MatchUnifyResult) (mode : InstMode := .direct) : FwdM RuleInst := do
   let vars := res.args.extract 0 r.numVars
-  let key := (r.thmName, vars.push (← read).goalPre)
+  let key := (mode.name r, vars.push (← read).goalPre)
   if let some i := (← get).insts[key]? then return i
-  instantiateInst key (← mkInstTmpl r (res.us.take r.levelParams.length) false) vars
-
-/-- The `comp` rule with the `simple` rule `r` at the match `res` for `f`; the slot is `g`. -/
-def compInst (r : Rule) (res : MatchUnifyResult) : FwdM RuleInst := do
-  let vars := res.args.extract 0 r.numVars
-  let key := (r.thmName ++ `comp, vars.push (← read).goalPre)
-  if let some i := (← get).insts[key]? then return i
-  instantiateInst key (← mkInstTmpl r (res.us.take r.levelParams.length) true) vars
+  instantiateInst key (← mkInstTmpl r (res.us.take r.levelParams.length) mode) vars
 
 /-- A new node for the open term `v` in atom form: the instance `i` with the slots `ns`; `S` is `v`
-as a function of the atoms of the slots. -/
-def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
+as a function of the atoms of the slots; `chain` is the node's projection chain (`Node.chain`). -/
+def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Array Nat) := none) :
+    FwdM Node := do
   let pre := i.pre
   -- the heads and, inside a scope, their applications to the parameters (the node's fields)
   let ((F, Fa), (F', F'a), (y, ya)) := (← newFam .decls, ← newFam .decls, ← newFam .eqA)
@@ -1603,7 +1822,8 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) : FwdM Node := do
     lctx := s.lctx.mkLocalDecl y.fvarId! `y (closeOver (c.scope.forTele .eqA) pre.Y false)
     outs := s.outs ++ bs, eqB := s.eqB ++ bsB }
   let e' ← newDecl .eqB `e (← mkAppS₂ pre.eqP F'xdx qv) e'v true
-  addNode { atom := ya, p, qv, F := Fa, F' := F'a, h, Fx, e, F'xdx, e', pre, slot := ya, D } v
+  addNode { atom := ya, p, qv, F := Fa, F' := F'a, h, Fx, e, F'xdx, e', pre, slot := ya, D, chain }
+    v
 
 /-- Whether the open term `e` mentions an atom or a family (then it depends on `x`), by a
 traversal cached by pointer: the decision under a scope, where `getMaxFVar?` gives a parameter. -/
@@ -2046,7 +2266,7 @@ partial def visitOpen (v : Expr) : FwdM Node := do
     -- declarations; the scope stack and the program of the enclosing scope are restored
     let mut fails : Array String := #[]
     for r in rs do
-      let (scopes, outs) := ((← get).activeScopes, (← get).outs)
+      let (scopes, outs, created) := ((← get).activeScopes, (← get).outs, (← get).created.size)
       try
         if let some n ← tryRule r body then
           modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
@@ -2054,10 +2274,13 @@ partial def visitOpen (v : Expr) : FwdM Node := do
         fails := fails.push s!"{← ruleName r}: the body does not match"
       catch ex =>
         modify fun s => { s with activeScopes := scopes, outs }
+        forgetNodes created
         let reason ← match (← get).failure with
           | some m => pure m
           | none => pure (flatten (← ex.toMessageData.toString))
         modify fun s => { s with failure := none }
+        if (← getOptions).getBool `data_synth.debugMatch then
+          logInfo m!"data_synth: {r.thmName} failed: {reason}"
         fails := fails.push s!"{← ruleName r}: {reason}"
     noRule v fails
   noRule v
@@ -2183,10 +2406,22 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let c ← read
   let own := r.relName == c.rel.name
   let atX := r.kind == .simple && es[0]!.atom == c.x
+  -- a `simple` rule of the engine's relation on a projection chain of `x` (`Node.chain`) applies
+  -- at the component when the relation has the restriction lemmas for the chain
+  let chain? ← match r.kind == .simple && own && !atX, es[0]!.chain with
+    | true, some ch =>
+      if !ch.isEmpty && (← ch.allM fun i => return (← restrictRule i).isSome) then pure (some ch)
+      else pure none
+    | _, _ => pure none
+  if let some ch := chain? then
+    if (← getOptions).getBool `data_synth.debugMatch then
+      logInfo m!"data_synth: {r.thmName}: a simple rule at the projection chain {ch} of x, \
+        restricted to the component"
   -- (a rule of the sibling relation at `x`, a hypothesis `hf : HasRevFDeriv K f f'` in an
   -- accumulating synthesis, goes through `comp` with `x`'s identity node as `g`)
   if r.kind == .simple then
-    unless (atX && own) || r.relName == (c.fRel?.map (·.1)).getD c.rel.name do
+    unless (atX && own) || chain?.isSome
+        || r.relName == (c.fRel?.map (·.1)).getD c.rel.name do
       if (← getOptions).getBool `data_synth.debugMatch then
         logInfo m!"data_synth: {r.thmName}: a simple rule of {r.relName} not at x"
       return none
@@ -2218,13 +2453,21 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let some res ← r.pattern.match? key (zetaDelta := false) | do
     if (← getOptions).getBool `data_synth.debugMatch then logInfo m!"data_synth: no match"
     return none
-  -- the slots: of a `fn` rule; the argument of a `simple` rule, unless it is `x` itself
+  -- the slots: of a `fn` rule; the argument of a `simple` rule, unless it is `x` itself (through
+  -- `comp`, or restricted to the component of a projection chain)
   let (i, ns, slotOf) ← if r.kind == .simple then
       if atX && own then pure (← ruleInst r res, #[], r.entries)
-      else pure (← compInst r res, #[es[0]!], r.entries)
+      else
+        let mode := match chain? with | some ch => .restrict ch | none => .comp
+        pure (← ruleInst r res mode, #[es[0]!], r.entries)
     else
       let ns := (Array.range r.numSlots).map fun s => es[(r.entries.idxOf? s).getD 0]!
       pure (← ruleInst r res, ns, r.entries)
+  -- a `Prod.fst`/`Prod.snd` of the engine's relation on a chain is a chain
+  let chain := if r.kind == .simple && own && (atX || chain?.isSome)
+      && (r.head == ``Prod.fst || r.head == ``Prod.snd) then
+      es[0]!.chain.map (·.push (if r.head == ``Prod.fst then 0 else 1))
+    else none
   -- `v` as a function of the atoms of the slots: `v` without its last arguments if these are the
   -- slots, in order
   let m := ns.size
@@ -2237,7 +2480,7 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
       let mut S ← mkAppNS v.getAppFn args
       for k in [0:m] do S ← mkLambdaS `a .default (atomType ns[m - 1 - k]!) S
       pure S
-  return some (← applyInst i ns v S)
+  return some (← applyInst i ns v S chain)
 
 end
 
