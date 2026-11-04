@@ -2,8 +2,8 @@
 
 Machine: AMD Ryzen 9 9950X3D (16 cores / 32 threads, 91 GB RAM); timed runs pinned to CPUs 0-7 (one core complex, no
 hyper-thread siblings). Work was delegated to subagents and reviewed; every number below was produced by a run named here.
-Status at the last update (08:30): goal 1 done; goal 2 crux answered, rules proved, `ad/rules-linear` merged; goal 3 primals
-done, three gradients done, a NumLean-vs-C++ timing comparison started. **What went wrong:** the eval agent's last round
+Status at the last update (08:50): goal 1 done; goal 2 crux answered, rules proved and reviewed, `ad/rules-linear` merged;
+goal 3 primals done, three gradients done, NumLean-vs-C++ timing comparison and microbenchmark done (§4b). **What went wrong:** the eval agent's last round
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 
@@ -77,39 +77,43 @@ throwing discharger counts as failing (`Fwd.lean`); `instantiateMVars` on the si
 | ba, ht | yes | yes (ba1: 95,529 values) | later | | |
 | particle, saddle | yes (hand-written inner gradient, marked) | yes | nested AD | | |
 
-### 4b. NumLean against hand-written C++ (`tools/manual`), same inputs, CPU 3, 50 runs, quiet (08:11)
+### 4b. NumLean against hand-written C++ (`tools/manual`), same inputs, CPU 3, 50 runs, quiet (08:41, commit 54fdbea)
 
-Preliminary: the NumLean column still includes encoding the result to JSON (the C++ tool times `compute` only); the driver
-is being changed to time the computation alone and this table is re-run afterwards. Scalar-output rows are unaffected.
+Computation only on both sides (the NumLean driver times the JSON encoding apart since c63c187; the C++ tool reports the
+protocol's `evaluate` nanoseconds). Medians, µs. Full tables and the microbenchmark: `benchmarks/GRADBENCH.md`.
 
-| eval, function | input | NumLean µs | C++ µs | ratio |
+| eval, function | input | NumLean | C++ | ratio |
 |---|---|---:|---:|---:|
-| llsq primal | n64 m128 | 8.8 | 4.6 | 1.9 |
-| llsq gradient | n16 m4 → n64 m128 | 6.0 → 2200 | 0.1 → 9.2 | 60 → 240 |
-| lse primal | n128 | 0.9 | 0.6 | 1.5 |
-| lse gradient (`softmax`) | n128 | 29.3 | 0.4 | 73 |
-| ode primal (vector output) | n16 s10 | 5.2 | 0.4 | 13 |
-| det primal | ell 5 | 6.4 | 0.5 | 13 |
-| kmeans cost | k3 n16 d4 | 1.1 | 0.1 | 11 |
-| gmm objective | d10 | 15.8 | 2.6 | 6 |
+| llsq primal | n64 m128 | 8.8 | 4.5 | 2.0 |
+| llsq gradient | n16 m4 → n64 m128 | 5.0 → 1955 | 0.1 → 9.2 | 50 → 212 |
+| lse primal | n128 | 0.6 | 0.6 | 1.0 |
+| lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
+| ode primal | n16 s10 | 1.3 | 0.4 | 3.3 |
+| det primal | ell 5 | 6.3 | 0.5 | 12.6 |
+| kmeans cost | k3 n16 d4 | 0.9 | 0.1 | 9 |
+| gmm objective | d10 | 15.4 | 2.6 | 5.9 |
 | lstm objective | l4 c16 | 41.3 | 13.1 | 3.2 |
-| ba objective (vector output) | ba1 | 10,745 | 614 | 17.5 |
-| ht objective (vector output) | simple | 666 | 60 | 11 |
+| ba objective | ba1 | 8910 | 613 | 14.5 |
+| ht objective | simple | 581 | 60 | 9.7 |
 
-Reading: det, kmeans, gmm, lstm (scalar outputs) are NumLean's own cost, 3–13×: the first places to look. The llsq gradient
-is the AD side: `comp` takes the `HasRevFDeriv` form of `getElem`, so each `x[j]` read pulls back as a one-hot vector add
-(`O(m)` per read) instead of the one-entry update rule. The lse gradient is one `softmax` kernel: if it stays high without
-encoding, the kernel is slow. Profiling needs `kernel.perf_event_paranoid ≤ 1` (it is 4; no valgrind on the machine).
-What the generated C says (`.lake/build/ir/NumLeanADGradBench/Json.c`, the `prepare` specializations): the primals are
-specialized to `Float64` down to `Buffer.ofUFn_loop` (no dictionary calls, floats unboxed, buffers exclusive), so the cost is
-not generic code. Inside every `Tensor.ofFn` loop over a product index the index decode and encode run in `Nat`:
-`lean_usize_to_nat`, `lean_nat_div`/`lean_nat_mod` (row/column of the flat counter), `lean_nat_mul`/`lean_nat_add` (the
-re-encode), a non-inlined `Fin.succ` call, then `lean_unbox` back to `size_t` for the load: 7–9 boxed-`Nat` operations per
-element against two integer operations in C. Whole file: 167 `lean_nat_mul`, 147 `lean_nat_add`, 57 `lean_nat_mod`,
-24 `lean_nat_div`, 72 `lean_usize_to_nat`. Second cost: temporaries. `kmeans` builds a `R^[d]` by `ofFn` per (point,
-centroid) pair and then `dot`s it (an allocation per distance; C++ loops), `det` materialises each minor by `ofFn` (C++
-uses an index list). These are hypotheses from the IR; a microbenchmark of `Tensor.ofFn` on `R^[n, m]` against `R^[n·m]`
-and a raw `Float` loop, or a `perf` profile, decides.
+Three separate causes, each measured:
+1. **The llsq gradient (50–212×) is the AD side.** Inside a fold the engine's variable is the rule's pair `xa : X × A`, so
+   `x[j]` is `getElem xa.1 j`, not at `x`; a `simple` rule not at `x` goes through `comp`, whose `f` premise is the plain
+   `HasRevFDeriv` form: one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update. The one-entry update
+   rule never becomes a candidate. Fix: a projection-aware step (Update form of the simple rule routed into the component,
+   `fun dz dx => ((f' xa.1).2 dz dx.1, dx.2)`), a new rule next to the `proj_rule`s — proof-shape territory, yours.
+2. **Product indices cost 4× in NumLean** (`microbench`, `NumLeanADMicroBench.lean`, quiet): `Tensor.ofFn` over
+   `Fin n × Fin m` 2.43 ns/element against 0.49 flat; `getElem` sum with `A[i, j]` 2.19 against 0.54 flat; raw `USize`
+   loop 0.36. `IndexType.instProd` (`NumLean/Interfaces/IndexType.lean`) encodes/decodes in `Fin`, so every element does
+   `usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` in boxed-`Nat` fast paths. That is most of det,
+   kmeans, ba, ht. A `USize`-level encode/decode, or `ofFn` handing the body the flat offset, removes it.
+3. **Loop counters and temporaries, smaller.** `Fin.foldl`'s counter is a boxed `Nat`: 0.55 against 0.36 ns/element for a
+   `USize` loop (1.5×); `for_all_fast` (`ForAllIn'` over `Std.Rco`, unboxed `MProd` state) is the primal-side fix, and needs
+   a derivative rule for `forAllIn'` (transportable from a `List.foldl` rule through `LawfulForAllIn'`; the body's membership
+   proof must be a hole, `MProd` needs `Prod`-like rules). The kmeans `ofFn` temporary costs 12% over the fused loop.
+What the numbers rule out: generic code (the primals are specialized to `Float64` down to `Buffer.ofUFn_loop`, no
+dictionary calls, unboxed floats), `softmax` (2.5× with encoding apart; it read 73× with it), and the vector outputs of ode.
+Profiling: `perf` needs `kernel.perf_event_paranoid ≤ 1` (it is 4), no valgrind; the IR and the microbenchmark stood in.
 
 ## 5. `sorry` count; rules
 
@@ -151,16 +155,17 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
    `ROps.sign`, `ROps.lgamma`, `sigmoid`, `Tensor.ofArray`; `maxEntry` only on `R^[n+1]`; numeric literals in index tuples
    elaborate as `ℕ` (G7); `logSumExp`/`softmax` have no exact Lawful-tier unfolding lemmas.
 6. No `DecidableEq` on a generic `R`; `LookupMap` has no ordering invariant for skeletons.
-7. Run time (§4b): the scalar-output primals are 3–13× the hand-written C++. From the IR: product-index decode/encode in
-   `Tensor.ofFn`/`getElem` is `Nat` arithmetic per element (`IndexType` `fromFin`/`toFin` not specialised to `USize`),
-   `Fin.succ` not inlined; and `ofFn` temporaries where C++ loops.
+7. Run time (§4b): product-index encode/decode in `IndexType.instProd` runs in boxed `Nat` (4× per element in `ofFn` and
+   `getElem`); `Fin.foldl`'s counter is a boxed `Nat` (1.5×); no `for_all_fast` derivative rule yet. The gaps note is one
+   list with stable ids (G1–G18, G20; engine limits E1–E5) after the morning consolidation.
 
 ## 8. Next
 
 **First: the reverse `proj_rule` is false (§5)** — fix the statement with the decomposition hypothesis and make `liftCont`
 prove it, as part of your proof-shape review. **Second: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
-stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: make `comp` prefer the
-`HasRevFDerivUpdate` form of `simple` rules (the llsq 240×); re-run the C++ comparison with computation-only timing and
-profile det/kmeans/ba at the NumLean level (`perf` once `perf_event_paranoid` allows); prove the `ofFn` rules (needs `ofFn`
+stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Then: the projection-aware
+Update step for `simple` rules (the llsq 212×, §4b.1); NumLean's `IndexType` fast path (§4b.2) and a `for_all_fast`
+derivative rule (§4b.3); `Rules/TensorOps.lean` still states its rules with `rclikeOfRCOps` where every other file uses
+`rclikeOfOps` (builds, but inconsistent); prove the `ofFn` rules (needs `ofFn`
 as a CLM with its adjoint); `det` unrolling per `ell`, `kmeans` `dir`, nested AD for particle/saddle; unify `AdjointSpace`;
 make the engine's `sorryAx` discharge an error by default.
