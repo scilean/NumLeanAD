@@ -53,3 +53,9 @@ lean_exe «gradbench» where
 lean_exe «gradbench-time» where
   root := `NumLeanADGradBenchTime
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
+/-- Per-element cost of `Tensor.ofFn`, `getElem` and `dot` on `Float64` against raw `FloatArray`
+loops; imports `NumLean` only. See `NumLeanADMicroBench.lean`. -/
+lean_exe «microbench» where
+  root := `NumLeanADMicroBench
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
