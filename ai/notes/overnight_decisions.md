@@ -133,3 +133,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   in closure form plus `MProd` rules, and the primals rewritten from `Fin.foldl` to `for_all_fast`, as one agent once E7
   (slots under a `Prop` binder) has landed. Gradients after ode in GradBench order through `autodiff` on sub-functions:
   gmm, lstm, det (recursion unrolled per size), kmeans `dir`, ba, ht, then particle and saddle (nested AD).
+- **Autodiff merged (12:00, 90e277d).** `autodiff rk4Step in x y` (not only `y`: the GradBench gradient is in `x`, so the
+  fold body needs both slots). Three engine limits found on the way (E9 side conditions under the engine's binders reach no
+  discharger — worked around with `(h/2) • k`; E10 a `let` telescope with an `ofFn` body; E11 closed proof arguments
+  matched syntactically — `dsimp only` instead of `simp only`), handed to an engine agent together with the agreed
+  `sorryAx`-discharge-becomes-an-error default. Gap entries of the structure and autodiff branches renumbered on merge
+  (E8 structure fresh scalar; E9–E11 autodiff).

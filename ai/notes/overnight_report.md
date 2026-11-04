@@ -7,8 +7,11 @@ Status at the last update (11:40): goal 1 done; goal 2 crux answered, every rule
 goal 3 primals done, three gradients done, NumLean-vs-C++ comparison and microbenchmark done (§4b). Morning work after
 your return (restriction step, `proj_rule` fix, `ofFn`/`replicate`/`sin`/`cos`/`tanh`/`ite` rules, structure derivation
 prototype, E6/E7/n-ary slots) ran as parallel agents on separate worktrees; merged into `ad/numlean-rules` at 47e6d65.
-In flight at the last update: the `autodiff` command (`ad/autodiff-command`, ode as its test) and the `for_all_fast` rule
-with the primals' loops rewritten (`ad/for-all-fast`). **What went wrong:** the eval agent's last round
+Merged at 90e277d: the `autodiff foo in x y` command (`NumLeanAD/NumLean/Autodiff.lean`, note
+`ai/notes/autodiff_command.md`): `foo.revDeriv`/`foo.fwdDeriv` with `foo`'s binders only, uncurried theorems by
+`data_synth`, `@[data_synth]` `fn` rules with one premise per named argument via arity lemmas; options `conv`, `disch`,
+`assuming`, `rules`; recursion rejected. Ode's gradient is its acceptance test (§4). In flight: the `for_all_fast` rule with
+the primals' loops rewritten (`ad/for-all-fast`); an engine agent on E9–E11 and the `sorryAx` discharge default. **What went wrong:** the eval agent's last round
 ended at 21:15 waiting on a `lake build` whose `OdeTest` (the Float64 check of the synthesized `ode` gradient) was still
 running at 08:05; the machine was idle for 11 hours. Its uncommitted work was sorted in the morning (§6).
 
@@ -75,7 +78,7 @@ throwing discharger counts as failing (`Fwd.lean`); `instantiateMVars` on the si
 | hello | yes | yes | synthesized (`x + x`) | yes, 2 inputs | 18 ms file, 0 lets |
 | llsq | yes (Horner fold) | yes, 12 inputs | synthesized (`getElem` rule, two taped folds) | yes, 12 inputs | 17 ms simp, 44 bindings |
 | lse | yes (`logSumExp`) | yes, 3 | synthesized: `x.softmax` | yes, 3 inputs | 1.3 ms simp, 0 lets |
-| ode | yes (RK4 fold) | yes, 4 | synthesized, 4 stages inlined (no `let` under the fold's binder) | **no: check ran 10.9 h, stopped**; not in tree | 155 ms simp, 213 bindings |
+| ode | yes (RK4 fold) | yes, 4 | synthesized through `autodiff rk4Step in x y` and `autodiff odeFun in x y` (one `rk4Step.revDeriv` call per step, stages shared inside it) | yes, 4 inputs (whole build 17 s; the inlined attempt had run 10.9 h) | pinned `#print gradient` |
 | det | yes (recursive minors) | yes | needs unrolling per `ell` | | |
 | kmeans | yes (cost) | yes | `dir` needs J/H, `min` at ties | | |
 | gmm, lstm | yes | yes | not started (blocked behind ode's `let` limit) | | |
@@ -171,7 +174,10 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 
 ## 8. Next
 
-**Done this morning: `proj_rule` (§5) and the restriction step (§4b).** **First now: `let` under a binder in reverse mode** — it blocks `ode` (the RK4
+**Done this morning: `proj_rule` (§5), the restriction step (§4b), the `autodiff` command (ode unblocked without `let`
+under a binder: a function boundary turns the stages into top-level lets).** **First now: gmm and lstm through `autodiff`
+on their sub-functions, then det (unrolled per size), kmeans `dir`, ba, ht; `let` under a binder in reverse mode remains
+the general fix** — it blocks `ode` (the RK4
 stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Done at 11:30 on `ad/numlean-rules`: E6 (root cause: in a file importing NumLean, `assuming bs in t rewrite_by cs`
 parsed as `assuming bs in (t rewrite_by cs)` through NumLean's trailing `rewrite_by`, so the engine saw the let-bound
 instance; the term now parses at `term:2`; one convention `rclikeOfOps R` everywhere; scalar-domain pullbacks of `exp`,
