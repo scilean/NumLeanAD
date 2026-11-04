@@ -13,8 +13,10 @@ and two.
 order; every other binder is fixed. `(conv := cs)` replaces the programs' `rewrite_by` sequence
 (default `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`;
 `-zeta` keeps the `let`s of `foo`'s body for the engine's `let_rule`), `(disch := tac)` adds `tac`
-to the engine's default discharger of the side conditions in the theorems (`Discharge.lean`: the
-theorems' binders by assumption, then `Sym.simp` with `@[data_synth_disch]`), `(assuming := …)`
+to the engine's default discharger of the side conditions (`Discharge.lean`: the theorems' binders
+by assumption, then `Sym.simp` with `@[data_synth_disch]`, then `tac`) in the programs (every
+`simp` step of the sequence without a discharger of its own gets `(disch := tac)`, which the
+simprocs hand to the engine) and in the theorems (`data_synth (disch := tac)`), `(assuming := …)`
 adds binders to the theorems only, `(rules := …)` selects `rev`
 (`revDeriv`, the two reverse rules) and `fwd` (`fwdDeriv`, the forward rule); both by default.
 
@@ -78,7 +80,10 @@ three function slots (E2): the arity lemmas take `(f v, (g v, h v))` with two `P
 Limits met and fixed (gaps note): E9 (a side condition under the engine's binders reached no
 discharger: `h * k / 2`), E10 (a `let` telescope whose body is an `ofFn`), E11 (the proof argument
 of `getElem` after `simp`); the programs' `revFDeriv_simproc` runs the same default discharger as
-the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage.
+the theorems' `data_synth` (`Discharge.lean`), with `simp`'s own discharger as its last stage, so
+`(disch := tac)` must reach the programs' `simp` steps too: a divisor that depends on the variable
+(`ratio`'s `exp x + 1`, `sigmoid`'s `1 + exp (-x)`) fails the division rule in the program
+otherwise, and the program is not synthesized.
 E13: the theorems' `rfl`/`exact` unfold the nested primitives' programs, doubling their time per
 level of nesting (four entrywise RK4 stages exceed the heartbeat budget, so the ode primal keeps its
 tensor form); the GradBench evals write `attribute [irreducible] foo.revDeriv foo.fwdDeriv` after

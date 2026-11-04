@@ -46,8 +46,10 @@ The invariant: the programs carry `foo`'s binders and nothing more; every extra 
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
 (e.g. to unfold helpers of `foo`; it is also applied, step by step under `try`, to the goal of the
 uncurried theorems), `(disch := tac)` adds `tac` to the engine's default discharger of the side
-conditions in the uncurried theorems (`data_synth (disch := tac)`; the default proves the `2 ≠ 0`
-of a division by a numeral and finds the theorems' binders), `(assuming := [insts])` adds binders
+conditions, in the programs (every `simp` step of the `rewrite_by` sequence without a discharger
+of its own gets `(disch := tac)`, which the simprocs run as the last stage of theirs) and in the
+uncurried theorems (`data_synth (disch := tac)`; the default proves the `2 ≠ 0` of a division by a
+numeral and finds the theorems' binders), `(assuming := [insts])` adds binders
 to the theorems only (the side conditions the engine discharges by instance synthesis, or facts
 its discharger finds by assumption), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default).
@@ -69,8 +71,8 @@ initialize registerTraceClass `NumLeanAD.autodiff
 /-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
 syntax autodiffConv := atomic(" (" &"conv" " := ") Lean.Parser.Tactic.Conv.convSeq ")"
 
-/-- `(disch := tac)`: the tactic added to the discharger of the engine's side conditions in the
-uncurried theorems. -/
+/-- `(disch := tac)`: the tactic added to the discharger of the engine's side conditions, in the
+programs (the `simp` steps of the `rewrite_by` sequence) and in the uncurried theorems. -/
 syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSeq ")"
 
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
@@ -254,17 +256,36 @@ def Context.uncurry (c : Context) (F' : Term) : TermElabM Term := do
 def Context.overNamed (c : Context) (d : Name) : TermElabM Term := do
   exprToSyntax (← mkLambdaFVars c.named (mkAppN (mkConst d c.lvls) c.xs))
 
+/-- `cs` with `(disch := tac)` on every `simp` step (at any depth) that has no discharger of its
+own: the simprocs of the step run `tac` as the last stage of the engine's discharger
+(`Simproc.lean`), after the theorems' binders and the numeral set, on the side condition as the rule
+states it. -/
+def withDisch (cs : TSyntax ``Lean.Parser.Tactic.Conv.convSeq)
+    (tac : TSyntax ``Lean.Parser.Tactic.tacticSeq) :
+    TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
+  let d ← `(Lean.Parser.Tactic.discharger| (disch := $tac))
+  -- `simp optConfig (discharger)? (only)? [lemmas]?`: the discharger is the second argument
+  return ⟨cs.raw.rewriteBottomUp fun s =>
+    if s.isOfKind ``Lean.Parser.Tactic.Conv.simp && s[2].getNumArgs == 0 then
+      s.setArg 2 (mkNullNode #[d])
+    else s⟩
+
 /-- `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or
 the user's sequence (`-zeta`: the `let`s of `foo`'s body are the sharing the engine's `let_rule`
-keeps). -/
+keeps), its `simp` steps with the user's `(disch := tac)` if given (`withDisch`). -/
 def Context.conv (c : Context) : TermElabM (TSyntax ``Lean.Parser.Tactic.Conv.convSeq) := do
-  if let some cs := c.req.conv? then return cs
-  let foo := mkIdent c.req.foo
-  let rev := mkIdent ``NumLeanAD.revFDeriv_simproc
-  let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
-  let ops := mkIdent `ops_simp
-  `(Lean.Parser.Tactic.Conv.convSeq|
-    simp -zeta only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+  let cs ← match c.req.conv? with
+    | some cs => pure cs
+    | none =>
+      let foo := mkIdent c.req.foo
+      let rev := mkIdent ``NumLeanAD.revFDeriv_simproc
+      let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
+      let ops := mkIdent `ops_simp
+      `(Lean.Parser.Tactic.Conv.convSeq|
+        simp -zeta only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+  match c.req.disch? with
+  | some tac => withDisch cs tac
+  | none => pure cs
 
 /-- The program `name := assuming … in D R Fu pt rewrite_by cs`, for `D` a derivative
 (`revFDeriv`, `fwdFDeriv`). -/
@@ -281,8 +302,8 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) : T
   addDefinition name c.xs value doc
 
 /-- The `data_synth` call of the uncurried theorems: with `(disch := tac)` added to the engine's
-default discharger of the side conditions (`∀ x, g x ≠ 0` of a division, with `g` a numeral
-here), if the user gave one. -/
+default discharger of the side conditions (`∀ x, g x ≠ 0` of a division), if the user gave one
+(the same tactic the programs' simprocs ran, `Context.conv`). -/
 def Context.dataSynth (c : Context) : TermElabM (TSyntax `tactic) := do
   if let some tac := c.req.disch? then `(tactic| data_synth (disch := $tac))
   else `(tactic| data_synth)

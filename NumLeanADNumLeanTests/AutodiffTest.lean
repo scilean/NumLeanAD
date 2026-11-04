@@ -279,8 +279,10 @@ fun {R Rs} [RealModelOps R Rs] x =>
 def ratio (x : R) : R := x / (ROps.exp x + 1)
 
 -- The division rule's side condition `∀ x, g x ≠ 0` reaches the discharger as
--- `∀ x, (fun x => exp x + 1) x ≠ 0` (the engine's function `g` unfolded to the source, E9), which
--- `scalar_ne_zero` (`Rules/Positivity.lean`) proves through `toReal`, so the uncurried theorem
+-- `∀ x, exp x + 1 ≠ 0` (the engine's function `g` unfolded to the source, E9), which the default
+-- stages do not prove and `scalar_ne_zero` (`Rules/Positivity.lean`) proves through `toReal`: the
+-- programs' simprocs run it (`(disch := …)` on the `simp` steps of the `rewrite_by` sequence), so
+-- the programs are synthesized, and the theorems' `data_synth` runs it, so the uncurried theorem
 -- and the rules are proved.
 autodiff ratio in x (disch := scalar_ne_zero)
 
