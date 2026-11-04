@@ -29,15 +29,17 @@ each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and 
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
 `log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (`sorry`, pi form: `Rules/OfFn.lean`);
-`Fin.foldl` (scalar, product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Without rules:
+`Fin.foldl` (scalar, product and tensor states), `Finset.sum`, `+ − * /` are the engine's generic
+rules. Without rules:
 
 - `Tensor.replicate`: every eval.
 - `RNorm.rnorm`: the gradient-descent solver (particle, saddle).
 - `Tensor.maxEntry`: lse, gmm (through `Lse.primal`); see G2 (no rule by design).
 - A batched `matMul` over a stacked `R^[22, 4, 4]` (or a tensor-of-matrices `ofFn`) would let the
   skinning of `ht` be one product too.
-- Scalars: `ROps.max`, `min`; `ite` on value conditions (ba, ht, particle, saddle) and on index
-  conditions (ode, det, lstm, ht).
+- Scalars: `ROps.max`, `min`; `ite` on value conditions (ba, ht, particle, saddle). `ite` on index
+  conditions (det, lstm, ht) has its rule (`Rules/Ite.lean`, proved, selected by the engine);
+  `dite` (ode's `if h : i.val = 0`) is proved but not selectable (E7).
 
 ## G2: `Tensor.maxEntry` only on `R^[n + 1]`, no `Tensor.minEntry`, and no derivative rule
 
@@ -273,6 +275,9 @@ copy of an instance whose head is `.reducible` (G20).
   NormedAddCommGroup R"). Tensor-typed constants are fine (`Tensor.instNormedAddCommGroup` is
   global).
 - Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `•` and `axpy` with a constant scalar.
+  Also a `Fin.foldl` with a scalar state over a tensor variable at a generic `R`
+  (`fun x : R^[3] => Fin.foldl 3 (fun acc i => acc + …) 0`): "premise hf (∀ i, …) … failed to
+  synthesize NormedAddCommGroup (R^[3] × R)" (`NumLeanADNumLeanTests/IteRuleTest.lean`, pinned).
 - Workaround: rules with the scalar as a plain (non-function) argument:
   `HSMul.hSMul.arg_a1.*_tensor_rule` (priority 1100, one function argument, tried first) and
   `Axpy.axpy.arg_a1a2.*`.
@@ -355,3 +360,21 @@ copy of an instance whose head is `.reducible` (G20).
   `RealFunRuleTest.lean` has no `Float64` companion for the same reason.
 - Proposed: hole the instance entries of a `simple` rule's domain slot as the `fn` rules' are, or
   let `assuming` present `rclikeOfOps R` literally (zeta-expand the assumed instance) to the engine.
+
+## E7: `dite` rules compile to kind `other`
+
+- What: `dite.arg_te.<Relation>_rule` in `NumLeanAD/NumLean/Rules/Ite.lean`
+  (`fun x => if h : c then f h x else g h x` with premises `∀ h, HasRevFDeriv K (f h) (f' h)`,
+  output `(if h : c then (f' h x).1 else (g' h x).1, fun dy => if h : c then (f' h x).2 dy else …)`)
+  compile to kind `other` (`compileRule`: head `[anonymous]`, 0 slots): the function slots `f h x`
+  sit under the binder `h` of the `dite`, which the pattern compiler does not treat as a slot
+  (unlike `Fin.foldl`'s body, whose premise is `∀ i`, the slot there is the whole lambda). The
+  engine reports "no rule for @dite among the rules of NumLeanAD.HasRevFDerivUpdate, in
+  if x_1 : n = 0 then x * x else x" (pinned in `IteRuleTest.lean`). The `ite` rules are `fn` rules
+  with 2 slots and are selected: the `Prop` `c` is a pattern variable, its `Decidable` instance a
+  hole; the output must be a pair (an `ite` of pairs is refused by the reverse engine: "the output
+  is not a pair if 0 = 0 then (…) else (…)"), so the rule computes both primals and selects.
+- Where hit: `ode`'s `if h : i.val = 0 then x[i] else x[i] * y[⟨i.val - 1, by omega⟩]`.
+- Proposed: compile a function slot under a `Prop` binder (`fun h => f h x`) as a slot whose
+  premise is `∀ h, …`, as `Fin.foldl`'s `∀ i`; or let the primals rewrite `dite` to `ite` where
+  the proof is only used in an index (`Fin` arithmetic through `Fin.pred`-style total functions).
