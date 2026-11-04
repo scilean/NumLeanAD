@@ -6,13 +6,13 @@ import NumLeanADNumLeanTests.DataSynthTrace
 /-!
 # Tensor arithmetic through the engine
 
-At a generic lawful real scalar `R` with `letI := rclikeOfRCOps R`: the generic rules of `+`, `-`
+At a generic lawful real scalar `R` with `letI := rclikeOfOps R`: the generic rules of `+`, `-`
 and unary `-` apply to `R^[n]` as they are; `•` takes the Tensor rules of `Rules/TensorOps.lean`
 (pullback `(c • dy, x.dot dy)`, no `conj`); `Axpy.axpy` its own. The outputs are pinned through
 the simproc forms.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Axpy)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Axpy)
 open scoped NumLean
 open NumLeanAD NumLeanADNumLeanTests
 
@@ -21,80 +21,80 @@ variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n 
 
 /-! ### `+`, `-`, unary `-`: the generic rules -/
 
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => x + y)) =
-    (letI := rclikeOfRCOps R; fun x => (x + y, fun dy => dy)) := by
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x + y)) =
+    (letI := rclikeOfOps R; fun x => (x + y, fun dy => dy)) := by
   simp only [revFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => x + y)) =
-    (letI := rclikeOfRCOps R; fun x dx => (x + y, dx)) := by
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x + y)) =
+    (letI := rclikeOfOps R; fun x dx => (x + y, dx)) := by
   simp only [fwdFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => x - y)) =
-    (letI := rclikeOfRCOps R; fun x => (x - y, fun dy => dy)) := by
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x - y)) =
+    (letI := rclikeOfOps R; fun x => (x - y, fun dy => dy)) := by
   simp only [revFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => x - y)) =
-    (letI := rclikeOfRCOps R; fun x dx => (x - y, dx)) := by
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x - y)) =
+    (letI := rclikeOfOps R; fun x dx => (x - y, dx)) := by
   simp only [fwdFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => -x)) =
-    (letI := rclikeOfRCOps R; fun x => (-x, fun dy => -dy)) := by
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => -x)) =
+    (letI := rclikeOfOps R; fun x => (-x, fun dy => -dy)) := by
   simp only [revFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => -x)) =
-    (letI := rclikeOfRCOps R; fun x dx => (-x, -dx)) := by
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => -x)) =
+    (letI := rclikeOfOps R; fun x dx => (-x, -dx)) := by
   simp only [fwdFDeriv_simproc]
 
 /-! ### `•`: the Tensor rules -/
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => (x.dot y) • x) f' := ⟨_, by data_synth⟩
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => (x.dot y) • x) f' := ⟨_, by data_synth⟩
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => (x.dot y) • x) f' := ⟨_, by data_synth⟩
 
 /-- `x ↦ ⟪x, y⟫ • x + z`: `dot`, `•` and `+`. -/
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => (x.dot y) • x + z)) =
-    (letI := rclikeOfRCOps R;
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (x.dot y) • x + z)) =
+    (letI := rclikeOfOps R;
       fun x => ((x.dot y) • x + z, fun dy => (x.dot y) • dy + (x.dot dy) • y)) := by
   simp only [revFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => (x.dot y) • x + z)) =
-    (letI := rclikeOfRCOps R;
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => (x.dot y) • x + z)) =
+    (letI := rclikeOfOps R;
       fun x dx => ((x.dot y) • x + z, (x.dot y) • dx + (x.dot 0 + dx.dot y) • x)) := by
   simp only [fwdFDeriv_simproc]
 
 /-! ### `axpy` -/
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => Axpy.axpy c x y) f' := ⟨_, by data_synth⟩
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => Axpy.axpy c x y) f' := ⟨_, by data_synth⟩
 
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => Axpy.axpy c x y) f' := ⟨_, by data_synth⟩
 
 /-- `x ↦ axpy c x y` with `c`, `y` constant: the pullback is `c • dy`. -/
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
-    (letI := rclikeOfRCOps R; fun x => (Axpy.axpy c x y, fun dy => c • dy)) := by
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
+    (letI := rclikeOfOps R; fun x => (Axpy.axpy c x y, fun dy => c • dy)) := by
   simp only [revFDeriv_simproc]
 
 /-- `x ↦ c • x` with `c` constant (`arg_a1`). -/
-example : (letI := rclikeOfRCOps R; revFDeriv R (fun x : R^[n] => c • x)) =
-    (letI := rclikeOfRCOps R; fun x => (c • x, fun dy => c • dy)) := by
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => c • x)) =
+    (letI := rclikeOfOps R; fun x => (c • x, fun dy => c • dy)) := by
   simp only [revFDeriv_simproc]
 
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => c • x)) =
-    (letI := rclikeOfRCOps R; fun x dx => (c • x, c • dx)) := by
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => c • x)) =
+    (letI := rclikeOfOps R; fun x dx => (c • x, c • dx)) := by
   simp only [fwdFDeriv_simproc]
 
 /-- `x ↦ axpy c x y`, forward: `axpy c dx 0`. -/
-example : (letI := rclikeOfRCOps R; fwdFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
-    (letI := rclikeOfRCOps R; fun x dx => (Axpy.axpy c x y, Axpy.axpy c dx 0)) := by
+example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => Axpy.axpy c x y)) =
+    (letI := rclikeOfOps R; fun x dx => (Axpy.axpy c x y, Axpy.axpy c dx 0)) := by
   simp only [fwdFDeriv_simproc]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
@@ -112,7 +112,7 @@ info: fun x =>
     dx)
 -/
 #guard_msgs in
-example : letI := rclikeOfRCOps R
+example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => (x.dot y) • x + z) f' := ⟨_, by data_synth_trace⟩
 
 /-! ### `reindex` and `reshape`

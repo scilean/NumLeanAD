@@ -338,31 +338,25 @@ copy of an instance whose head is `.reducible` (G20).
   instance (`instProd I J nI nJ inst_I inst_J`), as `selectCopies` does for a premise's instance
   copies; or match product index instances structurally.
 
-## E6: a `simple` rule with a scalar slot at `rclikeOfOps R` does not match under `assuming`
+## E6: a `simple` rule with a scalar slot at `rclikeOfOps R` under `assuming`
 
 - What: the key of a `simple` rule `fun c : R => body` copies the normed instances of its slot
   `c : R` from the rule's prefix (`selectCopies`, to expose `LawfulROps R`); stated with
-  `letI := rclikeOfOps R` (`@[instance_reducible]`, so copied) that copy is `rclikeOfOps R` and
-  its derived instances. In `assuming … (_ : RCLike R := rclikeOfOps R) in … rewrite_by` the
-  instance of the target is the assumed local variable: under `data_synth.debugMatch` the key's
-  slot is `Key.slot x (HasRevFDeriv R) (Key.inst inst (Key.inst
-  NonUnitalNormedRing.toNormedAddCommGroup …))` with `inst : RCLike R := rclikeOfOps R`, which the
-  copy never matches ("the body does not match") on `Tensor.replicate c`, `ROps.exp x`, `sin`,
-  `cos`, `tanh` and `ROps.tanh (x[0] * x[0])` (the slot of the scalar product carries the assumed
-  instances too), while the same goals under a plain `letI := rclikeOfOps R` match, and the
-  engine's generic `[RCLike K]` scalar rules (`x * x`) match under `assuming`. A `fn` rule whose
-  slot is a scalar function `f : X → R` behaves the same; a tensor slot is fine
-  (`fun x : R^[1] => ROps.sin x[(0 : Fin 1)]` extracts to `Tensor.set 0 0 (dr * ROps.cos x[0])`).
-- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean` (`ReplicateTest` extracts the pullback with
-  `assuming`), `NumLeanADNumLeanTests/TrigTest.lean` (the `Float64` checks go through `R^[1]`),
-  `RealFunRuleTest.lean` (no `Float64` companion for the same reason).
-- Workaround: the `replicate` rules are stated with `letI := rclikeOfRCOps R` (`@[reducible]`,
-  never copied: G20), as the `•` rules of `Rules/TensorOps.lean` are; they then match under both
-  `letI := rclikeOfOps R` and `assuming`. The library thus has two conventions until this is fixed.
-- Proposed: hole the instance entries of a `simple` rule's domain slot as the `fn` rules' are, or
-  let `assuming` present `rclikeOfOps R` literally to the engine (zeta-delta of the assumed local
-  instance in `Sym`'s preprocessing), or let `selectCopies` skip a copy headed by an
-  `@[instance_reducible]` definition the way it skips `@[reducible]` ones.
+  `letI := rclikeOfOps R` that copy is `rclikeOfOps R` and its derived instances, which match only
+  a target whose instances are that value. In a file that imports NumLean, `assuming bs in t
+  rewrite_by cs` used to parse as `assuming bs in (t rewrite_by cs)` through NumLean's trailing
+  `term rewrite_by convSeq` (precedence 1): `t` was then elaborated and rewritten under the
+  `letI`'s let-bound variable `inst : RCLike R := rclikeOfOps R` as its instance, the engine's
+  target keys carried `inst` (`data_synth.debugMatch`: `Key.slot x (HasRevFDeriv R) (Key.inst
+  inst …)`) and no `simple` rule at the scalar matched (`Tensor.replicate c`, `ROps.exp x`, `sin`,
+  `cos`, `tanh`); `fn` rules hole their instance entries and were unaffected.
+- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean`, `NumLeanADNumLeanTests/TrigTest.lean`,
+  `RealFunRuleTest.lean`.
+- Fix: `assuming` parses its term at precedence 2 (`NumLeanAD/Tactic/Assuming.lean`), so its own
+  `rewrite_by` always applies, on the term with the let-bound values inlined; the rules of
+  `Rules/TensorOps.lean` and `Rules/Replicate.lean` are stated with `letI := rclikeOfOps R` like
+  every other rule file, and `TrigTest`, `RealFunTest`, `ReplicateTest` extract the scalar-domain
+  pullbacks (`fun x : R => ROps.sin x`, `fun c : R => Tensor.replicate c`) with `assuming`.
 
 ## E5: `RealModelOps R Rs` is invisible to the rule compiler
 

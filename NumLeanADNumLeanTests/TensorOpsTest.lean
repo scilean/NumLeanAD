@@ -12,7 +12,7 @@ and `x ↦ ⟪(x.reshape h(2, 3)) *ᵥ v, w⟫`, synthesized under the lawful as
 them, run at `Float64` against the exact gradients and against central finite differences.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal rclikeOfRCOps Float64 Axpy)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 Axpy)
 open scoped NumLean
 open NumLeanAD NumLeanADNumLeanTests
 
@@ -20,7 +20,7 @@ set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪⟪x, y⟫ • x + z, w⟫` at `x`, applied to `dr`. -/
 def pullbackSmulAdd {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (y z w x : R^[n]) (dr : R) :
     R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => ((x.dot y) • x + z).dot w) x).2 dr
   rewrite_by simp only [revFDeriv_simproc]
 
@@ -32,7 +32,7 @@ set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪axpy c x y, z⟫` at `x`, applied to `dr`. -/
 def pullbackAxpyX {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (c : R) (y z x : R^[n]) (dr : R) :
     R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => (Axpy.axpy c x y).dot z) x).2 dr
   rewrite_by simp only [revFDeriv_simproc]
 
@@ -44,7 +44,7 @@ set_option linter.unusedVariables false in
 /-- The pullback of `y ↦ ⟪axpy c x y, z⟫` at `y`, applied to `dr`. -/
 def pullbackAxpyY {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (c : R) (x z y : R^[n]) (dr : R) :
     R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun y => (Axpy.axpy c x y).dot z) y).2 dr
   rewrite_by simp only [revFDeriv_simproc]
 
@@ -56,7 +56,7 @@ set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ ⟪(x.reshape h(n, m)) *ᵥ v, w⟫` at `x`, applied to `dr`. -/
 def pullbackReshapeMatVec {R Rs : Type} [RealModelOps R Rs] {n m : ℕ} (v : R^[m]) (w : R^[n])
     (x : R^[n * m]) (dr : R) : R^[n * m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => ((x.reshape h(n, m)) *ᵥ v).dot w) x).2 dr
   rewrite_by simp only [revFDeriv_simproc]
 

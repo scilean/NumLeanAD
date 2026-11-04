@@ -5,6 +5,7 @@ import NumLeanADNumLeanTests.DotRuleTest
 import NumLeanADNumLeanTests.ScalarRuleTest
 import NumLeanADNumLeanTests.GetElemRuleTest
 import NumLeanADNumLeanTests.RealFunRuleTest
+import NumLeanADNumLeanTests.RealFunTest
 import NumLeanADNumLeanTests.TrigRuleTest
 import NumLeanADNumLeanTests.TrigTest
 import NumLeanADNumLeanTests.IteRuleTest

@@ -35,12 +35,12 @@ The tree of branch `ad/numlean-rules`.
 - `Tactic/DataSynth/SimpAttr.lean`, `Tactic/DataSynth/Simp.lean` — `@[data_synth_simp]`, the propositional tier applied on emit.
 - `Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`.
 - `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic, `data_synth.check`.
-- `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by conv`: elaborate under assumed instances, then check and normalize the result free of them.
+- `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
 ## `NumLeanAD/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
 
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
-- `Rules/Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfRCOps R`, `fn` form, bilinear proof).
+- `Rules/Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof).
 - `Rules/MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
 - `Rules/VecMatMul.lean` — `x *ᵥ A`.
 - `Rules/MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
@@ -48,7 +48,7 @@ The tree of branch `ad/numlean-rules`.
 - `Rules/TensorOps.lean` — `•` at a real scalar (`HSMul.hSMul.arg_*.<Relation>_tensor_rule`, priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
 - `Rules/GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
 - `Rules/OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
-- `Rules/Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules at `rclikeOfRCOps R`; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
+- `Rules/Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
 - `Rules/RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
 - `Rules/Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
 - `Rules/Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` proved, kind `other` (E7).
@@ -57,11 +57,11 @@ The tree of branch `ad/numlean-rules`.
 
 ## `NumLeanADNumLeanTests/`
 
-- `FiniteDifference.lean` — `fdGrad`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
+- `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
   `Ite`, `Scalar`, `OfFn`, `Replicate`.
-- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`
-  (through `R^[1]`, E6), `Ite` (tensor branches, E3).
+- `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
+  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3).
 
 ## `NumLeanADTests/` — the engine's tests
 

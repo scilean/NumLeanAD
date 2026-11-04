@@ -19,14 +19,10 @@ pullback is `dy ↦ dy.dot (replicate 1)`, the update form adds it to the accumu
 `Tensor.replicate 0` (the fold's seed in the `ode` and `ht` evals) needs no rule of its own: the
 engine's `const_rule` covers it (`ReplicateRuleTest`).
 
-The rules are stated with `letI := rclikeOfRCOps R`, as the `•` rules of `Rules/TensorOps.lean`
-are, not with `rclikeOfOps R`: the slot of a `simple` rule is the scalar `c : R`, whose normed
-instances the rule compiler copies into the key from `rclikeOfOps R`, and inside
-`assuming … in … rewrite_by` the instance is the assumed variable, which the copy never matches
-(`ai/notes/numlean_gaps.md`, E6). `rclikeOfRCOps R` is `@[reducible]` and is never copied, so the
-same rules match both under `letI := rclikeOfOps R` and under `assuming` (`ReplicateRuleTest`,
-`ReplicateTest`). The facts about `replicate` are stated with `rclikeOfOps R`, like the rest of
-the Tensor rules; the two agree at instance transparency.
+The rules are stated with `letI := rclikeOfOps R`, like the facts and the rest of the Tensor
+rules; the slot of a `simple` rule is the scalar `c : R`, whose normed instances the rule compiler
+copies into the key from `rclikeOfOps R`, and `assuming … in … rewrite_by` hands the engine the
+term with that value inlined (`ReplicateRuleTest`, `ReplicateTest`).
 -/
 
 @[expose] public section
@@ -37,7 +33,7 @@ set_option linter.style.haveILetI false
 namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps IndexType rclikeOfRCOps)
+  LawfulTensorRingOps IndexType)
 open NumLean.Tensor (getElem_smul getElem_replicate)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
@@ -113,7 +109,7 @@ end Tensor
 
 @[data_synth]
 theorem Tensor.replicate.arg_x.HasFwdFDeriv_simple_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasFwdFDeriv R (fun c : R => (Tensor.replicate c : Tensor R I))
       (fun c dc => (Tensor.replicate c, Tensor.replicate dc)) := by
   letI := rclikeOfOps R
@@ -123,7 +119,7 @@ theorem Tensor.replicate.arg_x.HasFwdFDeriv_simple_rule :
 
 @[data_synth]
 theorem Tensor.replicate.arg_x.HasRevFDeriv_simple_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasRevFDeriv R (fun c : R => (Tensor.replicate c : Tensor R I))
       (fun c => (Tensor.replicate c, fun dy => dy.dot (Tensor.replicate 1))) := by
   letI := rclikeOfOps R
@@ -132,7 +128,7 @@ theorem Tensor.replicate.arg_x.HasRevFDeriv_simple_rule :
 
 @[data_synth]
 theorem Tensor.replicate.arg_x.HasRevFDerivUpdate_simple_rule :
-    letI := rclikeOfRCOps R
+    letI := rclikeOfOps R
     HasRevFDerivUpdate R (fun c : R => (Tensor.replicate c : Tensor R I))
       (fun c => (Tensor.replicate c, fun dy dc => dc + dy.dot (Tensor.replicate 1))) := by
   letI := rclikeOfOps R

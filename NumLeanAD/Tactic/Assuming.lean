@@ -35,6 +35,12 @@ afterwards), and the result is returned free of them:
    subterm that could not be normalized (and why) or the first assumed variable left, with its
    type.
 
+The term is parsed at precedence 2, above NumLean's trailing `term rewrite_by convSeq`
+(precedence 1): `assuming bs in t rewrite_by cs` is always `assuming`'s own `rewrite_by`, on the
+term with the let-bound values inlined, never `assuming bs in (t rewrite_by cs)`, where `t` would be
+elaborated and rewritten with the let-bound variable as its instance (the engine's keys then carry
+that variable in place of the stated instance, and a `simple` rule at the scalar does not match).
+
 `set_option trace.NumLeanAD.assuming true` shows the term after each step;
 `set_option NumLeanAD.assuming.check false` logs the final error instead of failing.
 -/
@@ -56,7 +62,7 @@ open Lean.Parser.Tactic.Conv in
 /-- `assuming bs* in t (rewrite_by conv)?`: `t` rewritten by `conv` under the assumptions `bs`,
 then freed of them (the module docstring). -/
 syntax (name := assumingRewriteBy)
-  "assuming" (ppSpace bracketedBinder)* " in " term (" rewrite_by " convSeq)? : term
+  "assuming" (ppSpace bracketedBinder)* " in " term:2 (" rewrite_by " convSeq)? : term
 
 /-- A binder `(x : T := v)`: a let-bound assumption. -/
 structure LetBinder where
