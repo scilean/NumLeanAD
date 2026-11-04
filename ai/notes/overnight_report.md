@@ -100,6 +100,16 @@ Reading: det, kmeans, gmm, lstm (scalar outputs) are NumLean's own cost, 3–13�
 is the AD side: `comp` takes the `HasRevFDeriv` form of `getElem`, so each `x[j]` read pulls back as a one-hot vector add
 (`O(m)` per read) instead of the one-entry update rule. The lse gradient is one `softmax` kernel: if it stays high without
 encoding, the kernel is slow. Profiling needs `kernel.perf_event_paranoid ≤ 1` (it is 4; no valgrind on the machine).
+What the generated C says (`.lake/build/ir/NumLeanADGradBench/Json.c`, the `prepare` specializations): the primals are
+specialized to `Float64` down to `Buffer.ofUFn_loop` (no dictionary calls, floats unboxed, buffers exclusive), so the cost is
+not generic code. Inside every `Tensor.ofFn` loop over a product index the index decode and encode run in `Nat`:
+`lean_usize_to_nat`, `lean_nat_div`/`lean_nat_mod` (row/column of the flat counter), `lean_nat_mul`/`lean_nat_add` (the
+re-encode), a non-inlined `Fin.succ` call, then `lean_unbox` back to `size_t` for the load: 7–9 boxed-`Nat` operations per
+element against two integer operations in C. Whole file: 167 `lean_nat_mul`, 147 `lean_nat_add`, 57 `lean_nat_mod`,
+24 `lean_nat_div`, 72 `lean_usize_to_nat`. Second cost: temporaries. `kmeans` builds a `R^[d]` by `ofFn` per (point,
+centroid) pair and then `dot`s it (an allocation per distance; C++ loops), `det` materialises each minor by `ofFn` (C++
+uses an index list). These are hypotheses from the IR; a microbenchmark of `Tensor.ofFn` on `R^[n, m]` against `R^[n·m]`
+and a raw `Float` loop, or a `perf` profile, decides.
 
 ## 5. `sorry` count; rules
 
@@ -141,7 +151,9 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
    `ROps.sign`, `ROps.lgamma`, `sigmoid`, `Tensor.ofArray`; `maxEntry` only on `R^[n+1]`; numeric literals in index tuples
    elaborate as `ℕ` (G7); `logSumExp`/`softmax` have no exact Lawful-tier unfolding lemmas.
 6. No `DecidableEq` on a generic `R`; `LookupMap` has no ordering invariant for skeletons.
-7. Run time (§4b): the scalar-output primals are 3–13× the hand-written C++; where the time goes is the open question.
+7. Run time (§4b): the scalar-output primals are 3–13× the hand-written C++. From the IR: product-index decode/encode in
+   `Tensor.ofFn`/`getElem` is `Nat` arithmetic per element (`IndexType` `fromFin`/`toFin` not specialised to `USize`),
+   `Fin.succ` not inlined; and `ofFn` temporaries where C++ loops.
 
 ## 8. Next
 
