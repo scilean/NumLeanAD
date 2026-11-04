@@ -86,10 +86,11 @@ throwing discharger counts as failing (`Fwd.lean`); `instantiateMVars` on the si
 | llsq | yes (Horner fold) | yes, 12 inputs | synthesized (`getElem` rule, two taped folds) | yes, 12 inputs | 17 ms simp, 44 bindings |
 | lse | yes (`logSumExp`) | yes, 3 | synthesized: `x.softmax` | yes, 3 inputs | 1.3 ms simp, 0 lets |
 | ode | yes (RK4 fold) | yes, 4 | synthesized through `autodiff rk4Step in x y` and `autodiff odeFun in x y` (one `rk4Step.revDeriv` call per step, stages shared inside it) | yes, 4 inputs (whole build 17 s; the inlined attempt had run 10.9 h) | pinned `#print gradient` |
-| det | yes (recursive minors) | yes | needs unrolling per `ell` | | |
-| kmeans | yes (cost) | yes | `dir` needs J/H, `min` at ties | | |
-| gmm, lstm | yes | yes | not started (blocked behind ode's `let` limit) | | |
-| ba, ht | yes | yes (ba1: 95,529 values) | later | | |
+| det | yes (minors, `sum`) | yes | `det1`…`det5` unrolled, each an `autodiff` primitive calling the previous; `gradient` per size | yes, 3 inputs incl. 5×5 | `Det.lean` builds in 8 s |
+| kmeans | yes (cost) | yes | `dir = J / H` as GradBench's C++: argmin on the data, `assignedCost` through the `sqDist` primitive, `H` from the counts | yes, 2 inputs | |
+| gmm | yes | yes | `jacobian` w.r.t. `(alpha, mu, q, l)` through 8 `autodiff` primitives (`logWishartPrior`, `pointTerm`, …) | yes, 2 inputs | |
+| lstm | yes | yes | `jacobian` w.r.t. `(W, E)` through 9 primitives; the step loop calls `stepBody.revDeriv` per step | yes, 3 inputs | |
+| ba, ht | yes | yes (ba1: 95,529 values) | **blocked, E14**: divisions by data-dependent quantities (`Xcam[2]`, `1/theta`, `aa[i]/norm`) under value branches; the rules' side conditions are universal and false on degenerate inputs; needs domain-restricted relations or input hypotheses (your decision) | | |
 | particle, saddle | yes (hand-written inner gradient, marked) | yes | nested AD | | |
 
 ### 4b. NumLean against hand-written C++ (`tools/manual`), same inputs, CPU 3, 50 runs, quiet (08:41, commit 54fdbea)
@@ -184,9 +185,10 @@ the agent stopped when it restarted the same build; `ad/rules-linear` merged; th
 ## 8. Next
 
 **Done this morning: `proj_rule` (§5), the restriction step (§4b), the `autodiff` command (ode unblocked without `let`
-under a binder: a function boundary turns the stages into top-level lets).** **First now: gmm and lstm through `autodiff`
-on their sub-functions, then det (unrolled per size), kmeans `dir`, ba, ht; `let` under a binder in reverse mode remains
-the general fix** — it blocks `ode` (the RK4
+under a binder: a function boundary turns the stages into top-level lets).** **Done (14:00): gmm, lstm, det, kmeans gradients through `autodiff` primitives, reference-checked; `ad/gradients` merged at
+ffefe5e + fix 65af6b5.** **First now: your decision on E14 (ba, ht: differentiability on a domain — `HasRevFDerivOn`-style
+relations, or input hypotheses through `autodiff (assuming := …)`, or both); `let` under a binder in reverse mode remains
+the general fix; `autodiff` should set `attribute [irreducible] foo.revDeriv` itself (E13)** — it blocks `ode` (the RK4
 stages inline into one another) and therefore gmm/lstm; also a proof-shape item. Done at 11:30 on `ad/numlean-rules`: E6 (root cause: in a file importing NumLean, `assuming bs in t rewrite_by cs`
 parsed as `assuming bs in (t rewrite_by cs)` through NumLean's trailing `rewrite_by`, so the engine saw the let-bound
 instance; the term now parses at `term:2`; one convention `rclikeOfOps R` everywhere; scalar-domain pullbacks of `exp`,

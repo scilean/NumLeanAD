@@ -160,3 +160,9 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   `pow_eq_zero_eq_false`, `mul_eq_zero`, `inv_eq_zero`, …) because `Sym`'s pattern preprocessing unfolds `Ne`; `Sym.unfoldReducible`
   needed before `Sym.simp` (the engine had already admitted `Ne` from the rules). `State.sideCache` kept (it skips the whole
   chain on a repeated condition). Open: `Sym`'s caches are per `SymM.run`, nothing persists across synthesis runs.
+- **Gradients (14:00):** gmm, lstm, det, kmeans done through `autodiff` primitives (`ad/gradients`, merged). lstm had passed
+  on its branch only because the old `sorryAx` fallback closed `exp x + 1 ≠ 0` inside the program's rewrite proof; the
+  error default exposed it, the fix (0fbce2b) makes `autodiff (disch := tac)` reach the program's simproc run too. ba and
+  ht blocked (E14, data-dependent side conditions under value branches): options put to Tomáš (domain-restricted relations;
+  input hypotheses via `assuming`; "branch taken" mode rejected as a silent sorry). E13 (`rfl` through nested primitives,
+  time doubling per level): `attribute [irreducible] foo.revDeriv` after each `autodiff`; to become part of the command.
