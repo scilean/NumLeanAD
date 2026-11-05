@@ -271,6 +271,9 @@ structure Node where
   any other node. A `simple` rule of the engine's relation on such a node applies at the
   component (`tryRule`, `restrictPieces`). -/
   chain : Option (Array Nat) := none
+  /-- A packed slot of a rule with a split: `τ`, `fP`, `fB` and the proof of the split
+  (`splitSlot`; the storage and its instance depend on the rule's match). -/
+  split? : Option (Expr × Expr × Expr × Expr) := none
   deriving Inhabited
 
 /-- A rule at its universe levels: the theorem and the templates, maximally shared. -/
@@ -1409,6 +1412,12 @@ def varPlaceholders (r : Rule) (us : List Level) : FwdM (Array Expr × Array Exp
       modify fun s => { s with lctx := s.lctx.mkLocalDecl v.fvarId! `v ty }
       vars := vars.push v
       phs := phs.push v
+    | .split _ k =>
+      let v ← newVar
+      -- (the proof of the split is never inferred: its type mentions the slot's output)
+      if k != 5 then
+        modify fun s => { s with lctx := s.lctx.mkLocalDecl v.fvarId! `v (types[j]!.instantiateRev phs) }
+      phs := phs.push v
     | _ => phs := phs.push default
   return (vars, phs, types)
 
@@ -1416,7 +1425,10 @@ def varPlaceholders (r : Rule) (us : List Level) : FwdM (Array Expr × Array Exp
 `simple` at `x`) over the placeholders `vars`/`phs`. -/
 def rulePieces (r : Rule) (us : List Level) (vars phs types : Array Expr) :
     FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Sides × Array Slot) := do
-  let args := r.args.map fun | .var k => vars[k]! | _ => default
+  let args := r.args.mapIdx fun j a => match a with
+    | .var k => vars[k]!
+    | .split .. => phs[j]!
+    | _ => default
   let idx (s : ArgSource) := (r.args.idxOf? s).getD 0
   let slots := (Array.range r.numSlots).map fun i =>
     (idx (.slotFn i), idx (.slotOut i), idx (.slotProof i))
@@ -1623,7 +1635,8 @@ def compPieces (r : Rule) (us : List Level) (vars : Array Expr) :
 /-- The terms of one node over placeholder inputs (see `InstTmpl.nodePack`): the inputs and the
 pieces. -/
 def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
-    (infos : Array Slot) (sides : Sides) (pre : Pre) (outBody congA congB : Expr) :
+    (infos : Array Slot) (sides : Sides) (pre : Pre) (outBody congA congB : Expr)
+    (spl : Array Expr := #[]) :
     FwdM (Array Expr × Array Expr × Array Expr) := do
   let c ← read
   let m := slots.size
@@ -1705,7 +1718,7 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   -- input: the registered tuples are met by pointer)
   let pv := outBody.instantiateRev (field 7)
   let pd := outBody.instantiateRev (field 9)
-  return (sf ++ sides.map (·.1) ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv, pd],
+  return (sf ++ spl ++ sides.map (·.1) ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv, pd],
     sides.map (·.2))
 
 /-- The restriction lemma `rel.restrict_fst`/`restrict_snd` (`RestrictRule`): `g`, `g'`, `hg` from
@@ -1869,6 +1882,11 @@ def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Arr
   return ({ thm, pre, fn := f, «out» }, #[default, default, default], #[(0, 1, 2)], { done },
     #[← Slot.ofPre gPre])
 
+/-- The placeholders of the rule's split (`ArgSource.split`), in the order of `splitParts`. -/
+def splitPlaceholders (r : Rule) (phs : Array Expr) : Array Expr :=
+  (Array.range splitParts.size).filterMap fun k =>
+    (r.args.findIdx? fun | .split _ q => q == k | _ => false).map (phs[·]!)
+
 /-- The template of the rule `r` at the levels `us` under `mode` (through the `comp` rule, or
 restricted to a component), built once per run on placeholders and abstracted over them. -/
 def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl := do
@@ -1883,7 +1901,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
     | .restrict chain => restrictPieces r us vars chain
   let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
   let (inputs, pieces, sideTypes) ←
-    nodePieces tmpl args slots infos sides pre outBody congA congB
+    nodePieces tmpl args slots infos sides pre outBody congA congB (splitPlaceholders r phs)
   modify fun s => { s with lctx }
   -- plain terms (kernel-only and the emitter's input): not hash-consed, see `instBeta`
   let pack (es : Array Expr) (xs : Array Expr) : Expr := (mkAppN (.sort .zero) es).abstract xs
@@ -1925,13 +1943,14 @@ def ruleInst (r : Rule) (res : MatchUnifyResult) (mode : InstMode := .direct) : 
 
 /-- A new node for the open term `v` in atom form: the instance `i` with the slots `ns`; `S` is `v`
 as a function of the atoms of the slots; `chain` is the node's projection chain (`Node.chain`). -/
-def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Array Nat) := none) :
-    FwdM Node := do
+def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Array Nat) := none)
+    (splitVals : Array Expr := #[]) : FwdM Node := do
   let pre := i.pre
   -- the heads and, inside a scope, their applications to the parameters (the node's fields)
   let ((F, Fa), (F', F'a), (y, ya)) := (← newFam .decls, ← newFam .decls, ← newFam .eqA)
   let inputs := ns.foldl (init := i.vars) fun as n =>
     as ++ #[n.F, n.F', n.h, n.Fx, n.atom, n.e, n.F'xdx, n.qv, n.e', n.p]
+  let inputs := inputs ++ splitVals
   -- the side conditions on the node's inputs (each over the proofs of the ones before)
   let m := i.tmpl.sides.size
   let mut proofs : Array Expr := #[]
@@ -2192,6 +2211,30 @@ def famNode (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : Option
     atom, p, qv, F := fam .decls child.F, F' := fam .decls child.F', h := fam .decls child.h, Fx, e
     F'xdx, e', pre := cp, slot, scope }
 
+/-- The right-nested tuple of `vs` with its type (`Unit` for none), each value's type given. -/
+def mkTuple (vs tys : Array Expr) : FwdM (Expr × Expr) := do
+  if vs.isEmpty then return (mkConst ``Unit, mkConst ``Unit.unit)
+  let mut (τ, t) := (tys.back!, vs.back!)
+  for k in [1:vs.size] do
+    let j := vs.size - 1 - k
+    let (P, mk) ← mkProd tys[j]! τ
+    t := mkApp2 mk vs[j]! t
+    τ := P
+  return (τ, t)
+
+/-- The components of a value `t` of the right-nested tuple over `tys` (`mkTuple`). -/
+def tupleProjs (t : Expr) (tys : Array Expr) : FwdM (Array Expr) := do
+  let mut ps := #[]
+  let mut cur := t
+  let mut rest := tys
+  while rest.size > 1 do
+    let (head, tail) := (rest[0]!, rest.extract 1 rest.size)
+    let (τ, _) ← mkTuple (tail.map fun _ => default) tail
+    ps := ps.push (← mkProj head τ cur 0)
+    cur ← mkProj head τ cur 1
+    rest := tail
+  return if rest.isEmpty then ps else ps.push cur
+
 /-- The family node of a *packed* slot (`packedSlot`): the child `child` is the root of the fold's
 body visited in the scope `sc` over the function parameters `is` and the packed domain `xa : X × A`
 (`mkXA` the pair head), with the bindings `childOuts`. The functions are the families
@@ -2228,6 +2271,89 @@ def famNodePacked (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : 
   let slot ← share (mkSlotCore { e := y, ty := Yslot, lvl := ← inCtx (Sym.getLevel Yslot) }
     cp.preT cp.insts)
   return { atom := y, p, qv, F, F', h, Fx, e, F'xdx, e', pre := cp, slot, scope := c.scope.id }
+
+/-- The split of a packed slot's forced child (`TapeSplit`), after its scope `sc` closed: the *live
+values* are what the forced pullback `ft.lam` reads among the child's bindings and the packed
+variable, and `τ` is their tuple's type, which must not depend on the scope. Declares `fP` and `fB`
+on `B` as families of the enclosing scope, registering their programs with the emitter as closures
+(as `famOut` does for `qv`), so that a rule's output replays them; and `hs`, whose proof is the
+child's family equation `e'`, then `t` under `funext`, the rest left to the kernel's beta and
+projections, which identify `fB` at the tuple with the tape. Returns `τ`, `fP`, `fB`, `hs`. -/
+def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamTape) (XA : Expr) :
+    FwdM (Expr × Expr × Expr × Expr) := do
+  let cp := child.pre
+  let own := sc.ownFor .eqB
+  let all := sc.forTele .eqB
+  let xa := own.back!.1
+  let fvs := (collectFVars {} ft.lam).fvarSet
+  let hasXa := fvs.contains xa.fvarId!
+  let outsLive := childOuts.filter (fvs.contains ·.fvarId)
+  let live := (if hasXa then #[xa] else #[]) ++ outsLive.map (.fvar ·.fvarId)
+  let tys := (if hasXa then #[XA] else #[]) ++ outsLive.map (·.type)
+  let (τ, tupleD) ← mkTuple live tys
+  if τ.hasAnyFVar (fun f => all.any (·.1.fvarId! == f) || childOuts.any (·.fvarId == f)) then
+    throwError "data_synth: the tape type depends on the fold's step{indentExpr τ}"
+  let A := cp.Y
+  let (Pτ, mkP) ← mkProd A τ
+  let a := child.p.getArg! 2
+  -- the forward pass: the child's program returning the value and the live values
+  let fPT := closeOver own Pτ false
+  let fP ← newDecl .eqB `fP fPT (closeOver own (mkApp2 mkP (← rename a) (← rename tupleD)))
+  let fPprog ← closeTelescope (lamsOf all ++ childOuts) (mkApp2 mkP a tupleD) (share := false)
+    (dropUnused := true)
+  let (ps, body) := lamTelescope fPprog
+  modify fun s => { s with pairs := s.pairs.insert ⟨fP.getAppFn⟩ (.closure ps body #[]) }
+  -- the backward pass: the live values as the projections of the tape, over the function parameters
+  let t ← newVar
+  modify fun s => { s with lctx := s.lctx.mkLocalDecl t.fvarId! `t τ }
+  let lamT := ft.lam.replaceFVars live (← tupleProjs t tys)
+  let tB : Expr × Name × Expr := (t, `t, τ)
+  let PbT := cp.P.getArg! 1
+  let fB ← newDecl .eqB `fB (closeOver own.pop (.forallE `t τ PbT .default) false)
+    (closeOver (own.pop.push tB) lamT)
+  let fBprog ← closeTelescope (lamsOf (all.pop.push tB)) lamT (share := false)
+  let (ps, body) := lamTelescope fBprog
+  modify fun s => { s with pairs := s.pairs.insert ⟨fB.getAppFn⟩ (.closure ps body #[]) }
+  -- the proof: `F' is xa = qv = (qv.1, qv.2) = (qv.1, tape)`
+  let (uP, uPb) := (cp.uP, ← inCtx (Sym.getLevel PbT))
+  let lv := cp.P.getAppFn.constLevels!
+  let (snd, fst) := (mkApp3 (mkConst ``Prod.snd lv) A PbT child.qv,
+    mkApp3 (mkConst ``Prod.fst lv) A PbT child.qv)
+  let (dz, dx) := (← newVar, ← newVar)
+  modify fun s => { s with lctx := (s.lctx.mkLocalDecl dz.fvarId! `dz A).mkLocalDecl dx.fvarId! `dx XA }
+  let hPb ← funextOver #[(dz, `dz, A), (dx, `dx, XA)] XA (← inCtx (Sym.getLevel XA)) snd ft.tapeF ft.tF
+  let mk := child.p.appFn!.appFn!
+  let pair := mkApp2 mk fst ft.tapeF
+  let cong := congrAt uPb uP PbT cp.P snd ft.tapeF (.lam `D PbT (mkApp2 mk fst (.bvar 0)) .default) hPb
+  let hsV := transAt uP cp.P child.F'xdx child.qv pair child.e' cong
+  let hs ← newDecl .eqB `hs (closeOver own (eqAt uP cp.P child.F'xdx pair) false)
+    (closeOver own hsV) true
+  return (τ, fP, fB, hs)
+
+/-- The values of the rule's split (`splitPlaceholders`' order), from its slot's `Node.split?`: the
+storage and its instance come from `TapeStack τ n S` at the match, `S` an `outParam`. `none` (the
+rule does not apply, and the next one is tried) when there is no instance: the tape has no storage,
+a closure-valued slot for one, unless the program provides it. -/
+def splitValues (r : Rule) (res : MatchUnifyResult) (ns : Array Node) : FwdM (Option (Array Expr)) := do
+  let some q := r.slotSplit.findIdx? id | return some #[]
+  let some (τ, fP, fB, hs) := ns[q]!.split? | unsupported r.thm
+  let some instPos := r.args.findIdx? (· == .split q 2) | unsupported r.thm
+  let us := res.us.take r.levelParams.length
+  let types := binderTypes r.type r.numArgs
+  let (S, inst?) ← inCtx do
+    let S ← mkFreshExprMVar (← Meta.inferType τ)
+    let vals := (r.args.extract 0 instPos).map fun
+      | .var k => res.args[k]!
+      | .split _ 0 => τ
+      | .split _ 1 => S
+      | _ => default
+    let ty := (types[instPos]!.instantiateLevelParams r.levelParams us).instantiateRev vals
+    let inst? ← Meta.synthInstance? ty
+    return (← instantiateMVars S, inst?)
+  let some inst := inst? | do
+    modify fun s => { s with failure := some s!"no `TapeStack` for the tape of {r.thmName}" }
+    return none
+  return some #[τ, S, inst, fP, fB, hs]
 
 /-- The type of a node's atom, as its key entry states it (`∀ is, Y` for a family node). -/
 def atomType (n : Node) : Expr := n.slot.getArg! 0
@@ -2480,7 +2606,7 @@ value parameter; forward mode adds the tangent `dxa`), which is the engine's var
 (`withDomain`, with the `id` prefix at `X × A`), the body's `x` and `acc` replaced by `xa.1` and
 `xa.2` once; then the family node of the body's root (`famNodePacked`). In reverse mode the
 child's pullback is forced inside the scope (`forceFam`, over the packed domain). -/
-partial def packedSlot (a : Expr) (k : Nat) : FwdM Node := do
+partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
   let c ← read
   let mut bs : Array (Name × Expr) := #[]
   let mut b := a
@@ -2519,7 +2645,10 @@ partial def packedSlot (a : Expr) (k : Nat) : FwdM Node := do
       let child ← visit body env
       let ft? ← if c.xs.size == 1 && c.normalize then some <$> forceFam child else pure none
       return (child, sc, ft?)
-  famNodePacked sc child childOuts ft? mkXA
+  let n ← famNodePacked sc child childOuts ft? mkXA
+  unless split do return n
+  let some ft := ft? | unsupported a
+  return { n with split? := some (← splitChild sc child childOuts ft XA) }
 
 /-- The rule `r` on the application `body`: the arguments at the entries of `r` are visited (a
 constant one is a constant node; at a binder slot, `binderSlot`, at a packed one, `packedSlot`),
@@ -2544,7 +2673,8 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
     let sl := if r.kind == .simple then none else r.entries[q]?
     let k := (sl.bind (r.slotBinders[·]?)).getD 0
     try
-      if (sl.bind (r.slotPacked[·]?)).getD false then packedSlot args[j]! k
+      if (sl.bind (r.slotPacked[·]?)).getD false then
+        packedSlot args[j]! k (split := (sl.bind (r.slotSplit[·]?)).getD false)
       else if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
     catch ex =>
       if (← getOptions).getBool `data_synth.debugMatch then
@@ -2644,7 +2774,8 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
       let mut S ← mkAppNS v.getAppFn args
       for k in [0:m] do S ← mkLambdaS `a .default (atomType ns[m - 1 - k]!) S
       pure S
-  return some (← applyInst i ns v S chain)
+  let some splitVals ← splitValues r res ns | return none
+  return some (← applyInst i ns v S chain splitVals)
 
 end
 

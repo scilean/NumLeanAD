@@ -108,7 +108,14 @@ inductive ArgSource where
   | slotProof (i : Nat)
   /-- a hypothesis that is not a premise: a side condition to discharge -/
   | side
+  /-- a part of the split of slot `i` (a premise `∀ is, TapeSplit (f' is) (fP is) (fB is)`), which
+  the engine computes from the slot's forced pullback: `k` indexes `splitParts` -/
+  | split (i k : Nat)
   deriving Inhabited, BEq, Repr
+
+/-- The parts of a split, in the order of `ArgSource.split`'s index: the tape type, the storage and
+its `TapeStack` instance, the forward and backward passes, the proof of the split. -/
+def splitParts : Array Name := #[`τ, `S, `inst, `fP, `fB, `hs]
 
 /-- A compiled rule. `head`, `pattern`, `args`, `numSlots`, `slotRels`, `slotBinders`,
 `slotPacked`, `slotFirst` and `entries` are set for `fn` and `simple`. The pattern variables are
@@ -157,6 +164,8 @@ structure Rule where
   variable `aᵢ : ∀ is, Y` stands for the argument `fun is => f is x` of the body, and the engine
   instantiates `f` with the family `F : ∀ is, X → Y` of the slot's node as it is. -/
   slotFirst : Array Bool := #[]
+  /-- Whether each slot has a split (`ArgSource.split`). -/
+  slotSplit : Array Bool := #[]
   /-- One element per entry of the key: its slot (`fn`; `0` for `simple`, where it is `x`) and the
   position of its argument among the arguments of the body. -/
   entries : Array Nat := #[]
@@ -342,6 +351,30 @@ def premBinders? (rels : Name → Option RelDecl) (t : Expr) : Option (RelDecl �
 /-- The bound variables `i₁ … iₖ` of `k` nested binders, as seen inside the innermost one. -/
 def binderVars (k : Nat) : Array Expr := (Array.range k).map fun j => mkBVar (k - 1 - j)
 
+/-- The arguments that make up the split of a slot: for a hypothesis `∀ is, TapeSplit (f' is) (fP
+is) (fB is)` with `f'` the output of a slot (`outs` the outputs' positions), that hypothesis, `fP`,
+`fB`, the tape type `τ`, and the `TapeStack τ n S` argument with its storage `S`. Maps each
+argument's position to the slot and the index in `splitParts`. -/
+def splitArgs (xs : Array Expr) (outs : Array Nat) : MetaM (Std.HashMap Nat (Nat × Nat)) := do
+  let mut m : Std.HashMap Nat (Nat × Nat) := {}
+  for h : j in [0:xs.size] do
+    let t ← inferType xs[j]
+    let c := t.getForallBodyMaxDepth t.getNumHeadForalls
+    unless c.isAppOfArity `NumLeanAD.TapeSplit 7 do continue
+    let (τ, f', fP, fB) := (c.getArg! 2, c.getArg! 4, c.getArg! 5, c.getArg! 6)
+    let some i := outs.findIdx? (xs[·]? == some f'.getAppFn) | continue
+    let some inst ← xs.findM? fun x => do
+        let ty ← inferType x
+        return ty.isAppOf `NumLeanAD.TapeStack && ty.getArg! 0 == τ
+      | continue
+    let S := (← inferType inst).getArg! 2
+    let parts := #[τ, S, inst, fP.getAppFn, fB.getAppFn]
+    for p in parts, k in [0:parts.size] do
+      let some q := xs.idxOf? p | continue
+      m := m.insert q (i, k)
+    m := m.insert j (i, 5)
+  return m
+
 /-- The shape of a premise `∀ i₁ … iₖ, S … fn out` with the function argument `F`. -/
 structure PremShape where
   /-- The function argument of the rule. -/
@@ -473,8 +506,10 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
     -- pattern variables: the arguments that are neither of a slot nor hypotheses
     let mut args : Array ArgSource := #[]
     let mut vars : Array Expr := #[]
+    let splits ← splitArgs xs (slots.map (·.2.1))
     for h : j in [0:xs.size] do
-      if let some i := slots.findIdx? (·.1 == j) then args := args.push (.slotFn i)
+      if let some (i, k) := splits[j]? then args := args.push (.split i k)
+      else if let some i := slots.findIdx? (·.1 == j) then args := args.push (.slotFn i)
       else if let some i := slots.findIdx? (·.2.1 == j) then args := args.push (.slotOut i)
       else if let some i := slots.findIdx? (·.2.2 == j) then args := args.push (.slotProof i)
       else if !propVars.contains j && (← isProp (← inferType xs[j])) then args := args.push .side
@@ -587,6 +622,8 @@ def compileHead (rel : RelDecl) (rels : Name → Option RelDecl) (outer : LocalC
       slotRels,
       slotBinders := slotInfo.map (·.k), slotPacked := slotInfo.map (·.shape.packed),
       slotFirst := slotInfo.map (·.shape.bindersFirst),
+      slotSplit := (Array.range slots.size).map fun i =>
+        args.any fun | .split q _ => q == i | _ => false,
       numVars := (args.filter (· matches .var _)).size,
       entries := occ.map (·.2.getD 0), pos := occ.map (·.1), proofArgs })
   match ← attempt propClasses with

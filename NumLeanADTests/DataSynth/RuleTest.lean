@@ -127,6 +127,7 @@ def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr �
     | .slotOut i => pure slots[i]!.2.2.1
     | .slotProof i => pure slots[i]!.2.2.2
     | .side => throwError "{thm}: side condition"
+    | .split .. => throwError "{thm}: split"
   let us := res.us.take r.levelParams.length
   let pf := mkAppN (mkConst thm us) args
   check pf
@@ -308,6 +309,7 @@ def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : M
       | .slotOut i => pure (#[s₁, s₂][i]!).2.2.1
       | .slotProof i => pure (#[s₁, s₂][i]!).2.2.2
       | .side => throwError "{thm}: side condition"
+      | .split .. => throwError "{thm}: split"
     check (mkAppN (mkConst thm (res.us.take r.levelParams.length)) args)
 
 /-! ## Higher-order premises (Phase 5): premises under binders, `pi`, local hypotheses -/

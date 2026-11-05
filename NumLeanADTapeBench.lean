@@ -4,6 +4,7 @@ import NumLeanADNumLeanTests.TapePrograms
 import NumLeanADNumLeanTests.TapeKMeans
 import NumLeanADNumLeanTests.TapeGmm
 import NumLeanADNumLeanTests.TapeLstm
+import NumLeanADNumLeanTests.TapeEngine
 
 /-!
 # The tape form against the closure form, compiled, at `Float64`
@@ -106,6 +107,21 @@ def llsqRow (reps : Nat) (file : String) : IO Unit := do
   let check := max (maxAbsDiff rt rc) (maxAbsDiff ra rc)
   IO.println s!"| llsq | {file} | {cell tc} | {cell tt} | {ratio tc tt} | {cell ta} | \
     {ratio tc ta} | {cell tc2} | {check} |"
+
+/-- The `llsq` row of the engine's tape form, against the closure form and the two hand-written
+tape forms. -/
+def llsqEngineRow (reps : Nat) (file : String) : IO Unit := do
+  let j ← loadJson file
+  let input ← ofExcept (j.getObjVal? "input")
+  let x ← ofExcept (getField input "x" >>= getFloats)
+  let n ← ofExcept (getField input "n" >>= Json.getNat?)
+  let xs := ofArray x
+  let (tc, rc) ← timeIt reps fun _ => Llsq.gradient xs n
+  let (te, re) ← timeIt reps fun _ => NumLeanADNumLeanTests.TapeEngine.llsqGradientStack xs n
+  let (tt, _) ← timeIt reps fun _ => gradientTape xs n
+  let (ta, _) ← timeIt reps fun _ => gradientTapeAcc xs n
+  IO.println s!"| {file} | {cell tc} | {cell te} | {ratio tc te} | {cell tt} | {cell ta} | \
+    {maxAbsDiff re rc} |"
 
 /-- The `ode` rows. -/
 def odeRow (reps : Nat) (file : String) : IO Unit := do
@@ -258,3 +274,12 @@ def main (args : List String) : IO Unit := do
     gmmRow reps file
   for file in ["lstm-l2-c4.json", "lstm-l2-c16.json", "lstm-l4-c16.json"] do
     lstmRow reps file
+  IO.println ""
+  IO.println "The engine's tape form of `llsq` (`TapeEngine.llsqGradientStack`):"
+  IO.println ""
+  IO.println "| input | closure med | min µs | engine tape med | min µs | closure/engine | \
+    hand `gradientTape` med | min µs | hand `gradientTapeAcc` med | min µs | max |engine − closure| |"
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+  for n in ["n16", "n64"] do
+    for m in ["m4", "m32", "m128"] do
+      llsqEngineRow reps s!"llsq-{n}-{m}.json"

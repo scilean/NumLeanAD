@@ -456,12 +456,22 @@ partial def emitAppV (n : Name) (t : Expr) (h : Expr) (henv : Array Value) (args
         else ofTerm n t (mkAppN h' (← emitArgs args))
 
 /-- The closure's environment extended by the values of the arguments of its first parameters
-(the parameter's name and type, instantiated, name the binding of a computation). -/
+(the parameter's name and type, instantiated, name the binding of a computation). An argument of a
+parameter that another parameter's type depends on, or whose own type depends on another parameter
+(an index and its proof, `fun i (h : i ∈ s) => …`), is substituted and never bound: binding it would
+make a dependent `let`, which `simp` cannot go under. -/
 partial def bindParams (ps : Array (Name × BinderInfo × Expr)) (env : Array Value) (args : Args) :
     EmitM (Array Value) := do
+  let dependent (k : Nat) : Bool :=
+    (ps[k]!.2.2.looseBVarRange > 0 && (Array.range k).any fun j => ps[k]!.2.2.hasLooseBVar (k - 1 - j))
+      || ((Array.range ps.size).any fun j => k < j && ps[j]!.2.2.hasLooseBVar (j - 1 - k))
   let mut env := env
+  let mut k := 0
   for (n, _, t) in ps, (a, aenv) in args do
-    env := env.push (← emitValue n (← inst t env) a aenv)
+    let v ← if dependent k then pure (.atom (← emitTerm a aenv))
+      else emitValue n (← inst t env) a aenv
+    env := env.push v
+    k := k + 1
   return env
 
 /-- The closure `fun ps => body` under `env` applied to `args`, as a term: the closure over the

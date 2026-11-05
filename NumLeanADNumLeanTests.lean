@@ -33,6 +33,7 @@ import NumLeanADNumLeanTests.Vector3Test
 import NumLeanADNumLeanTests.ParticleTest
 import NumLeanADNumLeanTests.AutodiffTest
 import NumLeanADNumLeanTests.TapePrograms
+import NumLeanADNumLeanTests.TapeEngine
 import NumLeanADNumLeanTests.TapeTest
 import NumLeanADNumLeanTests.TapeKMeans
 import NumLeanADNumLeanTests.TapeGmm

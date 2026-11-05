@@ -115,7 +115,7 @@ theorem memOfFin {n : ℕ} (i : Fin n) : i.1 ∈ (0...n : Std.Rco ℕ) :=
   Std.Rco.mem_iff.2 ⟨Nat.zero_le _, i.2⟩
 
 /-- `finOfMem` of the index of a `Fin n` is that `Fin n`. -/
-@[simp]
+@[simp, ops_simp]
 theorem finOfMem_val_memOfFin {n : ℕ} (i : Fin n) : finOfMem i.1 (memOfFin i) = i := rfl
 
 /-- A left fold of `List.range n` is `Fin.foldl n` over the indices. -/
