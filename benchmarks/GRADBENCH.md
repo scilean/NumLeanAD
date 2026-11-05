@@ -437,7 +437,8 @@ Old (`fd083e3`) and new binaries interleaved, three rounds of 50 reps each on CP
 | `gmm` d2 | 28.9 | 18.3 | 0.63 | 13 |
 | `gmm` d10 | 192 | 96.2 | 0.50 | 58 |
 
-`llsq`'s line is still the closure form, improved by the `let`s under binders. Its engine tape form (`tapebench`, `TapeEngine.llsqGradientStack`), n64 m128: **28.5 µs**, hand-written `gradientTape` 15.5, 1.8×.
+`llsq`'s line is the closure form (`Llsq.gradientClosure`), improved by the `let`s under binders. `llsq` is now served in tape form (`Llsq.gradient`, the reference checks pass): three rounds, medians,
+n16 m4 0.7 µs (was 2.7), n16 m128 7.4 (was 118.8), n64 m128 **29.1** (was 482): 16× at the largest input, and 3.2× C++ (9.2, was 52×). Hand-written `gradientTape` 15.5, so 1.9× of that.
 
 Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%.
 

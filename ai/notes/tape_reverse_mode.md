@@ -140,8 +140,10 @@ The first version copied whole parameter tensors per point: `pointTerm.Tape` was
 projection chain of `x` from it, and a primitive's pullback takes its named arguments. At one named argument the pullback also accumulates in place (`revDerivUpdatePullback`), routed at a projection
 chain, which is why `gmm`'s primitives take one tuple. `gmm` d10: 192 → 96 µs (hand 58), and the stored `ofFn` rules are gone (E15).
 
+**Served.** `llsq` and `gmm` run in tape form. `Llsq.gradientClosure` stays for the comparison in `tapebench`.
+
 **The policy is the program's.** Per file `attribute [local data_synth 1200] …`, per site `Tensor.ofFnStacked` and `forAllInAccStacked` (`Tape/Stacked.lean`, ordinary definitions and rules). The engine
-holds no switch. It has to stay a choice: `det` l5 in tape form went from 20.5 to 25.5 µs (it stores per column what a closure holds by reference), and the hand-written tapes do not beat the closure on
+holds no switch. It has to stay a choice: `det` l5 in tape form went from 20.5 to 25.5 µs (cause not measured; its tape does hold a whole minor per column), and the hand-written tapes do not beat the closure on
 `ode`, `kmeans`, `lse`, `lstm`. A rule of thumb from those numbers, not measured beyond them: a tape pays for long loops of cheap steps, or entries that are expensive to recompute.
 
 Open: several named arguments keep `dx + da` (`gmm`'s `qTimesX`); the gap of `gmm` to hand-written and of `llsq` from 28.5 to 15.5 is not attributed; `TapeStack` copies a tensor slot by value, by

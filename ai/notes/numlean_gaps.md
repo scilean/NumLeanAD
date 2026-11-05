@@ -822,3 +822,14 @@ Such side conditions are now discharged per instance (`InstTmpl.preSides`). Ever
 The stored rules (one closure per `ofFn` entry) are gone. Their only user was `gmm`, which now runs the stack rule (`Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule`):
 one forward pass per entry, no closure, and the pullback reads a `TapeStack`. Choice per file (`attribute [local data_synth 1200]`) or per site (`Tensor.ofFnStacked`).
 
+## `ht`'s jacobian at 74-97× C++: read off the structure, not profiled (`perf` is not permitted on this machine)
+
+Quiet µs, simple variant: objective 256 against C++ 60 (4.3×), jacobian 18442 against 249 (74×). C++'s jacobian costs about 4× its objective; ours about 72×, since it is 26 calls of
+`objectiveSimple.fwdDeriv`, one per column, about 710 µs each, 2.8× the objective. So most of the gap is the shape of the computation:
+
+- each column recomputes the primal: at most about a third of the time (256 of 710), which a forward analogue of the tape would save;
+- each direction `e_c` of a pose parameter touches one bone and its children, yet its tangent, mostly zeros, goes through all 22 bones and the skinning: C++'s manual Jacobian exploits this, and no rule here knows of the sparsity;
+- what remains is the primal's own 4.3×.
+
+Not attempted. A forward tape is at most 1.5×. The large gain needs sparsity in the program (a Jacobian structured by bone, as the manual C++ is), which would be writing that Jacobian by hand. For Tomas: whether that is in scope for a benchmark of the engine.
+

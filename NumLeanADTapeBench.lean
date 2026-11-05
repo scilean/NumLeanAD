@@ -12,7 +12,7 @@ import NumLeanADNumLeanTests.TapeEngine
 `lake build tapebench && taskset -c <core> .lake/build/bin/tapebench [--reps N]`.
 
 One row per `llsq` reference input (`benchmarks/gradbench/reference/llsq-*.json`): the closure-form
-`Llsq.gradient` the engine emits, the hand-written tape form `gradientTape` (Horner's step tape
+`Llsq.gradientClosure` the engine emits, the hand-written tape form `gradientTape` (Horner's step tape
 `Unit`) and `gradientTapeAcc` (the accumulator taped per Horner step), and the `ode` inputs:
 `Ode.gradient` against `odeGradientTape` (`NumLeanADNumLeanTests/TapePrograms.lean`), the `kmeans`
 inputs: `KMeans.dir` against `dirTape` (the point tapes copied into the slab) and `dirTapeRef` (by
@@ -100,10 +100,10 @@ def llsqRow (reps : Nat) (file : String) : IO Unit := do
   let x ← ofExcept (getField input "x" >>= getFloats)
   let n ← ofExcept (getField input "n" >>= Json.getNat?)
   let xs := ofArray x
-  let (tc, rc) ← timeIt reps fun _ => Llsq.gradient xs n
+  let (tc, rc) ← timeIt reps fun _ => Llsq.gradientClosure xs n
   let (tt, rt) ← timeIt reps fun _ => gradientTape xs n
   let (ta, ra) ← timeIt reps fun _ => gradientTapeAcc xs n
-  let (tc2, _) ← timeIt reps fun _ => Llsq.gradient xs n
+  let (tc2, _) ← timeIt reps fun _ => Llsq.gradientClosure xs n
   let check := max (maxAbsDiff rt rc) (maxAbsDiff ra rc)
   IO.println s!"| llsq | {file} | {cell tc} | {cell tt} | {ratio tc tt} | {cell ta} | \
     {ratio tc ta} | {cell tc2} | {check} |"
@@ -116,7 +116,7 @@ def llsqEngineRow (reps : Nat) (file : String) : IO Unit := do
   let x ← ofExcept (getField input "x" >>= getFloats)
   let n ← ofExcept (getField input "n" >>= Json.getNat?)
   let xs := ofArray x
-  let (tc, rc) ← timeIt reps fun _ => Llsq.gradient xs n
+  let (tc, rc) ← timeIt reps fun _ => Llsq.gradientClosure xs n
   let (te, re) ← timeIt reps fun _ => NumLeanADNumLeanTests.TapeEngine.llsqGradientStack xs n
   let (tt, _) ← timeIt reps fun _ => gradientTape xs n
   let (ta, _) ← timeIt reps fun _ => gradientTapeAcc xs n

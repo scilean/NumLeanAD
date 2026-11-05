@@ -15,8 +15,7 @@ backward loop, which runs once per outer step; and its value against the closure
 open NumLean NumLeanAD NumLeanADGradBench NumLeanADNumLeanTests.TapeEngine
 
 /--
-info: def NumLeanADNumLeanTests.TapeEngine.llsqGradientStack : {R Rs : Type} →
-  [inst : RealModelOps R Rs] → {m : ℕ} → R^[m] → ℕ → R^[m] :=
+info: def NumLeanADGradBench.Llsq.gradient : {R Rs : Type} → [inst : RealModelOps R Rs] → {m : ℕ} → R^[m] → ℕ → R^[m] :=
 fun {R Rs} [RealModelOps R Rs] {m} x n =>
   (have as :=
         forAllInAcc₂ (0...n) ⟨0, TapeStack.empty (R × R) n⟩ fun as i h =>
@@ -70,13 +69,13 @@ fun {R Rs} [RealModelOps R Rs] {m} x n =>
     1
 -/
 #guard_msgs in
-#print llsqGradientStack
+#print Llsq.gradient
 
 /-- The entries' largest distance between the tape form and the closure form. -/
 meta def NumLeanADNumLeanTests.TapeEngine.maxDist (m n : Nat) : Float := Id.run do
   let x : Float64^[m] := Tensor.ofFn fun i => (i.val.toFloat + 1) * 0.25
   let a := llsqGradientStack x n
-  let b := Llsq.gradient x n
+  let b := Llsq.gradientClosure x n
   let mut d : Float := 0
   for k in List.finRange m do
     d := max d (Float.abs (a[k] - b[k]))
