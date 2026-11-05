@@ -3,7 +3,19 @@
 Read first: `ai/notes/overnight_report.md` (status, numbers, next steps), `ai/notes/overnight_decisions.md` (every
 decision with its reason, chronological), then this file for the mechanics.
 
-## Update 2026-11-04 evening (read this first; supersedes the state table and next steps 1-3 below)
+## Update 2026-11-05 (read this first)
+
+Tomas's decision: pursue the tape form of reverse mode; the engine supports **both** forms, and storage policy lives in the program, never in the engine.
+All of it is on **`ad/tape-folds`** in `~/Documents/NumLeanAD-rules`, pushed, every target green, **not merged** into `ad/numlean-rules`. Read
+`ai/notes/tape_reverse_mode.md` there, "Status of that design".
+
+- A `let` under a binder works in reverse mode (`letIn_rule`, `letIn_const_rule`). Opt-in stack rules for `for_all_fast`, `Fin.foldl`, `Tensor.ofFn` with `TapeSplit`.
+- `autodiff (rules := tape)` gives a primitive's tape programs and file-local rules; an input is read from the arguments, never stored.
+- `llsq` n64 m128: closure 474 → 293 µs, engine tape 141 → 28.6, hand 15.9: the agreed bar (under 2×) is met. `gmm` and `det` opt in.
+- **`assuming … rewrite_by` used to drop its proof, so no `def`'s proof ever reached the kernel.** It now adds the equation as a theorem. That found two defects, both fixed (gaps note E23).
+- Open: which programs should opt in by default (see the note), per-site wrappers rather than file-local attributes, several named arguments in place, `0 + dy` in fold lambdas, merge decision.
+
+## Update 2026-11-04 evening (supersedes the state table and next steps 1-3 below)
 
 **Next steps 1, 2 and 3 are done. `ad/numlean-rules` at fd083e3, pushed, every target green incl. `tapebench`.** What is next is step 4,
 by Tomas's decision; nothing was started on it.
