@@ -841,3 +841,20 @@ Not attempted. A forward tape is at most 1.5×. The large gain needs sparsity in
 Tomas's shape for vectorized forward mode: `X → X^[I] → Y × Y^[I]`. Sparsity is open; he suggests `X`/`Y` in a sparse format. A first thought, untested: for `ht` the support is only known at runtime (it depends on `parents`), so make the
 tangent side a type the program chooses, dense `Y^[I]` or a support plus values, with the rules stated over a small class (zero, add, scale, linear map), as `TapeStack` chooses storage by instance; a product's tangent support is the union of its operands'.
 Tomas: the pattern cannot be static; something like `structure SparseVector where (indices : Vector (Fin n) m) (vals : Vector R m)`, on `Tensor` or compatible with the sparse matrix format of SciLeanFEM. The format found in the old SciLean is `SciLean/Data/SparseMatrix/Basic.lean`: `SparseMatrixUnassembled` (COO: `row`, `col`, `data`, and `add` pushes, duplicates summing, which suits tangent accumulation) and `SparseMatrixAssembled` (per column). SciLeanFEM itself is not on this machine as far as I searched.
+
+
+## E24: irreducibility does not bind the kernel: nested programs evaluated in proofs (`det` factorial)
+
+- What: `autodiff det6` to `det11`, each size calling the previous one's rule in a loop. `Det.lean` was still compiling after 10 minutes at 18.5 GB. Kernel time of `detN.arg_A.HasRevFDeriv_uncurried` and of the `assuming` equation: N = 5 0.26 s, N = 6 1.5 s, N = 7 11.5 s, about ×N per size; forward stays at 12 ms. Rule theorems are constant.
+- Cause (found with a walk over the proof term, timing `Kernel.isDefEq` on each argument): the comparison `(det4.revDeriv w).1 =?= (det4.revDeriv w').1`, `w` and `w'` being quickly defeq but not identical (the raw slot `w i h (p, a)` of the fold rule against the tape's `(minor.revDerivUpdate p j).1`; the program's `.2` at the `Eq.mpr` of `ops_simp`). `Prod.fst` has `abbrev` hints, so the kernel does not compare the arguments first: it unfolds to the projection and forces `whnf (det4.revDeriv w)`, which runs the concrete-range loop and repeats this at each level (`diagnostics`: `det2.revDeriv` 5928, `det3.revDeriv` 1976, `det4.revDeriv` 494 unfoldings, `foldRcoNativeLoop` 8528). E13's `setIrreducibleAttribute` binds the elaborator only.
+- Status for `det`: **solved by differentiating the recursion, not by unrolling** (Tomas, 2026-11-05). `Det.lean`: `revStep` is one level, synthesized with `hn : HasRevFDeriv R (detByMinor m) fn'` as a local rule, `detRev` the structural recursion over it, `detRev_rule` by induction on `m`. The kernel sees no concrete size. No `Nat.rec` to compile and no `natRecFun` needed (SciLean's `natRecFun`/`hasRevFDeriv_nat_induction` was the model).
+- Rejected: an `autodiff (seal := true)` option putting each program behind an `opaque` subtype with `implemented_by`. It made the unrolled form build, but it hides the mismatched comparison instead of removing it.
+- Separately, the mismatched comparison in the engine's proof remains for any nested primitives (fold slot against tape; the `Eq.mpr` of `ops_simp`, not analysed). `lstm`'s nesting (E13) may gain from fixing it; not measured.
+
+## E26: the engine reads `R^[m + 1 + 1, …]` and `R^[m + 2, …]` as different shapes
+
+`fun A => detByMinor (m + 1) A` gets `A : R^[m + 1 + 1, m + 1 + 1]` from the recursive function's type; `minor`'s rule states `R^[m + 2, m + 2]`, and the engine reports `the body does not match` although the two are defeq. Worked around by annotating the binder (`Det.revStep_rule`). The message says nothing about the shape: it cost a false start on instances. A recursive primitive will hit this routinely.
+
+## E25: `unexpected bound variable #11` synthesizing `revDerivUpdate` of a one-call primitive
+
+`def c1 (A : R^[6, 6]) : R := det5 (minor A (0 : Fin 6))`, `autodiff c1 in A (rules := rev) (conv := …)`: the program `c1.revDeriv` and its theorem pass, `c1.revDerivUpdate` fails with `unexpected bound variable #11`. Seen in passing while bisecting E24 (unsealed `det5`), not reduced or investigated. `c2 := sign 0 * det5 (minor A 0)` passes.

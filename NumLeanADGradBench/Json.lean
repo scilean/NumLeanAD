@@ -249,16 +249,13 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     let A ← ofExcept (matrixOfFlat "A" a ell ell)
     return some (ready fun _ => Det.primal ell A)
   | "det", "gradient" =>
-    -- the recursion is unrolled per size (`Det.lean`): the reference sizes `1` to `5`
     let a ← ofExcept (getField input "A" >>= getFloats)
     let ell ← ofExcept (getField input "ell" >>= Json.getNat?)
     match ell with
-    | 1 => let A ← ofExcept (matrixOfFlat "A" a 1 1); return some (ready fun _ => Det.gradient1 A)
-    | 2 => let A ← ofExcept (matrixOfFlat "A" a 2 2); return some (ready fun _ => Det.gradient2 A)
-    | 3 => let A ← ofExcept (matrixOfFlat "A" a 3 3); return some (ready fun _ => Det.gradient3 A)
-    | 4 => let A ← ofExcept (matrixOfFlat "A" a 4 4); return some (ready fun _ => Det.gradient4 A)
-    | 5 => let A ← ofExcept (matrixOfFlat "A" a 5 5); return some (ready fun _ => Det.gradient5 A)
-    | _ => throw (IO.userError s!"det: gradient is unrolled for ell = 1 … 5, got {ell}")
+    | 0 => throw (IO.userError "det: the gradient of a 0 × 0 determinant has no entries")
+    | m + 1 =>
+      let A ← ofExcept (matrixOfFlat "A" a (m + 1) (m + 1))
+      return some (ready fun _ => Det.gradient m A)
   | "kmeans", "cost" | "kmeans", "dir" =>
     let prow ← ofExcept (getField input "points" >>= getRows)
     let crow ← ofExcept (getField input "centroids" >>= getRows)

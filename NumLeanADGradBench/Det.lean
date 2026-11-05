@@ -14,10 +14,11 @@ linked-list view of the remaining rows and columns; here the minor is materialis
 `R^[m+1, m+1]`. The alternating sign is `sign j`, a constant of the column index (`1` or `−1`,
 no `^`), so the loop is `sum`.
 
-AD does not go through `Nat` recursion: `det1` … `det5` unroll `detByMinor` to the reference
-sizes, each an AD primitive (`autodiff`) calling the previous one's rule, so `det5.revDeriv` is
-five nested tapes of `minor.revDeriv` and `det4.revDeriv` calls; `gradient1` … `gradient5` are
-the gradients, dispatched on `ell` by the tool (`Json.lean`).
+The derivative goes through the recursion: `revStep` is one level, synthesized by the engine with the
+level below as a hypothesis `hn` (a local rule, so `fn'` is called like any primitive), and `detRev`
+is the structural recursion over it. The theorem `detRev_rule` is by induction on `m`, so neither the
+elaborator nor the kernel ever sees a concrete size or runs a nested loop (the unrolled form was
+factorial in the kernel, gaps note E24).
 -/
 
 namespace NumLeanADGradBench.Det
@@ -46,137 +47,114 @@ def primal : (ell : Nat) → R^[ell, ell] → R
   | 0, _ => 1
   | m + 1, A => detByMinor m A
 
-/-! ### The recursion unrolled to the reference sizes -/
+/-! ### The derivative of the recursion -/
 
-/-- `det` of a `1 × 1` matrix. -/
-def det1 (A : R^[1, 1]) : R := A[(0 : Fin 1), (0 : Fin 1)]
-
-autodiff det1 in A
-
-/-- `det` of a `2 × 2` matrix: the expansion along row `0` with `det1` of the minors. -/
-def det2 (A : R^[2, 2]) : R := sum 2 fun j => sign j.val * A[(0 : Fin 2), j] * det1 (minor A j)
-
-autodiff det2 in A
-  (conv := simp -zeta only [det2, NumLeanADGradBench.sum_eq_forAllInAcc]
-           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-/-- `det` of a `3 × 3` matrix. -/
-def det3 (A : R^[3, 3]) : R := sum 3 fun j => sign j.val * A[(0 : Fin 3), j] * det2 (minor A j)
-
-autodiff det3 in A
-  (conv := simp -zeta only [det3, NumLeanADGradBench.sum_eq_forAllInAcc]
-           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-/-- `det` of a `4 × 4` matrix. -/
-def det4 (A : R^[4, 4]) : R := sum 4 fun j => sign j.val * A[(0 : Fin 4), j] * det3 (minor A j)
-
-autodiff det4 in A
-  (conv := simp -zeta only [det4, NumLeanADGradBench.sum_eq_forAllInAcc]
-           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
-/-- `det` of a `5 × 5` matrix. -/
-def det5 (A : R^[5, 5]) : R := sum 5 fun j => sign j.val * A[(0 : Fin 5), j] * det4 (minor A j)
-
-autodiff det5 in A
-  (conv := simp -zeta only [det5, NumLeanADGradBench.sum_eq_forAllInAcc]
-           simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
-
--- The unrolled determinants are the recursive one at their sizes.
-example (A : R^[1, 1]) : det1 (Rs := Rs) A = detByMinor 0 A := rfl
-example (A : R^[2, 2]) : det2 (Rs := Rs) A = detByMinor 1 A := rfl
-example (A : R^[3, 3]) : det3 (Rs := Rs) A = detByMinor 2 A := rfl
-example (A : R^[4, 4]) : det4 (Rs := Rs) A = detByMinor 3 A := rfl
-example (A : R^[5, 5]) : det5 (Rs := Rs) A = detByMinor 4 A := rfl
-
--- AD rules the gradient needs: `det1` … `det4` and `minor` (their `autodiff` rules; inside
--- `minor`, `Tensor.ofFn` at a pair index and `getElem` at the index map), `sum`, `getElem` at
--- `(0, j)`, `HMul.hMul` with the constant `sign j`.
-
-/-- GradBench `det/gradient` at `ell = 1`: `∇ det1`. -/
-def gradient1 (A : R^[1, 1]) : R^[1, 1] :=
+/-- The reverse derivative of `detByMinor 0`. -/
+def revBase (A : R^[0 + 1, 0 + 1]) : R × (R → R^[0 + 1, 0 + 1]) :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun A => det1 (Rs := Rs) A) A).2 1
+    revFDeriv R (fun A => detByMinor (Rs := Rs) 0 A) A
   rewrite_by
-    simp -zeta only [det1]
+    simp -zeta only [detByMinor]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
-/-- GradBench `det/gradient` at `ell = 2`: `∇ det2`, the expansion's loop over the `det1` rule. -/
-def gradient2 (A : R^[2, 2]) : R^[2, 2] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun A => det2 (Rs := Rs) A) A).2 1
+/-- One level of the reverse derivative: the expansion along row `0`, the derivative `fn'` of the
+level below a parameter that `hn` states to be one. -/
+def revStep {m : Nat} (fn' : R^[m + 1, m + 1] → R × (R → R^[m + 1, m + 1]))
+    (A : R^[m + 2, m + 2]) : R × (R → R^[m + 2, m + 2]) :=
+  assuming [ToReal R] [LawfulRealModelOps R]
+      (hn : letI := rclikeOfOps R; HasRevFDeriv R (fun A => detByMinor (Rs := Rs) m A) fn')
+      (_ : RCLike R := rclikeOfOps R) in
+    revFDeriv R (fun A => detByMinor (Rs := Rs) (m + 1) A) A
   rewrite_by
-    simp -zeta only [det2, NumLeanADGradBench.sum_eq_forAllInAcc]
+    simp -zeta only [detByMinor, NumLeanADGradBench.sum_eq_forAllInAcc]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
-/-- GradBench `det/gradient` at `ell = 3`. -/
-def gradient3 (A : R^[3, 3]) : R^[3, 3] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun A => det3 (Rs := Rs) A) A).2 1
-  rewrite_by
-    simp -zeta only [det3, NumLeanADGradBench.sum_eq_forAllInAcc]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+/-- The reverse derivative of `detByMinor m`, by recursion on `m`. -/
+def detRev : (m : Nat) → R^[m + 1, m + 1] → R × (R → R^[m + 1, m + 1])
+  | 0, A => revBase A
+  | m + 1, A => revStep (detRev m) A
 
-/-- GradBench `det/gradient` at `ell = 4`. -/
-def gradient4 (A : R^[4, 4]) : R^[4, 4] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun A => det4 (Rs := Rs) A) A).2 1
-  rewrite_by
-    simp -zeta only [det4, NumLeanADGradBench.sum_eq_forAllInAcc]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+theorem revBase_rule [ToReal R] [LawfulRealModelOps R] :
+    letI := rclikeOfOps R
+    HasRevFDeriv R (fun A => detByMinor (Rs := Rs) 0 A)
+      (fun A : R^[0 + 1, 0 + 1] => revBase (Rs := Rs) A) := by
+  let inst := rclikeOfOps R
+  conv => enter [2]; simp -zeta only [detByMinor]
+  refine hasRevFDeriv_from_hasRevFDeriv (by data_synth) ?_
+  funext A
+  simp -zeta only [revBase, ops_simp]
+  try rfl
 
-/-- GradBench `det/gradient` at `ell = 5`. -/
-def gradient5 (A : R^[5, 5]) : R^[5, 5] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun A => det5 (Rs := Rs) A) A).2 1
-  rewrite_by
-    simp -zeta only [det5, NumLeanADGradBench.sum_eq_forAllInAcc]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+-- `A : R^[m + 2, m + 2]` as `minor` states it: the engine reads `m + 1 + 1` as another shape (E26).
+theorem revStep_rule [ToReal R] [LawfulRealModelOps R] {m : Nat}
+    (fn' : R^[m + 1, m + 1] → R × (R → R^[m + 1, m + 1]))
+    (hn : letI := rclikeOfOps R; HasRevFDeriv R (fun A => detByMinor (Rs := Rs) m A) fn') :
+    letI := rclikeOfOps R
+    HasRevFDeriv R (fun A : R^[m + 2, m + 2] => detByMinor (Rs := Rs) (m + 1) A)
+      (fun A => revStep (Rs := Rs) fn' A) := by
+  let inst := rclikeOfOps R
+  conv => enter [2]; simp -zeta only [detByMinor, NumLeanADGradBench.sum_eq_forAllInAcc]
+  refine hasRevFDeriv_from_hasRevFDeriv (by data_synth) ?_
+  funext A
+  simp -zeta only [revStep, ops_simp]
+  try rfl
 
--- The synthesized program at `ell = 3`: the expansion's loop calls `minor.revDerivUpdate` (one
--- argument at the variable `A`: its pullback accumulates into `dx` in place, E17) and
--- `det2.revDeriv` once per column and pulls back through their tapes; the read `A[0, j]` pulls
--- back as a one-hot update.
+/-- `detRev m` is the reverse derivative of `detByMinor m`, for every `m`. -/
+theorem detRev_rule [ToReal R] [LawfulRealModelOps R] (m : Nat) :
+    letI := rclikeOfOps R
+    HasRevFDeriv R (fun A => detByMinor (Rs := Rs) m A)
+      (fun A : R^[m + 1, m + 1] => detRev (Rs := Rs) m A) := by
+  induction m with
+  | zero => exact revBase_rule
+  | succ m hn => exact revStep_rule _ hn
+
+/-- GradBench `det/gradient` at `ell = m + 1`. -/
+def gradient (m : Nat) (A : R^[m + 1, m + 1]) : R^[m + 1, m + 1] := (detRev (Rs := Rs) m A).2 1
+
+-- The synthesized level: the expansion's loop calls `minor.revDerivUpdate` (one argument at the
+-- variable `A`: its pullback accumulates into `dx` in place, E17) and the level below `fn'`, and
+-- pulls back through them; the read `A[0, j]` pulls back as a one-hot update.
 /--
-info: @[expose] def NumLeanADGradBench.Det.gradient3 : {R Rs : Type} → [inst : RealModelOps R Rs] → R^[3, 3] → R^[3, 3] :=
-fun {R Rs} [RealModelOps R Rs] A =>
-  (have x :=
-        forAllInAcc (0...3) (0, fun da dx => (da, dx)) fun adf i h =>
-          have a := adf.1;
-          have df := adf.2;
-          have y₁ := sign ↑(finOfMem i h);
-          have x₁ := A[(0, finOfMem i h)];
-          have y₁_1 := y₁ * x₁;
-          have x := minor.revDerivUpdate A (finOfMem i h);
-          have w := x.1;
-          have dF := x.2;
-          have x := det2.revDeriv w;
-          have w := x.1;
-          have dF_1 := x.2;
-          have y₁_2 := y₁_1 * w;
-          have y₁_3 := a + y₁_2;
-          (y₁_3, fun da dx =>
-            have dx₂ := da;
-            have dy₁ := y₁_1 * da;
-            have dy₂ := w * da;
-            have da := dF_1 dy₁;
-            have dv₁ := dF da dx;
-            have dy₁ := y₁ * dy₂;
-            have dx₁ := dv₁.set (0, finOfMem i h) (dv₁[(0, finOfMem i h)] + dy₁);
-            have x := df dx₂ dx₁;
-            have da := x.1;
-            have dx := x.2;
-            (da, dx));
-      have a := x.1;
-      have df := x.2;
-      (a, fun dy =>
-        have x := df dy 0;
+info: @[expose] def NumLeanADGradBench.Det.revStep : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {m : ℕ} → (R^[m + 1, m + 1] → R × (R → R^[m + 1, m + 1])) → R^[m + 2, m + 2] → R × (R → R^[m + 2, m + 2]) :=
+fun {R Rs} [RealModelOps R Rs] {m} fn' A =>
+  have x :=
+    forAllInAcc (0...m + 2) (0, fun da dx => (da, dx)) fun adf i h =>
+      have a := adf.1;
+      have df := adf.2;
+      have y₁ := sign ↑(finOfMem i h);
+      have x₁ := A[(0, finOfMem i h)];
+      have y₁_1 := y₁ * x₁;
+      have x := minor.revDerivUpdate A (finOfMem i h);
+      have w := x.1;
+      have dF := x.2;
+      have r := fn' w;
+      have x₁ := r.1;
+      have y₁_2 := y₁_1 * x₁;
+      have y₁_3 := a + y₁_2;
+      (y₁_3, fun da dx =>
+        have dx₂ := da;
+        have dy₁ := y₁_1 * da;
+        have dy₂ := x₁ * da;
+        have dy := r.2 dy₁;
+        have dx₁ := dF dy dx;
+        have dy₁ := y₁ * dy₂;
+        have dx₁ := dx₁.set (0, finOfMem i h) (dx₁[(0, finOfMem i h)] + dy₁);
+        have x := df dx₂ dx₁;
+        have da := x.1;
         have dx := x.2;
-        dx)).2
-    1
+        (da, dx));
+  have a := x.1;
+  have df := x.2;
+  (a, fun dy =>
+    have x := df dy 0;
+    have dx := x.2;
+    dx)
 -/
 #guard_msgs in
 set_option pp.deepTerms true in
 set_option pp.maxSteps 100000 in
-#print gradient3
+#print revStep
 
 end NumLeanADGradBench.Det
