@@ -115,7 +115,7 @@ def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R
   (k : R) * C - prior
 
 autodiff logWishartPrior in sumQs qdiag l
-  (conv := simp only [logWishartPrior, NumLeanADGradBench.sum_eq_forAllInAcc]
+  (conv := simp -zeta only [logWishartPrior, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
 /-- `diag(exp q)` of every component (`Qdiags` of `gmm.hpp`). -/

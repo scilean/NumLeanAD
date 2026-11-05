@@ -326,6 +326,17 @@ def shareLets (x : Expr) (vals₀ : Array Expr) (body₀ : Expr) : FwdM (Array E
     res := res.push (← shareCommon (vals[k]!.abstract (vars.extract 0 (k + 1))))
   return (res, ← shareCommon (body.abstract vars))
 
+/-- The top-level `let`s of `e` whose type is no normed group (a `let nw : ℕ := d + m + 1`) inlined:
+such a value is no level of the chain, which the `let_rule` states over normed groups, and it does
+not depend on the variable (else no rule applies to it at all). -/
+partial def inlineDiscrete (e : Expr) : FwdM Expr := do
+  match e with
+  | .letE n T v b nd =>
+    unless ← isDiscrete T do return .letE n T v (← inlineDiscrete b) nd
+    inlineDiscrete (b.instantiate1 v)
+  | .mdata _ e => inlineDiscrete e
+  | e => return e
+
 /-- The right-nested tuple types of the suffixes of `tys`: `tails[i] = T(tys[i:])`
 (`tails[m-1] = tys[m-1]`, `tails[i] = tys[i] × tails[i+1]`). -/
 def tails (tys : Array Expr) : FwdM (Array Expr) := do
@@ -1173,7 +1184,7 @@ def synthRev (goal : Expr) (normalize := true) (simp := true)
       fRel? := none, varBase, normalize, simp?, discharge? }
   -- under the engine's relation, with the conversion of the root if the goal is of another
   let core (conv? : Option ConvRule) (g : Pre) : FwdM Result := do
-    let (vals, body) := peelLets body
+    let (vals, body) := peelLets (← shareCommon (← inlineDiscrete body))
     let (vals, body) ← shareLets x vals body
     let (nu, N, lvls) ← letChain x X body vals
     let (nr, gPre) ← match conv? with

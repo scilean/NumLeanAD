@@ -2400,6 +2400,14 @@ def piRule : FwdM PiRule := do
   modify fun s => { s with piR? := some r }
   return r
 
+/-- Whether `T` (without loose bound variables) is no normed group, so that a value of it is no node
+of the engine: a `let nw : ℕ := d + m + 1`, which is inlined. -/
+def isDiscrete (T : Expr) : FwdM Bool := do
+  if T.hasLooseBVars then return false
+  -- `Sym.getLevel T` is the level of `T`'s sort: `u + 1` for `T : Type u`
+  let some u := (← inCtx (Sym.getLevel T)).dec | return false
+  inCtx (return (← Sym.synthInstance? (mkApp (mkConst `NormedAddCommGroup [u]) T)).isNone)
+
 /-- `let n : T := v; b` under the environment `env` as `letIn v (fun n => b)`, the application
 `letIn`'s rules match: a `let` under a binder in reverse mode, where the node has no let levels. -/
 def letInOf (n : Name) (T v b : Expr) (env : Array Expr) : FwdM Expr := do
@@ -2422,6 +2430,7 @@ partial def visit (e : Expr) (env : Array Expr) : FwdM Node := do
       if b == .bvar 0 then visit v env
       else if v.isBVar || v.isFVar then visit b (env.push (← instantiateRevS v env))
       else visitOpen (← letInOf n T v b env)
+    else if ← isDiscrete T then visit b (env.push (← instantiateRevS v env))
     else visit b (env.push (← visit v env).atom)
   | .mdata _ e => visit e env
   | _ => visitOpen (← instantiateRevS e env)
