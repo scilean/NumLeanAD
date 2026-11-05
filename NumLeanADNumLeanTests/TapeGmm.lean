@@ -74,7 +74,7 @@ abbrev CompTape (R : Type) {Rs : Type} [RealModelOps R Rs] (d : Nat) : Type := R
 def compTermP {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triSize d])
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R × CompTape R d :=
   let xc := Tensor.ofFn fun i => x[(ix, i)] - am.2[(ik, i)]
-  let qx := qTimesX ql ik xc
+  let qx := qTimesX ql.1 ql.2 ik xc
   let w := qx.dot qx
   (am.1[ik] - w / 2, (xc, qx))
 
