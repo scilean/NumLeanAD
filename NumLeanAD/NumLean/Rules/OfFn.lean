@@ -27,9 +27,7 @@ Vector.ofFn fun i => let' (y, df') := f' i x; (y, fun dyi dx => df' dyi dx)`, th
 when the entry's forward pass is expensive: quiet, on the evals' gradients, stored rules everywhere
 cost `ode` 5.8×, `lstm` 2.7×, `det` 1.9×, `kmeans` 1.7×, `ba` 1.5×, against no gain beyond `gmm`
 (`benchmarks/GRADBENCH.md`). So a primitive opts in (`attribute [local data_synth 1200] …`, as
-`Gmm.lean` does). `Vector` and not `Tensor`, since a closure has no flat representation; the pullback
-stays an application `df' dyi dx` inside the stored pair, the shape the engine's twin run bridges
-(`Emit.lean`, `lamBridge`); the emitter binds the `let` once (a data computation), where a `let` of a
+`Gmm.lean` does). `Vector` and not `Tensor`, since a closure has no flat representation; the emitter binds the `let` once (a data computation), where a `let` of a
 function would be replayed at every use (the proofs read an entry back by `Vector.getElem_ofFn`,
 stated at a `Nat` index: `Fin.getElem_fin`, `Fin.eta`).
 -/

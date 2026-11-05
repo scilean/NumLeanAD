@@ -43,6 +43,10 @@ that variable in place of the stated instance, and a `simple` rule at the scalar
 
 `set_option trace.NumLeanAD.assuming true` shows the term after each step;
 `set_option NumLeanAD.assuming.check false` logs the final error instead of failing.
+
+The definition keeps the rewritten term only, so the equation `t = t'` of `rewrite_by` also goes to
+the kernel as an auxiliary theorem (`rewriteBy`); without it no proof of a synthesized program in a
+`def` would ever be checked.
 -/
 
 public meta section
@@ -95,6 +99,8 @@ def rewriteBy (e : Expr) (cs : TSyntax ``Lean.Parser.Tactic.Conv.convSeq) : Term
   match goals with
   | [g] => g.refl
   | _ => throwError "assuming: `rewrite_by` left {goals.length} goals"
+  -- the definition keeps the rewritten term only, so the equation goes to the kernel on its own
+  discard <| mkAuxTheorem (← mkEq e (← instantiateMVars rhs)) (← instantiateMVars eq) (zetaDelta := true)
   instantiateMVars rhs
 
 /-- An instance subterm that could not be normalized, with its type and the reason. -/

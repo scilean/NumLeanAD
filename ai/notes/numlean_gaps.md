@@ -809,3 +809,11 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   (`projectiveToEuclidean`). Any reverse-mode primal repeating a side-conditioned divisor hits this.
 - Proposed: the same as E18; the pointwise form of `ai/notes/domain_restricted_ad.md` removes both.
 
+## E23: `assuming … rewrite_by` never showed its proof to the kernel (fixed on `ad/tape-folds`)
+
+`assuming` keeps the rewritten term and drops the equation, so the proof of a synthesized program in a `def` was never checked, only those of `autodiff` theorems
+and of `example`s. It now adds the equation as an auxiliary theorem (`Assuming.rewriteBy`). Two defects were behind it, neither visible in a test: the stack rule's
+split pieces out of scope (`ai/notes/tape_reverse_mode.md`), and, older, `mkInstTmpl` built the prefix with `default` at a side condition that the codomain's
+instance mentions, `LawfulROps R` inside `NormedSpace R (R^[n])` of a rule's codomain (`stepBody.arg_Ps`, `lstm/jacobian`), which ended in the declared type of `h`.
+Such side conditions are now discharged per instance (`InstTmpl.preSides`). Every GradBench gradient passes.
+

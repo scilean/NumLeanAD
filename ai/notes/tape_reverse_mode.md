@@ -88,14 +88,13 @@ forward pass: always the tape (per-index stack), the closure form recomputes.
 
 The engine supports both forms and holds no policy. Closure form stays what it is. Tape form is a *fold rule with a tape premise*:
 
-- **The rule:** `Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`, closure relation in the conclusion (one closure per call), tape relation
-  in the step's premise. A program with a tape fold is an ordinary closure program to everything around it, which is why no multi-output
-  relation is needed at the nodes, and why bundling the outputs is not needed either: bundling lets outputs share `let`s (SciLean's
+- **The rule:** `forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule`, closure relation in the conclusion (one closure per call), the step a closure
+  premise plus `TapeSplit (f' i) (fP i) (fB i)`. A program with a tape fold is an ordinary closure program to everything around it, which is why no
+  multi-output relation is needed at the nodes, and why bundling the outputs is not needed either: bundling lets outputs share `let`s (SciLean's
   `BoundingBall₂` center and radius), while `fP` and `fB` by design share nothing but the tape.
-- **The engine's job, in `packedSlot`:** a premise of a tape relation is a slot whose child is synthesized as usual and then *split*: the
-  forced pullback's free variables are the tape, `τ` their product, `fP` the primal returning the tuple, `fB` the pullback over its projections.
-  The premise's proof is the child's `h` through the family equations `e'` and bridges `t`, not `rfl` against raw `F'`. `TapeStack τ n S` is
-  synthesized, with `S` an `outParam`.
+- **The engine's job, in `packedSlot`:** the step's child is synthesized as usual and then *split* (`splitChild`): the free variables of its forced
+  pullback are the tape, `τ` their product, `fP` the primal returning the tuple, `fB` the pullback over its projections, and the split's proof is the child's
+  `e'`, which goes through `t`. `TapeStack τ n S` is synthesized, with `S` an `outParam`.
 - **Policy lives in the program:** the storage is the `TapeStack` instance, and which folds use the stack is a matter of rule selection (a
   wrapper on the fold, or a local attribute as `Gmm` does for the stored `ofFn` rules). The rule of thumb below is advice for writing
   programs, not engine logic.
@@ -103,24 +102,42 @@ The engine supports both forms and holds no policy. Closure form stays what it i
 - **Nesting:** an inner tape fold's stack is a value in the outer step's live set, so nesting needs nothing extra; an empty live set is `Unit`,
   stored as `Unit`, which is how Horner's step costs nothing.
 
-### Status of that design (197a4a2, `ad/tape-folds`, not merged)
+### Status of that design (`ad/tape-folds`, not merged)
 
-Implemented: `TapeSplit` premise, `ArgSource.split`, `splitChild`, the emitter substituting dependent arguments. `TapeEngine.llsqGradientStack`
-synthesizes through both loops, is accepted by the kernel and matches the closure form exactly. It **misses the target**. Quiet, 50 reps, CPU 3, load
-0.46 1.46 0.81, n64 m128: closure 474 µs, engine tape 141, hand `gradientTapeAcc` 30, hand `gradientTape` 15.7. So 3.4× over closure, 9× over the best
-hand form, against a target of under 2×.
+Implemented: `TapeSplit` premise, `ArgSource.split`, `splitChild`, the emitter substituting dependent arguments, and a `let` under a binder
+(`letIn_rule`, `letIn_const_rule`, `Fwd.visit`). `TapeEngine.llsqGradientStack` synthesizes through both loops and is kernel-checked.
 
-Read off the printed program, none of it measured separately yet:
-1. The inner backward loop runs twice per outer step: `r * r` is inlined under the sum's binder, so its pullback goes through the inner loop once per
-   factor, where the hand form sums `dr` first. The closure form pays this too; it is `let` under a binder in reverse mode.
-2. Horner's step stores the loop constant `node n i` per inner step, so the tape is `R^[m]` per outer step, not nothing. This is the 2× between the hand
-   forms; a value independent of the step's variable and index should not be a slot.
-3. The backward state is nested tuples `((dx, c), da)`, allocated per inner step, where the hand form has plain mutable locals.
-4. `TapeStack.get` of the outer tape copies a whole `R^[m]` per outer step (twice, with 1).
+**The bar is met on `llsq`.** Quiet, 50 reps, CPU 3, n64 m128, medians, µs:
 
-Also open: `Fin.foldl`'s stack rule states `τ S : Type u`, a level the pattern does not see, so it is not yet usable as a rule (only the `for_all_fast`
-rule was exercised); no `ofFn` tape rule; nested primitives still contribute closures; the wrapper form of the opt-in. E21 lead: the comment in
-`mkInstCore` says `shareCommon` conflates two lets differing only in type, which is E21's symptom.
+| form | first attempt (197a4a2) | now |
+|---|---:|---:|
+| closure `Llsq.gradient` | 474 | 293 |
+| engine tape `llsqGradientStack` | 141 | 28.6 |
+| hand `gradientTapeAcc` | 30 | 29.6 |
+| hand `gradientTape` | 15.7 | 15.9 |
+
+1.8× over the best hand form, target under 2×. Results identical to the closure form to the 6 decimals printed. Measured by timing hand-edited copies of the
+engine's program with one difference removed each time:
+1. `let` under a binder (the primal's `let t`, `let r` kept, `-zeta`): 141 → 91. The closure form gets the same fix, 474 → 293. It ran Horner's backward loop
+   once per factor of `r * r`, and stored the constant `node n i` per inner step; `t` is now a binder parameter, so Horner's tape is `Unit`.
+2. The loop state (`forAllInAcc₂`, NumLean's two-variable loop): 91 → 28.6. **This was not on my list of causes, which I had read off the program**: the base
+   loop allocates the state pair per step, while `for_all_fast` with two `mut`s gets the components as two loop arguments. Threading `dx₂` through the
+   inner state (cause 3) is only about 3%: 91 → 88.
+
+What is left between 28.6 and 15.9 has not been measured. Candidates: the inert `dx₂` in the inner state, `0 + dy`, `TapeStack` writes of `Unit`.
+
+**Correction.** The earlier version of this note said the stack form was "accepted by the kernel". It was not: `assuming … rewrite_by` kept the rewritten term
+and dropped the proof, so a `def`'s proof never reached the kernel, and the stack form's proof was ill-formed (`fP`, `fB`, `hs` were free variables in a
+declaration before their binders). `assuming` now sends the equation to the kernel as an auxiliary theorem. That found two defects, both fixed: this one (the
+split's pieces are declarations of an `x`-free scope, `withScope (ownDomain := true)`, and the scope's equations move to `decls` when a rule takes a split) and
+one older (gaps note E23: a rule's `Prop` class hypothesis inside its codomain's instance was a `default` in the declared type of `h`).
+
+Families now state the tape: `qv' := (qv.1, tape)` with `F' x = qv'` by `t` under `funext` (`forceFam`), so a rewrite in a tape is visible to whatever reads the
+family, and the emitter's lambda pairing and `lamBridge` are gone, with no pin moved.
+
+Open: `Fin.foldl`'s stack rule states `τ S : Type u`, a level the pattern does not see (the `for_all_fast` rule fixed this by `τ S : Type v` with `A : Type v`);
+no `ofFn` tape rule; nested primitives still contribute closures; the wrapper form of the opt-in. E21 lead: the comment in `mkInstCore` says `shareCommon`
+conflates two lets differing only in type, which is E21's symptom.
 
 ## What the engine needs
 

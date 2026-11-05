@@ -323,6 +323,10 @@ structure InstTmpl where
   variables, the slots' inputs and the proofs of the sides before: a node discharges them on its
   own inputs (`applyInst`, `dischargeSide`) and passes the proofs as inputs of `nodePack`. -/
   sides : Array Expr := #[]
+  /-- The side conditions over the variables alone, each over the variables and the proofs of the
+  ones before: the prefix mentions them (`LawfulROps R` inside the `NormedSpace R (R^[n])` of a
+  codomain), so an instance discharges them (`instantiateInst`) and they count as variables. -/
+  preSides : Array Expr := #[]
   (uY uP uβ : Level)
 
 /-- A rule instance: the template at the values of the variables, and the prefix all nodes of
@@ -1899,6 +1903,20 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
     | .direct => rulePieces r us vars phs types
     | .comp => compPieces r us vars
     | .restrict chain => restrictPieces r us vars chain
+  -- the side conditions over the variables alone (the slots' arguments are placeholders yet)
+  let (args, sides, vars, preSides) ← do
+    let mut (args, pos, vs, ps) := (args, #[], vars, #[])
+    for (j, t) in sides.pos do
+      let ty ← instantiateRevS t args
+      if (ty.find? (·.isConstOf `_inhabitedExprDummy)).isSome then
+        pos := pos.push (j, t)
+      else
+        let sv ← newVar
+        modify fun s => { s with lctx := s.lctx.mkLocalDecl sv.fvarId! `s ty }
+        ps := ps.push (ty.abstract vs)
+        args := args.set! j sv
+        vs := vs.push sv
+    pure (args, { sides with pos }, vs, ps)
   let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
   let (inputs, pieces, sideTypes) ←
     nodePieces tmpl args slots infos sides pre outBody congA congB (splitPlaceholders r phs)
@@ -1914,6 +1932,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
     numSlots := slots.size, slotBinders := infos.map (·.Ts.size)
     hasFam := infos.any fun i => i.Ts.size > 0 || i.packed
     sides := sideTypes.map (·.abstract sideScope)
+    preSides
     uY := pre.uY, uP := pre.uP, uβ := pre.preT.lvl }
   modify fun s => { s with instTmpls := s.instTmpls.insert key t }
   return t
@@ -1921,6 +1940,9 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
 /-- The instance of the template `t` at the values `vars`, cached by `key`. -/
 def instantiateInst (key : Name × Array Expr) (t : InstTmpl) (vars : Array Expr) :
     FwdM RuleInst := do
+  let mut vars := vars
+  for ty in t.preSides do
+    vars := vars.push (← dischargeSide (ty.instantiateRev vars) key.1)
   -- plain instantiation (see `applyInst`); the codomain, by whose pointer `canon` finds the
   -- prefix, is a variable's value and keeps its pointer
   let ps := (t.instPack.instantiateRev vars).getAppArgs
@@ -2048,10 +2070,12 @@ def mkProj (α β e : Expr) (i : Nat) : FwdM Expr := do
 as loose bvars): their parameters are fresh variables declared in the context, the scope is pushed
 with them, the bindings of `f'` go to a fresh `outs` (the child's program), and `k` gets the
 scope. Returns `k`'s result and the child's bindings; the engine's `outs` are restored. -/
-def withScope (bs : Array (Name × Expr × ParamKind)) (k : Scope → FwdM α) :
+def withScope (bs : Array (Name × Expr × ParamKind)) (k : Scope → FwdM α) (ownDomain := false) :
     FwdM (α × Array Binder) := do
   let c ← read
-  let mut params := c.scope.params
+  -- a scope with a domain of its own (a packed slot) reads no value of an enclosing one: its
+  -- body's variable is its own `xa`, so its families are over the function parameters and `xa`
+  let mut params := if ownDomain then c.scope.params.filter (·.2.2.2 == .fn) else c.scope.params
   let mut own : Array Expr := #[]
   for (n, T, kind) in bs do
     let p ← newVar
@@ -2311,7 +2335,7 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
   let a := child.p.getArg! 2
   -- the forward pass: the child's program returning the value and the live values
   let fPT := closeOver own Pτ false
-  let fP ← newDecl .eqB `fP fPT (closeOver own (mkApp2 mkP (← rename a) (← rename tupleD)))
+  let fP ← newDecl .decls `fP fPT (closeOver own (mkApp2 mkP (← rename a) (← rename tupleD)))
   let fPprog ← closeTelescope (lamsOf all ++ childOuts) (mkApp2 mkP a tupleD) (share := false)
     (dropUnused := true)
   let (ps, body) := lamTelescope fPprog
@@ -2322,7 +2346,7 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
   let lamT := ft.lam.replaceFVars live (← tupleProjs t tys)
   let tB : Expr × Name × Expr := (t, `t, τ)
   let PbT := cp.P.getArg! 1
-  let fB ← newDecl .eqB `fB (closeOver own.pop (.forallE `t τ PbT .default) false)
+  let fB ← newDecl .decls `fB (closeOver own.pop (.forallE `t τ PbT .default) false)
     (closeOver (own.pop.push tB) lamT)
   let fBprog ← closeTelescope (lamsOf (all.pop.push tB)) lamT (share := false)
   let (ps, body) := lamTelescope fBprog
@@ -2339,7 +2363,7 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
   let pair := mkApp2 mk fst ft.tapeF
   let cong := congrAt uPb uP PbT cp.P snd ft.tapeF (.lam `D PbT (mkApp2 mk fst (.bvar 0)) .default) hPb
   let hsV := transAt uP cp.P child.F'xdx child.qv pair child.e' cong
-  let hs ← newDecl .eqB `hs (closeOver own (eqAt uP cp.P child.F'xdx pair) false)
+  let hs ← newDecl .decls `hs (closeOver own (eqAt uP cp.P child.F'xdx pair) false)
     (closeOver own hsV) true
   return (τ, fP, fB, hs)
 
@@ -2669,7 +2693,8 @@ partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
     scopeBs := scopeBs.push (n, T.lowerLooseBVars j 1, .fn)
   scopeBs := scopeBs.push (`xa, XA, .val)
   if c.xs.size == 2 then scopeBs := scopeBs.push (`dxa, XA, .tan)
-  let ((child, sc, ft?), childOuts) ← withScope scopeBs fun sc => do
+  let mark := (← get).eqB.size
+  let ((child, sc, ft?), childOuts) ← withScope scopeBs (ownDomain := true) fun sc => do
     let own := sc.ownFor .eqB
     let xs := (own.extract k own.size).map (·.1)
     let xa := xs[0]!
@@ -2681,6 +2706,11 @@ partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
       let child ← visit body env
       let ft? ← if c.xs.size == 1 && c.normalize then some <$> forceFam child else pure none
       return (child, sc, ft?)
+  -- with a split, the rule's instance reads the scope's equations, which mention no variable of an
+  -- enclosing scope: they are declarations, before the binder of the goal's variable
+  if split then
+    modify fun s => { s with
+      decls := s.decls ++ s.eqB.extract mark s.eqB.size, eqB := s.eqB.extract 0 mark }
   let n ← famNodePacked sc child childOuts ft? mkXA
   unless split do return n
   let some ft := ft? | unsupported a
