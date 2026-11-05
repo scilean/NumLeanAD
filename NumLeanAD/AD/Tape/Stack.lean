@@ -79,6 +79,29 @@ theorem Fin.castLE_castSucc_ne_castLE_last {k n : ℕ} (hk : k + 1 ≤ n) (i : F
   simp only [Fin.val_castLE, Fin.val_last, Fin.val_castSucc] at this
   exact absurd this (Nat.ne_of_gt i.isLt)
 
+/-- A read of the stack written by the first `k` steps, at a step among them. -/
+theorem TapeStack.get_foldl_set_aux {τ S : Type u} {n : ℕ} [TapeStack τ n S] (t : Fin n → τ)
+    (k : ℕ) (hk : k ≤ n) (j : Fin n) (hj : j.1 < k) :
+    TapeStack.get (Fin.foldl k (fun s i => TapeStack.set s (Fin.castLE hk i) (t (Fin.castLE hk i)))
+      (TapeStack.empty τ n)) j = t j := by
+  induction k with
+  | zero => omega
+  | succ k ih =>
+    rw [Fin.foldl_succ_last]
+    by_cases h : j.1 = k
+    · have e : j = Fin.castLE hk (Fin.last k) := Fin.ext h
+      subst e
+      exact TapeStack.get_set_same _ _ _
+    · have e : Fin.castLE hk (Fin.last k) ≠ j := fun e => h (by rw [← e]; rfl)
+      rw [TapeStack.get_set_other _ _ _ _ e]
+      exact ih (Nat.le_of_succ_le hk) (by omega)
+
+/-- A read of the stack written by all the steps. -/
+theorem TapeStack.get_foldl_set {τ S : Type u} {n : ℕ} [TapeStack τ n S] (t : Fin n → τ)
+    (j : Fin n) :
+    TapeStack.get (Fin.foldl n (fun s i => TapeStack.set s i (t i)) (TapeStack.empty τ n)) j = t j :=
+  TapeStack.get_foldl_set_aux t n (Nat.le_refl n) j j.2
+
 set_option linter.unusedVariables false in
 /-- The tape rule of the first `k ≤ n` steps of the fold (`Fin.castLE`), the generalization the
 induction needs: the stack type is that of all `n` steps. -/

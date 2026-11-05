@@ -2087,10 +2087,11 @@ def withScope (bs : Array (Name × Expr × ParamKind)) (k : Scope → FwdM α) (
   let id ← modifyGet fun s => (s.nextScope, { s with
     nextScope := s.nextScope + 1, stats.scopes := s.stats.scopes + 1 })
   let sc : Scope := { id, params, own := bs.size }
-  let outs ← modifyGet fun s =>
-    (s.outs, { s with outs := #[], activeScopes := s.activeScopes.push id })
+  -- (nor is a node of an enclosing scope reused there: its equations read the enclosing variable)
+  let (outs, active) ← modifyGet fun s => ((s.outs, s.activeScopes), { s with
+    outs := #[], activeScopes := if ownDomain then #[id] else s.activeScopes.push id })
   let r ← withReader (fun c => { c with scope := sc }) (k sc)
-  let childOuts ← modifyGet fun s => (s.outs, { s with outs, activeScopes := s.activeScopes.pop })
+  let childOuts ← modifyGet fun s => (s.outs, { s with outs, activeScopes := active })
   return (r, childOuts)
 
 /-- Whether the field `e` of the node `n` is the application of a family head to the parameters
@@ -2308,6 +2309,36 @@ def famNodePacked (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : 
   let slot ← share (mkSlotCore { e := y, ty := Yslot, lvl := ← inCtx (Sym.getLevel Yslot) }
     cp.preT cp.insts)
   return { atom := y, p, qv, F, F', h, Fx, e, F'xdx, e', pre := cp, slot, scope := c.scope.id }
+
+/-- The family node of a binder slot with a split (`binderSlot`): `child` is the root of the body
+visited in the scope `sc` over the function parameters `is` and the value parameter `x'`, the
+scope's own copy of the domain, so that the families are functions of it, `F : ∀ is, X → Y`, `F'`,
+`h`, and the split can state them for every `x'`. The slot stands for the argument `fun is => f x is`
+at the goal's variable: the atom is `fun is => yᵢ is x`, `Fx := fun is => F is x`, and `qv`, `e'` are
+the child's at `x`. A rule with a split does not read `qv`. -/
+def famNodeAtDomain (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamTape) :
+    FwdM Node := do
+  let c ← read
+  let cp := child.pre
+  let fam := famOf sc child
+  let child := { child with qv := ft.qv, e' := ft.e' }
+  let (qvf, _) ← famOut sc child childOuts (some ft)
+  let ownIs := sc.ownFor .decls
+  let is := ownIs.map (·.1)
+  let (F, F', h) := (fam .decls child.F, fam .decls child.F', fam .decls child.h)
+  let Fx := closeOver ownIs (mkApp (mkAppN F is) c.x)
+  let Yslot := closeOver ownIs cp.Y false
+  let y ← newDecl .eqA `y Yslot (closeOver ownIs (mkApp (mkAppN (fam .eqA child.atom) is) c.x))
+  modify fun s => { s with
+    lctx := s.lctx.mkLocalDecl y.getAppFn.fvarId! `y (closeOver (c.scope.forTele .eqA) Yslot false) }
+  let e ← funextOver ownIs cp.Y cp.uY Fx y (mkApp (mkAppN (fam .eqA child.e) is) c.x) (leaf := true)
+  let F'xdx := closeOver ownIs (mkApp (mkAppN F' is) c.x)
+  let qv := closeOver ownIs (mkApp (mkAppN qvf is) c.x)
+  let e' ← funextOver ownIs cp.P cp.uP F'xdx qv (mkApp (mkAppN (fam .eqB child.e') is) c.x)
+    (leaf := true)
+  let slot ← share (mkSlotCore { e := y, ty := Yslot, lvl := ← inCtx (Sym.getLevel Yslot) }
+    cp.preT cp.insts)
+  return { atom := y, p := qv, qv, F, F', h, Fx, e, F'xdx, e', pre := cp, slot, scope := c.scope.id }
 
 /-- The split of a packed slot's forced child (`TapeSplit`), after its scope `sc` closed: the *live
 values* are what the forced pullback `ft.lam` reads among the child's bindings and the packed
@@ -2635,8 +2666,10 @@ partial def visitOpen (v : Expr) : FwdM Node := do
 
 /-- The node of the argument `a : ∀ is, Y` at a slot with `k` binders: `a` as a lambda telescope
 of length `k` (eta-expanded if it is not one), its body visited in a scope with the binders as
-parameters (`withScope`), and the family node of the body's root (`famNode`). -/
-partial def binderSlot (a : Expr) (k : Nat) : FwdM Node := do
+parameters (`withScope`), and the family node of the body's root (`famNode`). With a split, the
+scope has the domain as its own value parameter as well, for which the body's variable stands
+(`famNodeAtDomain`, `splitChild`). -/
+partial def binderSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
   let mut bs : Array (Name × Expr) := #[]
   let mut b := a
   for _ in [0:k] do
@@ -2652,6 +2685,19 @@ partial def binderSlot (a : Expr) (k : Nat) : FwdM Node := do
       t := t'
     pure (ds, (mkAppN a (binderVars k)).headBeta)
   let c ← read
+  if split then
+    let mark := (← get).eqB.size
+    let scopeBs := (binders.map fun (n, T) => (n, T, ParamKind.fn)).push (`x, c.X, .val)
+    let ((child, sc, ft), childOuts) ← withScope scopeBs (ownDomain := true) fun sc => do
+      let x' := (sc.ownFor .eqB).back!.1
+      let body := body.replace fun e => if e == c.x then some x' else none
+      withDomain #[x'] c.X c.goalPre do
+        let child ← visit body ((sc.ownFor .decls).map (·.1))
+        return (child, sc, ← forceFam child)
+    modify fun s => { s with
+      decls := s.decls ++ s.eqB.extract mark s.eqB.size, eqB := s.eqB.extract 0 mark }
+    let n ← famNodeAtDomain sc child childOuts ft
+    return { n with split? := some (← splitChild sc child childOuts ft c.X) }
   let ((child, sc, ft?), childOuts) ← withScope (binders.map fun (n, T) => (n, T, .fn)) fun sc => do
     let child ← visit body ((sc.ownFor .decls).map (·.1))
     -- reverse mode: the child's pullback is forced inside its scope
@@ -2741,7 +2787,8 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
     try
       if (sl.bind (r.slotPacked[·]?)).getD false then
         packedSlot args[j]! k (split := (sl.bind (r.slotSplit[·]?)).getD false)
-      else if k == 0 then visit args[j]! #[] else binderSlot args[j]! k
+      else if k == 0 then visit args[j]! #[]
+      else binderSlot args[j]! k (split := (sl.bind (r.slotSplit[·]?)).getD false)
     catch ex =>
       if (← getOptions).getBool `data_synth.debugMatch then
         logInfo m!"data_synth: {r.thmName}: slot {j} threw: {ex.toMessageData}; failure \

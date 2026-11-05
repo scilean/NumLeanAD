@@ -52,10 +52,8 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 -- gmm's `ofFn` entries have expensive forward passes, so storing each entry's value and pullback
 -- once pays here (E15; quiet, 268 → 188 µs on the jacobian at d10), unlike the evals with cheap entries.
-attribute [local data_synth 1200] Tensor.ofFn.arg_f.HasRevFDeriv_stored_rule
-  Tensor.ofFn.arg_f.HasRevFDerivUpdate_stored_rule
-  Tensor.ofFn.arg_f.HasRevFDeriv_index_stored_rule
-  Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_stored_rule
+attribute [local data_synth 1200] Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule
+  forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
 
 /-- `log Γ(s/2)` for `s ≥ 1` by `Γ(x + 1) = x Γ(x)`, `Γ(1/2) = √π`, `Γ(1) = 1` (`0` at `s = 0`,
 never used). A constant of the sizes, not of the parameters. -/
@@ -82,6 +80,7 @@ def qTimesX {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : R
 autodiff qTimesX in ql xc
   (conv := simp -zeta only [qTimesX, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+  (rules := rev fwd tape)
 
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
 `am = (as, μ)`, `ql = (diag(exp q), l)`. -/
@@ -90,7 +89,7 @@ def compTerm {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triS
   let qx := qTimesX ql ik (Tensor.ofFn fun j => x[ix, j] - am.2[ik, j])
   am.1[ik] - sqnorm qx / 2
 
-autodiff compTerm in am ql
+autodiff compTerm in am ql (rules := rev fwd tape)
 
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
 def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
@@ -100,6 +99,7 @@ def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
 autodiff pointTerm in am ql
   (conv := simp -zeta only [pointTerm, Lse.primal]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
+  (rules := rev fwd tape)
 
 /-- `log_wishart_prior` of `gmm.hpp`; `sumQs = Σ_j q_·j` and `qdiag = diag(exp q)` are computed
 once by the objective. Three named arguments (`autodiff` takes up to four). -/

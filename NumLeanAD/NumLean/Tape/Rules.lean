@@ -245,8 +245,8 @@ theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule {X A : Type v}
         let s := as.2
         (a, fun da dx =>
           let dxda := forAllInAcc₂ (0...n) (⟨dx, da⟩ : MProd X A) (fun dxda k h =>
-            let i := (finOfMem k h).rev
-            let' (dx, da) := fB i.1 (memOfFin i) (TapeStack.get s i) dxda.2 (dxda.1, 0)
+            let' (dx, da) := fB (finOfMem k h).rev.1 (memOfFin (finOfMem k h).rev)
+              (TapeStack.get s (finOfMem k h).rev) dxda.2 (dxda.1, 0)
             ⟨dx, da⟩)
           let dx := dinit dxda.2 dxda.1
           dx)) := by

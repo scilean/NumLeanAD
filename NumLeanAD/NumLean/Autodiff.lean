@@ -61,9 +61,10 @@ every other binder is fixed; three and four arguments take the right-nested pair
    returning the tuple) and `foo.revDerivPullback : foo.Tape → W → X` (the pullback's body over the
    tuple's projections, one function shared by every call site, never reading a named argument),
    with `foo.arg_x.HasRevFDerivTape_uncurried` from the closure theorem by `rfl`
-   (`Context.generateTape`). The tape rule is a theorem only: the engine's relations have one
-   output, so `HasRevFDerivTape` (three) is not registered, and a fold inside `foo` keeps its
-   closure-form pullback as one slot of the tape.
+   (`Context.generateTape`), and `@[data_synth 1200] foo.arg_x.HasRevFDerivUpdate_tape_rule`, the
+   `fn` rule over the two programs, whose closure captures data only, so that a loop calling `foo`
+   can store it (the fold's stack rule, `TapeStack`). A fold inside `foo` is one slot of the tape: in
+   closure form unless the file opts in to the stack rule.
 
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
 the theorems. Customization: `(conv := cs)` replaces the `rewrite_by` sequence of the programs
@@ -203,8 +204,8 @@ def addTheorem (name : Name) (xs : Array Expr) (stmt proof : Term) (doc : String
   addDocStringCore name doc
 
 /-- Adds and compiles the definition `name := fun xs => value`. -/
-def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String) :
-    TermElabM Unit := do
+def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String)
+    (expose := false) : TermElabM Unit := do
   let value ← instantiateMVars (← mkLambdaFVars xs value)
   let type ← instantiateMVars (← inferType value)
   if type.hasMVar || value.hasMVar then
@@ -213,7 +214,8 @@ def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String) 
   let levelParams := (collectLevelParams (collectLevelParams {} type) value).params.toList
   let defn ← mkDefinitionValInferringUnsafe name levelParams type value (.regular 0)
   let defn := { defn with hints := .regular (getMaxHeight (← getEnv) value + 1) }
-  addDecl (.defnDecl defn)
+  -- (a type's body must be visible to the modules that compile with it: `foo.Tape`)
+  if expose then withExporting (addDecl (.defnDecl defn)) else addDecl (.defnDecl defn)
   enableRealizationsForConst name
   step m!"the compilation of {shortName name}" (compileDecl (.defnDecl defn))
   addDocStringCore name doc
@@ -444,8 +446,10 @@ def Context.fnBody (c : Context) : TermElabM Term := do
 /-- The pullback of a reverse rule: the cotangent `dF dw` peeled pair by pair into `da db …`, then
 each argument's pullback accumulated into `dv` (`df da` starts it in the plain rule, `df da dv` in
 the `Update` one, as in `Prod.mk.arg_a0a1`). -/
-def Context.revPullback (c : Context) (update : Bool) : TermElabM Term := do
+def Context.revPullback (c : Context) (update : Bool) (dF? : Option Term := none) :
+    TermElabM Term := do
   let i := c.ids
+  let dF : Term := dF?.getD i.dF
   let n := c.arity
   let mut body : Term := i.dv
   for j in (List.range n).reverse do
@@ -454,10 +458,10 @@ def Context.revPullback (c : Context) (update : Bool) : TermElabM Term := do
     body ← if j == 0 && !update then `(let $(i.dv) := $df $da; $body)
       else `(let $(i.dv) := $df $da $(i.dv); $body)
   if n == 1 then
-    body ← `(let $(i.das[0]!) := $(i.dF) $(i.dw); $body)
+    body ← `(let $(i.das[0]!) := $dF $(i.dw); $body)
   else
     for j in (List.range (n - 1)).reverse do
-      let src ← if j == 0 then `($(i.dF) $(i.dw)) else pure (c.packed j : Term)
+      let src ← if j == 0 then `($dF $(i.dw)) else pure (c.packed j : Term)
       body ← `(let' ($(i.das[j]!), $(c.packed (j + 1))) := $src; $body)
   return body
 
@@ -471,6 +475,21 @@ def Context.revOutput (c : Context) (RD : Term) (update : Bool) : TermElabM Term
   let mut body ← if update then `(($(i.w), fun $(i.dw) $(i.dv) => $pb))
     else `(($(i.w), fun $(i.dw) => $pb))
   body ← `(let' ($(i.w), $(i.dF)) := $RD $as*; $body)
+  for j in (List.range n).reverse do
+    body ← `(let' ($(i.as[j]!), $(i.dfs[j]!)) := $(i.fs'[j]!) $(i.v); $body)
+  `(fun $(i.v) => $body)
+
+/-- The output of the tape rule (`generateTape`): as `revOutput` of `HasRevFDerivUpdate`, with the
+forward pass `RP` returning the tape and the pullback `RB t`, so the rule's closure captures data
+only, which a `TapeStack` can hold. -/
+def Context.revOutputTape (c : Context) (RP RB : Term) : TermElabM Term := do
+  let i := c.ids
+  let n := c.arity
+  let t := mkIdent `t
+  let pb ← c.revPullback true (← `($RB $t))
+  let as := i.as.extract 0 n
+  let mut body ← `(($(i.w), fun $(i.dw) $(i.dv) => $pb))
+  body ← `(let' ($(i.w), $t) := $RP $as*; $body)
   for j in (List.range n).reverse do
     body ← `(let' ($(i.as[j]!), $(i.dfs[j]!)) := $(i.fs'[j]!) $(i.v); $body)
   `(fun $(i.v) => $body)
@@ -612,7 +631,7 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
     addDefinition tapeName tapeXs τ
       s!"The tape of `{foo}` in `{names}` (`autodiff`): the values its backward pass \
         `{foo}.revDerivPullback` reads, the product of the live values of `{foo}.revDeriv`'s \
-        pullback."
+        pullback." (expose := true)
     setReducibleAttribute tapeName
     let Tape := mkAppN (mkConst tapeName c.lvls) tapeXs
     -- the forward pass
@@ -654,6 +673,15 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
         exact NumLeanAD.hasRevFDeriv_from_hasRevFDeriv $hUnc (by funext $(c.ids.p):ident; rfl)))
       s!"`{primalName}` and `{pullbackName}` are the tape form of the reverse derivative of \
         `{foo}` uncurried over `{names}` (`autodiff`): the closure form recombined."
+    -- the rule the engine applies: the closure relation, over the two programs
+    let ruleName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_tape_rule
+    let RP ← c.overNamed primalName
+    addTheorem ruleName ys
+      (← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutputTape RP fBstx))
+      (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) tapeUnc ys 3)
+      s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` in tape form (`autodiff`): the pullback \
+        reads the tape `{foo}.Tape` through `{pullbackName}`."
+    addRule ruleName ``NumLeanAD.HasRevFDerivUpdate foo 1200
 
 /-- The accumulating form of a one-argument primitive (E17): the program `foo.revDerivUpdate`, the
 uncurried theorem and the `simple` rule of `HasRevFDerivUpdate` at priority 1100 (before the `fn`
