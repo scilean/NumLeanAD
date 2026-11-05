@@ -11,9 +11,9 @@ All of it is on **`ad/tape-folds`** in `~/Documents/NumLeanAD-rules`, pushed, ev
 
 - A `let` under a binder works in reverse mode (`letIn_rule`, `letIn_const_rule`). Opt-in stack rules for `for_all_fast`, `Fin.foldl`, `Tensor.ofFn` with `TapeSplit`.
 - `autodiff (rules := tape)` gives a primitive's tape programs and file-local rules; an input is read from the arguments, never stored.
-- `llsq` n64 m128: closure 474 → 293 µs, engine tape 141 → 28.6, hand 15.9: the agreed bar (under 2×) is met. `gmm` and `det` opt in.
+- Served, quiet against `fd083e3`: `llsq` n64 m128 481 → 28.6 µs (hand 15.5: the agreed bar, under 2×, is met), `gmm` d10 191 → 98 (hand 58). Others within 3%. `det` in tape form lost (20.5 → 25.5) and stays closure. Stored `ofFn` rules retired (E15). `(unsafe := true)` added.
 - **`assuming … rewrite_by` used to drop its proof, so no `def`'s proof ever reached the kernel.** It now adds the equation as a theorem. That found two defects, both fixed (gaps note E23).
-- Open: which programs should opt in by default (see the note), per-site wrappers rather than file-local attributes, several named arguments in place, `0 + dy` in fold lambdas, merge decision.
+- Decisions for Tomas: merging into `ad/numlean-rules`; the views lane needs API and spec lemmas in NumLean itself (G22); whether a by-bone Jacobian for `ht` is in scope (gaps note). Open, no decision needed: several named arguments in place when one is not a chain (`gmm`'s `qTimesX`), `SymM` caches across runs (not started).
 
 ## Update 2026-11-04 evening (supersedes the state table and next steps 1-3 below)
 
