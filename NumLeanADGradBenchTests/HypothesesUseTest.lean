@@ -3,14 +3,16 @@ module
 meta import Lean
 import all NumLeanADGradBench.Ba
 import all NumLeanADGradBench.Ht
+import all NumLeanADGradBench.Particle
 
 /-!
-# How ba's and ht's proofs use their data hypotheses
+# How ba's, ht's and particle's proofs use their data hypotheses
 
-The hypotheses of the two evals' rules (`∀ rot : R^[3], 0 < rot.dot rot` and the like) are false as
-universal statements, so such a theorem is only meaningful if its proof uses the hypothesis the way
+The hypotheses of these evals' rules and programs (`∀ rot : R^[3], 0 < rot.dot rot`, particle's
+`∀ r : R, 0 < r`) are false as universal statements, so such a theorem is only meaningful if its proof uses the hypothesis the way
 a pointwise proof would use the fact at that point, and never to reach a contradiction. This walks
-the proof terms of every theorem in the two namespaces and fails unless
+the proof terms of every theorem in the three namespaces (a `def` under `assuming` has its equation
+as an auxiliary theorem, E23) and fails unless
 
 - no proof mentions `False.elim`, `absurd`, `False.rec`, `False.casesOn` or `Not.elim` directly;
 - every application of a hypothesis is at an argument depending on a variable of the theorem or of
@@ -18,8 +20,8 @@ the proof terms of every theorem in the two namespaces and fails unless
 - a hypothesis passed whole goes to a rule of these namespaces (checked here too) or to the division
   rule, whose side condition `∀ x, g x ≠ 0` it is.
 
-Limits: hypotheses are the theorems' leading binders of the form `∀ x : Tensor …, P` with `P` not
-itself a `∀` or an arrow; one bound by a `have` inside a proof, or of another shape, is not seen.
+Limits: hypotheses are the theorems' leading binders of the form `∀ x : T, P`, `T` a tensor or the
+scalar variable, with `P` not itself a `∀` or an arrow; one bound by a `have` inside a proof, or of another shape, is not seen.
 -/
 
 open Lean Meta
@@ -27,10 +29,12 @@ open Lean Meta
 meta def isDataHyp (t : Expr) : MetaM Bool := do
   unless t.isForall && !t.bindingBody!.isForall do return false
   unless ← isProp t do return false
-  return t.bindingDomain!.getAppFn.isConstOf ``NumLean.Tensor
+  let dom := t.bindingDomain!
+  return dom.isFVar || dom.getAppFn.isConstOf ``NumLean.Tensor
 
 meta def inEvals (n : Name) : Bool :=
-  (`NumLeanADGradBench.Ba).isPrefixOf n || (`NumLeanADGradBench.Ht).isPrefixOf n
+  (`NumLeanADGradBench.Ba).isPrefixOf n || (`NumLeanADGradBench.Ht).isPrefixOf n ||
+    (`NumLeanADGradBench.Particle).isPrefixOf n
 
 run_meta do
   let env ← getEnv
