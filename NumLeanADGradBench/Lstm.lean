@@ -23,7 +23,7 @@ on the loop state `(input, state)` (`layerBody`), the affine input and output ma
 state `(total, state)` (`stepBody`, with the layer loop `runLayers` unfolded into it); the step
 loop is the objective's own `for_all_fast`. A primitive with one argument, a pair, accumulates its
 pullback in place at a projection chain of the loop's variable (E17, not yet for several arguments):
-hence `stepBody`'s `Ps` and `cellStep`'s `hci`. The row read and write are primitives until tensors
+hence `stepBody`'s `Ps`. The row read and write are primitives until tensors
 have views (G22). The jacobian is the gradient with respect to `(W, E)`.
 -/
 
@@ -54,21 +54,20 @@ abbrev Params (R : Type) [RealModelOps R Rs] (l b : Nat) : Type := R^[l, 2, 4, b
 where the division's side condition `1 + exp(−x) ≠ 0` holds by positivity (`scalar_ne_zero`). -/
 @[ad_inline] def sigmoid (x : R) : R := 1 / (1 + ROps.exp (-x))
 
-/-- The new cell of layer `i` (`lstm_model`): `hci = ((hidden, cell), input)`. -/
-@[autodiff W hci (rules := rev)]
-def cellStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (hci : (R^[b] × R^[b]) × R^[b]) :
-    R^[b] :=
+/-- The new cell of layer `i` (`lstm_model`). -/
+@[autodiff W hidden cell input (rules := rev)]
+def cellStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (hidden cell input : R^[b]) : R^[b] :=
   Tensor.ofFn fun j =>
-    let f := sigmoid (hci.2[j] * W[i, weight, forget, j] + W[i, bias, forget, j])
-    let g := sigmoid (hci.1.1[j] * W[i, weight, ingate, j] + W[i, bias, ingate, j])
-    let u := ROps.tanh (hci.1.1[j] * W[i, weight, change, j] + W[i, bias, change, j])
-    hci.1.2[j] * f + g * u
+    let f := sigmoid (input[j] * W[i, weight, forget, j] + W[i, bias, forget, j])
+    let g := sigmoid (hidden[j] * W[i, weight, ingate, j] + W[i, bias, ingate, j])
+    let u := ROps.tanh (hidden[j] * W[i, weight, change, j] + W[i, bias, change, j])
+    cell[j] * f + g * u
 
-/-- The new hidden state of layer `i`: `ic = (input, cell')`. -/
-@[autodiff W ic (rules := rev)]
-def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (ic : R^[b] × R^[b]) : R^[b] :=
+/-- The new hidden state of layer `i`. -/
+@[autodiff W input cell (rules := rev)]
+def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (input cell : R^[b]) : R^[b] :=
   Tensor.ofFn fun j =>
-    sigmoid (ic.1[j] * W[i, weight, outgate, j] + W[i, bias, outgate, j]) * ROps.tanh ic.2[j]
+    sigmoid (input[j] * W[i, weight, outgate, j] + W[i, bias, outgate, j]) * ROps.tanh cell[j]
 
 /-- The `(hidden, cell)` of layer `i` of the state. -/
 @[autodiff st (rules := rev)]
@@ -87,8 +86,9 @@ as the next input. -/
 @[autodiff W s (rules := rev)]
 def layerBody {l b : Nat} (W : R^[l, 2, 4, b]) (s : R^[b] × R^[l, 2, b]) (i : Fin l) :
     R^[b] × R^[l, 2, b] :=
-  let cell' := cellStep W i (readLayer s.2 i, s.1)
-  let hidden' := hiddenStep W i (s.1, cell')
+  let hc := readLayer s.2 i
+  let cell' := cellStep W i hc.1 hc.2 s.1
+  let hidden' := hiddenStep W i s.1 cell'
   (hidden', writeLayer s.2 (hidden', cell') i)
 
 /-- The `l` layers of `lstm_predict` from `(x0, state)`; unfolded into `stepBody`. -/

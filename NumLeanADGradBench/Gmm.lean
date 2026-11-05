@@ -70,15 +70,13 @@ def logGammaHalf : Nat → R
 def logGammaDistrib (nw d : Nat) : R :=
   ((d * (d - 1) : Nat) : R) / 4 * ROps.log ROps.pi + sum d fun j => logGammaHalf (nw - j.val)
 
-/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`); `ql` is the
-pair `(diag(exp q), l)` of all components, the shape `sumPoints` passes down. -/
-@[autodiff ql xc
-  (rules := rev fwd tape)]
-def qTimesX {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) : R^[d] :=
+/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`). -/
+@[autodiff qdiag l xc (rules := rev fwd tape)]
+def qTimesX {k d : Nat} (qdiag : R^[k, d]) (l : R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) : R^[d] :=
   Tensor.ofFn fun j =>
-    ql.1[ik, j] * xc[j] +
+    qdiag[ik, j] * xc[j] +
       sum j.val fun i =>
-        ql.2[ik, triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
+        l[ik, triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
           xc[(⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)]
 
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
@@ -88,7 +86,7 @@ arguments). -/
 @[autodiff p (rules := rev fwd tape)]
 def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, triSize d]))
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
-  let qx := qTimesX p.2 ik (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
+  let qx := qTimesX p.2.1 p.2.2 ik (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
   p.1.1[ik] - sqnorm qx / 2
 
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
