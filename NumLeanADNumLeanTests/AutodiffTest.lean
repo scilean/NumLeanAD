@@ -508,7 +508,7 @@ def ratio (x : R) : R := x / (ROps.exp x + 1)
 -- programs' simprocs run it (`(disch := …)` on the `simp` steps of the `rewrite_by` sequence), so
 -- the programs are synthesized, and the theorems' `data_synth` runs it, so the uncurried theorem
 -- and the rules are proved.
-autodiff ratio in x (disch := scalar_ne_zero)
+autodiff ratio in x
 
 /--
 info: @[irreducible] private def ratio.revDeriv : {R Rs : Type} → [RealModelOps R Rs] → R → R × (R → R) :=

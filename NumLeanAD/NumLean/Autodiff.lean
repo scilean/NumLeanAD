@@ -2,6 +2,7 @@ module
 
 public import NumLeanAD.NumLean.Basic
 public import NumLeanAD.NumLean.Rules.Scalar
+public import NumLeanAD.NumLean.Rules.Positivity
 public import NumLeanAD.NumLean.Autodiff.Lemmas
 public import NumLeanAD.AD.Tape.Basic
 public import NumLeanAD.Tactic.DataSynth.Simproc
@@ -82,7 +83,7 @@ discharges by instance synthesis, or facts its discharger finds by assumption: a
 that holds only on the data, `∀ v : R^[3], v[2] ≠ 0`, stated as a hypothesis the caller asserts
 on its data; the programs must not depend on them, which `assuming` checks), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default),
-`(reducible := true)` keeps the programs reducible, `(unsafe := true)` closes a side condition that
+`scalar_ne_zero` is always among the dischargers, `(reducible := true)` keeps the programs reducible, `(unsafe := true)` closes a side condition that
 no discharger proves with `sorry` (`data_synth.sorrySides`; Lean reports the `sorry`). By default each program is made irreducible
 once its own theorems are proved (its uncurried theorem's `rfl` sees the body; the rules compare
 its calls by their arguments): the proofs of the rules of a primitive that calls `foo` otherwise
@@ -1109,6 +1110,11 @@ def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM
     | `(autodiffReducible| (reducible := $b)) => req := { req with reducible := ← parseBool "reducible" b }
     | `(autodiffUnsafe| (unsafe := $b)) => sorrySides ← parseBool "unsafe" b
     | _ => throwUnsupportedSyntax
+  -- a denominator that is positive whatever the variable, by `scalar_ne_zero`, after the user's tactic
+  let disch? ← match req.disch? with
+    | some tac => `(Lean.Parser.Tactic.tacticSeq| first | ($tac) | scalar_ne_zero)
+    | none => `(Lean.Parser.Tactic.tacticSeq| scalar_ne_zero)
+  req := { req with disch? := some disch? }
   return (req, sorrySides)
 
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do

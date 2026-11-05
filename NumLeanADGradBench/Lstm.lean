@@ -55,8 +55,7 @@ where the division's side condition `1 + exp(−x) ≠ 0` holds by positivity (`
 @[ad_inline] def sigmoid (x : R) : R := 1 / (1 + ROps.exp (-x))
 
 /-- The new cell of layer `i` (`lstm_model`): `hci = ((hidden, cell), input)`. -/
-@[autodiff W hci
-  (disch := scalar_ne_zero) (rules := rev)]
+@[autodiff W hci (rules := rev)]
 def cellStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (hci : (R^[b] × R^[b]) × R^[b]) :
     R^[b] :=
   Tensor.ofFn fun j =>
@@ -66,8 +65,7 @@ def cellStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (hci : (R^[b] × R^[b]
     hci.1.2[j] * f + g * u
 
 /-- The new hidden state of layer `i`: `ic = (input, cell')`. -/
-@[autodiff W ic
-  (disch := scalar_ne_zero) (rules := rev)]
+@[autodiff W ic (rules := rev)]
 def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (ic : R^[b] × R^[b]) : R^[b] :=
   Tensor.ofFn fun j =>
     sigmoid (ic.1[j] * W[i, weight, outgate, j] + W[i, bias, outgate, j]) * ROps.tanh ic.2[j]
@@ -115,7 +113,7 @@ def outAffine {b : Nat} (E : R^[3, b]) (h : R^[b]) : R^[b] :=
 /-- The reference's loss term of one step, `Σ_j gold_j (ypred_j − lse)` with
 `lse = log (Σ_j exp ypred_j + 2)` (the unshifted form with its `+ 2`); `gold` is data. The `log`'s
 side condition holds by positivity. -/
-@[autodiff ypred (disch := scalar_ne_zero) (rules := rev)]
+@[autodiff ypred (rules := rev)]
 def stepLoss {b : Nat} (ypred gold : R^[b]) : R :=
   gold.dot (ypred - Tensor.replicate (ROps.log (Tensor.sumExp ypred + 2)))
 
