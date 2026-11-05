@@ -37,8 +37,10 @@ def etaPeriod : Nat := 10
 /-- `‖u − v‖`. -/
 def dist {n : Nat} (u v : R^[n]) : R := RNorm.rnorm (u - v)
 
-/-- `multivariate_argmin`'s loop: `x`, `f x`, `g x`, the accepted-step count and the step size. -/
-def argminLoop {n : Nat} (f : R^[n] → R) (g : R^[n] → R^[n]) :
+/-- `multivariate_argmin`'s loop: `x`, `f x`, `g x`, the accepted-step count and the step size. The
+objective `f` also returns what it decided on the way (`A`: an inner solver's result, a branch taken),
+which the gradient `g` is taken at, so that it is not decided again. -/
+def argminLoop {n : Nat} {A : Type} (f : R^[n] → R × A) (g : A → R^[n] → R^[n]) :
     Nat → R^[n] → R → R^[n] → Nat → R → R^[n]
   | 0, x, _, _, _, _ => x
   | fuel + 1, x, fx, gx, i, eta =>
@@ -49,15 +51,18 @@ def argminLoop {n : Nat} (f : R^[n] → R) (g : R^[n] → R^[n]) :
       if dist x x' ≤ stepTol then x
       else
         let fx' := f x'
-        if fx' < fx then argminLoop f g fuel x' fx' (g x') (i + 1) eta
+        if fx'.1 < fx then argminLoop f g fuel x' fx'.1 (g fx'.2 x') (i + 1) eta
         else argminLoop f g fuel x fx gx 0 (eta / 2)
 
 /-- `multivariate_argmin f` from `x₀` with gradient `g`, at most `fuel` iterations. -/
-def argmin {n : Nat} (fuel : Nat) (f : R^[n] → R) (g : R^[n] → R^[n]) (x₀ : R^[n]) : R^[n] :=
-  argminLoop f g fuel x₀ (f x₀) (g x₀) 0 eta₀
+def argmin {n : Nat} {A : Type} (fuel : Nat) (f : R^[n] → R × A) (g : A → R^[n] → R^[n])
+    (x₀ : R^[n]) : R^[n] :=
+  let f₀ := f x₀
+  argminLoop f g fuel x₀ f₀.1 (g f₀.2 x₀) 0 eta₀
 
 /-- `multivariate_argmax f = argmin (−f)`. -/
-def argmax {n : Nat} (fuel : Nat) (f : R^[n] → R) (g : R^[n] → R^[n]) (x₀ : R^[n]) : R^[n] :=
-  argmin fuel (fun x => -f x) (fun x => let gx := g x; -gx) x₀
+def argmax {n : Nat} {A : Type} (fuel : Nat) (f : R^[n] → R × A) (g : A → R^[n] → R^[n])
+    (x₀ : R^[n]) : R^[n] :=
+  argmin fuel (fun x => let v := f x; (-v.1, v.2)) (fun a x => let gx := g a x; -gx) x₀
 
 end NumLeanADGradBench.GradientDescent

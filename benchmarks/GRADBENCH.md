@@ -447,3 +447,30 @@ Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `ls
 Head (7739c61) against `fd083e3`, quiet, interleaved, three rounds of 50, every gradient over 1 µs. Moved: `llsq` n64 m128 481 → 28.6, `gmm` d10 191 → 98, `gmm` d2 28.8 → 18.5, `kmeans` k2 1.2 → 1.1 and k3 2.7 → 2.6
 (values near the printed resolution). Within 3%: `ode`, `det`, `lstm`, `ba`, `ht`, `saddle` and `particle` (one of its four pairings, `fr`, at 1.03).
 
+## Idiomatic programs (2026-11-05, `ad/gradbench-pass`)
+
+Every benchmark is now a primal with `@[autodiff …]` annotations; `det` and `particle` differentiate a recursion. CPU 3, 30-50 reps, load about 2 (a browser and an editor running), so not quiet: read within about 3%. Against the last quiet column:
+
+| function | input | before µs | now µs | C++ µs | now / C++ | why |
+|---|---|---:|---:|---:|---:|---|
+| `ba` objective | ba1 | 8144 | 4549 | 613 | 7.4 | one projection per observation |
+| `ba` jacobian | ba1 | 42861 | 44386 | 4016 | 11.1 | within noise of the load |
+| `det` gradient | l5 | 20.5 | 20.8 | 2.7 | 7.7 | recursion instead of unrolling: no cost |
+| `lse` gradient | n128 | 1.0 | 1.6 | 0.4 | 4.0 | **worse**: the program computes the primal the gradient drops |
+| `llsq` gradient | n64 m128 | 29.1 | 28.6 | 9.2 | 3.1 | |
+| `gmm` jacobian | d10 | 96.2 | 96.3 | 4.2 | 22.9 | |
+| `lstm` jacobian | l4 c16 | 140.9 | 142.5 | 116.2 | 1.2 | |
+| `ht` jacobian | simple, small | 18442 | 18182 | 249 | 73.0 | |
+
+`saddle` and `particle`, old and new binaries interleaved, µs. **A first rewrite was about 2× slower than the previous code and reached `master`**: its value ran the primal twice and each gradient decided again what the value had already decided. The solver's objective now returns what it decided (`A`: the steps before the crossing, the inner maximiser) and the gradient is taken at that.
+
+| function | previous code | first rewrite | now |
+|---|---:|---:|---:|
+| `saddle` rr | 2956 | 5576 | 2817 |
+| `saddle` ff | 3906 | 6781 | 3400 |
+| `particle` rr | 9050 | 16656 | 11015 |
+| `particle` ff | 6500 | 13770 | 7870 |
+
+`particle` stays about 20% over the hand-written derivative driver it replaced (not investigated: the recursion's closure per level is a candidate).
+
+What is expected to block the rest, read off the programs and not profiled (`perf` is not permitted here): `ba`, `gmm` and `kmeans` build gathers with `ofFn` (slices of a row, a camera), which want views in NumLean (G22); the pair-index read cost is measured (`microbench`). `ht`'s jacobian wants vectorized forward mode and sparsity (Tomas: low priority); about a third of it is the primal recomputed per column. `lstm` is at 1.2×.

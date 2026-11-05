@@ -16,8 +16,8 @@ Euler loop is unbounded in the reference; here it carries a fuel. The four GradB
 `ff`, `fr`, `rf`, `rr` are the modes of the two derivatives.
 
 The branch of the loop is on a value, so the loop is not differentiable as it stands. As in `kmeans`,
-the discrete decision is taken on the primal (`crossing`: the number of steps before the particle
-crosses the axis) and the smooth function with that decision fixed is differentiated: `eulerR` and
+the discrete decision is taken on the primal (`run`: the number of steps before the particle crosses
+the axis) and the smooth function with that decision fixed is differentiated: `eulerR` and
 `eulerF` are recursions on the number of steps, which `autodiff` differentiates by induction, the
 inner `∇ₓ p` having unfolded to arithmetic.
 -/
@@ -102,37 +102,33 @@ def solverFuel : Nat := 100000000
 /-- The iteration bound of the Euler loop (the reference's `while` has none; never reached here). -/
 def fuel : Nat := 100000000
 
-/-- The number of steps before the crossing, from the primal. -/
-def crossing (accel : R → R × R → R × R) (w : R) : Nat → State R → Nat → Nat
-  | 0, _, n => n
+/-- The loop's value and the number of steps before the crossing: the primal, one pass. -/
+def run (accel : R → R × R → R × R) (w : R) : Nat → State R → Nat → R × Nat
+  | 0, _, n => (0, n)
   | fuel + 1, s, n =>
     let x' := advance s
-    if x'.2 ≤ 0 then n else crossing accel w fuel (x', kick (accel w s.1) s) (n + 1)
+    if x'.2 ≤ 0 then (finish (x', s.2), n) else run accel w fuel (x', kick (accel w s.1) s) (n + 1)
 
-/-- The primal over the two modes: `argmin_w x_f₀(w)²` from `w₀`, the first letter of the eval's
-function the argmin's, along `w`; the second the Euler loop's, of `∇ₓ p`. `steps w` is the decision
-the value `f` and the derivative `g` take at `w`. -/
-def solve (steps : R → Nat) (f : Nat → R × State R → R) (g : Nat → R × State R → R) (w₀ : R) : R :=
+/-- `argmin_w x_f₀(w)²` from `w₀` over the two modes: the first letter of the eval's function the
+argmin's, along `w`; the second the Euler loop's, of `∇ₓ p`. `run` gives the value and the decision,
+`g` differentiates at the decision. -/
+def solve (accel : R → R × R → R × R) (g : Nat → R × State R → R) (w₀ : R) : R :=
   (GradientDescent.argmin (n := 1) solverFuel
-    (fun w => f (steps w[0]) (w[0], start))
-    (fun w => Tensor.ofFn fun _ => g (steps w[0]) (w[0], start))
+    (fun w => run accel w[0] fuel start 0)
+    (fun n w => Tensor.ofFn fun _ => g n (w[0], start))
     (Tensor.ofFn fun _ => w₀))[0]
 
 /-- GradBench `particle/ff`. -/
-def ff (w₀ : R) : R :=
-  solve (crossing accelF · fuel start 0) eulerF (fun n p => (eulerF.fwdDeriv n p (1, 0)).2) w₀
+def ff (w₀ : R) : R := solve accelF (fun n p => (eulerF.fwdDeriv n p (1, 0)).2) w₀
 
 /-- GradBench `particle/fr`. -/
-def fr (w₀ : R) : R :=
-  solve (crossing accelR · fuel start 0) eulerR (fun n p => (eulerR.fwdDeriv n p (1, 0)).2) w₀
+def fr (w₀ : R) : R := solve accelR (fun n p => (eulerR.fwdDeriv n p (1, 0)).2) w₀
 
 /-- GradBench `particle/rf`. -/
-def rf (w₀ : R) : R :=
-  solve (crossing accelF · fuel start 0) eulerF (fun n p => ((eulerF.revDeriv n p).2 1).1) w₀
+def rf (w₀ : R) : R := solve accelF (fun n p => ((eulerF.revDeriv n p).2 1).1) w₀
 
 /-- GradBench `particle/rr`. -/
-def rr (w₀ : R) : R :=
-  solve (crossing accelR · fuel start 0) eulerR (fun n p => ((eulerR.revDeriv n p).2 1).1) w₀
+def rr (w₀ : R) : R := solve accelR (fun n p => ((eulerR.revDeriv n p).2 1).1) w₀
 
 /-- The primal the tests pin: `rr`. -/
 def primal (w₀ : R) : R := rr w₀

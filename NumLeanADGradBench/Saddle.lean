@@ -54,19 +54,18 @@ def gradXf (x y : R^[2]) : R^[2] := Tensor.ofFn fun k => dirX x y (unit2 k)
 
 /-- `argmax_y f(x, y)` from `s`, with `gy` the derivative in `y`. -/
 def innerArgmax (gy : R^[2] → R^[2] → R^[2]) (s x : R^[2]) : R^[2] :=
-  argmax solverFuel (fun y => objective x y) (fun y => gy x y) s
+  argmax solverFuel (fun y => (objective x y, ())) (fun _ y => gy x y) s
 
-/-- `max_y f(x, y)` (`multivariate_max`). -/
-def outer (gy : R^[2] → R^[2] → R^[2]) (s x : R^[2]) : R := objective x (innerArgmax gy s x)
+/-- `max_y f(x, y)` (`multivariate_max`) and the maximiser. -/
+def outer (gy : R^[2] → R^[2] → R^[2]) (s x : R^[2]) : R × R^[2] :=
+  let y := innerArgmax gy s x
+  (objective x y, y)
 
-/-- `∇ₓ max_y f(x, y)` by the envelope theorem, `∂ₓ f(x, y*(x))` at the inner maximiser: **not** the
-derivative through the solver's iterations, which the engine cannot take, the solver being a
-recursion with branches on values. -/
-def outerGrad (gx gy : R^[2] → R^[2] → R^[2]) (s x : R^[2]) : R^[2] := gx x (innerArgmax gy s x)
-
-/-- `(x*, y*)` with the derivative `gx` in the argmin and `gy` in the argmax. -/
+/-- `(x*, y*)` with the derivative `gx` in the argmin and `gy` in the argmax. The argmin's derivative
+of the inner maximum is `∂ₓ f(x, y*(x))` at the inner maximiser (the envelope theorem), **not** the
+derivative through the solver's iterations, which branch on values (gaps note E27). -/
 def solve (gx gy : R^[2] → R^[2] → R^[2]) (s : R^[2]) : R^[2] × R^[2] :=
-  let x := argmin solverFuel (outer gy s) (outerGrad gx gy s) s
+  let x := argmin solverFuel (outer gy s) (fun y x => gx x y) s
   (x, innerArgmax gy s x)
 
 /-- GradBench `saddle/rr`: reverse mode in the argmin and in the argmax. -/
