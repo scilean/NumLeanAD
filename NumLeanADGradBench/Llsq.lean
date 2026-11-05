@@ -46,14 +46,14 @@ def primal {m : Nat} (x : R^[m]) (n : Nat) : R :=
 -- `HSub.hSub`, `HAdd.hAdd`, division by a constant.
 
 /-- GradBench `llsq/gradient`: `∇_x y(x)`, synthesized (the two folds run forward, their pullbacks
-backward through the taped closures; each `x[j]` read pulls back as a one-hot added). The first
-`simp` inlines the primal's `let t`, `let r` under the sum's binder (reverse mode takes no `let`
-there), so the residual `r` is computed twice. -/
+backward through the taped closures; each `x[j]` read pulls back as a one-hot added). The `let`s
+of the primal stay (`-zeta`): `t` is a constant of the body, and the cotangent of `r` is summed
+before Horner's backward loop, which runs once. -/
 def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
   rewrite_by
-    simp only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
+    simp -zeta only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
 end NumLeanADGradBench.Llsq

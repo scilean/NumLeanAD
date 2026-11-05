@@ -343,4 +343,27 @@ theorem forAllIn'_mprod2_eq_forAllInAcc {α : Type u} [LE α] [LT α] [Decidable
     init (fun i h acc => f i h acc)
   rw [forAllInRcoNativeMProd2Loop_eq_foldRcoNativeLoop]
 
+/-- The loop with the two-variable state as `for_all_fast` compiles it: NumLean's
+`instForAllIn'RcoNativeMProd2`, whose loop takes the components as two arguments, so a step
+allocates no state (`forAllInAcc` runs the base loop, which allocates the `MProd` per step). What
+the stack rules of `Tape/Rules.lean` run. -/
+@[inline] def forAllInAcc₂ {α : Type u} [LE α] [LT α] [DecidableLT α] [RcoNativeStep α]
+    {B C : Type v} (xs : Std.Rco α) (init : MProd B C)
+    (f : MProd B C → (i : α) → i ∈ xs → MProd B C) : MProd B C :=
+  @NumLean.ForAllIn'.forAllIn' _ _ _ _ NumLean.instForAllIn'RcoNativeMProd2 xs init
+    fun i h acc => f acc i h
+
+/-- `forAllInAcc₂` as the base loop on the pair state. -/
+theorem forAllInAcc₂_eq_prod {α : Type u} [LE α] [LT α] [DecidableLT α] [RcoNativeStep α]
+    {B C : Type v} (xs : Std.Rco α) (init : MProd B C)
+    (f : MProd B C → (i : α) → i ∈ xs → MProd B C) :
+    forAllInAcc₂ xs init f = MProd.ofProd (forAllInAcc xs (MProd.toProd init)
+      fun acc i h => MProd.toProd (f (MProd.ofProd acc) i h)) := by
+  unfold forAllInAcc₂
+  rw [forAllIn'_mprod2_eq_forAllInAcc, forAllInAcc_eq_fin_foldl, forAllInAcc_eq_fin_foldl,
+    Fin.foldl_eq_foldl_finRange, Fin.foldl_eq_foldl_finRange]
+  refine List.foldl_hom (init := MProd.toProd init) MProd.ofProd ?_
+  intro _ _
+  rfl
+
 end NumLeanAD

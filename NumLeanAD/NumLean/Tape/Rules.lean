@@ -2,7 +2,7 @@ module
 
 public import NumLeanAD.NumLean.Rules.GetElem
 public import NumLeanAD.NumLean.Rules.Dot
-public import NumLeanAD.NumLean.Rules.ForAllIn
+public import NumLeanAD.NumLean.Rules.MProd
 public import NumLeanAD.NumLean.Tape.Stack
 
 /-!
@@ -23,6 +23,8 @@ loop over `0...n` is `Fin.foldl n` (NumLean's `rcoNativeEntries_nat_map_val`, th
 
 -- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do.
 set_option linter.style.haveILetI false
+
+universe u v
 
 namespace NumLeanAD
 
@@ -159,7 +161,7 @@ reversed index, reading the stack. -/
 theorem forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule (n : ℕ)
     {τ₀ : Type*} (init : X → A) {initP : X → A × τ₀} {initB : τ₀ → A → X → X}
     (hinit : HasRevFDerivTapeUpdate K init τ₀ initP initB)
-    {τ S : Type} [TapeStack τ n S]
+    {τ S : Type u} [TapeStack τ n S]
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
     (fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ)
     (fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A)
@@ -194,7 +196,7 @@ cotangent `0`. -/
 theorem forAllInAcc.arg_initf.HasRevFDerivTape_rule (n : ℕ)
     {τ₀ : Type*} (init : X → A) {initP : X → A × τ₀} {initB : τ₀ → A → X → X}
     (hinit : HasRevFDerivTapeUpdate K init τ₀ initP initB)
-    {τ S : Type} [TapeStack τ n S]
+    {τ S : Type u} [TapeStack τ n S]
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
     (fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ)
     (fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A)
@@ -220,32 +222,38 @@ theorem forAllInAcc.arg_initf.HasRevFDerivTape_rule (n : ℕ)
 
 set_option linter.unusedVariables false in
 /-- The stack rule of a `for_all_fast` loop over `0...n`: the closure relation with one closure per
-call (`Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`). Not a default rule; a program opts in. -/
-theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule (n : ℕ)
+call (`Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`), both loops over the two-variable state
+(`forAllInAcc₂`), which they do not allocate per step. Not a default rule; a program opts in. -/
+theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule {X A : Type v}
+    [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+    [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A] (n : ℕ)
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
     {f' : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × (A → X × A → X × A)}
     (hf : ∀ i h, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i h) (f' i h))
-    {τ S : Type} [TapeStack τ n S]
+    {τ S : Type v} [TapeStack τ n S]
     {fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ}
     {fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A}
     (hs : ∀ i h, TapeSplit (f' i h) (fP i h) (fB i h)) :
     HasRevFDerivUpdate K (fun x => forAllInAcc (0...n) (init x) (fun acc i h => f x acc i h))
       (fun x =>
         let' (a₀, dinit) := init' x
-        let' (a, s) := forAllInAcc (0...n) (a₀, TapeStack.empty τ n) (fun (as : A × S) i h =>
-          let' (a, s) := as
-          let' (b, t) := fP i h (x, a)
-          (b, TapeStack.set s (finOfMem i h) t))
+        let as := forAllInAcc₂ (0...n) (⟨a₀, TapeStack.empty τ n⟩ : MProd A S) (fun as i h =>
+          let' (b, t) := fP i h (x, as.1)
+          ⟨b, TapeStack.set as.2 (finOfMem i h) t⟩)
+        let a := as.1
+        let s := as.2
         (a, fun da dx =>
-          let' (dx, da) := forAllInAcc (0...n) (dx, da) (fun (dxda : X × A) k h =>
+          let dxda := forAllInAcc₂ (0...n) (⟨dx, da⟩ : MProd X A) (fun dxda k h =>
             let i := (finOfMem k h).rev
-            let' (dx, da) := dxda
-            let' (dx, da) := fB i.1 (memOfFin i) (TapeStack.get s i) da (dx, 0)
-            (dx, da))
-          dinit da dx)) :=
-  forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n (τ₀ := A → X → X) init
+            let' (dx, da) := fB i.1 (memOfFin i) (TapeStack.get s i) dxda.2 (dxda.1, 0)
+            ⟨dx, da⟩)
+          let dx := dinit dxda.2 dxda.1
+          dx)) := by
+  have h := forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n (τ₀ := A → X → X) init
     (initP := init') (initB := fun t da dx => t da dx) hinit f fP fB
     (fun i h => (hf i h).toTapeOfSplit (hs i h))
+  simp only [forAllInAcc₂_eq_prod]
+  exact h
 
 end NumLeanAD

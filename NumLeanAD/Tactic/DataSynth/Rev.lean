@@ -9,7 +9,7 @@ public import NumLeanAD.Tactic.DataSynth.Attr
 
 `synthRev goal` for `goal = @R K _ X _ _ Y _ _ f` with `R` a reverse relation (`HasRevFDeriv`,
 `HasRevFDerivUpdate`) returns `f'` and a proof of `goal f'`, for `f = fun x => let y₁ := v₁; …;
-let yₙ := vₙ; body` (top-level `let`s only: a `let` anywhere else is `unsupported` for now).
+let yₙ := vₙ; body` (a `let` elsewhere: `letIn`, below).
 The node machinery is the forward engine's (`Fwd.lean`), generalized to outputs with one binder
 (`Pre.arity`, `Ctx.dx` optional). Every node is synthesized in the accumulating relation
 `HasRevFDerivUpdate` (the one whose `comp` rule composes with itself); a `simple` rule on an
@@ -109,19 +109,24 @@ reverse output: the child body's root `(a, D)` is forced inside its scope under 
 program for the emitter is `fun ps => (a-program; (a, fun dz dx => tape))` (registered under the
 family `qv`, whose replay inside the rule's pullback `fun dy dx => Fin.foldl n (fun dx i => let
 ydf := qv i; ydf.2 (dy i) dx) dx` gives the fold with the tape inlined), and `B` holds the
-families `tape := fun ps dz dx => <tape>` and `t : ∀ ps dz dx, Prod.snd (qv ps) dz dx = tape ps dz
-dx` (`Eq.refl` at `Prod.snd qv = D` and the child's twins' proof). When a level's pullback with
-such a fold is forced, the emitter pairs the fold's lambda (the real run replays the family, the
-twin run keeps `qv i` opaque, so `Eq.refl D` identifies `D dz dc` with the twin's output by beta
-and zeta) and bridges the two lambdas by `funext` of `t ps (dy i) dx` (`Emit.lean`, `lamBridge`):
-no kernel comparison goes through a child's chain. The rules' primal `∑ i, f x i` / `fun i => f x
-i` is the family's primal `(qv i).1` for the emitter, bridged to `F x i` by the relation's `val`
-(`nodePieces`' `hA`, `piNode`). Lets inside a sum's lambda stay unsupported (`visit`). A fold (s7,
-a packed slot, `Fwd.packedSlot`) forces the body's pullback over the packed domain `X × A`
-(`forceFam` inside the scope: the tape takes `dz : A` and `dxa : X × A`, whose projections it
-binds), the rule's fold lambda replays it at `(dx, 0)` (the tier is off inside the materialized
-lambda, so a `0 + …` of the accumulator's first update stays), and the twin lambda is bridged
-through the pair and the `let` whose value is the family's pullback (`lamBridge`).
+families `tape := fun ps dz dx => <tape>`, `t : ∀ ps dz dx, Prod.snd (qv ps) dz dx = tape ps dz
+dx` (`Eq.refl` at `Prod.snd qv = D` and the child's twins' proof) and the slot's family `qv' :=
+fun ps => (qv.1, tape ps)`, with `F' ps x = qv' ps` by `t` under `funext`: no kernel comparison
+goes through a child's chain, and the twin run, which keeps the family opaque inside a lambda, is
+identified with the real one by beta, zeta and `qv'`'s binding. The rules' primal `∑ i, f x i` /
+`fun i => f x i` is the family's primal `(qv i).1` for the emitter, bridged to `F x i` by the
+relation's `val` (`nodePieces`' `hA`, `piNode`). A fold (s7, a packed slot, `Fwd.packedSlot`) forces
+the body's pullback over the packed domain `X × A` (`forceFam` inside the scope: the tape takes
+`dz : A` and `dxa : X × A`, whose projections it binds), and the rule's fold lambda replays it at
+`(dx, 0)` (the tier is off inside the materialized lambda, so a `0 + …` of the accumulator's first
+update stays).
+
+A `let` under a binder (`visit`) is the application `letIn v (fun y => b)` (`AD/HasRevFDeriv.lean`)
+through two ordinary rules. A value that depends on the variable goes through `letIn_rule`, the body
+at a packed slot over `X × Y`, so that the cotangent of `y` is summed before it is pulled back
+through the value, once; a constant value through `letIn_const_rule`, the body at a binder slot, so
+that it is a parameter of the body and no cotangent of it exists. An alias and `let y := v; y` (what
+`do` notation elaborates to) are no levels at all.
 
 Raw output (`normalize := false`, the oracle's input): every node's and level's output is bound
 as `let p := <the rule's output body over the slots' p>` (`outputRaw`, the forward engine's raw
@@ -968,7 +973,7 @@ def forceChain (root N : Node) (lvls : Array ChainLevel) (Tn : Expr) (zero₀? :
         | none => .fvar lams[1]!.fvarId
       let (_, recs) ← forceLevel lvls N Tn dz 0 (.atom dc₀)
       return (lams, dc₀, recs)).run {
-        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?, tFams := s.tFams
+        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
         lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with

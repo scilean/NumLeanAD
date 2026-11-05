@@ -543,8 +543,6 @@ structure State where
   its family applied to the parameters. -/
   renames : Std.HashMap FVarId Expr := {}
   piR? : Option PiRule := none
-  /-- The families' bridges for the emitter (`EmitState.tFams`, `forceFam`). -/
-  tFams : Std.HashMap FVarId FamInfo := {}
   /-- The `fn` and `simple` rules compiled from the hypotheses of the local context at the start of
   the run (`collectLocalRules`), by `head` (the function variable's `FVarId.name`, or the head
   constant of a hypothesis about a lambda), in the order of the context. -/
@@ -747,7 +745,7 @@ def emitOut (P v : Expr) (name : Name := `y) : FwdM (Expr × Array Binder × Opt
       if let .pair mk a b none := val then
         modify fun s => { s with pairs := s.pairs.insert ⟨r⟩ (.pair mk a b (some r)) }
       return (r, bs, eqs?)).run {
-        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?, tFams := s.tFams
+        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
         lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
@@ -905,7 +903,7 @@ def emitOutRev (pre : Pre) (v : Expr) : FwdM (Expr × Expr × Array Binder × Op
   let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow
   let ((val, a, bs, eqs?), es) ← (emitPairWithProof `y pre.P pre.Y v).run {
-    varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?, tFams := s.tFams
+    varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
     lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
@@ -1082,7 +1080,9 @@ def Slot.ofPre (pre : Pre) (Ts : Array Expr := #[]) (packed := false) (bindersFi
   if Ts.isEmpty && !packed then
     return { pre, Y := pre.Y, P := pre.P, uY := pre.uY, uP := pre.uP }
   let fa (e : Expr) := Ts.foldr (init := e) fun T b => .forallE `i T b .default
-  let (Y, P) := if packed then (.forallE `acc pre.Y (fa pre.Y) .default, fa pre.f'T)
+  -- the second component of the packed domain `X × A`: the codomain for a fold, not for a `let`
+  let (Y, P) := if packed then
+      (.forallE `acc (pre.fT.bindingDomain!.getArg! 1) (fa pre.Y) .default, fa pre.f'T)
     else (fa pre.Y, fa pre.P)
   return { pre, Ts, packed, bindersFirst, Y, P, uY := ← inCtx (Sym.getLevel Y),
            uP := ← inCtx (Sym.getLevel P) }
@@ -1655,7 +1655,7 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
         let mk := mkApp2 (mkConst ``Prod.mk XA.getAppFn.constLevels!) (XA.getArg! 0) (XA.getArg! 1)
         let b := mkApp (mkAppN sf[10 * i]! (binderVars k)) (mkApp2 mk (.bvar (k + 1)) (.bvar k))
         let b := (Array.range k).foldr (init := b) fun j b => .lam `i infos[i]!.Ts[j]! b .default
-        Expr.lam `x c.X (.lam `acc infos[i]!.pre.Y b .default) .default
+        Expr.lam `x c.X (.lam `acc (XA.getArg! 1) b .default) .default
       else if k == 0 then sf[10 * i]! else
       let b := mkApp (mkAppN sf[10 * i]! (binderVars k)) (.bvar k)
       let b := (Array.range k).foldr (init := b) fun j b => .lam `i infos[i]!.Ts[j]! b .default
@@ -2087,7 +2087,7 @@ def famOf (sc : Scope) (n : Node) (tele : Tele) (e : Expr) : Expr :=
 `fun dz dx => let …; r` (data), and the families `tape` and `t` of `B` applied to the scope's
 parameters. -/
 structure FamTape where
-  (lam tapeF tF : Expr)
+  (lam tapeF tF qv e' : Expr)
 
 /-- The scope's parameters as lambda binders. -/
 def lamsOf (ps : Array (Expr × Name × Expr)) : Array Binder :=
@@ -2101,8 +2101,10 @@ the tape closed as `fun dz dx => let …; r`, the second component of the child'
 tape, the child's bindings renamed>` and `t : ∀ dz dx, Prod.snd qv dz dx = tape dz dx := fun dz
 dx => let <tape, twins, Hs>; Eq.trans (congrArg (fun F => F dz dx) (Eq.refl D)) s`, as `cotangent`
 builds the body root's `t` (`s` the twins' proof, or `Eq.refl`; the kernel identifies `D dz dx` with
-the twin's output, the families opaque, by beta and zeta). The emitter's bridge for a replay of the
-family inside a lambda is `t` (`EmitState.tFams`, `lamBridge`). -/
+the twin's output, the families opaque, by beta and zeta); then the child's output with the tape
+for its pullback, `qv' := (qv.1, tape)`, and `e' : F' xa = qv'` by `t` under `funext`. The family
+of the slot is `qv'`, so a term that reads its pullback is identified by the kernel with the replay
+of the tape, whether a rewrite fired in the tape or not (`0 + dy`, the cotangent of a `let`). -/
 def forceFam (child : Node) : FwdM FamTape := do
   let c ← read
   let s ← get
@@ -2117,7 +2119,7 @@ def forceFam (child : Node) : FwdM FamTape := do
         let v ← applyClosure `dx c.X clo (lams.map fun b => .atom (.fvar b.fvarId))
         return (v, ← v.toExpr)
       return (lams, r, bs, eqs?)).run {
-        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?, tFams := s.tFams
+        varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
         lctx? := c.simp?.map fun _ => s.lctx }
   let t1 ← IO.monoNanosNow
   modify fun s => { s with
@@ -2153,14 +2155,26 @@ def forceFam (child : Node) : FwdM FamTape := do
   let tBody ← closeTelescope (lams ++ bsR ++ es) tv (share := false)
   let tT := fa (eqAt uX X (mkApp2 snd (.bvar 1) (.bvar 0)) (mkApp2 tapeF (.bvar 1) (.bvar 0)))
   let tF ← newDecl .eqB `t tT tBody true
-  return { lam, tapeF, tF }
+  -- the child's output with the tape for its pullback: `qv' := (qv.1, tape)` and `F' xa = qv'`, so
+  -- that whatever reads the family's pullback is identified with the replay of the tape by the
+  -- kernel, a rewrite in the tape (`0 + dy`) or not
+  let lv := cp.P.getAppFn.constLevels!
+  let fst := mkApp3 (mkConst ``Prod.fst lv) Y PbT child.qv
+  let mk := child.p.appFn!.appFn!
+  let pair := mkApp2 mk fst tapeF
+  let hPb ← funextOver (lams.map fun b => (.fvar b.fvarId, b.name, b.type)) X uX snd tapeF tF
+  let cong := congrAt uPb cp.uP PbT cp.P snd tapeF (.lam `D PbT (mkApp2 mk fst (.bvar 0)) .default) hPb
+  let qv ← newDecl .eqB `q cp.P pair
+  let e' ← newDecl .eqB `e (eqAt cp.uP cp.P child.F'xdx qv)
+    (transAt cp.uP cp.P child.F'xdx child.qv qv child.e' cong) true
+  return { lam, tapeF, tF, qv, e' }
 
 /-- The family `qvf : ∀ is, P` of the child's `qv` over the scope `sc`'s own parameters (its head
 applied to the enclosing parameters for a node of `sc`, else a new family in `B`), and the data
 output of the family: with normalization `qvf` itself, the closure of the child's program
 `fun ps => let outs; p` over all the active parameters being registered in the emitter's `pairs`
 under the head of `qvf` (an application `qvf is` replays it; in reverse mode `p`'s pullback is the
-forced tape `ft.lam` and the family's bridge `ft.tF` is registered for the emitter); in raw mode
+forced tape `ft.lam`); in raw mode
 the program over the own parameters (the bindings `childOuts` are raw). -/
 def famOut (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : Option FamTape) :
     FwdM (Expr × Expr) := do
@@ -2180,10 +2194,6 @@ def famOut (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : Option 
       (dropUnused := true)
     let (ps, body) := lamTelescope prog
     modify fun s => { s with pairs := s.pairs.insert ⟨qvHead⟩ (.closure ps body #[]) }
-    if let some ft := ft? then
-      modify fun s => { s with
-        tFams := s.tFams.insert qvHead.fvarId!
-          { t := ft.tF.getAppFn, tape := ft.tapeF.getAppFn, Y := cp.Y, X := c.X } }
     return (qvf, qvf)
   else
     return (qvf, ← closeTelescope (lamsOf own ++ childOuts) child.p (share := false))
@@ -2199,6 +2209,7 @@ def famNode (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : Option
     FwdM Node := do
   let cp := child.pre
   let fam := famOf sc child
+  let child := ft?.elim child fun ft => { child with qv := ft.qv, e' := ft.e' }
   let (qv, p) ← famOut sc child childOuts ft?
   let (atom, Fx, F'xdx) := (fam .eqA child.atom, fam .eqA child.Fx, fam .eqB child.F'xdx)
   let e ← funextOver (sc.ownFor .eqA) cp.Y cp.uY Fx atom (fam .eqA child.e)
@@ -2250,8 +2261,10 @@ def famNodePacked (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : 
   let c ← read
   let cp := child.pre
   let fam := famOf sc child
+  let child := ft?.elim child fun ft => { child with qv := ft.qv, e' := ft.e' }
   let (qv, p) ← famOut sc child childOuts ft?
-  let A := cp.Y
+  -- the packed variable's second component and the child's codomain (the same type for a fold)
+  let (A, Z) := (cp.fT.bindingDomain!.getArg! 1, cp.Y)
   let ownIs := sc.ownFor .decls
   let is := ownIs.map (·.1)
   let acc ← newVar
@@ -2260,12 +2273,12 @@ def famNodePacked (sc : Scope) (child : Node) (childOuts : Array Binder) (ft? : 
   let xacc := mkApp2 mkXA c.x acc
   let (F, F', h) := (fam .decls child.F, fam .decls child.F', fam .decls child.h)
   let Fx := closeOver ps (mkApp (mkAppN F is) xacc)
-  let Yslot := closeOver ps A false
+  let Yslot := closeOver ps Z false
   let yc := fam .eqA child.atom
   let y ← newDecl .eqA `y Yslot (closeOver ps (mkApp (mkAppN yc is) xacc))
   modify fun s => { s with
     lctx := s.lctx.mkLocalDecl y.getAppFn.fvarId! `y (closeOver (c.scope.forTele .eqA) Yslot false) }
-  let e ← funextOver ps A cp.uY Fx y (mkApp (mkAppN (fam .eqA child.e) is) xacc) (leaf := true)
+  let e ← funextOver ps Z cp.uY Fx y (mkApp (mkAppN (fam .eqA child.e) is) xacc) (leaf := true)
   let F'xdx := fam .eqB child.F'xdx
   let e' ← funextOver (sc.ownFor .eqB) cp.P cp.uP F'xdx qv (fam .eqB child.e')
   let slot ← share (mkSlotCore { e := y, ty := Yslot, lvl := ← inCtx (Sym.getLevel Yslot) }
@@ -2387,16 +2400,29 @@ def piRule : FwdM PiRule := do
   modify fun s => { s with piR? := some r }
   return r
 
+/-- `let n : T := v; b` under the environment `env` as `letIn v (fun n => b)`, the application
+`letIn`'s rules match: a `let` under a binder in reverse mode, where the node has no let levels. -/
+def letInOf (n : Name) (T v b : Expr) (env : Array Expr) : FwdM Expr := do
+  let f ← instantiateRevS (.lam n T b .default) env
+  let .forallE _ T' Z _ ← inCtx (Sym.inferType f) | unsupported f
+  if Z.hasLooseBVars then unsupported f
+  let us := [← inCtx (Sym.getLevel T'), ← inCtx (Sym.getLevel Z)]
+  mkAppNS (← mkConstS `NumLeanAD.letIn us) #[T', Z, ← instantiateRevS v env, f]
+
 mutual
 
 /-- The node of `e` under the environment `env` (bound variable ↦ atom): `let`s are walked, the
 rest is instantiated and visited as an open term. -/
 partial def visit (e : Expr) (env : Array Expr) : FwdM Node := do
   match e with
-  | .letE _ _ v b _ =>
-    -- reverse mode has no `let` yet
-    if (← read).xs.size == 1 then unsupported e
-    visit b (env.push (← visit v env).atom)
+  | .letE n T v b _ =>
+    -- forward mode walks it; reverse mode sums the variable's cotangents first, by `letIn`'s rules,
+    -- but an alias is the variable and `let y := v; y` is `v` (what `do` notation elaborates to)
+    if (← read).xs.size == 1 then
+      if b == .bvar 0 then visit v env
+      else if v.isBVar || v.isFVar then visit b (env.push (← instantiateRevS v env))
+      else visitOpen (← letInOf n T v b env)
+    else visit b (env.push (← visit v env).atom)
   | .mdata _ e => visit e env
   | _ => visitOpen (← instantiateRevS e env)
 
@@ -2450,6 +2476,7 @@ partial def piNode (v : Expr) : FwdM Node := do
   -- the family `qvf` of the child's `qv` and its data output (`famOut`); the output body over the
   -- family: `f' i xs := g i`, and `f x i := (g i).1` when the output mentions `f` (the reverse
   -- rules' primal `fun i => f x i`, the family's primal materialized)
+  let child := ft?.elim child fun ft => { child with qv := ft.qv, e' := ft.e' }
   let (qvf, pdata) ← famOut sc child childOuts ft?
   let outT := outBody t.out c.xs.size
   let fInOut := outT.hasLooseBVar (r.numArgs - 1 - pr.f + c.xs.size)

@@ -28,7 +28,7 @@ def llsqGradientStack {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
   rewrite_by
-    simp only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
+    simp -zeta only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
 end NumLeanADNumLeanTests.TapeEngine
