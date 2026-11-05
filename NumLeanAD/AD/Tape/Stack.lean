@@ -193,4 +193,31 @@ theorem Fin.foldl.arg_initf.HasRevFDerivTape_rule {n : ℕ}
         initB t₀ da dx) :=
   (Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule init hinit f hf).toTape
 
+set_option linter.unusedVariables false in
+/-- The stack rule of `Fin.foldl`: the closure relation with one closure per call, not per step.
+The steps are in tape form, so the forward pass writes their tapes to a `TapeStack` and the backward
+pass reads them; `init` stays a closure, since it runs once. Which storage is used is decided by
+`TapeStack`'s instance search. Not a default rule: tape form loses on a step that is one call on
+small tensors (`ai/notes/tape_reverse_mode.md`), so a program opts in. -/
+theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ}
+    (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
+    {τ S : Type u} [TapeStack τ n S]
+    (f : X → A → Fin n → A) {fP : Fin n → X × A → A × τ} {fB : Fin n → τ → A → X × A → X × A}
+    (hf : ∀ i, HasRevFDerivTapeUpdate K (fun xa : X × A => f xa.1 xa.2 i) τ (fP i) (fB i)) :
+    HasRevFDerivUpdate K (fun x => Fin.foldl n (f x) (init x))
+      (fun x =>
+        let' (a₀, dinit) := init' x
+        let' (a, s) := Fin.foldl n (fun (as : A × S) i =>
+          let' (a, s) := as
+          let' (b, t) := fP i (x, a)
+          (b, TapeStack.set s i t)) (a₀, TapeStack.empty τ n)
+        (a, fun da dx =>
+          let' (dx, da) := Fin.foldr n (fun i (dxda : X × A) =>
+            let' (dx, da) := dxda
+            let' (dx, da) := fB i (TapeStack.get s i) da (dx, 0)
+            (dx, da)) (dx, da)
+          dinit da dx)) :=
+  Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule (τ₀ := A → X → X) init
+    (initP := init') (initB := fun t da dx => t da dx) hinit f hf
+
 end NumLeanAD

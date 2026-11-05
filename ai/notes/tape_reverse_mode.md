@@ -84,6 +84,25 @@ scalars anyway (then assemble it in the slab). A step that is one primitive call
 and no `ofFn` inside: closure or by-reference tape, equal within 10%. An `ofFn` whose body has a
 forward pass: always the tape (per-index stack), the closure form recomputes.
 
+## The design for both forms (2026-11-05, Tomáš: support both, no hardcoded policy, no hacks)
+
+The engine supports both forms and holds no policy. Closure form stays what it is. Tape form is a *fold rule with a tape premise*:
+
+- **The rule:** `Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`, closure relation in the conclusion (one closure per call), tape relation
+  in the step's premise. A program with a tape fold is an ordinary closure program to everything around it, which is why no multi-output
+  relation is needed at the nodes, and why bundling the outputs is not needed either: bundling lets outputs share `let`s (SciLean's
+  `BoundingBall₂` center and radius), while `fP` and `fB` by design share nothing but the tape.
+- **The engine's job, in `packedSlot`:** a premise of a tape relation is a slot whose child is synthesized as usual and then *split*: the
+  forced pullback's free variables are the tape, `τ` their product, `fP` the primal returning the tuple, `fB` the pullback over its projections.
+  The premise's proof is the child's `h` through the family equations `e'` and bridges `t`, not `rfl` against raw `F'`. `TapeStack τ n S` is
+  synthesized, with `S` an `outParam`.
+- **Policy lives in the program:** the storage is the `TapeStack` instance, and which folds use the stack is a matter of rule selection (a
+  wrapper on the fold, or a local attribute as `Gmm` does for the stored `ofFn` rules). The rule of thumb below is advice for writing
+  programs, not engine logic.
+- **Rejected:** a rewriting pass over normalized output, which would depend on the emitter's exact shape.
+- **Nesting:** an inner tape fold's stack is a value in the outer step's live set, so nesting needs nothing extra; an empty live set is `Unit`,
+  stored as `Unit`, which is how Horner's step costs nothing.
+
 ## What the engine needs
 
 State after the E16/E17/tape round on `ad/numlean-rules`:

@@ -218,4 +218,31 @@ theorem forAllInAcc.arg_initf.HasRevFDerivTape_rule (n : ℕ)
         initB t₀ da dx) :=
   (forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n init hinit f fP fB hf).toTape
 
+set_option linter.unusedVariables false in
+/-- The stack rule of a `for_all_fast` loop over `0...n`: the closure relation with one closure per
+call (`Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`). Not a default rule; a program opts in. -/
+theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule (n : ℕ)
+    (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
+    {τ S : Type} [TapeStack τ n S]
+    (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
+    (fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ)
+    (fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A)
+    (hf : ∀ i h, HasRevFDerivTapeUpdate K (fun xa : X × A => f xa.1 xa.2 i h) τ (fP i h) (fB i h)) :
+    HasRevFDerivUpdate K (fun x => forAllInAcc (0...n) (init x) (fun acc i h => f x acc i h))
+      (fun x =>
+        let' (a₀, dinit) := init' x
+        let' (a, s) := forAllInAcc (0...n) (a₀, TapeStack.empty τ n) (fun (as : A × S) i h =>
+          let' (a, s) := as
+          let' (b, t) := fP i h (x, a)
+          (b, TapeStack.set s (finOfMem i h) t))
+        (a, fun da dx =>
+          let' (dx, da) := forAllInAcc (0...n) (dx, da) (fun (dxda : X × A) k h =>
+            let i := (finOfMem k h).rev
+            let' (dx, da) := dxda
+            let' (dx, da) := fB i.1 (memOfFin i) (TapeStack.get s i) da (dx, 0)
+            (dx, da))
+          dinit da dx)) :=
+  forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n (τ₀ := A → X → X) init
+    (initP := init') (initB := fun t da dx => t da dx) hinit f fP fB hf
+
 end NumLeanAD
