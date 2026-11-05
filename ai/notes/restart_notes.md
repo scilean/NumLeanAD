@@ -12,8 +12,8 @@ All on **`ad/gradbench-pass`** (`~/Documents/NumLeanAD-rules`, pushed); **`maste
 Done: `@[autodiff x (opts)]` (options in any order), default unfolding with `for_all_simp` and `ad_inline`; `autodiff` of a structural recursion on one natural number, by induction (`natRecOn`); `det` is `@[autodiff A] def detByMinor`, `particle` recursions on the step count taken from the primal; solver objectives return their decision to the gradient; `ba` one projection per observation.
 
 Left, worst first:
-1. E17 for several named arguments: `lstm` and `gmm` still pack arguments into pairs to accumulate in place. An engine limit, the main distortion left in the primals (gaps note E28).
-2. Repeated `(assuming := …)`/`(disch := …)` in `ba`, `ht`, `particle`; `(disch := scalar_ne_zero)` not default.
+1. E17 for several named arguments: the primitives a loop calls at its packed variable take one tuple (`lstm`'s `stepBody`, `gmm`'s `compTerm`, `pointTerm`, `sumPoints`). An engine limit, the main distortion left in the primals (gaps note E28). The other packing is gone, at no cost.
+2. Repeated `(assuming := …)`/`(disch := …)` in `ba`, `ht`, `particle`. (`scalar_ne_zero` is now a default discharger.)
 3. Small: `lse`'s gradient computes the primal it drops (1.0 → 1.6 µs); `particle` 20% over the old driver, not investigated; `ht`'s literal `22` (matcher defect, E28); E10 in forward mode; E25.
 4. NumLean gaps for Tomas: views (G22) for the gathers. `ht` needs vectorized forward and sparsity. Low priority both: vectorized forward/reverse, monadic forms.
 
