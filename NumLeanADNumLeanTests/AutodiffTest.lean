@@ -452,8 +452,6 @@ def powR (x : R) : ℕ → R
   | 0 => 1
   | n + 1 => x * powR x n
 
-/-- error: autodiff: powR is recursive (a loop is a `Fin.foldl`, which has its rule) -/
-#guard_msgs in
 autodiff powR in x
 
 /-- error: autodiff: scale has no argument `z` -/
@@ -746,3 +744,48 @@ warning: declaration uses `sorry`
 #guard_msgs in
 autodiff invDot in a x (rules := rev) (unsafe := true)
 
+
+/-! ### A structural recursion: the derivative goes through it -/
+
+/-- `x^(n+1)` of a vector's squared norm, by recursion on `n`. -/
+@[autodiff x]
+def recPow {R Rs : Type} [RealModelOps R Rs] {d : ℕ} : (n : ℕ) → (x : R^[d]) → R
+  | 0, x => x.dot x
+  | n + 1, x => x.dot x * recPow n x
+
+-- `d/dx x³ = 3 x² = 12` at `2`: the recursion's variable after the named argument, `x` no tensor.
+/-- info: 12.000000 -/
+#guard_msgs in
+#eval (powR.revDeriv (2.0 : Float64) 3).2 1.0
+
+-- `∇ ⟪w, w⟫³ = 6 ⟪w, w⟫² w = 165.375 w` at `w3`.
+/-- info: [82.687500,-165.375000,330.750000] -/
+#guard_msgs in
+#eval (recPow.revDeriv 2 w3).2 1.0
+
+-- Forward: along `w3` itself, `∇ · w3 = 165.375 · 5.25`.
+/-- info: (144.703125, 868.218750) -/
+#guard_msgs in
+#eval recPow.fwdDeriv 2 w3 w3
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff ((recPow.revDeriv 2 w3).2 1.0) (fdGrad (fun w => recPow 2 w) w3 1e-5) ≤ 1e-4
+
+-- The theorem is by induction; nothing is assumed.
+/--
+info: '_private.NumLeanADNumLeanTests.AutodiffTest.0.recPow.arg_x.HasRevFDeriv_uncurried' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms recPow.arg_x.HasRevFDeriv_uncurried
+
+-- A recursion that is not `0` / `n + 1` of a natural number is refused by name.
+/-- error: autodiff: everyOther is recursive, but not by the two equations `0` and `n + 1` of one natural number; other loops are `for_all_fast`, which have their rules -/
+#guard_msgs in
+@[autodiff x]
+def everyOther {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
+  | 0, x => x
+  | 1, x => x
+  | n + 2, x => x * everyOther n x

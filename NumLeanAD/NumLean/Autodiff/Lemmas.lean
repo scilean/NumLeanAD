@@ -33,6 +33,12 @@ variable
   {U : Type*} [NormedAddCommGroup U] [NormedSpace K U] [AdjointSpace K U]
   {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
 
+/-- Recursion on a natural number, compiled (unlike `Nat.rec`): the program of a recursive primitive
+of `autodiff`, the derivative of the level below passed to the step. -/
+@[specialize] def natRecOn {T : Nat → Sort*} (b : T 0) (s : ∀ n, T n → T (n + 1)) : (n : Nat) → T n
+  | 0 => b
+  | n + 1 => s n (natRecOn b s n)
+
 /-! ### One named argument -/
 
 /-- The `fn` rule of `F` in one argument from its derivative: `comp_rule`. -/

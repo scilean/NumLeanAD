@@ -319,6 +319,10 @@ structure Context where
   argSuffix : Name
   /-- `foo`'s universe levels. -/
   lvls : List Level
+  /-- `foo`'s result type. -/
+  W : Expr
+  /-- The variable of the structural recursion of `foo`, if it is recursive. -/
+  recVar? : Option Expr := none
   ids : Idents := {}
 
 /-- The uncurried domain `X₁ × (X₂ × (… × Xₙ))`. -/
@@ -396,8 +400,8 @@ def Context.conv (c : Context) (update := false) :
 (`revFDeriv`, `fwdFDeriv`). The `(assuming := …)` binders are assumptions of the block too: the
 engine's discharger finds a side condition among them and the `conv` sequence can rewrite with
 them (a value branch under `h`), while `assuming` checks that the program itself is free of them. -/
-def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (update := false) :
-    TermElabM Expr := do
+def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (update := false)
+    (binders : Array Expr := c.xs) : TermElabM Expr := do
   let R := c.R
   let cs ← c.conv update
   let Dstx := mkIdent D
@@ -408,7 +412,7 @@ def Context.addProgram (c : Context) (name : Name) (D : Name) (doc : String) (up
     rewrite_by $cs)
   let value ← step m!"the program {shortName name} (the synthesis, or a normalization survivor)"
     (elabClosedTerm stx none)
-  addDefinition name c.xs value doc
+  addDefinition name binders value doc
   return value
 
 /-- The `data_synth` call of the uncurried theorems: with `(disch := tac)` added to the engine's
@@ -447,8 +451,10 @@ def Context.uncurriedProof (c : Context) (fromThm program : Name) : TermElabM Te
     conv => $cs
     refine $conv (by $ds:tactic) ?_
     funext $(c.ids.p):ident
-    simp -zeta only [$prog:ident, $ops:ident]
-    try rfl)
+    first
+    | (simp -zeta only [$prog:ident, $ops:ident]
+       try rfl)
+    | rfl)
 
 /-- `fun v => F (f v) (g v) …` over the first `n` argument functions. -/
 def Context.fnBody (c : Context) : TermElabM Term := do
@@ -747,6 +753,118 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
     -- `attribute [local data_synth 1200]`, as for the stack rules
     addRule ruleName ``NumLeanAD.HasRevFDerivUpdate foo 1200 .local
 
+/-! ### A structural recursion
+
+`foo : (m : Nat) → X m → W m`, one named argument, the others independent of `m`: the derivative
+goes through the recursion. `foo.revDeriv.base` is the program at `0`; `foo.revDeriv.step` the program
+at `m + 1` with the derivative `fn'` of the level below as a parameter, synthesized with `hn : rel R
+(foo m) fn'` as a local rule, so `fn'` is called like any primitive; `foo.revDeriv` is `natRecOn` over
+them; its uncurried theorem is by induction on `m`. No concrete size reaches the elaborator or the
+kernel, so the cost does not grow with the sizes the program runs at. -/
+
+/-- `a + k₁ + k₂` as `a + (k₁ + k₂)` for numerals on `Nat`: the shape a rule states (`R^[m + 2, m + 2]`)
+at a level of a recursion (`R^[m + 1 + 1, m + 1 + 1]`). The two are defeq; the engine's matcher does
+not unify them (E26). -/
+partial def peelNatAdd (t : Expr) (k n : Nat) : Expr × Nat × Nat :=
+  if t.isAppOfArity ``HAdd.hAdd 6 && t.getArg! 0 == Lean.mkConst ``Nat then
+    match (t.getArg! 5).nat? with
+    | some j => peelNatAdd (t.getArg! 4) (k + j) (n + 1)
+    | none => (t, k, n)
+  else (t, k, n)
+
+@[inherit_doc peelNatAdd] def normalizeNatAdd (e : Expr) : Expr :=
+  e.replace fun t =>
+    match peelNatAdd t 0 0 with
+    | (a, k, n) => if 2 ≤ n then some (mkNatAdd a (mkNatLit k)) else none
+
+/-- `k` over the context at the level `v` of the recursion, the named argument a fresh variable. -/
+def Context.atLevel (c : Context) (v : Expr) (k : Context → Expr → TermElabM α) : TermElabM α := do
+  let some m := c.recVar? | throwError "autodiff: not a recursion"
+  let x := c.named[0]!
+  let X := normalizeNatAdd ((← inferType x).replaceFVar m v)
+  withLocalDeclD (← x.fvarId!.getUserName) X fun p => do
+    let xs := c.xs.map fun y => if y == m then v else if y == x then p else y
+    let F ← exprToSyntax (← mkLambdaFVars #[p] (mkAppN (Lean.mkConst c.req.foo c.lvls) xs))
+    -- one named argument: the uncurried function is `F`, no beta-redex for the local rule's head
+    k { c with
+      xs, named := #[p], types := #[← exprToSyntax X], F, Fu := F, pt := ← exprToSyntax p
+      recVar? := none } p
+
+/-- The derivative's type at the level `n`: `X n → D`, with `D` the program's result. -/
+def Context.fnType (c : Context) (n : Expr) (forward : Bool) : TermElabM Expr := do
+  let some m := c.recVar? | throwError "autodiff: not a recursion"
+  let X := normalizeNatAdd ((← inferType c.named[0]!).replaceFVar m n)
+  let W := normalizeNatAdd (c.W.replaceFVar m n)
+  let prod (a b : Expr) := mkAppM ``Prod #[a, b]
+  if forward then
+    return .forallE `x X (.forallE `dx X (← prod W W) .default) .default
+  else
+    return .forallE `x X (← prod W (.forallE `dy W X .default)) .default
+
+/-- The programs and the uncurried theorem of a recursive `foo` in the relation `rel`. -/
+def Context.addRecursive (c : Context) (ys : Array Expr) (name uncName rel D fromThm : Name)
+    (forward : Bool) (doc : String) : TermElabM Unit := do
+  let R := c.R
+  let some m := c.recVar? | throwError "autodiff: not a recursion"
+  unless c.arity == 1 do
+    throwError "autodiff: a recursive function is differentiated in one named argument; group the \
+      arguments in a pair"
+  let (baseName, stepName) := (name ++ `base, name ++ `step)
+  let (baseThm, stepThm) := (uncName ++ `base, uncName ++ `step)
+  let others := c.others.filter (· != m)
+  let ysFixed := ys.filter (· != m)
+  for y in others do
+    if (← inferType y).containsFVar m.fvarId! then
+      throwError "autodiff: the binder `{y}` depends on the recursion's variable"
+  let relId := mkIdent rel
+  let stmt (F : Term) (g : Expr) : TermElabM Term := do
+    let g ← exprToSyntax g
+    `(letI := NumLeanAD.rclikeOfOps $R
+      $relId:ident $R $F $g)
+  -- the base
+  c.atLevel (mkNatLit 0) fun c₀ p => do
+    discard <| c₀.addProgram baseName D s!"{doc} The level `0` of the recursion."
+      (binders := others ++ #[p])
+    let g ← mkLambdaFVars #[p] (mkAppN (Lean.mkConst baseName c.lvls) (others ++ #[p]))
+    addTheorem baseThm ysFixed (← stmt c₀.Fu g) (← c₀.uncurriedProof fromThm baseName)
+      s!"The level `0` of the recursion of `{name}`."
+  -- the step
+  withLocalDeclD `n (Lean.mkConst ``Nat) fun n => do
+  withLocalDeclD `fn' (← c.fnType n forward) fun fn' => do
+    let hnStx ← c.atLevel n fun c₁ _ => stmt c₁.Fu fn'
+    let hnBinder ← `(bracketedBinder| ($(mkIdent `hn) : $hnStx))
+    c.atLevel (mkNatAdd n (mkNatLit 1)) fun cₛ p => do
+      let cₛ' := { cₛ with req := { cₛ.req with extra := cₛ.req.extra.push hnBinder } }
+      discard <| cₛ'.addProgram stepName D s!"{doc} One level of the recursion, over the level below."
+        (binders := others ++ #[n, fn', p])
+      let g ← mkLambdaFVars #[p] (mkAppN (Lean.mkConst stepName c.lvls) (others ++ #[n, fn', p]))
+      elabBinders #[hnBinder.raw] fun hs => do
+        addTheorem stepThm (ysFixed ++ #[n, fn'] ++ hs) (← stmt cₛ.Fu g)
+          (← cₛ.uncurriedProof fromThm stepName)
+          s!"One level of the recursion of `{name}`, from the level below."
+  -- the program over `natRecOn`
+  let T ← withLocalDeclD `n (Lean.mkConst ``Nat) fun n => do
+    mkLambdaFVars #[n] (← c.fnType n forward)
+  let b := mkAppN (Lean.mkConst baseName c.lvls) others
+  let st := mkAppN (Lean.mkConst stepName c.lvls) others
+  let value ← mkAppOptM ``NumLeanAD.Autodiff.natRecOn #[T, b, st, m, c.named[0]!]
+  addDefinition name c.xs value s!"{doc} By recursion on the size."
+  -- the theorem, by induction
+  let G ← c.uncurry (← c.overNamed name)
+  let hb ← exprToSyntax (mkAppN (Lean.mkConst baseThm c.lvls) ysFixed)
+  let hs ← exprToSyntax (mkAppN (Lean.mkConst stepThm c.lvls) ysFixed)
+  let mStx ← exprToSyntax m
+  -- without the named argument in the context, whose type depends on `m`: `induction` would
+  -- generalize over it
+  withErasedFVars #[c.named[0]!.fvarId!] <| addTheorem uncName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         $relId:ident $R $(c.Fu) $G))
+    (← `(by
+      induction $mStx:term with
+      | zero => exact $hb
+      | succ n ih => exact $hs n _ ih))
+    s!"`{name}` is the derivative of `{c.req.foo}`, by induction on the recursion's variable."
+
 /-- The accumulating form of a one-argument primitive (E17): the program `foo.revDerivUpdate`, the
 uncurried theorem and the `simple` rule of `HasRevFDerivUpdate` at priority 1100 (before the `fn`
 rule), which the engine applies at its variable or at a projection chain of it, routing the
@@ -798,18 +916,24 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let R := c.R
   let names := c.req.named.toList
   let revName := foo ++ `revDeriv
-  let revValue ← c.addProgram revName ``NumLeanAD.revFDeriv
-    s!"The reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the pullback of \
-      `{foo}` at the named arguments, a program over the operations classes."
-  let RD ← c.overNamed revName
-  let RDu ← c.uncurry RD
-  -- the uncurried theorem
+  let doc := s!"The reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
+    pullback of `{foo}` at the named arguments, a program over the operations classes."
+  -- the program and the uncurried theorem
   let uncName := foo ++ c.argSuffix ++ `HasRevFDeriv_uncurried
-  addTheorem uncName ys
-    (← `(letI := NumLeanAD.rclikeOfOps $R
-         NumLeanAD.HasRevFDeriv $R $(c.Fu) $RDu))
-    (← c.uncurriedProof ``NumLeanAD.hasRevFDeriv_from_hasRevFDeriv revName)
-    s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+  let revValue? ← if c.recVar?.isSome then
+    c.addRecursive ys revName uncName ``NumLeanAD.HasRevFDeriv ``NumLeanAD.revFDeriv
+      ``NumLeanAD.hasRevFDeriv_from_hasRevFDeriv false doc
+    pure none
+  else
+    let v ← c.addProgram revName ``NumLeanAD.revFDeriv doc
+    let RDu ← c.uncurry (← c.overNamed revName)
+    addTheorem uncName ys
+      (← `(letI := NumLeanAD.rclikeOfOps $R
+           NumLeanAD.HasRevFDeriv $R $(c.Fu) $RDu))
+      (← c.uncurriedProof ``NumLeanAD.hasRevFDeriv_from_hasRevFDeriv revName)
+      s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+    pure (some v)
+  let RD ← c.overNamed revName
   -- the rules
   let ruleName := foo ++ c.argSuffix ++ `HasRevFDeriv_rule
   let updName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_rule
@@ -825,9 +949,12 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
     s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
-  if c.req.tape then c.generateTape ys revName uncName revValue
+  if c.req.tape then
+    let some revValue := revValue?
+      | throwError "autodiff: the tape form of a recursive function is not supported"
+    c.generateTape ys revName uncName revValue
   sealProgram c.req revName
-  if c.arity == 1 then c.generateRevUpdate ys
+  if c.arity == 1 && c.recVar?.isNone then c.generateRevUpdate ys
 
 /-- The forward program and rule. -/
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
@@ -835,17 +962,21 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let R := c.R
   let names := c.req.named.toList
   let fwdName := foo ++ `fwdDeriv
-  discard <| c.addProgram fwdName ``NumLeanAD.fwdFDeriv
-    s!"The forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the directional \
-      derivative of `{foo}` at the named arguments, a program over the operations classes."
-  let FD ← c.overNamed fwdName
-  let FDu ← c.uncurry FD
+  let doc := s!"The forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
+    directional derivative of `{foo}` at the named arguments, a program over the operations classes."
   let uncName := foo ++ c.argSuffix ++ `HasFwdFDeriv_uncurried
-  addTheorem uncName ys
-    (← `(letI := NumLeanAD.rclikeOfOps $R
-         NumLeanAD.HasFwdFDeriv $R $(c.Fu) $FDu))
-    (← c.uncurriedProof ``NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv fwdName)
-    s!"`{fwdName}` is the forward derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+  if c.recVar?.isSome then
+    c.addRecursive ys fwdName uncName ``NumLeanAD.HasFwdFDeriv ``NumLeanAD.fwdFDeriv
+      ``NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv true doc
+  else
+    discard <| c.addProgram fwdName ``NumLeanAD.fwdFDeriv doc
+    let FDu ← c.uncurry (← c.overNamed fwdName)
+    addTheorem uncName ys
+      (← `(letI := NumLeanAD.rclikeOfOps $R
+           NumLeanAD.HasFwdFDeriv $R $(c.Fu) $FDu))
+      (← c.uncurriedProof ``NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv fwdName)
+      s!"`{fwdName}` is the forward derivative of `{foo}` uncurried over `{names}` (`autodiff`)."
+  let FD ← c.overNamed fwdName
   let ruleName := foo ++ c.argSuffix ++ `HasFwdFDeriv_rule
   let ruleStmt ← c.ruleStmt ``NumLeanAD.HasFwdFDeriv (← c.fwdOutput FD)
   addTheorem ruleName ys ruleStmt
@@ -855,15 +986,33 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
   sealProgram c.req fwdName
 
+/-- The binder of `foo` its two equations match as `0` and `n + 1`: the variable of its structural
+recursion. -/
+def recursionVariable (foo : Name) (xs : Array Expr) : TermElabM Expr := do
+  let eqns := (← getEqnsFor? foo).getD #[]
+  let fail {α} : TermElabM α := throwError "autodiff: {.ofConstName foo} is recursive, but not by \
+    the two equations `0` and `n + 1` of one natural number; other loops are `for_all_fast`, \
+    which have their rules"
+  unless eqns.size == 2 do fail
+  -- per argument of an equation's left side: a numeral `0`, a numeral, of type `Nat`
+  let lhsArgs (e : Name) : TermElabM (Array (Bool × Bool × Bool)) := do
+    forallTelescope (← inferType (Lean.mkConst e ((← getConstInfo e).levelParams.map mkLevelParam)))
+      fun _ b => (b.appFn!.appArg!).getAppArgs.mapM fun a => do
+        return (a.nat? == some 0 || a.isConstOf ``Nat.zero, a.nat?.isSome,
+          ← isDefEq (← inferType a) (Lean.mkConst ``Nat))
+  let a₀ ← lhsArgs eqns[0]!
+  let a₁ ← lhsArgs eqns[1]!
+  for i in [:min xs.size (min a₀.size a₁.size)] do
+    if a₀[i]!.1 && !a₁[i]!.2.1 && a₁[i]!.2.2 then return xs[i]!
+  fail
+
 /-- Checks the request against `foo` and generates everything. -/
 def elabAutodiff (req : Request) : TermElabM Unit := do
   let foo := req.foo
   let info ← getConstInfo foo
   let some info := (match info with | .defnInfo d => some d | _ => none)
     | throwError "autodiff: {.ofConstName foo} is not a definition"
-  if ← isRecursiveDefinition foo then
-    throwError "autodiff: {.ofConstName foo} is recursive (a loop is a `Fin.foldl`, which has \
-      its rule)"
+  let isRec ← isRecursiveDefinition foo
   if req.named.isEmpty then throwError "autodiff: no named argument"
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs W => do
@@ -914,8 +1063,11 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       Fu := default
       pt := pt
       argSuffix := argSuffix
-      lvls := lvls }
+      lvls := lvls
+      W := W }
     let c := { c with Fu := ← c.uncurry F }
+    let recVar? ← if isRec then some <$> recursionVariable foo xs else pure none
+    let c := { c with recVar? }
     -- the theorems' binders: the remaining binders of `foo`, the lawful tier, the extras
     -- the lawful tier in its component form, which the rule compiler reads (`Rules/Dot.lean`,
     -- E5): a bundled `[LawfulRealModelOps R]` occurs in the rule only under a projection
