@@ -37,6 +37,7 @@ import NumLeanADNumLeanTests.TapeEngine
 import NumLeanADNumLeanTests.TapeEngineTest
 import NumLeanADNumLeanTests.LetUnderBinderTest
 import NumLeanADNumLeanTests.StackRuleTest
+import NumLeanADNumLeanTests.StackedSiteTest
 import NumLeanADNumLeanTests.TapeTest
 import NumLeanADNumLeanTests.TapeKMeans
 import NumLeanADNumLeanTests.TapeGmm

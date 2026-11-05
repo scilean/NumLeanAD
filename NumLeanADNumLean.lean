@@ -24,6 +24,7 @@ public import NumLeanAD.NumLean.Rules.Domain
 public import NumLeanAD.NumLean.Tape.Stack
 public import NumLeanAD.NumLean.Tape.Rules
 public import NumLeanAD.NumLean.Tape.OfFn
+public import NumLeanAD.NumLean.Tape.Stacked
 public import NumLeanAD.NumLean.Derive.ProdEquiv
 public import NumLeanAD.NumLean.Derive.Structure
 public import NumLeanAD.NumLean.Autodiff.Lemmas
