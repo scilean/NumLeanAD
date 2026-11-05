@@ -732,3 +732,17 @@ def ones3 : Float64^[3] := ⊞[1.0, 1.0, 1.0]
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff (grad4 w3) (fdGrad (fun w => (lin4 (w.dot w) (w.dot w) w w).dot w) w3 1e-5) ≤ 1e-5
+
+/-! ### `(unsafe := true)`: a side condition left as `sorry`, reported -/
+
+/-- A division whose denominator is not known to be nonzero. -/
+def invDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R := a / x.dot x
+
+/--
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+-/
+#guard_msgs in
+autodiff invDot in a x (rules := rev) (unsafe := true)
+

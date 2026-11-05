@@ -80,7 +80,8 @@ discharges by instance synthesis, or facts its discharger finds by assumption: a
 that holds only on the data, `∀ v : R^[3], v[2] ≠ 0`, stated as a hypothesis the caller asserts
 on its data; the programs must not depend on them, which `assuming` checks), `(rules := rev fwd)` selects the
 relations (`rev`: the reverse programs and rules; `fwd`: the forward ones; both by default),
-`(reducible := true)` keeps the programs reducible. By default each program is made irreducible
+`(reducible := true)` keeps the programs reducible, `(unsafe := true)` closes a side condition that
+no discharger proves with `sorry` (`data_synth.sorrySides`; Lean reports the `sorry`). By default each program is made irreducible
 once its own theorems are proved (its uncurried theorem's `rfl` sees the body; the rules compare
 its calls by their arguments): the proofs of the rules of a primitive that calls `foo` otherwise
 unfold `foo.revDeriv`, whose body holds the programs of the primitives it calls, and their time
@@ -117,11 +118,15 @@ syntax autodiffRules := atomic(" (" &"rules" " := ") ident+ ")"
 their theorems are proved). -/
 syntax autodiffReducible := atomic(" (" &"reducible" " := ") ident ")"
 
+/-- `(unsafe := true)`: a side condition that no discharger proves is closed with `sorry`
+(`data_synth.sorrySides`), so the theorems use `sorry`, which Lean reports. -/
+syntax autodiffUnsafe := atomic(" (" "unsafe" " := ") ident ")"
+
 /-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
-(reducible := true)?` (the module docstring). -/
+(reducible := true)? (unsafe := true)?` (the module docstring). -/
 syntax (name := autodiffCmd) "autodiff " ident " in " ident+
-  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)? :
-  command
+  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)?
+  (autodiffUnsafe)? : command
 
 /-- The request, parsed. -/
 structure Request where
@@ -177,13 +182,14 @@ def elabClosedType (t : Term) : TermElabM Expr := do
   if e.hasMVar then throwError "the statement has unresolved metavariables{indentExpr e}"
   return e
 
-/-- Elaborates `t` against `type`, every metavariable resolved, and fails on a `sorry`. -/
+/-- Elaborates `t` against `type`, every metavariable resolved, and fails on a `sorry` unless
+`(unsafe := true)` asked for it (`data_synth.sorrySides`), when Lean reports it. -/
 def elabClosedTerm (t : Term) (type? : Option Expr) : TermElabM Expr := do
   let e ← withoutErrToSorry (elabTermEnsuringType t type?)
   synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars e
   if e.hasMVar then throwError "the term has unresolved metavariables{indentExpr e}"
-  if let some side := findSorry? e then
+  if !(← getOptions).getBool `data_synth.sorrySides then if let some side := findSorry? e then
     throwError "a side condition was left undischarged (`sorry`):{indentExpr side}\n\
       add the assumption that proves it with `(assuming := [...])`"
   return e
@@ -920,7 +926,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
   match stx with
   | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?
-      $[$red?]?) =>
+      $[$red?]? $[$uns?]?) =>
     let conv? ← conv?.mapM fun c => match c with
       | `(autodiffConv| (conv := $cs)) => pure cs
       | _ => throwUnsupportedSyntax
@@ -954,10 +960,22 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
         | `false => reducible := false
         | _ => throwErrorAt b "autodiff: `(reducible := true)` or `(reducible := false)`"
       | _ => throwUnsupportedSyntax
-    liftTermElabM do
-      let foo ← realizeGlobalConstNoOverloadWithInfo fooId
-      elabAutodiff
-        { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible }
+    let mut unsafeReq := false
+    if let some u := uns? then
+      match u with
+      | `(autodiffUnsafe| (unsafe := $b)) =>
+        match b.getId with
+        | `true => unsafeReq := true
+        | `false => unsafeReq := false
+        | _ => throwErrorAt b "autodiff: `(unsafe := true)` or `(unsafe := false)`"
+      | _ => throwUnsupportedSyntax
+    let sorrySides := unsafeReq
+    withScope (fun sc => if sorrySides then
+        { sc with opts := sc.opts.setBool `data_synth.sorrySides true } else sc) do
+      liftTermElabM do
+        let foo ← realizeGlobalConstNoOverloadWithInfo fooId
+        elabAutodiff
+          { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible }
   | _ => throwUnsupportedSyntax
 
 end NumLeanAD.Autodiff
