@@ -436,8 +436,13 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     return some (ready fun _ => Particle.primal (R := Float64) w)
   | "saddle", "ff" | "saddle", "fr" | "saddle", "rf" | "saddle", "rr" =>
     let s ← ofExcept (getField input "start" >>= getFloats >>= (vectorOf "start" · 2))
+    let run : Float64^[2] → Float64^[2] × Float64^[2] := match function with
+      | "ff" => Saddle.ff
+      | "fr" => Saddle.fr
+      | "rf" => Saddle.rf
+      | _ => Saddle.rr
     return some fun _ =>
-      stage (fun (r : Float64^[2] × Float64^[2]) => toJson (toArray r.1 ++ toArray r.2)) (Saddle.primal s)
+      stage (fun (r : Float64^[2] × Float64^[2]) => toJson (toArray r.1 ++ toArray r.2)) (run s)
   | _, _ => return none
 
 end NumLeanADGradBench

@@ -833,3 +833,10 @@ Quiet µs, simple variant: objective 256 against C++ 60 (4.3×), jacobian 18442 
 
 Not attempted. A forward tape is at most 1.5×. The large gain needs sparsity in the program (a Jacobian structured by bone, as the manual C++ is), which would be writing that Jacobian by hand. For Tomas: whether that is in scope for a benchmark of the engine.
 
+
+## `ht` as the test of vectorized forward mode and sparsity (Tomas, 2026-11-05)
+
+`ht`'s Jacobian is the benchmark for both: 26 tangents through one pass, most of them zero through most of the bones. The old SciLean already has prototypes of vectorized AD, a starting point for that part; it has nothing for sparsity. Not to be patched by a hand-written Jacobian.
+
+Tomas's shape for vectorized forward mode: `X → X^[I] → Y × Y^[I]`. Sparsity is open; he suggests `X`/`Y` in a sparse format. A first thought, untested: for `ht` the support is only known at runtime (it depends on `parents`), so make the
+tangent side a type the program chooses, dense `Y^[I]` or a support plus values, with the rules stated over a small class (zero, add, scale, linear map), as `TapeStack` chooses storage by instance; a product's tangent support is the union of its operands'.
