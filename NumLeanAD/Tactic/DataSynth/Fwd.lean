@@ -1918,6 +1918,15 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
         vs := vs.push sv
     pure (args, { sides with pos }, vs, ps)
   let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
+  -- likewise the side conditions a mode has placed already (`comp`, `restrict`) that the prefix reads
+  let (sides, vars, preSides) := Id.run do
+    let mut (done, vs, ps) := (#[], vars, preSides)
+    for (sv, ty) in sides.done do
+      if pre.pre.containsFVar sv.fvarId! then
+        ps := ps.push (ty.abstract vs)
+        vs := vs.push sv
+      else done := done.push (sv, ty)
+    return ({ sides with done }, vs, ps)
   let (inputs, pieces, sideTypes) ←
     nodePieces tmpl args slots infos sides pre outBody congA congB (splitPlaceholders r phs)
   modify fun s => { s with lctx }

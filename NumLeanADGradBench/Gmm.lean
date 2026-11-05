@@ -52,8 +52,8 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 -- gmm's entries have expensive forward passes and its loops call primitives, so it runs in tape
 -- form: one forward pass per entry or step, the tapes in `TapeStack`s, no closure per entry or step
--- (quiet, d10: 188 µs with stored closures, 102 with the tape; hand-written 56). `sqnorm` is in tape
--- form here only (`kmeans` keeps its in-place `revDerivUpdate`).
+-- (`benchmarks/GRADBENCH.md`). `sqnorm` is in tape form here only (`kmeans` keeps its in-place
+-- `revDerivUpdate`).
 attribute [local data_synth 1200] Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule
   forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
   sqnorm.arg_v.HasRevFDerivUpdate_tape_rule
@@ -86,20 +86,21 @@ autodiff qTimesX in ql xc
   (rules := rev fwd tape)
 
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
-`am = (as, μ)`, `ql = (diag(exp q), l)`. -/
-def compTerm {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triSize d])
+`p = (am, ql)`, `am = (as, μ)`, `ql = (diag(exp q), l)`. One argument, so that the pullback
+accumulates in place at a projection chain of a loop's variable (E17). -/
+def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, triSize d]))
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
-  let qx := qTimesX ql ik (Tensor.ofFn fun j => x[ix, j] - am.2[ik, j])
-  am.1[ik] - sqnorm qx / 2
+  let qx := qTimesX p.2 ik (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
+  p.1.1[ik] - sqnorm qx / 2
 
-autodiff compTerm in am ql (rules := rev fwd tape)
+autodiff compTerm in p (rules := rev fwd tape)
 
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
-def pointTerm {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
-    (ql : R^[k + 1, d] × R^[k + 1, triSize d]) (x : R^[n, d]) (ix : Fin n) : R :=
-  Lse.primal (Tensor.ofFn fun ik => compTerm am ql x ix ik)
+def pointTerm {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d]))
+    (x : R^[n, d]) (ix : Fin n) : R :=
+  Lse.primal (Tensor.ofFn fun ik => compTerm p x ix ik)
 
-autodiff pointTerm in am ql
+autodiff pointTerm in p
   (conv := simp -zeta only [pointTerm, Lse.primal]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
   (rules := rev fwd tape)
@@ -134,11 +135,11 @@ autodiff rowSums in q
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
 /-- `slse` of `gmm.hpp`: the sum of the points' log-sum-exp terms. -/
-def sumPoints {k d n : Nat} (am : R^[k + 1] × R^[k + 1, d])
-    (ql : R^[k + 1, d] × R^[k + 1, triSize d]) (x : R^[n, d]) : R :=
-  sum n fun ix => pointTerm am ql x ix
+def sumPoints {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d]))
+    (x : R^[n, d]) : R :=
+  sum n fun ix => pointTerm p x ix
 
-autodiff sumPoints in am ql
+autodiff sumPoints in p
   (conv := simp -zeta only [sumPoints, NumLeanADGradBench.sum_eq_forAllInAcc]
            simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp])
 
@@ -152,7 +153,7 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
   let qdiag := expEntries q
   let sumQs := rowSums q
   let constant : R := -((n * d : Nat) : R) / 2 * ROps.log (2 * ROps.pi)
-  let slse := sumPoints (alpha + sumQs, mu) (qdiag, l) x
+  let slse := sumPoints ((alpha + sumQs, mu), (qdiag, l)) x
   constant + slse - (n : R) * Lse.primal alpha + logWishartPrior m gamma sumQs qdiag l
 
 -- AD rules the jacobian (w.r.t. `alpha`, `mu`, `q`, `l`) needs: `expEntries`, `rowSums`,
@@ -166,8 +167,8 @@ abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
   (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d])
 
 /-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`,
-synthesized through the rules of the four `let` values (`sumPoints.revDeriv` holds the tape of
-the points). -/
+synthesized through the rules of the four `let` values (`sumPoints.revDeriv` holds the stack of
+the points' tapes). -/
 def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
@@ -204,7 +205,7 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
       have x₁ := x₁.2;
       have x₁_2 := (q, l);
       have x₁_3 := x₁_2.2;
-      have x := sumPoints.revDeriv (y₁_1, x₁) (w, x₁_3) x;
+      have x := sumPoints.revDeriv ((y₁_1, x₁), w, x₁_3) x;
       have w_2 := x.1;
       have dF_2 := x.2;
       have y₁ := y₁ + w_2;
@@ -229,20 +230,20 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
         have dbc := x.2;
         have db := dbc.1;
         have dc := dbc.2;
-        have x := dF_2 dy;
-        have da_1 := x.1;
-        have db_1 := x.2;
+        have da_1 := dF_2 dy;
         have dy := da_1.1;
         have dz_1 := da_1.2;
-        have dx₂₂₂₁₁ := dz + dy;
-        have dx₂₁ := da + dy;
-        have dy := db_1.1;
-        have dz := db_1.2;
+        have dy_2 := dy.1;
+        have dz_2 := dy.2;
+        have dx₂₂₂₁₁ := dz + dy_2;
+        have dx₂₁ := da + dy_2;
+        have dy := dz_1.1;
+        have dz := dz_1.2;
         have dx₂₂₁ := db + dy;
         have dx₂₂₂₂₂ := dc + dz;
         have dx₂₂₁_1 := dF_1 dx₂₁ 0;
         have dx₂₁ := dF dx₂₂₁ dx₂₂₁_1;
-        ((dx₂₂₂₁₁, dz_1), dx₂₁, dx₂₂₂₂₂))).2
+        ((dx₂₂₂₁₁, dz_2), dx₂₁, dx₂₂₂₂₂))).2
     1
 -/
 #guard_msgs in

@@ -628,11 +628,11 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
 /--
 info: private def quad.revDerivPullback : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → quad.Tape → R → R × R^[n] :=
-fun {R Rs} [RealModelOps R Rs] {n} a x t dw =>
+fun {R Rs} [RealModelOps R Rs] {n} a x t dy =>
   let y₁ := t.1;
   let y₁_1 := t.2;
-  let dy₁ := y₁_1 * dw;
-  let dy₂ := y₁ * dw;
+  let dy₁ := y₁_1 * dy;
+  let dy₂ := y₁ * dy;
   let dy₁_1 := a * dy₂;
   let dy₂ := y₁ * dy₂;
   let dx₁ := dy₁ + dy₁_1;
