@@ -7,16 +7,17 @@ decision with its reason, chronological), then this file for the mechanics.
 
 **Tomas's goal, working autonomously until he stops it:** every GradBench benchmark in reasonable shape: optimized until clearly blocked by a NumLean gap (logged), and idiomatic with **no benchmark-specific hacks**: a clean primal with a few `@[autodiff ...]` annotations, or the explicit `autodiff` command in harder cases. Low priority, only after that: vectorized forward/reverse (dense first), monadic forms (old SciLean). Rejected: unrolling a recursion to differentiate it; `(seal := true)` (a kernel-opaque program, "awful hack").
 
-All on **`ad/gradbench-pass`** (`~/Documents/NumLeanAD-rules`, pushed). Done so far:
-- `det` differentiates the recursion: `revStep` synthesized with the level below as a local-hypothesis rule, `detRev` by structural recursion, `detRev_rule` by induction; every `ell`, default grid valid to 11, l5 21.8 µs (smoke; unrolled 20.5 quiet). Gaps E24, E25, E26.
-- `@[autodiff x (opts)]` attribute; default unfolding includes `for_all_simp` and a new simp set `ad_inline`; `sum` unfolds through `for_all_simp`. Benchmarks are primals with annotations, gradients one-liners (`(primal.revDeriv x).2 1`).
+All on **`ad/gradbench-pass`** (`~/Documents/NumLeanAD-rules`, pushed); **`master` fast-forwarded to it**, full default grid valid against the C++ reference (`ai/notes/gradbench_tool.md`). Numbers: `benchmarks/GRADBENCH.md`, last section.
 
-Audit, what is left, worst first:
-1. `autodiff` of a structural recursion, generating what `Det.lean` writes by hand (base, step with hypothesis, program, induction). `det` then is `@[autodiff A] def detByMinor`. E26 (`m + 1 + 1` vs `m + 2`) belongs in it.
-2. Hand-written derivatives: `particle` (`eulerFwd`, `eulerRev`, driver), `saddle` (envelope `outerGrad`), `kmeans` (`argmin`, `dir`'s Hessian). Idea: a value-branch `ite` rule whose side condition is that the condition is constant (false in general, honest as a reported `sorry` under `(unsafe := true)`): frozen branch semantics, as every AD tool. With recursion this should synthesize the Euler driver.
-3. Primals bent for the engine: `lstm` (`stepBody Ps`, `readLayer`, `writeLayer`), `gmm` (`compTerm p`, `qTimesX ql`, "one argument so it accumulates": E17 for several arguments), `ba` (`invNorm`, E18), `ht` (literal `22`), repeated `(assuming := …)`/`(disch := …)`, `(disch := scalar_ne_zero)` not default. Some docstrings cite gaps that are stale since `let` under a binder works.
-4. Optimize, then log what blocks in NumLean. Largest gaps: `ht` jacobian 74-97× C++ (forward mode, 26 columns), `ba`, then `gmm`. Re-time quiet; `benchmarks/GRADBENCH.md` needs a new section.
-5. `master`: fast-forward when the full grid is valid on the landed code. Scratch tools: a kernel-blame walk (proof-term subterm timing with `Kernel.isDefEq`) is described in E24; venv in the scratchpad needs recreating (pydantic, dataclasses-json); run the grid from the worktree's own binary or set `LD_LIBRARY_PATH` (`$ORIGIN` rpath). Pins with `#eval` need `lake build`, not `lake env lean`.
+Done: `@[autodiff x (opts)]` (options in any order), default unfolding with `for_all_simp` and `ad_inline`; `autodiff` of a structural recursion on one natural number, by induction (`natRecOn`); `det` is `@[autodiff A] def detByMinor`, `particle` recursions on the step count taken from the primal; solver objectives return their decision to the gradient; `ba` one projection per observation.
+
+Left, worst first:
+1. E17 for several named arguments: `lstm` and `gmm` still pack arguments into pairs to accumulate in place. An engine limit, the main distortion left in the primals (gaps note E28).
+2. Repeated `(assuming := …)`/`(disch := …)` in `ba`, `ht`, `particle`; `(disch := scalar_ne_zero)` not default.
+3. Small: `lse`'s gradient computes the primal it drops (1.0 → 1.6 µs); `particle` 20% over the old driver, not investigated; `ht`'s literal `22` (matcher defect, E28); E10 in forward mode; E25.
+4. NumLean gaps for Tomas: views (G22) for the gathers. `ht` needs vectorized forward and sparsity. Low priority both: vectorized forward/reverse, monadic forms.
+
+Scratch tools are gone with the session: a kernel-blame walk (subterm timing with `Kernel.isDefEq`) is described in E24; the venv needs pydantic, dataclasses-json; a copied binary needs `LD_LIBRARY_PATH` (`$ORIGIN` rpath); pins with `#eval` need `lake build`, not `lake env lean`.
 
 ## Update 2026-11-05 afternoon (read this first; paused for a restart)
 
