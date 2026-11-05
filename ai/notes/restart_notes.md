@@ -3,6 +3,21 @@
 Read first: `ai/notes/overnight_report.md` (status, numbers, next steps), `ai/notes/overnight_decisions.md` (every
 decision with its reason, chronological), then this file for the mechanics.
 
+## Update 2026-11-05 evening (read this first)
+
+**Tomas's goal, working autonomously until he stops it:** every GradBench benchmark in reasonable shape: optimized until clearly blocked by a NumLean gap (logged), and idiomatic with **no benchmark-specific hacks**: a clean primal with a few `@[autodiff ...]` annotations, or the explicit `autodiff` command in harder cases. Low priority, only after that: vectorized forward/reverse (dense first), monadic forms (old SciLean). Rejected: unrolling a recursion to differentiate it; `(seal := true)` (a kernel-opaque program, "awful hack").
+
+All on **`ad/gradbench-pass`** (`~/Documents/NumLeanAD-rules`, pushed). Done so far:
+- `det` differentiates the recursion: `revStep` synthesized with the level below as a local-hypothesis rule, `detRev` by structural recursion, `detRev_rule` by induction; every `ell`, default grid valid to 11, l5 21.8 µs (smoke; unrolled 20.5 quiet). Gaps E24, E25, E26.
+- `@[autodiff x (opts)]` attribute; default unfolding includes `for_all_simp` and a new simp set `ad_inline`; `sum` unfolds through `for_all_simp`. Benchmarks are primals with annotations, gradients one-liners (`(primal.revDeriv x).2 1`).
+
+Audit, what is left, worst first:
+1. `autodiff` of a structural recursion, generating what `Det.lean` writes by hand (base, step with hypothesis, program, induction). `det` then is `@[autodiff A] def detByMinor`. E26 (`m + 1 + 1` vs `m + 2`) belongs in it.
+2. Hand-written derivatives: `particle` (`eulerFwd`, `eulerRev`, driver), `saddle` (envelope `outerGrad`), `kmeans` (`argmin`, `dir`'s Hessian). Idea: a value-branch `ite` rule whose side condition is that the condition is constant (false in general, honest as a reported `sorry` under `(unsafe := true)`): frozen branch semantics, as every AD tool. With recursion this should synthesize the Euler driver.
+3. Primals bent for the engine: `lstm` (`stepBody Ps`, `readLayer`, `writeLayer`), `gmm` (`compTerm p`, `qTimesX ql`, "one argument so it accumulates": E17 for several arguments), `ba` (`invNorm`, E18), `ht` (literal `22`), repeated `(assuming := …)`/`(disch := …)`, `(disch := scalar_ne_zero)` not default. Some docstrings cite gaps that are stale since `let` under a binder works.
+4. Optimize, then log what blocks in NumLean. Largest gaps: `ht` jacobian 74-97× C++ (forward mode, 26 columns), `ba`, then `gmm`. Re-time quiet; `benchmarks/GRADBENCH.md` needs a new section.
+5. `master`: fast-forward when the full grid is valid on the landed code. Scratch tools: a kernel-blame walk (proof-term subterm timing with `Kernel.isDefEq`) is described in E24; venv in the scratchpad needs recreating (pydantic, dataclasses-json); run the grid from the worktree's own binary or set `LD_LIBRARY_PATH` (`$ORIGIN` rpath). Pins with `#eval` need `lake build`, not `lake env lean`.
+
 ## Update 2026-11-05 afternoon (read this first; paused for a restart)
 
 Tomas's plan: merge (done, `ad/numlean-rules` at 496c80a), then a **complete pass over all GradBench evals, then update NumLeanAD `master`** (he asked for this; `master` is an ancestor of `ad/numlean-rules`, so it fast-forwards), then back to NumLean for the gaps including views (G22), then NumLeanAD again.
