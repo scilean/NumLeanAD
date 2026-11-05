@@ -184,7 +184,7 @@ info: fun x =>
 #guard_msgs in
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] =>
-      forAllInAcc (0...n) (0 : R) fun acc i h => acc * x.dot x) f' := by
+      forAllInAcc (0...n) (0 : R) fun acc _ _ => acc * x.dot x) f' := by
   letI := rclikeOfOps R; exact ⟨_, by data_synth_trace⟩
 
 -- `Fin.foldl`'s stack rule.
