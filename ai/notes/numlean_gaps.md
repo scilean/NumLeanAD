@@ -817,3 +817,8 @@ split pieces out of scope (`ai/notes/tape_reverse_mode.md`), and, older, `mkInst
 instance mentions, `LawfulROps R` inside `NormedSpace R (R^[n])` of a rule's codomain (`stepBody.arg_Ps`, `lstm/jacobian`), which ended in the declared type of `h`.
 Such side conditions are now discharged per instance (`InstTmpl.preSides`). Every GradBench gradient passes.
 
+## E15, closed by the tape (`ad/tape-folds`)
+
+The stored rules (one closure per `ofFn` entry) are gone. Their only user was `gmm`, which now runs the stack rule (`Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule`):
+one forward pass per entry, no closure, and the pullback reads a `TapeStack`. Choice per file (`attribute [local data_synth 1200]`) or per site (`Tensor.ofFnStacked`).
+
