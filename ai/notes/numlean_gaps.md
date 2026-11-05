@@ -864,3 +864,11 @@ Tomas: the pattern cannot be static; something like `structure SparseVector wher
 `if a x < b x then f x else g x` under the variable: the rule compiler needs a premise for every `x`-dependent argument of a head (`compileHead: no premise for the argument a x < b x`), and a data instance such as `DecidableLT T` must be determined by a match. So a frozen-branch rule (side condition: the condition is constant) cannot be stated without engine work. The existing `ite` output would also evaluate both branches, fatal for a recursion with fuel.
 
 What the benchmarks do instead, without any rule or `sorry`: **take the discrete decision on the primal, then differentiate the smooth function with it fixed**. `kmeans`: the assignment (`argmin`), then `assignedCost`. `particle`: the number of Euler steps (`crossing`), then `eulerR`/`eulerF`, a recursion on that number. `saddle` has not got this: its solver's accept/reject decisions and step sizes are many, so its outer derivative is the envelope theorem (`outerGrad`), stated as such.
+
+## E28: status of the gaps the primals cited (probed 2026-11-05)
+
+Probed with `@[autodiff]` on small functions. **Gone:** a `let` under a loop's or `ofFn`'s binder, a `let` before a loop or `ofFn` reading the variable in reverse mode (E10), a `sum` inside an `ofFn` (E19), two mutable loop variables. **Still real:**
+- E10 in forward mode, a `let` before a loop reading the variable: `let y := x.dot x; sum n fun i => y * x[i]`, `fwdFDeriv` finds no rule (`ofFn` in that place works).
+- E18 for a data hypothesis: `ba`'s `hrot` cannot state a fact about a `let` variable, so `invNorm` stays a primitive. A blunt `∀ r : R, 0 < r` (`particle`) does discharge it.
+- An abbreviation in a tensor-state loop (`ht`): `0...nBones` is seen as `0...22` while the state's type keeps `nBones`, so `forAllInAcc`'s rule does not match. A scalar state is fine. `ht` writes the literal `22`. An engine defect, cheap to fix in the matcher.
+- E17 for several named arguments: only a one-argument primitive accumulates in place, so `lstm` and `gmm` pack arguments into pairs. An engine limit, the main remaining distortion of the primals.

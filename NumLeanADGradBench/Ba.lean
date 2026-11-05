@@ -159,15 +159,15 @@ def reprojErrObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2] :=
 @[autodiff w (rules := rev)]
 def wErrObs (w : R) : R := 1 - w * w
 
-/-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`. -/
+/-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`: one
+projection per observation. -/
 def reprojErr {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] :=
-  Tensor.ofFn fun ij =>
-    let i := ij.1
+  (Tensor.ofFn fun i : Fin p =>
     let cam : R^[11] := Tensor.ofFn fun k => cams[obs.cam.get i, k]
     let x : R^[3] := Tensor.ofFn fun k => X[obs.pt.get i, k]
-    let proj := project cam x
-    w[i] * (proj[ij.2] - feats[ij])
+    let feat : R^[2] := Tensor.ofFn fun k => feats[i, k]
+    reprojErrObs cam x w[i] feat).uncurry
 
 /-- The weight errors `1 − w_i²`. -/
 def wErr {p : Nat} (w : R^[p]) : R^[p] :=

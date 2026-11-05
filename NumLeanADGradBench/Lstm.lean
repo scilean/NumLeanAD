@@ -21,12 +21,10 @@ Every piece is an AD primitive (`autodiff`, reverse rules only): the gates of a 
 on the loop state `(input, state)` (`layerBody`), the affine input and output maps (`inScale`,
 `outAffine`), the loss of a step (`stepLoss`) and one step of `lstm_predict` plus loss on the loop
 state `(total, state)` (`stepBody`, with the layer loop `runLayers` unfolded into it); the step
-loop is the objective's own `for_all_fast`. The loops have one mutable variable of product type, and a
-primitive per loop body: the engine takes no `let` under a loop's binder, and a `let` whose
-continuation holds a loop or an `ofFn` reading the variable is E10 (`ai/notes/numlean_gaps.md`),
-so a body with `let`s is a primitive, whose rule the loop applies (`autodiff` makes each program
-irreducible once its rules are proved, so the next level's proofs compare its calls by their
-arguments, E13). The jacobian is the gradient with respect to `(W, E)`.
+loop is the objective's own `for_all_fast`. A primitive with one argument, a pair, accumulates its
+pullback in place at a projection chain of the loop's variable (E17, not yet for several arguments):
+hence `stepBody`'s `Ps` and `cellStep`'s `hci`. The row read and write are primitives until tensors
+have views (G22). The jacobian is the gradient with respect to `(W, E)`.
 -/
 
 namespace NumLeanADGradBench.Lstm

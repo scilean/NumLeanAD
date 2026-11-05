@@ -83,7 +83,8 @@ def qTimesX {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : R
 
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
 `p = (am, ql)`, `am = (as, μ)`, `ql = (diag(exp q), l)`. One argument, so that the pullback
-accumulates in place at a projection chain of a loop's variable (E17). -/
+accumulates in place at a projection chain of a loop's variable (E17, not yet for several
+arguments). -/
 @[autodiff p (rules := rev fwd tape)]
 def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, triSize d]))
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
@@ -126,9 +127,7 @@ def sumPoints {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] ×
 
 /-- GradBench `gmm/objective`: the log posterior of the mixture with a Wishart prior. The
 differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. `diag(exp q)` and
-the row sums of `q` are computed once and shared by the points and the prior; every `let` value
-is an AD primitive (a `let` whose continuation holds a loop reading the variable is E10,
-`ai/notes/numlean_gaps.md`). -/
+the row sums of `q` are computed once and shared by the points and the prior. -/
 @[autodiff alpha mu q l (rules := rev)]
 def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : R :=
