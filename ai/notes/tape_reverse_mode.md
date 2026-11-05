@@ -103,6 +103,25 @@ The engine supports both forms and holds no policy. Closure form stays what it i
 - **Nesting:** an inner tape fold's stack is a value in the outer step's live set, so nesting needs nothing extra; an empty live set is `Unit`,
   stored as `Unit`, which is how Horner's step costs nothing.
 
+### Status of that design (197a4a2, `ad/tape-folds`, not merged)
+
+Implemented: `TapeSplit` premise, `ArgSource.split`, `splitChild`, the emitter substituting dependent arguments. `TapeEngine.llsqGradientStack`
+synthesizes through both loops, is accepted by the kernel and matches the closure form exactly. It **misses the target**. Quiet, 50 reps, CPU 3, load
+0.46 1.46 0.81, n64 m128: closure 474 µs, engine tape 141, hand `gradientTapeAcc` 30, hand `gradientTape` 15.7. So 3.4× over closure, 9× over the best
+hand form, against a target of under 2×.
+
+Read off the printed program, none of it measured separately yet:
+1. The inner backward loop runs twice per outer step: `r * r` is inlined under the sum's binder, so its pullback goes through the inner loop once per
+   factor, where the hand form sums `dr` first. The closure form pays this too; it is `let` under a binder in reverse mode.
+2. Horner's step stores the loop constant `node n i` per inner step, so the tape is `R^[m]` per outer step, not nothing. This is the 2× between the hand
+   forms; a value independent of the step's variable and index should not be a slot.
+3. The backward state is nested tuples `((dx, c), da)`, allocated per inner step, where the hand form has plain mutable locals.
+4. `TapeStack.get` of the outer tape copies a whole `R^[m]` per outer step (twice, with 1).
+
+Also open: `Fin.foldl`'s stack rule states `τ S : Type u`, a level the pattern does not see, so it is not yet usable as a rule (only the `for_all_fast`
+rule was exercised); no `ofFn` tape rule; nested primitives still contribute closures; the wrapper form of the opt-in. E21 lead: the comment in
+`mkInstCore` says `shareCommon` conflates two lets differing only in type, which is E21's symptom.
+
 ## What the engine needs
 
 State after the E16/E17/tape round on `ad/numlean-rules`:
