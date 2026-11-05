@@ -133,14 +133,15 @@ def stepLoss {b : Nat} (ypred gold : R^[b]) : R :=
 autodiff stepLoss in ypred (disch := scalar_ne_zero) (rules := rev)
 
 /-- One step `t` on the loop state `(total, state)`: `lstm_predict` from `seq[t]` (scale the
-input, run the layers, apply the output affine map), then subtract the loss against `seq[t + 1]`. -/
-def stepBody {l b c : Nat} (P : Params (Rs := Rs) R l b) (s : R × R^[l, 2, b]) (seq : R^[c + 1, b])
+input, run the layers, apply the output affine map), then subtract the loss against `seq[t + 1]`.
+One argument `Ps = (P, s)`, so that the pullback accumulates in place in the loop (E17). -/
+def stepBody {l b c : Nat} (Ps : (R^[l, 2, 4, b] × R^[3, b]) × (R × R^[l, 2, b])) (seq : R^[c + 1, b])
     (t : Fin c) : R × R^[l, 2, b] :=
-  let r := runLayers P.1 (inScale P.2 (Tensor.ofFn fun j => seq[t.castSucc, j]), s.2)
-  let ypred := outAffine P.2 r.1
-  (s.1 - stepLoss ypred (Tensor.ofFn fun j => seq[t.succ, j]), r.2)
+  let r := runLayers Ps.1.1 (inScale Ps.1.2 (Tensor.ofFn fun j => seq[t.castSucc, j]), Ps.2.2)
+  let ypred := outAffine Ps.1.2 r.1
+  (Ps.2.1 - stepLoss ypred (Tensor.ofFn fun j => seq[t.succ, j]), r.2)
 
-autodiff stepBody in P s
+autodiff stepBody in Ps
   (conv := simp only [stepBody, runLayers, for_all_simp]
            simp -zeta only [revFDeriv_simproc, ops_simp])
   (rules := rev)
@@ -153,23 +154,21 @@ autodiff stepBody in P s
 info: @[irreducible] def NumLeanADGradBench.Lstm.stepBody.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
     {l b c : ℕ} →
-      Params R l b →
-        R × R^[l, 2, b] →
-          R^[c + 1, b] →
-            Fin c → (R × R^[l, 2, b]) × (R × R^[l, 2, b] → (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b]) :=
-fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
-  let y₁ := P;
+      (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b] →
+        R^[c + 1, b] → Fin c → (R × R^[l, 2, b]) × (R × R^[l, 2, b] → (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b]) :=
+fun {R Rs} [RealModelOps R Rs] {l b c} Ps seq t =>
+  let y₁ := Ps.1;
   let x₁ := y₁.2;
   let x := inScale.revDerivUpdate x₁ ⊞ j => seq[(t.castSucc, j)];
   let w := x.1;
   let dF := x.2;
-  let y₁ := s;
+  let y₁ := Ps.2;
   let x₁ := y₁.2;
   let x :=
     forAllInAcc (0...l) ((w, x₁), fun da dx => (da, dx)) fun adf i h =>
       let a := adf.1;
       let df := adf.2;
-      let x₁ := P;
+      let x₁ := Ps.1;
       let x₁ := x₁.1;
       let x := layerBody.revDeriv x₁ a (finOfMem i h);
       let w := x.1;
@@ -190,9 +189,9 @@ fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
         (da, dx));
   let a := x.1;
   let df := x.2;
-  let x₁ := s;
+  let x₁ := Ps.2;
   let x₁ := x₁.1;
-  let x₁_1 := P;
+  let x₁_1 := Ps.1;
   let x₁_2 := x₁_1.2;
   let x₁_3 := a.1;
   let x := outAffine.revDeriv x₁_2 x₁_3;
@@ -238,7 +237,7 @@ def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 
   let r := Id.run do
     let mut s : R × R^[l, 2, b] := (0, state0)
     for_all_fast h : t in 0...c do
-      s := stepBody (W, E) s seq (finOfMem t h)
+      s := stepBody ((W, E), s) seq (finOfMem t h)
     return s
   r.1 / ((b * c : Nat) : R)
 
@@ -260,8 +259,9 @@ def jacobian {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2
     simp only [objective, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
--- The synthesized program: the step loop calls `stepBody.revDeriv` once per step and pulls back
--- through its tape into the `(W, E)` cotangent; the division by `b c` scales the seed.
+-- The synthesized program: the step loop calls `stepBody.revDerivUpdate` once per step (`((W, E), s)`
+-- is the loop's packed variable, so the pullback accumulates in place) and pulls back through its
+-- tape into the `(W, E)` cotangent; the division by `b c` scales the seed.
 /--
 info: @[expose] def NumLeanADGradBench.Lstm.jacobian : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {l b c : ℕ} → R^[l, 2, 4, b] → R^[3, b] → R^[l, 2, b] → R^[c + 1, b] → Params R l b :=
@@ -270,23 +270,14 @@ fun {R Rs} [RealModelOps R Rs] {l b c} W E state0 seq =>
         forAllInAcc (0...c) ((0, state0), fun da dx => (da, dx)) fun adf i h =>
           have a := adf.1;
           have df := adf.2;
-          have x₁ := W;
-          have x₁_1 := E;
-          have x := stepBody.revDeriv (x₁, x₁_1) a seq (finOfMem i h);
+          have x := stepBody.revDerivUpdate ((W, E), a) seq (finOfMem i h);
           have w := x.1;
           have dF := x.2;
           (w, fun da dx =>
-            have x := dF da;
-            have da := x.1;
-            have db := x.2;
-            have dy := da.1;
-            have dz := da.2;
-            have dx' := dx.1;
-            have dy' := dx.2;
-            have dx₁₁ := dx' + dy;
-            have dx₁₂ := dy' + dz;
-            have dv₂ := db;
-            have x := df dv₂ (dx₁₁, dx₁₂);
+            have dx := dF da (dx, 0);
+            have dx_1 := dx.1;
+            have da := dx.2;
+            have x := df da dx_1;
             have da := x.1;
             have dx := x.2;
             (da, dx));

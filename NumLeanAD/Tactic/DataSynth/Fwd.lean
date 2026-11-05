@@ -2514,6 +2514,17 @@ def isDiscrete (T : Expr) : FwdM Bool := do
   let some u := (← inCtx (Sym.getLevel T)).dec | return false
   inCtx (return (← Sym.synthInstance? (mkApp (mkConst `NormedAddCommGroup [u]) T)).isNone)
 
+/-- The pairs of `e` that rebuild a term from its projections, `(c.1, c.2)`, as `c` (structure eta,
+which the kernel identifies): a fold's step at `(x, acc)` calling a primitive of one tuple argument
+is the primitive at the engine's variable. Only along the spine of `Prod.mk`s. -/
+partial def etaPair (e : Expr) : Expr :=
+  if e.isAppOfArity ``Prod.mk 4 then
+    let (a, b) := (etaPair (e.getArg! 2), etaPair (e.getArg! 3))
+    if a.isAppOfArity ``Prod.fst 3 && b.isAppOfArity ``Prod.snd 3 && a.appArg! == b.appArg! then a.appArg!
+    else if a == e.getArg! 2 && b == e.getArg! 3 then e
+    else mkApp2 e.appFn!.appFn! a b
+  else e
+
 /-- `let n : T := v; b` under the environment `env` as `letIn v (fun n => b)`, the application
 `letIn`'s rules match: a `let` under a binder in reverse mode, where the node has no let levels. -/
 def letInOf (n : Name) (T v b : Expr) (env : Array Expr) : FwdM Expr := do
@@ -2665,6 +2676,8 @@ partial def piNode (v : Expr) : FwdM Node := do
 /-- The node of the open term `v`, memoized by its pointer: an atom, a constant (`const` rule), a
 lambda (`pi` rule), or an application of a constant, by the first rule of its head that applies. -/
 partial def visitOpen (v : Expr) : FwdM Node := do
+  let v' := etaPair v
+  if v' != v then return ← visitOpen (← shareCommon v')
   let s ← get
   let X := (← read).X
   -- a node created under a binder is never reused outside it, nor one of another domain (a

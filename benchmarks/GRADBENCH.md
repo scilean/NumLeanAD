@@ -442,3 +442,5 @@ n16 m4 0.7 µs (was 2.7), n16 m128 7.4 (was 118.8), n64 m128 **29.1** (was 482):
 
 Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%.
 
+`lstm`'s `stepBody` takes `((W, E), s)` as one tuple, the loop's packed variable (structure eta, `Fwd.etaPair`), so its pullback accumulates in place: l4 c16 143 → 139 µs, 2-3% over three interleaved rounds, on a machine that was not quiet (load 8), so a smoke number.
+
