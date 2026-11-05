@@ -31,11 +31,10 @@ variable {R Rs : Type} [RealModelOps R Rs]
 def sign (j : Nat) : R := if j % 2 = 0 then 1 else -1
 
 /-- The minor of `A` with row `0` and column `j` removed. -/
+@[autodiff A]
 def minor {m : Nat} (A : R^[m + 2, m + 2]) (j : Fin (m + 2)) : R^[m + 1, m + 1] :=
   Tensor.ofFn fun rc =>
     A[rc.1.succ, if rc.2.val < j.val then rc.2.castSucc else rc.2.succ]
-
-autodiff minor in A
 
 /-- `det` of an `(m+1) × (m+1)` matrix by expansion along row `0`. -/
 def detByMinor : (m : Nat) → R^[m + 1, m + 1] → R

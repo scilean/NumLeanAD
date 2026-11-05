@@ -20,6 +20,15 @@ open NumLean NumLeanAD NumLeanADGradBench NumLeanADGradBench.Llsq
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+/-- `llsq/gradient` in closure form: the two folds run forward, their pullbacks backward through the
+taped closures. To compare with the tape form. -/
+def _root_.NumLeanADGradBench.Llsq.gradientClosure {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
+  rewrite_by
+    simp -zeta only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
 /-- `llsq/gradient` in tape form, as `Llsq.gradient`. -/
 def llsqGradientStack {m : Nat} (x : R^[m]) (n : Nat) : R^[m] := Llsq.gradient (Rs := Rs) x n
 

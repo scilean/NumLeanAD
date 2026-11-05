@@ -15,9 +15,11 @@ public meta import NumLeanAD.NumLean.SimpAttr
 # `autodiff foo in x y`: a user function as an AD primitive
 
 ```
+@[autodiff a x]
 def scale {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R^[n] := a • x
-autodiff scale in a x
 ```
+
+or the command `autodiff scale in a x` after the definition,
 
 generates, for `foo … (x : X) (y : Y) … : W` with the named arguments `x y` (one to four explicit
 binders of `foo` whose types are modules over the scalar: `R`, tensors over `R`, products of those;
@@ -360,8 +362,8 @@ def withDisch (cs : TSyntax ``Lean.Parser.Tactic.Conv.convSeq)
       s.setArg 2 (mkNullNode #[d])
     else s⟩
 
-/-- `simp -zeta only [foo]; simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]`, or
-the user's sequence (`-zeta`: the `let`s of `foo`'s body are the sharing the engine's `let_rule`
+/-- `simp -zeta only [foo, for_all_simp, ad_inline]; simp -zeta only [revFDeriv_simproc,
+fwdFDeriv_simproc, ops_simp]`, or the user's sequence (`-zeta`: the `let`s of `foo`'s body are the sharing the engine's `let_rule`
 keeps), its `simp` steps with the user's `(disch := tac)` if given (`withDisch`); with `update`,
 for the accumulating program, `revFDerivUpdate_simproc` in place of `revFDeriv_simproc` (in the
 user's sequence too, by the identifier's last component). -/
@@ -381,8 +383,11 @@ def Context.conv (c : Context) (update := false) :
       let rev := mkIdent revSimproc
       let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
       let ops := mkIdent `ops_simp
+      let loops := mkIdent `for_all_simp
+      let inl := mkIdent `ad_inline
       `(Lean.Parser.Tactic.Conv.convSeq|
-        simp -zeta only [$foo:ident]; simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+        simp -zeta only [$foo:ident, $loops:ident, $inl:ident]
+        simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
   match c.req.disch? with
   | some tac => withDisch cs tac
   | none => pure cs
@@ -923,59 +928,88 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       if req.rev then c.generateRev ys
       if req.fwd then c.generateFwd ys
 
+/-- The boolean of `(key := true)`. -/
+def parseBool (key : String) (b : Ident) : CoreM Bool :=
+  match b.getId with
+  | `true => pure true
+  | `false => pure false
+  | _ => throwErrorAt b "autodiff: `({key} := true)` or `({key} := false)`"
+
+/-- The options as parsed, the command's and the attribute's. -/
+def parseRequest (foo : Name) (args : Array Ident) (conv? disch? assum? rules? red? uns? :
+    Option Syntax) : CoreM (Request × Bool) := do
+  let conv? ← conv?.mapM fun c => match c with
+    | `(autodiffConv| (conv := $cs)) => pure cs
+    | _ => throwUnsupportedSyntax
+  let disch? ← disch?.mapM fun d => match d with
+    | `(autodiffDisch| (disch := $tac)) => pure tac
+    | _ => throwUnsupportedSyntax
+  let extra ← match assum? with
+    | some a => match a with
+      | `(autodiffAssuming| (assuming := $bs*)) => pure bs
+      | _ => throwUnsupportedSyntax
+    | none => pure #[]
+  let mut rev := true
+  let mut fwd := true
+  let mut tape := false
+  if let some r := rules? then
+    match r with
+    | `(autodiffRules| (rules := $rs*)) =>
+      tape := rs.any (·.getId == `tape)
+      rev := tape || rs.any (·.getId == `rev)
+      fwd := rs.any (·.getId == `fwd)
+      for r in rs do
+        unless r.getId == `rev || r.getId == `fwd || r.getId == `tape do
+          throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd` or `tape`)"
+    | _ => throwUnsupportedSyntax
+  let reducible ← match red? with
+    | some r => match r with
+      | `(autodiffReducible| (reducible := $b)) => parseBool "reducible" b
+      | _ => throwUnsupportedSyntax
+    | none => pure false
+  let sorrySides ← match uns? with
+    | some u => match u with
+      | `(autodiffUnsafe| (unsafe := $b)) => parseBool "unsafe" b
+      | _ => throwUnsupportedSyntax
+    | none => pure false
+  return ({ foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible },
+    sorrySides)
+
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
   match stx with
   | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?
       $[$red?]? $[$uns?]?) =>
-    let conv? ← conv?.mapM fun c => match c with
-      | `(autodiffConv| (conv := $cs)) => pure cs
-      | _ => throwUnsupportedSyntax
-    let disch? ← disch?.mapM fun d => match d with
-      | `(autodiffDisch| (disch := $tac)) => pure tac
-      | _ => throwUnsupportedSyntax
-    let extra ← match assum? with
-      | some a => match a with
-        | `(autodiffAssuming| (assuming := $bs*)) => pure bs
-        | _ => throwUnsupportedSyntax
-      | none => pure #[]
-    let mut rev := true
-    let mut fwd := true
-    let mut tape := false
-    if let some r := rules? then
-      match r with
-      | `(autodiffRules| (rules := $rs*)) =>
-        tape := rs.any (·.getId == `tape)
-        rev := tape || rs.any (·.getId == `rev)
-        fwd := rs.any (·.getId == `fwd)
-        for r in rs do
-          unless r.getId == `rev || r.getId == `fwd || r.getId == `tape do
-            throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd` or `tape`)"
-      | _ => throwUnsupportedSyntax
-    let mut reducible := false
-    if let some r := red? then
-      match r with
-      | `(autodiffReducible| (reducible := $b)) =>
-        match b.getId with
-        | `true => reducible := true
-        | `false => reducible := false
-        | _ => throwErrorAt b "autodiff: `(reducible := true)` or `(reducible := false)`"
-      | _ => throwUnsupportedSyntax
-    let mut unsafeReq := false
-    if let some u := uns? then
-      match u with
-      | `(autodiffUnsafe| (unsafe := $b)) =>
-        match b.getId with
-        | `true => unsafeReq := true
-        | `false => unsafeReq := false
-        | _ => throwErrorAt b "autodiff: `(unsafe := true)` or `(unsafe := false)`"
-      | _ => throwUnsupportedSyntax
-    let sorrySides := unsafeReq
+    let foo ← liftCoreM (realizeGlobalConstNoOverloadWithInfo fooId)
+    let (req, sorrySides) ← liftCoreM <| parseRequest foo args (conv?.map (·.raw))
+      (disch?.map (·.raw)) (assum?.map (·.raw)) (rules?.map (·.raw)) (red?.map (·.raw))
+      (uns?.map (·.raw))
     withScope (fun sc => if sorrySides then
         { sc with opts := sc.opts.setBool `data_synth.sorrySides true } else sc) do
-      liftTermElabM do
-        let foo ← realizeGlobalConstNoOverloadWithInfo fooId
-        elabAutodiff
-          { foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible }
+      liftTermElabM (elabAutodiff req)
   | _ => throwUnsupportedSyntax
+
+/-- `@[autodiff x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
+(reducible := true)? (unsafe := true)?] def foo …`: the command `autodiff foo in x y …` right after
+the definition. -/
+syntax (name := «autodiff») "autodiff " ident+
+  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)?
+  (autodiffUnsafe)? : attr
+
+initialize registerBuiltinAttribute {
+  name := `«autodiff»
+  descr := "Makes the definition an AD primitive: its derivative programs and rules (`autodiff`)."
+  applicationTime := .afterCompilation
+  add := fun foo stx kind => do
+    unless kind == .global do throwError "@[autodiff]: only global"
+    match stx with
+    | `(attr| autodiff $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]? $[$red?]?
+        $[$uns?]?) =>
+      let (req, sorrySides) ← parseRequest foo args (conv?.map (·.raw)) (disch?.map (·.raw))
+        (assum?.map (·.raw)) (rules?.map (·.raw)) (red?.map (·.raw)) (uns?.map (·.raw))
+      withOptions (fun o => if sorrySides then o.setBool `data_synth.sorrySides true else o) do
+        -- not exported, as under the command: the programs' bodies stay in their module
+        withoutExporting (Term.TermElabM.run' (elabAutodiff req)).run'
+    | _ => throwUnsupportedSyntax
+}
 
 end NumLeanAD.Autodiff

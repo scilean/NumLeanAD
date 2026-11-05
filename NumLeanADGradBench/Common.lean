@@ -18,14 +18,9 @@ differentiates it through the `forAllInAcc` rules (`NumLeanAD/NumLean/Rules/ForA
 `for_all_simp` has unfolded the `do` block. The other loops of the primals are `for_all_fast` as
 well, the index as `Fin n` through `finOfMem`.
 
-The gradients are synthesized here as well (`NumLeanADNumLean`: the rules, `assuming` and the
-simprocs): `def gradient … := assuming [ToReal R] [LawfulRealModelOps R]
-(_ : RCLike R := rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp only [f, sum,
-for_all_simp]; simp -zeta only
-[revFDeriv_simproc, ops_simp]`, a program over `[RealModelOps R Rs]` only (`-zeta`: the engine's
-`let`s are the program's sharing; `simp`'s zeta would duplicate every taped closure), with the spec
-theorem by `data_synth` at the lawful tier (`NumLeanADNumLeanTests/DotTest.lean` is the
-pattern).
+A program is its primal with `@[autodiff x]` on the functions to differentiate
+(`NumLeanAD/NumLean/Autodiff.lean`), and a gradient is the pullback of the generated program at `1`:
+`def gradient x := (primal.revDeriv x).2 1`.
 -/
 
 namespace NumLeanADGradBench
@@ -42,15 +37,11 @@ open NumLean
 
 /-- `‖v‖²` (`sqnorm` of the C++ evals), an AD primitive so that its argument is computed once and
 its pullback is one `axpy`-like update. -/
+@[autodiff v (rules := rev fwd tape)]
 def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot v
 
-autodiff sqnorm in v (rules := rev fwd tape)
-
-/-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`), with
-no `let`: `for_all_simp` leaves the `do` block's `let mut s := 0` as a `have`, which the engine
-takes at the top of a body only, not under a binder or in a `let` value. The gradients rewrite
-with it (`simp -zeta only [f, sum_eq_forAllInAcc]`), keeping the primal's own `let`s. -/
-theorem sum_eq_forAllInAcc {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) :
+/-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`). -/
+@[for_all_simp] theorem sum_eq_forAllInAcc {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) :
     sum n f = NumLeanAD.forAllInAcc (0...n) 0 (fun acc i h => acc + f (finOfMem i h)) := rfl
 
 end NumLeanADGradBench

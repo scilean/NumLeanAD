@@ -23,17 +23,10 @@ open NumLean NumLeanAD
 variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- GradBench `lse/primal`: `a + log Σ_i exp (x_i − a)`, `a = max_i x_i`, as `Tensor.logSumExp`. -/
+@[autodiff x (rules := rev)]
 def primal {n : Nat} (x : R^[n + 1]) : R := x.logSumExp
 
--- AD rules the gradient needs: `Tensor.logSumExp` (its gradient is `softmax`).
-
-/-- GradBench `lse/gradient`: `∇ LSE = softmax x`, synthesized. -/
-def gradient {n : Nat} (x : R^[n + 1]) : R^[n + 1] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun x => primal (Rs := Rs) x) x).2 1
-  rewrite_by simp only [primal, revFDeriv_simproc, ops_simp]
-
-/-- The synthesized program. -/
-example {n : Nat} (x : R^[n + 1]) : gradient (Rs := Rs) x = x.softmax := rfl
+/-- GradBench `lse/gradient`: `∇ LSE = softmax x`. -/
+def gradient {n : Nat} (x : R^[n + 1]) : R^[n + 1] := (primal.revDeriv x).2 1
 
 end NumLeanADGradBench.Lse

@@ -28,11 +28,10 @@ open NumLean NumLeanAD
 variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `‖P_i − C_j‖²`. -/
+@[autodiff centroids]
 def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
     (j : Fin (k + 1)) : R :=
   sqnorm (Tensor.ofFn fun l : Fin d => points[i, l] - centroids[j, l])
-
-autodiff sqDist in centroids
 
 /-- GradBench `kmeans/cost`: `Σ_i min_j ‖P_i − C_j‖²`. -/
 def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
@@ -56,57 +55,49 @@ def argmin {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin
   return best
 
 /-- The cost with the assignment `a` fixed: `Σ_i ‖P_i − C_{a i}‖²`, differentiable (no `min`). -/
+@[autodiff centroids (rules := rev)]
 def assignedCost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (a : Fin n → Fin (k + 1)) : R :=
   sum n fun i => sqDist points centroids i (a i)
 
--- AD rules the direction needs: `sum`, `sqDist` (its `autodiff` rule; inside, `sqnorm`,
--- `Tensor.ofFn`, `getElem` at a pair index, `HSub.hSub`).
-
-/-- `J = ∇_C Σ_i ‖P_i − C_{a i}‖²`, synthesized through the `sqDist` rule. -/
+/-- `J = ∇_C Σ_i ‖P_i − C_{a i}‖²`. -/
 def gradient {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (a : Fin n → Fin (k + 1)) : R^[k + 1, d] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun C => assignedCost (Rs := Rs) points C a) centroids).2 1
-  rewrite_by
-    simp -zeta only [assignedCost, NumLeanADGradBench.sum_eq_forAllInAcc]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+  (assignedCost.revDeriv points centroids a).2 1
 
 -- The synthesized program: the loop over the points calls `sqDist.revDerivUpdate` once per point
 -- (the centroids are the loop's variable, so the one-argument `simple` rule applies and the
--- pullback `dF da dx` writes row `a i` of the accumulator in place: no zero `R^[k+1, d]` built
--- and added per point, E17).
+-- pullback writes row `a i` of the accumulator in place: no zero `R^[k+1, d]` per point, E17).
 /--
-info: @[expose] def NumLeanADGradBench.KMeans.gradient : {R Rs : Type} →
-  [inst : RealModelOps R Rs] → {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R^[k + 1, d] :=
+info: @[irreducible] def NumLeanADGradBench.KMeans.assignedCost.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R × (R → R^[k + 1, d]) :=
 fun {R Rs} [RealModelOps R Rs] {n d k} points centroids a =>
-  (have x :=
-        forAllInAcc (0...n) (0, fun da dx => (da, dx)) fun adf i h =>
-          have a_1 := adf.1;
-          have df := adf.2;
-          have x := sqDist.revDerivUpdate points centroids (finOfMem i h) (a (finOfMem i h));
-          have w := x.1;
-          have dF := x.2;
-          have y₁ := a_1 + w;
-          (y₁, fun da dx =>
-            have dx₂ := da;
-            have dx₁ := dF da dx;
-            have x := df dx₂ dx₁;
-            have da := x.1;
-            have dx := x.2;
-            (da, dx));
-      have a := x.1;
-      have df := x.2;
-      (a, fun dy =>
-        have x := df dy 0;
+  let x :=
+    forAllInAcc (0...n) (0, fun da dx => (da, dx)) fun adf i h =>
+      let a_1 := adf.1;
+      let df := adf.2;
+      let x := sqDist.revDerivUpdate points centroids (finOfMem i h) (a (finOfMem i h));
+      let w := x.1;
+      let dF := x.2;
+      let y₁ := a_1 + w;
+      (y₁, fun da dx =>
+        have dx₂ := da;
+        have dx₁ := dF da dx;
+        have x := df dx₂ dx₁;
+        have da := x.1;
         have dx := x.2;
-        dx)).2
-    1
+        (da, dx));
+  let a := x.1;
+  let df := x.2;
+  (a, fun dy =>
+    let x := df dy 0;
+    have dx := x.2;
+    dx)
 -/
 #guard_msgs in
 set_option pp.deepTerms true in
 set_option pp.maxSteps 100000 in
-#print gradient
+#print assignedCost.revDeriv
 
 -- The accumulating program of `sqDist`: the pullback writes `d` entries of the accumulator.
 /--

@@ -51,27 +51,34 @@ variable {R Rs : Type} [RealModelOps R Rs]
 def rot3 (i : Fin 3) (k : Nat) : Fin 3 := ⟨(i.val + k) % 3, Nat.mod_lt _ (by decide)⟩
 
 /-- `a × b` as `ofFn`: `(a × b)_i = a_{i+1} b_{i+2} − a_{i+2} b_{i+1}` (indices mod 3). -/
+@[autodiff a b (rules := rev)]
 def cross (a b : R^[3]) : R^[3] :=
   Tensor.ofFn fun i => a[rot3 i 1] * b[rot3 i 2] - a[rot3 i 2] * b[rot3 i 1]
-
-autodiff cross in a b (rules := rev)
 
 /-- `1 / ‖rot‖`, its own primitive so that the division's side condition `‖rot‖ ≠ 0` is stated on
 `rot`: on a `let` of the caller it would be over the `let` variable (E18), and written inline next
 to `theta` the engine let-binds the repeated square root (E16) with the same result (E22,
 `ai/notes/numlean_gaps.md`). -/
-def invNorm (rot : R^[3]) : R := 1 / ROps.sqrt (rot.dot rot)
-
-autodiff invNorm in rot
+@[autodiff rot
   (disch := intros
             first
             | exact Scalar.ne_zero_of_pos (hrot _)
             | exact Scalar.sqrt_ne_zero_of_pos (hrot _))
   (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot))
-  (rules := rev)
+  (rules := rev)]
+def invNorm (rot : R^[3]) : R := 1 / ROps.sqrt (rot.dot rot)
 
 /-- `rodrigues_rotate_point`. The branch is on the value `0 < rot.dot rot` (the reference's
 `sqtheta != 0`); the divisor is the primitive `invNorm`. -/
+@[autodiff rot pt
+  (conv := simp -zeta only [rodriguesRotatePoint, hrot, ite_true]
+           simp -zeta only [revFDeriv_simproc, ops_simp])
+  (disch := intros
+            first
+            | exact Scalar.ne_zero_of_pos (hrot _)
+            | exact Scalar.sqrt_ne_zero_of_pos (hrot _))
+  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot))
+  (rules := rev)]
 def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
   if 0 < rot.dot rot then
     let theta := ROps.sqrt (rot.dot rot)
@@ -89,23 +96,12 @@ def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
 -- Under `hrot` the branch is the smooth one (`simp` rewrites the condition to `True`); the side
 -- conditions `‖rot‖² ≠ 0` (`sqrt`) and `‖rot‖ ≠ 0` (the division) follow from it (the engine's
 -- own assumption stage runs before `tac`).
-autodiff rodriguesRotatePoint in rot pt
-  (conv := simp -zeta only [rodriguesRotatePoint, hrot, ite_true]
-           simp -zeta only [revFDeriv_simproc, ops_simp])
-  (disch := intros
-            first
-            | exact Scalar.ne_zero_of_pos (hrot _)
-            | exact Scalar.sqrt_ne_zero_of_pos (hrot _))
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot))
-  (rules := rev)
-
 /-- `projective2euclidean`: `(X₀ / X₂, X₁ / X₂)`; the depth `X₂ ≠ 0` is the hypothesis of its
 rules. -/
+@[autodiff Xcam
+  (assuming := (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0)) (rules := rev)]
 def projectiveToEuclidean (Xcam : R^[3]) : R^[2] :=
   Tensor.ofFn fun i => Xcam[i.castSucc] / Xcam[(2 : Fin 3)]
-
-autodiff projectiveToEuclidean in Xcam
-  (assuming := (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0)) (rules := rev)
 
 -- The rule takes the hypothesis; the program `projectiveToEuclidean.revDeriv` does not.
 /--
@@ -131,14 +127,16 @@ info: @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule : ∀ {R Rs : Type} [ins
 #check @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule
 
 /-- `radial_distort`: `proj (1 + k₁ r² + k₂ r⁴)`. -/
+@[autodiff rad proj (rules := rev)]
 def radialDistort (rad proj : R^[2]) : R^[2] :=
   let rsq := proj.dot proj
   let L := 1 + rad[(0 : Fin 2)] * rsq + rad[(1 : Fin 2)] * rsq * rsq
   L • proj
 
-autodiff radialDistort in rad proj (rules := rev)
-
 /-- `project`: the pixel position of `X` in camera `cam`. -/
+@[autodiff cam X
+  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
+  (rules := rev)]
 def project (cam : R^[11]) (X : R^[3]) : R^[2] :=
   let camC : R^[3] := Tensor.ofFn fun i => cam[(⟨3 + i.val, by omega⟩ : Fin 11)]
   let Xo : R^[3] := X - camC
@@ -149,23 +147,17 @@ def project (cam : R^[11]) (X : R^[3]) : R^[2] :=
   cam[(6 : Fin 11)] • distorted + center
 
 -- The hypotheses of the nested primitives' rules are closed side conditions, found by assumption.
-autodiff project in cam X
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
-  (rules := rev)
-
 /-- `computeReprojError` of one observation: `w (proj(cam, X) − feat)`; `feat` is data. -/
+@[autodiff cam X w
+  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
+  (rules := rev)]
 def reprojErrObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2] :=
   let proj := project cam X
   w • (proj - feat)
 
-autodiff reprojErrObs in cam X w
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
-  (rules := rev)
-
 /-- `computeZachWeightError`: `1 − w²`. -/
+@[autodiff w (rules := rev)]
 def wErrObs (w : R) : R := 1 - w * w
-
-autodiff wErrObs in w (rules := rev)
 
 /-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`. -/
 def reprojErr {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])

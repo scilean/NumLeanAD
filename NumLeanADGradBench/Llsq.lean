@@ -28,44 +28,25 @@ def sign (t : R) : R :=
   if 0 < t then 1 else if t < 0 then -1 else 0
 
 /-- `Σ_{j<m} x_j t^j` by Horner's scheme: `((x_{m−1} t + x_{m−2}) t + …) t + x_0`. -/
-def horner {m : Nat} (x : R^[m]) (t : R) : R := Id.run do
+@[ad_inline] def horner {m : Nat} (x : R^[m]) (t : R) : R := Id.run do
   let mut acc : R := 0
   for_all_fast h : j in 0...m do
     acc := acc * t + x[(finOfMem j h).rev]
   return acc
 
+-- Long loops of cheap steps: the tape form is ten times the closure form here (`benchmarks/GRADBENCH.md`).
+attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
+
 /-- GradBench `llsq/primal`: `y(x) = ½ Σ_{i<n} (s_i − Σ_j x_j t_i^j)²`. -/
+@[autodiff x (rules := rev)]
 def primal {m : Nat} (x : R^[m]) (n : Nat) : R :=
   sum n (fun i =>
     let t := node (R := R) n i
     let r := sign t - horner x t
     r * r) / 2
 
--- AD rules the gradient needs: `sum` and Horner (`for_all_fast` loops with state `R`, the
--- `forAllInAcc` rules after `for_all_simp`), `getElem` (`x[j]`, constant index), `HMul.hMul`,
--- `HSub.hSub`, `HAdd.hAdd`, division by a constant.
-
-/-- `llsq/gradient` in closure form, synthesized (the two folds run forward, their pullbacks backward
-through the taped closures; each `x[j]` read pulls back as a one-hot added). The `let`s of the
-primal stay (`-zeta`): `t` is a constant of the body, and the cotangent of `r` is summed before
-Horner's backward loop, which runs once. Kept to compare with `gradient`. -/
-def gradientClosure {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
-  rewrite_by
-    simp -zeta only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
-
--- Long loops of cheap steps: the tape form is ten times the closure form here (`benchmarks/GRADBENCH.md`).
-attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
-
-/-- GradBench `llsq/gradient`: `∇_x y(x)`, synthesized in tape form: both loops write their tapes to
-stacks (Horner's step tapes nothing, the outer one `(t, r)`) and run backward over them. -/
-def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun x => primal (Rs := Rs) x n) x).2 1
-  rewrite_by
-    simp -zeta only [primal, horner, NumLeanADGradBench.sum, for_all_simp]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+/-- GradBench `llsq/gradient`: `∇_x y(x)`. Both loops write their tapes to stacks (Horner's step
+tapes nothing, the outer one `(t, r)`) and run backward over them. -/
+def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] := (primal.revDeriv x n).2 1
 
 end NumLeanADGradBench.Llsq

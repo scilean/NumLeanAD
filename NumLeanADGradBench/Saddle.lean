@@ -25,44 +25,21 @@ variable {R Rs : Type} [RealModelOps R Rs]
 /-- The iteration bound of both descents (the reference has none; never reached here). -/
 def solverFuel : Nat := 100000000
 
-/-- `f(x, y) = (x₀² + x₁²) − (y₀² + y₁²)`. -/
-def objective (x y : R^[2]) : R :=
-  (x[(0 : Fin 2)] * x[(0 : Fin 2)] + x[(1 : Fin 2)] * x[(1 : Fin 2)]) -
-    (y[(0 : Fin 2)] * y[(0 : Fin 2)] + y[(1 : Fin 2)] * y[(1 : Fin 2)])
-
-/-! The inner derivatives, synthesized, in both modes -/
+/-- `f(x, y) = ‖x‖² − ‖y‖²`. -/
+@[autodiff x y]
+def objective (x y : R^[2]) : R := x.dot x - y.dot y
 
 /-- `∂f/∂y (x, y)`, reverse mode. -/
-def gradYr (x y : R^[2]) : R^[2] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun y => objective x y) y).2 1
-  rewrite_by
-    simp -zeta only [objective]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+def gradYr (x y : R^[2]) : R^[2] := ((objective.revDeriv x y).2 1).2
 
 /-- `∂f/∂x (x, y)`, reverse mode. -/
-def gradXr (x y : R^[2]) : R^[2] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun x => objective x y) x).2 1
-  rewrite_by
-    simp -zeta only [objective]
-    simp -zeta only [revFDeriv_simproc, ops_simp]
+def gradXr (x y : R^[2]) : R^[2] := ((objective.revDeriv x y).2 1).1
 
 /-- The directional derivative of `f` in `y`, forward mode. -/
-def dirY (x y dy : R^[2]) : R :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (fwdFDeriv R (fun y => objective x y) y dy).2
-  rewrite_by
-    simp -zeta only [objective]
-    simp -zeta only [fwdFDeriv_simproc, ops_simp]
+def dirY (x y dy : R^[2]) : R := (objective.fwdDeriv x y (0, dy)).2
 
 /-- The directional derivative of `f` in `x`, forward mode. -/
-def dirX (x y dx : R^[2]) : R :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (fwdFDeriv R (fun x => objective x y) x dx).2
-  rewrite_by
-    simp -zeta only [objective]
-    simp -zeta only [fwdFDeriv_simproc, ops_simp]
+def dirX (x y dx : R^[2]) : R := (objective.fwdDeriv x y (dx, 0)).2
 
 /-- The unit direction `e_k`. -/
 def unit2 (k : Fin 2) : R^[2] := Tensor.ofFn fun j => if j = k then 1 else 0

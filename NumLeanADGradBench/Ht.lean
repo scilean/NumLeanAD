@@ -79,6 +79,16 @@ def crossEntry (n : R^[3]) (i j : Fin 3) : R :=
 /-- `angle_axis_to_rotation_matrix`: `R = nnᵀ(1 − c) + c I + s [n]ₓ`, identity below `‖aa‖ < 10⁻⁴`
 (the reference's value branch, on the source expression so that `hnorm` selects it). The divisor
 `1 / ‖aa‖` is written on the source expression, not on the `let` `norm` (E18). -/
+@[autodiff aa
+  (conv := simp -zeta only [angleAxisToRotationMatrix, crossEntry, hnorm, ite_false]
+           simp -zeta only [fwdFDeriv_simproc, ops_simp])
+  (disch := intros
+            first
+            | exact Scalar.ne_zero_of_pos (hpos _)
+            | exact Scalar.sqrt_ne_zero_of_pos (hpos _))
+  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+  (rules := fwd)]
 def angleAxisToRotationMatrix (aa : R^[3]) : R^[3, 3] :=
   if ROps.sqrt (aa.dot aa) < 0.0001 then identity3
   else
@@ -89,17 +99,6 @@ def angleAxisToRotationMatrix (aa : R^[3]) : R^[3, 3] :=
     let c := ROps.cos norm
     Tensor.ofFn fun ij =>
       n[ij.1] * n[ij.2] * (1 - c) + (if ij.1 = ij.2 then c else 0) + s * crossEntry n ij.1 ij.2
-
-autodiff angleAxisToRotationMatrix in aa
-  (conv := simp -zeta only [angleAxisToRotationMatrix, crossEntry, hnorm, ite_false]
-           simp -zeta only [fwdFDeriv_simproc, ops_simp])
-  (disch := intros
-            first
-            | exact Scalar.ne_zero_of_pos (hpos _)
-            | exact Scalar.sqrt_ne_zero_of_pos (hpos _))
-  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
-               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)
 
 -- The rule takes the two hypotheses; the program `angleAxisToRotationMatrix.fwdDeriv` does not.
 /--
@@ -120,6 +119,7 @@ info: @angleAxisToRotationMatrix.arg_aa.HasFwdFDeriv_rule : ∀ {R Rs : Type} [i
 #check @angleAxisToRotationMatrix.arg_aa.HasFwdFDeriv_rule
 
 /-- Rotation by `t` about coordinate axis `axis`. -/
+@[autodiff t (rules := fwd)]
 def rotAxis (axis : Fin 3) (t : R) : R^[3, 3] :=
   let c := ROps.cos t
   let s := ROps.sin t
@@ -128,17 +128,15 @@ def rotAxis (axis : Fin 3) (t : R) : R^[3, 3] :=
     else if ij.1 = ij.2 then c
     else if Ba.rot3 axis 1 = ij.1 then -s else s
 
-autodiff rotAxis in t (rules := fwd)
-
 /-- `euler_angles_to_rotation_matrix`: `Rz(xzy₁) · Ry(xzy₂) · Rx(xzy₀)`. -/
+@[autodiff xzy (rules := fwd)]
 def eulerAnglesToRotationMatrix (xzy : R^[3]) : R^[3, 3] :=
   (rotAxis 2 xzy[(1 : Fin 3)] *ᵥ rotAxis 1 xzy[(2 : Fin 3)]) *ᵥ rotAxis 0 xzy[(0 : Fin 3)]
-
-autodiff eulerAnglesToRotationMatrix in xzy (rules := fwd)
 
 /-- `to_pose_params`: `R^[3, 25]`; column 0 rotation, 1 scale (`1`), 2 translation, 3–4 zero
 (wrist), then for finger `f` the columns `5 + 4f + k`: `k = 0` rows `(θ₆₊₄f, θ₇₊₄f, 0)`, `k = 1`
 `(θ₈₊₄f, 0, 0)`, `k = 2` `(θ₉₊₄f, 0, 0)`, `k = 3` zero. The branches are on the index. -/
+@[autodiff theta (rules := fwd)]
 def toPoseParams (theta : R^[26]) : R^[3, 25] :=
   Tensor.ofFn fun rc =>
     if rc.2.val = 0 then theta[(⟨rc.1.val, by omega⟩ : Fin 26)]
@@ -154,20 +152,18 @@ def toPoseParams (theta : R^[26]) : R^[3, 25] :=
       (if rc.1.val = 0 then theta[(⟨9 + 4 * ((rc.2.val - 5) / 4), by omega⟩ : Fin 26)] else 0)
     else 0
 
-autodiff toPoseParams in theta (rules := fwd)
-
 /-- The rotation in homogeneous coordinates. -/
+@[autodiff Rm (rules := fwd)]
 def homogeneous (Rm : R^[3, 3]) : R^[4, 4] :=
   Tensor.ofFn fun ij =>
     if h : ij.1.val < 3 ∧ ij.2.val < 3 then Rm[(⟨ij.1.val, h.1⟩ : Fin 3), (⟨ij.2.val, h.2⟩ : Fin 3)]
     else if ij.1 = ij.2 then 1 else 0
 
-autodiff homogeneous in Rm (rules := fwd)
-
 /-- One bone of the skeleton pass (`get_posed_relatives` and `relatives_to_absolutes` for bone
 `b`): `relative_b = baseRelative_b · hom(euler(pose col b+3))`, `absolute_b = absolute_{parent b} ·
 relative_b` (the root's parent is `nBones`: `relative_b` itself), written into row `b` of the
 absolutes `acc`. Parents precede children, so one pass over the bones fills `acc`. -/
+@[autodiff pose acc (rules := fwd)]
 def boneStep {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) (acc : R^[22, 4, 4])
     (b : Fin 22) : R^[22, 4, 4] :=
   let tr := homogeneous (eulerAnglesToRotationMatrix
@@ -180,9 +176,9 @@ def boneStep {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) (acc : 
     else relB
   Tensor.ofFn fun bij => if bij.1 = b then absB[bij.2] else acc[bij]
 
-autodiff boneStep in pose acc (rules := fwd)
-
 /-- The absolute transform of every bone: the skeleton pass over the bones in order. -/
+@[autodiff pose
+  (rules := fwd)]
 def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     R^[22, 4, 4] := Id.run do
   let mut acc : R^[22, 4, 4] := Tensor.replicate 0
@@ -190,14 +186,10 @@ def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     acc := boneStep model pose acc (finOfMem b hb)
   return acc
 
-autodiff absolutes in pose
-  (conv := simp only [absolutes, for_all_simp]
-           simp -zeta only [fwdFDeriv_simproc, ops_simp])
-  (rules := fwd)
-
 /-- One bone of the skinning (`get_skinned_vertex_positions`): with `transform_b = absolute_b ·
 inverseBaseAbsolute_b`, adds `weight_{v,b} (transform_b p_v)_{0..2}` to every vertex; the bone's
 contribution is one `nv × 4` by `4 × 3` product. (A `sum` over the bones inside the `ofFn` is E19.) -/
+@[autodiff abs acc (rules := fwd)]
 def skinStep {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (acc : R^[nv, 3])
     (b : Fin 22) : R^[nv, 3] :=
   let Tb : R^[4, 4] := (Tensor.ofFn fun ij : Fin 4 × Fin 4 => abs[b, ij.1, ij.2]) *ᵥ
@@ -206,10 +198,10 @@ def skinStep {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (acc 
   let M := model.basePositions *ᵥ TbT
   Tensor.ofFn fun vj => acc[vj] + model.weights[vj.1, b] * M[vj]
 
-autodiff skinStep in abs acc (rules := fwd)
-
 /-- The skinned positions `Σ_b weight_{v,b} (transform_b p_v)_{0..2}`: the skinning loop over the
 bones. -/
+@[autodiff abs
+  (rules := fwd)]
 def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
     R^[nv, 3] := Id.run do
   let mut acc : R^[nv, 3] := Tensor.replicate 0
@@ -217,12 +209,11 @@ def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4
     acc := skinStep model abs acc (finOfMem b hb)
   return acc
 
-autodiff skinnedPositions in abs
-  (conv := simp only [skinnedPositions, for_all_simp]
-           simp -zeta only [fwdFDeriv_simproc, ops_simp])
-  (rules := fwd)
-
 /-- `get_skinned_vertex_positions` with the global transform: `R^[nv, 3]`. -/
+@[autodiff pose
+  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+  (rules := fwd)]
 def skinnedVertexPositions {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     R^[nv, 3] :=
   let positions := skinnedPositions model (absolutes model pose)
@@ -234,34 +225,28 @@ def skinnedVertexPositions {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3
   let rotated := mirrored *ᵥ RgT
   Tensor.ofFn fun vj => rotated[vj] + pose[vj.2, (2 : Fin 25)]
 
-autodiff skinnedVertexPositions in pose
-  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
-               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)
-
 /-- GradBench `ht/objective`, simple variant (`us` empty): `points_i − pos_{corr i}`. The
 differentiated input is `theta`. -/
+@[autodiff theta
+  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+  (rules := fwd)]
 def objectiveSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
     (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[np, 3] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
   Tensor.ofFn fun ij => points[ij] - pos[corr.get ij.1, ij.2]
 
-autodiff objectiveSimple in theta
-  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
-               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)
-
 /-- The residual of one point of the complicated variant: `point − (u₀ P₀ + u₁ P₁ + (1 − u₀ − u₁) P₂)`
 for the triangle's vertex positions `P` (one per row). Its derivative in `u` gives the two
 barycentric columns of the Jacobian, in `P` the path from `theta`. -/
+@[autodiff u P (rules := fwd)]
 def baryResidual (u : R^[2]) (P : R^[3, 3]) (point : R^[3]) : R^[3] :=
   Tensor.ofFn fun j =>
     point[j] - (u[(0 : Fin 2)] * P[(0 : Fin 3), j] + u[(1 : Fin 2)] * P[(1 : Fin 3), j] +
       (1 - u[(0 : Fin 2)] - u[(1 : Fin 2)]) * P[(2 : Fin 3), j])
 
-autodiff baryResidual in u P (rules := fwd)
-
 /-- The three vertex rows of triangle `t`. -/
+@[autodiff pos (rules := fwd)]
 def triangleRows {nv nt : Nat} (model : Model R Rs nv nt) (pos : R^[nv, 3]) (t : Fin nt) :
     R^[3, 3] :=
   Tensor.ofFn fun kj =>
@@ -269,21 +254,18 @@ def triangleRows {nv nt : Nat} (model : Model R Rs nv nt) (pos : R^[nv, 3]) (t :
     else if kj.1.val = 1 then pos[model.tri1.get t, kj.2]
     else pos[model.tri2.get t, kj.2]
 
-autodiff triangleRows in pos (rules := fwd)
-
 /-- GradBench `ht/objective`, complicated variant: the point on triangle `corr i` with barycentric
 coordinates `us_i`. The differentiated inputs are `theta` and `us`. -/
+@[autodiff theta
+  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+  (rules := fwd)]
 def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (model : Model R Rs nv nt) (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) : R^[np, 3] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
   Tensor.ofFn fun ij =>
     (baryResidual (Tensor.ofFn fun k => us[ij.1, k]) (triangleRows model pos (corr.get ij.1))
       (Tensor.ofFn fun j => points[ij.1, j]))[ij.2]
-
-autodiff objectiveComplicated in theta
-  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
-               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)
 
 /-! ### The Jacobian -/
 
