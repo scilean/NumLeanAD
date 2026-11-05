@@ -223,11 +223,13 @@ set_option linter.unusedVariables false in
 call (`Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`). Not a default rule; a program opts in. -/
 theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule (n : ℕ)
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
-    {τ S : Type} [TapeStack τ n S]
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
-    (fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ)
-    (fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A)
-    (hf : ∀ i h, HasRevFDerivTapeUpdate K (fun xa : X × A => f xa.1 xa.2 i h) τ (fP i h) (fB i h)) :
+    {f' : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × (A → X × A → X × A)}
+    (hf : ∀ i h, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i h) (f' i h))
+    {τ S : Type} [TapeStack τ n S]
+    {fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ}
+    {fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A}
+    (hs : ∀ i h, TapeSplit (f' i h) (fP i h) (fB i h)) :
     HasRevFDerivUpdate K (fun x => forAllInAcc (0...n) (init x) (fun acc i h => f x acc i h))
       (fun x =>
         let' (a₀, dinit) := init' x
@@ -243,6 +245,7 @@ theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule (n : ℕ)
             (dx, da))
           dinit da dx)) :=
   forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n (τ₀ := A → X → X) init
-    (initP := init') (initB := fun t da dx => t da dx) hinit f fP fB hf
+    (initP := init') (initB := fun t da dx => t da dx) hinit f fP fB
+    (fun i h => (hf i h).toTapeOfSplit (hs i h))
 
 end NumLeanAD

@@ -46,6 +46,22 @@ def HasRevFDerivTapeUpdate (f : X → Y) (τ : Type*) (fP : X → Y × τ) (fB :
     Prop :=
   HasRevFDerivUpdate K f (fun x => let' (y, t) := fP x; (y, fB t))
 
+/-- `f'` is the closure form of the forward pass `fP` and the backward pass `fB`: the pullback of
+`f' x` is `fB` applied to the tape of `fP x`. What a fold's stack rule asks of its step: the step
+stays an ordinary closure premise, and the engine supplies the split (`τ`, `fP`, `fB`, this proof)
+from the closure it has forced. -/
+def TapeSplit {α β τ γ : Type*} (f' : α → β × γ) (fP : α → β × τ) (fB : τ → γ) : Prop :=
+  ∀ x, f' x = (let' (y, t) := fP x; (y, fB t))
+
+/-- A closure derivative with a split is the tape form of that split. -/
+theorem HasRevFDerivUpdate.toTapeOfSplit {f : X → Y} {f' : X → Y × (Y → X → X)} {τ : Type*}
+    {fP : X → Y × τ} {fB : τ → Y → X → X}
+    (h : HasRevFDerivUpdate K f f') (hs : TapeSplit f' fP fB) :
+    HasRevFDerivTapeUpdate K f τ fP fB := by
+  have : f' = fun x => let' (y, t) := fP x; (y, fB t) := funext hs
+  subst this
+  exact h
+
 namespace HasRevFDerivTape
 
 /-- The tape form as the closure form: the pullback is the backward pass applied to the tape. -/

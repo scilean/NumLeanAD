@@ -195,15 +195,17 @@ theorem Fin.foldl.arg_initf.HasRevFDerivTape_rule {n : ℕ}
 
 set_option linter.unusedVariables false in
 /-- The stack rule of `Fin.foldl`: the closure relation with one closure per call, not per step.
-The steps are in tape form, so the forward pass writes their tapes to a `TapeStack` and the backward
-pass reads them; `init` stays a closure, since it runs once. Which storage is used is decided by
-`TapeStack`'s instance search. Not a default rule: tape form loses on a step that is one call on
-small tensors (`ai/notes/tape_reverse_mode.md`), so a program opts in. -/
+The step is an ordinary closure premise with a split (`TapeSplit`), so the forward pass writes the
+tapes to a `TapeStack` and the backward pass reads them; `init` stays a closure, since it runs once.
+The storage is decided by `TapeStack`'s instance search. Not a default rule: the tape loses on a
+step that is one call on small tensors (`ai/notes/tape_reverse_mode.md`), so a program opts in. -/
 theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ}
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
+    (f : X → A → Fin n → A) {f' : Fin n → X × A → A × (A → X × A → X × A)}
+    (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i) (f' i))
     {τ S : Type u} [TapeStack τ n S]
-    (f : X → A → Fin n → A) {fP : Fin n → X × A → A × τ} {fB : Fin n → τ → A → X × A → X × A}
-    (hf : ∀ i, HasRevFDerivTapeUpdate K (fun xa : X × A => f xa.1 xa.2 i) τ (fP i) (fB i)) :
+    {fP : Fin n → X × A → A × τ} {fB : Fin n → τ → A → X × A → X × A}
+    (hs : ∀ i, TapeSplit (f' i) (fP i) (fB i)) :
     HasRevFDerivUpdate K (fun x => Fin.foldl n (f x) (init x))
       (fun x =>
         let' (a₀, dinit) := init' x
@@ -218,6 +220,7 @@ theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ}
             (dx, da)) (dx, da)
           dinit da dx)) :=
   Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule (τ₀ := A → X → X) init
-    (initP := init') (initB := fun t da dx => t da dx) hinit f hf
+    (initP := init') (initB := fun t da dx => t da dx) hinit f
+    (fun i => (hf i).toTapeOfSplit (hs i))
 
 end NumLeanAD
