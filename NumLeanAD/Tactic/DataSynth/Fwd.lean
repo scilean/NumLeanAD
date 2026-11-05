@@ -2340,25 +2340,64 @@ def famNodeAtDomain (sc : Scope) (child : Node) (childOuts : Array Binder) (ft :
     cp.preT cp.insts)
   return { atom := y, p := qv, qv, F, F', h, Fx, e, F'xdx, e', pre := cp, slot, scope := c.scope.id }
 
-/-- The split of a packed slot's forced child (`TapeSplit`), after its scope `sc` closed: the *live
-values* are what the forced pullback `ft.lam` reads among the child's bindings and the packed
-variable, and `τ` is their tuple's type, which must not depend on the scope. Declares `fP` and `fB`
-on `B` as families of the enclosing scope, registering their programs with the emitter as closures
-(as `famOut` does for `qv`), so that a rule's output replays them; and `hs`, whose proof is the
-child's family equation `e'`, then `t` under `funext`, the rest left to the kernel's beta and
-projections, which identify `fB` at the tuple with the tape. Returns `τ`, `fP`, `fB`, `hs`. -/
-def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamTape) (XA : Expr) :
-    FwdM (Expr × Expr × Expr × Expr) := do
+/-- The split of a slot's forced child (`TapeSplit`), after its scope `sc` closed. The scope's own
+value parameter `xa` is `(x, a)` for a packed slot, the domain itself otherwise; `x` is what the
+caller has at hand, so the backward pass takes it as a parameter `xp`, and a value that is `x` or a
+projection chain of it (`Emit.projOf?`) is read from `xp`: an input is never a slot of the tape. The
+*live values* are what the forced pullback `ft.lam` still reads, among the child's bindings and
+`xa.2`, and `τ` is their tuple's type, which must not depend on the scope. Declares `fP` and `fB`
+as families of the enclosing scope, registering their programs with the emitter as closures (as
+`famOut` does for `qv`), so that a rule's output replays them; and `hs`, whose proof is the child's
+family equation `e'`, then `t` under `funext`, the rest left to the kernel's beta and projections,
+which identify `fB` at the tuple with the tape. Returns `τ`, `fP`, `fB`, `hs`. -/
+def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamTape) (XA : Expr)
+    (packed : Bool) : FwdM (Expr × Expr × Expr × Expr) := do
+  let c ← read
   let cp := child.pre
   let own := sc.ownFor .eqB
   let all := sc.forTele .eqB
   let xa := own.back!.1
-  let fvs := (collectFVars {} ft.lam).fvarSet
-  let hasXa := fvs.contains xa.fvarId!
+  let X := c.X
+  let xp ← newVar
+  modify fun s => { s with lctx := s.lctx.mkLocalDecl xp.fvarId! `x X }
+  let isRoot (e : Expr) : Bool :=
+    if packed then projOf? e == some (0, xa) else e == xa
+  -- the bindings that are chains of `x`, as terms over `xp`
+  let mut chains : Std.HashMap FVarId Expr := {}
+  for b in childOuts do
+    let some v := b.value? | continue
+    let rec chainOf (e : Expr) : Option Expr :=
+      if isRoot e then some xp
+      else if let some f := e.fvarId? then chains[f]?
+      else match e with
+        | .app h a => if (projOf? e).isSome then (chainOf a).map (.app h) else none
+        | .proj n i a => (chainOf a).map (.proj n i)
+        | .mdata _ a => chainOf a
+        | _ => none
+    if let some ch := chainOf v then chains := chains.insert b.fvarId ch
+  let chainFs := chains.toArray
+  let lam := ft.lam.replaceFVars (chainFs.map (Expr.fvar ·.1)) (chainFs.map (·.2))
+  let lam := lam.replace fun e => if isRoot e then some xp else none
+  -- `xa.2`, or `xa` itself rebuilt from `xp`, is a live value
+  let a' ← newVar
+  let (sndXa, lam) ← if packed then do
+      let A := XA.getArg! 1
+      modify fun s => { s with lctx := s.lctx.mkLocalDecl a'.fvarId! `a A }
+      let sndXa ← mkProj X A xa 1
+      let lam := lam.replace fun e => if projOf? e == some (1, xa) then some a' else none
+      let (_, mk) ← mkProd X A
+      pure (some (sndXa, A), lam.replaceFVar xa (mkApp2 mk xp a'))
+    else pure (none, lam)
+  let fvs := (collectFVars {} lam).fvarSet
   let outsLive := childOuts.filter (fvs.contains ·.fvarId)
-  let live := (if hasXa then #[xa] else #[]) ++ outsLive.map (.fvar ·.fvarId)
-  let tys := (if hasXa then #[XA] else #[]) ++ outsLive.map (·.type)
-  let (τ, tupleD) ← mkTuple live tys
+  let hasA := fvs.contains a'.fvarId!
+  let (liveVars, liveVals, tys) :=
+    let (vs, as, ts) := (outsLive.map (Expr.fvar ·.fvarId), outsLive.map (Expr.fvar ·.fvarId),
+      outsLive.map (·.type))
+    match sndXa with
+    | some (v, A) => if hasA then (#[a'] ++ vs, #[v] ++ as, #[A] ++ ts) else (vs, as, ts)
+    | none => (vs, as, ts)
+  let (τ, tupleD) ← mkTuple liveVals tys
   if τ.hasAnyFVar (fun f => all.any (·.1.fvarId! == f) || childOuts.any (·.fvarId == f)) then
     throwError "data_synth: the tape type depends on the fold's step{indentExpr τ}"
   let A := cp.Y
@@ -2371,15 +2410,18 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
     (dropUnused := true)
   let (ps, body) := lamTelescope fPprog
   modify fun s => { s with pairs := s.pairs.insert ⟨fP.getAppFn⟩ (.closure ps body #[]) }
-  -- the backward pass: the live values as the projections of the tape, over the function parameters
+  -- the backward pass: over the function parameters, `xp`, and the live values as the projections
+  -- of the tape
   let t ← newVar
   modify fun s => { s with lctx := s.lctx.mkLocalDecl t.fvarId! `t τ }
-  let lamT := ft.lam.replaceFVars live (← tupleProjs t tys)
+  let lamT := lam.replaceFVars liveVars (← tupleProjs t tys)
+  let xB : Expr × Name × Expr := (xp, `x, X)
   let tB : Expr × Name × Expr := (t, `t, τ)
   let PbT := cp.P.getArg! 1
-  let fB ← newDecl .decls `fB (closeOver own.pop (.forallE `t τ PbT .default) false)
-    (closeOver (own.pop.push tB) lamT)
-  let fBprog ← closeTelescope (lamsOf (all.pop.push tB)) lamT (share := false)
+  let fB ← newDecl .decls `fB
+    (closeOver own.pop (.forallE `x X (.forallE `t τ PbT .default) .default) false)
+    (closeOver (own.pop ++ #[xB, tB]) lamT)
+  let fBprog ← closeTelescope (lamsOf (all.pop ++ #[xB, tB])) lamT (share := false)
   let (ps, body) := lamTelescope fBprog
   modify fun s => { s with pairs := s.pairs.insert ⟨fB.getAppFn⟩ (.closure ps body #[]) }
   -- the proof: `F' is xa = qv = (qv.1, qv.2) = (qv.1, tape)`
@@ -2697,7 +2739,7 @@ partial def binderSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
     modify fun s => { s with
       decls := s.decls ++ s.eqB.extract mark s.eqB.size, eqB := s.eqB.extract 0 mark }
     let n ← famNodeAtDomain sc child childOuts ft
-    return { n with split? := some (← splitChild sc child childOuts ft c.X) }
+    return { n with split? := some (← splitChild sc child childOuts ft c.X false) }
   let ((child, sc, ft?), childOuts) ← withScope (binders.map fun (n, T) => (n, T, .fn)) fun sc => do
     let child ← visit body ((sc.ownFor .decls).map (·.1))
     -- reverse mode: the child's pullback is forced inside its scope
@@ -2760,7 +2802,7 @@ partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
   let n ← famNodePacked sc child childOuts ft? mkXA
   unless split do return n
   let some ft := ft? | unsupported a
-  return { n with split? := some (← splitChild sc child childOuts ft XA) }
+  return { n with split? := some (← splitChild sc child childOuts ft XA true) }
 
 /-- The rule `r` on the application `body`: the arguments at the entries of `r` are visited (a
 constant one is a constant node; at a binder slot, `binderSlot`, at a packed one, `packedSlot`),

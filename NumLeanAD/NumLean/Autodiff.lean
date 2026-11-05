@@ -57,13 +57,13 @@ every other binder is fixed; three and four arguments take the right-nested pair
 
 5. **the tape form** with `(rules := tape)` (`ai/notes/tape_reverse_mode.md`; implies `rev`, the
    closure form stays the default): `foo.Tape`, the product of the live values of `foo.revDeriv`'s
-   pullback (what its closure captures), `foo.revDerivPrimal : W × foo.Tape` (the primal telescope
-   returning the tuple) and `foo.revDerivPullback : foo.Tape → W → X` (the pullback's body over the
-   tuple's projections, one function shared by every call site, never reading a named argument),
-   with `foo.arg_x.HasRevFDerivTape_uncurried` from the closure theorem by `rfl`
-   (`Context.generateTape`), and `@[data_synth 1200] foo.arg_x.HasRevFDerivUpdate_tape_rule`, the
-   `fn` rule over the two programs, whose closure captures data only, so that a loop calling `foo`
-   can store it (the fold's stack rule, `TapeStack`). A fold inside `foo` is one slot of the tape: in
+   pullback (what its closure captures beside its inputs), `foo.revDerivPrimal : W × foo.Tape` (the primal telescope
+   returning the tuple) and `foo.revDerivPullback : … → foo.Tape → W → X` (the pullback's body over the
+   tuple's projections and the named arguments, an input being no slot of the tape, one function shared by
+   every call site), with `foo.arg_x.HasRevFDeriv_tape_uncurried` from the closure theorem by `rfl`
+   (`Context.generateTape`), and `foo.arg_x.HasRevFDerivUpdate_tape_rule` at priority 1200, the
+   `fn` rule over the two programs, local to the file, whose closure captures data only, so that a
+   loop calling `foo` can store it (the fold's stack rule, `TapeStack`). A fold inside `foo` is one slot of the tape: in
    closure form unless the file opts in to the stack rule.
 
 The invariant: the programs carry `foo`'s binders and nothing more; every extra assumption goes to
@@ -228,8 +228,9 @@ def sealProgram (req : Request) (name : Name) : TermElabM Unit := do
 
 /-- Registers `thm` as a `@[data_synth]` rule of `rel` at the priority `prio` and checks that it
 compiled to a selectable kind (`fn`, `simple`) under the head `head`. -/
-def addRule (thm rel head : Name) (prio : Nat := 1000) : TermElabM Unit := do
-  DataSynth.addRule thm prio .global
+def addRule (thm rel head : Name) (prio : Nat := 1000) (kind : AttributeKind := .global) :
+    TermElabM Unit := do
+  DataSynth.addRule thm prio kind
   let rules ← DataSynth.getRules rel head
   unless rules.any (·.thmName == thm) do
     throwError "autodiff: the rule {.ofConstName thm} compiled to kind `other` (not selectable \
@@ -486,8 +487,8 @@ def Context.revOutputTape (c : Context) (RP RB : Term) : TermElabM Term := do
   let i := c.ids
   let n := c.arity
   let t := mkIdent `t
-  let pb ← c.revPullback true (← `($RB $t))
   let as := i.as.extract 0 n
+  let pb ← c.revPullback true (← `($RB $as* $t))
   let mut body ← `(($(i.w), fun $(i.dw) $(i.dv) => $pb))
   body ← `(let' ($(i.w), $t) := $RP $as*; $body)
   for j in (List.range n).reverse do
@@ -588,17 +589,17 @@ partial def withLetValues (names : Array Name) (vals : Array Expr) (i : Nat) (vs
 
 /-- The tape form of the reverse derivative (`(rules := tape)`, `ai/notes/tape_reverse_mode.md`),
 read off the closure program `revName := fun xs => lets; (y, fun dw => body)` (`value`, over
-`foo`'s binders): the *live set* is the variables of `body` among the lets and the named arguments
-(what the pullback closure captures), `foo.Tape` is their right-nested product (`Unit` when empty)
-over the binders it depends on, `foo.revDerivPrimal (foo's binders) : W × foo.Tape …` runs the lets
-and returns the value with the tuple of the live values, `foo.revDerivPullback (the other binders)
-(t : foo.Tape …) (dw : W) : X` binds the live values to the projections of `t` and runs `body` (it
-never reads a named argument: an input the backward pass needs is a slot of the tape), and
-`foo.arg_x.HasRevFDerivTape_uncurried : HasRevFDerivTape R Fu foo.Tape (fun p => revDerivPrimal …)
-(revDerivPullback …)` follows from the closure theorem `uncName` by `rfl` (the recombined pair
-reduces to the closure program by zeta and the projections of the tuple), before `revName` is sealed.
-Scalars and tensors alike are slots by reference here; a fold inside `foo` keeps its closure-form
-pullback as one slot (the tape rule of the fold is not emitted by the engine yet). -/
+`foo`'s binders): the *live set* is the variables of `body` among the lets, except a named argument
+or a projection chain of one, which the caller has (what the pullback closure captures beside its
+inputs), `foo.Tape` is their right-nested product (`Unit` when empty) over the binders it depends
+on, `foo.revDerivPrimal (foo's binders) : W × foo.Tape …` runs the lets and returns the value with
+the tuple of the live values, `foo.revDerivPullback (foo's binders) (t : foo.Tape …) (dw : W) : X`
+binds the live values to the projections of `t` and runs `body`,
+`foo.arg_x.HasRevFDeriv_tape_uncurried` follows from the closure theorem `uncName` by `rfl` (the
+recombined pair reduces to the closure program by zeta and the projections of the tuple), before
+`revName` is sealed, and `foo.arg_x.HasRevFDerivUpdate_tape_rule` is the `fn` rule over the two
+programs. A fold inside `foo` keeps its closure-form pullback as one slot unless the file opts in to
+the stack rule. -/
 def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name) (value : Expr) :
     TermElabM Unit := do
   let foo := c.req.foo
@@ -613,9 +614,27 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
     let pb ← if pb.isLambda then pure pb else do
       let PB ← inferType pb
       pure (.lam `dw PB.bindingDomain! (mkApp pb (.bvar 0)) .default)
-    -- the live set: the named arguments and the lets the pullback reads, in telescope order
+    -- an input is read from the named arguments, which the backward pass takes: a let that is a
+    -- named argument or a projection chain of one is no slot of the tape
+    let mut chains : Array (Expr × Expr) := #[]
+    for v in lets do
+      let some val ← v.fvarId!.getValue? | continue
+      let rec chainOf (e : Expr) : Option Expr :=
+        if c.named.contains e then some e
+        else if let some (_, w) := chains.find? (·.1 == e) then some w
+        else match e with
+          | .app (.app (.app (.const n ls) α) β) a =>
+            if n == ``Prod.fst || n == ``Prod.snd then
+              (chainOf a).map (mkApp3 (.const n ls) α β)
+            else none
+          | .proj n i a => (chainOf a).map (.proj n i)
+          | .mdata _ a => chainOf a
+          | _ => none
+      if let some w := chainOf val.consumeMData then chains := chains.push (v, w)
+    let pb := pb.replaceFVars (chains.map (·.1)) (chains.map (·.2))
+    -- the live set: the lets the pullback reads, in telescope order
     let fvs := (collectFVars {} pb).fvarSet
-    let live := (c.named ++ lets).filter fun v => fvs.contains v.fvarId!
+    let live := lets.filter fun v => fvs.contains v.fvarId!
     let liveTys ← live.mapM fun v => inferType v
     let (τ, tuple) ← if live.isEmpty then pure (Lean.mkConst ``Unit, Lean.mkConst ``Unit.unit) else do
       let mut τ := liveTys.back!
@@ -656,32 +675,37 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
       withLetValues liveNames projs 0 #[] fun ws => do
         let pbBody := (pb.bindingBody!.instantiate1 dw).replaceFVars live ws
         mkLambdaFVars #[t, dw] (← mkLetFVars ws pbBody)
-    addDefinition pullbackName c.others fB
+    addDefinition pullbackName c.xs fB
       s!"The backward pass of `{foo}` in `{names}` in tape form (`autodiff`): the pullback from \
-        the tape `{foo}.Tape`, shared by every call site."
-    -- the tape rule, from the closure theorem
-    let tapeUnc := foo ++ c.argSuffix ++ `HasRevFDerivTape_uncurried
-    let fP ← c.uncurry (← c.overNamed primalName)
-    let fBstx ← exprToSyntax (mkAppN (mkConst pullbackName c.lvls) c.others)
-    let TapeStx ← exprToSyntax Tape
+        the tape `{foo}.Tape` and the named arguments, shared by every call site."
+    -- the closure theorem over the two programs, by `rfl`
+    let tapeUnc := foo ++ c.argSuffix ++ `HasRevFDeriv_tape_uncurried
+    let RP ← c.overNamed primalName
+    let RB ← c.overNamed pullbackName
+    let fP ← c.uncurry RP
+    let fB ← c.uncurry RB
     let hUnc ← exprToSyntax (mkAppN (mkConst uncName c.lvls) ys)
+    let i := c.ids
+    let t := mkIdent `t
     addTheorem tapeUnc ys
       (← `(letI := NumLeanAD.rclikeOfOps $R
-           NumLeanAD.HasRevFDerivTape $R $(c.Fu) $TapeStx $fP $fBstx))
+           NumLeanAD.HasRevFDeriv $R $(c.Fu)
+             (fun $(i.p):ident => let' ($(i.w), $t) := $fP $(i.p); ($(i.w), $fB $(i.p) $t))))
       (← `(by
         let inst := NumLeanAD.rclikeOfOps $R
-        exact NumLeanAD.hasRevFDeriv_from_hasRevFDeriv $hUnc (by funext $(c.ids.p):ident; rfl)))
-      s!"`{primalName}` and `{pullbackName}` are the tape form of the reverse derivative of \
-        `{foo}` uncurried over `{names}` (`autodiff`): the closure form recombined."
+        exact NumLeanAD.hasRevFDeriv_from_hasRevFDeriv $hUnc (by funext $(i.p):ident; rfl)))
+      s!"`{primalName}` and `{pullbackName}` are the reverse derivative of `{foo}` uncurried over \
+        `{names}` (`autodiff`): the closure form recombined."
     -- the rule the engine applies: the closure relation, over the two programs
     let ruleName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_tape_rule
-    let RP ← c.overNamed primalName
     addTheorem ruleName ys
-      (← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutputTape RP fBstx))
+      (← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutputTape RP RB))
       (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) tapeUnc ys 3)
       s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` in tape form (`autodiff`): the pullback \
         reads the tape `{foo}.Tape` through `{pullbackName}`."
-    addRule ruleName ``NumLeanAD.HasRevFDerivUpdate foo 1200
+    -- local: which callers store the tape is the program's choice; another file opts in with
+    -- `attribute [local data_synth 1200]`, as for the stack rules
+    addRule ruleName ``NumLeanAD.HasRevFDerivUpdate foo 1200 .local
 
 /-- The accumulating form of a one-argument primitive (E17): the program `foo.revDerivUpdate`, the
 uncurried theorem and the `simple` rule of `HasRevFDerivUpdate` at priority 1100 (before the `fn`

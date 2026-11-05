@@ -105,12 +105,13 @@ theorem TapeStack.get_foldl_set {τ S : Type u} {n : ℕ} [TapeStack τ n S] (t 
 set_option linter.unusedVariables false in
 /-- The tape rule of the first `k ≤ n` steps of the fold (`Fin.castLE`), the generalization the
 induction needs: the stack type is that of all `n` steps. -/
-private theorem Fin.foldl.hasRevFDerivTapeUpdate_aux {n : ℕ}
+theorem Fin.foldl.hasRevFDerivUpdate_stack_aux {n : ℕ}
     {τ₀ : Type*} (init : X → A) {initP : X → A × τ₀} {initB : τ₀ → A → X → X}
     (hinit : HasRevFDerivTapeUpdate K init τ₀ initP initB)
     {τ S : Type u} [TapeStack τ n S]
-    (f : X → A → Fin n → A) {fP : Fin n → X × A → A × τ} {fB : Fin n → τ → A → X × A → X × A}
-    (hf : ∀ i, HasRevFDerivTapeUpdate K (fun xa : X × A => f xa.1 xa.2 i) τ (fP i) (fB i))
+    (f : X → A → Fin n → A) {fP : Fin n → X × A → A × τ} {fB : Fin n → X → τ → A → X × A → X × A}
+    (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i)
+      (fun xa => let' (y, t) := fP i xa; (y, fB i xa.1 t)))
     (k : ℕ) (hk : k ≤ n) :
     HasRevFDerivUpdate K (fun x => Fin.foldl k (fun a i => f x a (Fin.castLE hk i)) (init x))
       (fun x =>
@@ -122,7 +123,7 @@ private theorem Fin.foldl.hasRevFDerivTapeUpdate_aux {n : ℕ}
         (a, fun da dx =>
           let' (dx, da) := Fin.foldr k (fun i (dxda : X × A) =>
             let' (dx, da) := dxda
-            let' (dx, da) := fB (Fin.castLE hk i) (TapeStack.get s (Fin.castLE hk i)) da (dx, 0)
+            let' (dx, da) := fB (Fin.castLE hk i) x (TapeStack.get s (Fin.castLE hk i)) da (dx, 0)
             (dx, da)) (dx, da)
           initB t₀ da dx)) := by
   induction k with
@@ -133,6 +134,8 @@ private theorem Fin.foldl.hasRevFDerivTapeUpdate_aux {n : ℕ}
     obtain ⟨hPv, dP, hPd, dP', hPa, hPu⟩ := ih (Nat.le_of_succ_le hk)
     obtain ⟨hFv, dF, hFd, dF', hFa, hFu⟩ := hf (Fin.castLE hk (Fin.last k))
     simp only [] at hPv hPu hFv hFu
+    have hFu' := fun (x : X) (a : A) => hFu (x, a)
+    simp only [] at hFu'
     have hget : ∀ (s : S) (t : τ) (i : Fin k),
         TapeStack.get (TapeStack.set s (Fin.castLE hk (Fin.last k)) t)
           (Fin.castLE (Nat.le_of_succ_le hk) i) =
@@ -160,7 +163,7 @@ private theorem Fin.foldl.hasRevFDerivTapeUpdate_aux {n : ℕ}
       funext da
       simp only [add_apply, ContinuousLinearMap.comp_apply, ContinuousLinearMap.coe_fst',
         ContinuousLinearMap.coe_snd']
-    · simp only [hget, TapeStack.get_set_same, hPv, hFu, Prod.fst_add, Prod.snd_add,
+    · simp only [hget, TapeStack.get_set_same, hPv, hFu', Prod.fst_add, Prod.snd_add,
         zero_add, hPu, add_apply, ContinuousLinearMap.comp_apply, ContinuousLinearMap.coe_fst',
         ContinuousLinearMap.coe_snd', add_assoc]
 
@@ -189,7 +192,7 @@ theorem Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule {n : ℕ}
           let' (dx, da) := fB i (TapeStack.get s i) da (dx, 0)
           (dx, da)) (dx, da)
         initB t₀ da dx) :=
-  Fin.foldl.hasRevFDerivTapeUpdate_aux init hinit f hf n le_rfl
+  Fin.foldl.hasRevFDerivUpdate_stack_aux init hinit f (fB := fun i _ => fB i) hf n le_rfl
 
 set_option linter.unusedVariables false in
 /-- The tape rule of `Fin.foldl`: the accumulating rule from the cotangent `0`. -/
@@ -222,13 +225,15 @@ The step is an ordinary closure premise with a split (`TapeSplit`), so the forwa
 tapes to a `TapeStack` and the backward pass reads them; `init` stays a closure, since it runs once.
 The storage is decided by `TapeStack`'s instance search. Not a default rule: the tape loses on a
 step that is one call on small tensors (`ai/notes/tape_reverse_mode.md`), so a program opts in. -/
-theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ}
+theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ} {X A : Type u}
+    [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+    [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → Fin n → A) {f' : Fin n → X × A → A × (A → X × A → X × A)}
     (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i) (f' i))
     {τ S : Type u} [TapeStack τ n S]
-    {fP : Fin n → X × A → A × τ} {fB : Fin n → τ → A → X × A → X × A}
-    (hs : ∀ i, TapeSplit (f' i) (fP i) (fB i)) :
+    {fP : Fin n → X × A → A × τ} {fB : Fin n → X → τ → A → X × A → X × A}
+    (hs : ∀ i, TapeSplit (f' i) Prod.fst (fP i) (fB i)) :
     HasRevFDerivUpdate K (fun x => Fin.foldl n (f x) (init x))
       (fun x =>
         let' (a₀, dinit) := init' x
@@ -239,11 +244,11 @@ theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ}
         (a, fun da dx =>
           let' (dx, da) := Fin.foldr n (fun i (dxda : X × A) =>
             let' (dx, da) := dxda
-            let' (dx, da) := fB i (TapeStack.get s i) da (dx, 0)
+            let' (dx, da) := fB i x (TapeStack.get s i) da (dx, 0)
             (dx, da)) (dx, da)
           dinit da dx)) :=
-  Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule (τ₀ := A → X → X) init
+  Fin.foldl.hasRevFDerivUpdate_stack_aux (τ₀ := A → X → X) init
     (initP := init') (initB := fun t da dx => t da dx) hinit f
-    (fun i => (hf i).toTapeOfSplit (hs i))
+    (fun i => (hf i).ofSplit (hs i)) n le_rfl
 
 end NumLeanAD

@@ -233,8 +233,8 @@ theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule {X A : Type v}
     (hf : ∀ i h, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i h) (f' i h))
     {τ S : Type v} [TapeStack τ n S]
     {fP : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × τ}
-    {fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → τ → A → X × A → X × A}
-    (hs : ∀ i h, TapeSplit (f' i h) (fP i h) (fB i h)) :
+    {fB : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X → τ → A → X × A → X × A}
+    (hs : ∀ i h, TapeSplit (f' i h) Prod.fst (fP i h) (fB i h)) :
     HasRevFDerivUpdate K (fun x => forAllInAcc (0...n) (init x) (fun acc i h => f x acc i h))
       (fun x =>
         let' (a₀, dinit) := init' x
@@ -245,15 +245,18 @@ theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule {X A : Type v}
         let s := as.2
         (a, fun da dx =>
           let dxda := forAllInAcc₂ (0...n) (⟨dx, da⟩ : MProd X A) (fun dxda k h =>
-            let' (dx, da) := fB (finOfMem k h).rev.1 (memOfFin (finOfMem k h).rev)
+            let' (dx, da) := fB (finOfMem k h).rev.1 (memOfFin (finOfMem k h).rev) x
               (TapeStack.get s (finOfMem k h).rev) dxda.2 (dxda.1, 0)
             ⟨dx, da⟩)
           let dx := dinit dxda.2 dxda.1
           dx)) := by
-  have h := forAllInAcc.arg_initf.HasRevFDerivTapeUpdate_rule n (τ₀ := A → X → X) init
-    (initP := init') (initB := fun t da dx => t da dx) hinit f fP fB
-    (fun i h => (hf i h).toTapeOfSplit (hs i h))
-  simp only [forAllInAcc₂_eq_prod]
-  exact h
+  have key := Fin.foldl.hasRevFDerivUpdate_stack_aux (τ₀ := A → X → X) init (initP := init')
+    (initB := fun t da dx => t da dx) hinit (fun x acc i => f x acc i.1 (memOfFin i))
+    (fP := fun i => fP i.1 (memOfFin i)) (fB := fun i => fB i.1 (memOfFin i))
+    (fun i => (hf i.1 (memOfFin i)).ofSplit (hs i.1 (memOfFin i))) n le_rfl
+  simp only [Fin.castLE_rfl, id] at key
+  simp only [← Fin.foldl_rev] at key
+  simp only [forAllInAcc₂_eq_prod, forAllInAcc_zero_range_eq_fin_foldl, finOfMem_val_memOfFin]
+  exact key
 
 end NumLeanAD

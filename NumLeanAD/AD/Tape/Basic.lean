@@ -47,18 +47,20 @@ def HasRevFDerivTapeUpdate (f : X → Y) (τ : Type*) (fP : X → Y × τ) (fB :
   HasRevFDerivUpdate K f (fun x => let' (y, t) := fP x; (y, fB t))
 
 /-- `f'` is the closure form of the forward pass `fP` and the backward pass `fB`: the pullback of
-`f' x` is `fB` applied to the tape of `fP x`. What a fold's stack rule asks of its step: the step
-stays an ordinary closure premise, and the engine supplies the split (`τ`, `fP`, `fB`, this proof)
-from the closure it has forced. -/
-def TapeSplit {α β τ γ : Type*} (f' : α → β × γ) (fP : α → β × τ) (fB : τ → γ) : Prop :=
-  ∀ x, f' x = (let' (y, t) := fP x; (y, fB t))
+`f' x` is `fB` applied to the tape of `fP x` and to `c x`, the part of the input that the caller has
+at hand anyway (a fold's `x`, for a step at `(x, a)`), which so needs no slot on the tape. What a
+stack rule asks of its step: the step stays an ordinary closure premise, and the engine supplies
+the split (`τ`, `fP`, `fB`, this proof) from the closure it has forced. -/
+def TapeSplit {α κ β τ γ : Type*} (f' : α → β × γ) (c : α → κ) (fP : α → β × τ) (fB : κ → τ → γ) :
+    Prop :=
+  ∀ x, f' x = (let' (y, t) := fP x; (y, fB (c x) t))
 
-/-- A closure derivative with a split is the tape form of that split. -/
-theorem HasRevFDerivUpdate.toTapeOfSplit {f : X → Y} {f' : X → Y × (Y → X → X)} {τ : Type*}
-    {fP : X → Y × τ} {fB : τ → Y → X → X}
-    (h : HasRevFDerivUpdate K f f') (hs : TapeSplit f' fP fB) :
-    HasRevFDerivTapeUpdate K f τ fP fB := by
-  have : f' = fun x => let' (y, t) := fP x; (y, fB t) := funext hs
+/-- A closure derivative with a split is the derivative stated by the split. -/
+theorem HasRevFDerivUpdate.ofSplit {f : X → Y} {f' : X → Y × (Y → X → X)} {κ τ : Type*} {c : X → κ}
+    {fP : X → Y × τ} {fB : κ → τ → Y → X → X}
+    (h : HasRevFDerivUpdate K f f') (hs : TapeSplit f' c fP fB) :
+    HasRevFDerivUpdate K f (fun x => let' (y, t) := fP x; (y, fB (c x) t)) := by
+  have : f' = fun x => let' (y, t) := fP x; (y, fB (c x) t) := funext hs
   subst this
   exact h
 

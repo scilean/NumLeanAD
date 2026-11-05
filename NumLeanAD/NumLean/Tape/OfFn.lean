@@ -49,8 +49,8 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
       {f' : I → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i))
       {τ S : Type} [TapeStack τ nI S]
-      {fP : I → X → R × τ} {fB : I → τ → R → X → X}
-      (hs : ∀ i, TapeSplit (f' i) (fP i) (fB i)),
+      {fP : I → X → R × τ} {fB : I → X → τ → R → X → X}
+      (hs : ∀ i, TapeSplit (f' i) (fun x => x) (fP i) (fB i)),
     HasRevFDerivUpdate R (fun x => Tensor.ofFn (fun i => f x i))
       (fun x =>
         let as := forAllInAcc₂ (0...nI) (⟨0, TapeStack.empty τ nI⟩ : MProd (Tensor R I) S)
@@ -65,7 +65,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
           Fin.foldl nI (fun dx j =>
             let i : I := IndexType.fromFin j
             let dyi := dy[i]
-            fB i (TapeStack.get s j) dyi dx) dx)) := by
+            fB i x (TapeStack.get s j) dyi dx) dx)) := by
   letI := rclikeOfOps R
   intro _ _ f f' hf τ S _ fP fB hs
   have h := Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule (R := R) (Rs := Rs) f hf
@@ -85,7 +85,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
     rfl
   have hg : ∀ j, TapeStack.get (Fin.foldl nI (fun s j => TapeStack.set s j (t j))
       (TapeStack.empty (R × τ) nI)) j = t j := TapeStack.get_foldl_set t
-  have hv : ∀ i, f' i x = (let' (y, t) := fP i x; (y, fB i t)) := fun i => hs i x
+  have hv : ∀ i, f' i x = (let' (y, t) := fP i x; (y, fB i x t)) := fun i => hs i x
   simp only [hl]
   generalize hF : Fin.foldl nI (fun s j => TapeStack.set s j (t j))
     (TapeStack.empty (R × τ) nI) = F at hg
@@ -104,6 +104,6 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
     congr 1
     funext dx j
     simp only [hv]
-    exact congrArg (fun z => fB _ z _ dx) (congrArg Prod.snd (hg j))
+    exact congrArg (fun z => fB _ x z _ dx) (congrArg Prod.snd (hg j))
 
 end NumLeanAD

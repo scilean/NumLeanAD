@@ -44,7 +44,7 @@ open NumLean
 its pullback is one `axpy`-like update. -/
 def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot v
 
-autodiff sqnorm in v
+autodiff sqnorm in v (rules := rev fwd tape)
 
 /-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`), with
 no `let`: `for_all_simp` leaves the `do` block's `let mut s := 0` as a `have`, which the engine
