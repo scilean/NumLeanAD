@@ -5,15 +5,15 @@
 `lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `NumLeanADGradBenchTool.lean`;
 links `NumLeanADGradBench`, rpath to NumLean's native library so the binary runs directly). It speaks
 GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") like `tools/scilean/Main.lean`: `start` →
-`{id, tool: "numlean"}`; `define` → `{id, success}` for the twelve modules of `NumLeanADGradBench.registry`
+`{id, tool: "numlean"}`; `define` → `{id, success}` for the modules of `NumLeanADGradBench.registry`
 (name, implemented functions, primal); `evaluate` → `NumLeanADGradBench.prepare module function input`
 decodes the input into `Float64` tensors (`NumLeanADGradBench/Json.lean`; every size checked, a mismatch is an
-error) and the primal runs `min_runs` times and until `min_seconds` through the `@[noinline]` `call`, one
+error) and the function runs `min_runs` times and until `min_seconds` through the `@[noinline]` `call`, one
 `{"name": "evaluate", "nanoseconds"}` per run, the first output encoded in the eval's shape (ba: the repeated
 `reproj_error`/`w_err` form of `ba.hpp`; ht: flat residuals; ode: the vector; saddle: four numbers; the rest a
-number); functions without an implementation (`gradient`, `jacobian`, `dir`) answer
-`{id, success: false, error: "not implemented"}`. `hello/double` is the tool's only gradient, `2x` by hand,
-so that `hello` passes end to end. Other messages are acknowledged with `{id}`.
+number). Every function of every eval is implemented and engine-derived; `saddle`'s outer derivative is the envelope
+theorem (gaps note E27). `det/gradient` differentiates the
+recursion itself, for every `ell ≥ 1` (`Det.lean`). Other messages are acknowledged with `{id}`.
 
 ## The shim
 
@@ -26,24 +26,27 @@ line, logs them to stderr and prints a per-evaluate table with the eval's `analy
 installed here; the evals need `numpy`, `scipy`, `pydantic` and `dataclasses_json`, so `PYTHON` points at a venv
 (`python3 -m venv --system-site-packages …; pip install pydantic dataclasses-json`). No Docker needed.
 
-### Outcome (2026-11-03, smallest sizes the evals accept)
+### Outcome (2026-11-05, every eval's default grid, against the C++ reference)
 
-| eval | eval args | define | primal evaluation | validated (`analysis`) | other request |
-|---|---|---|---|---|---|
-| hello | — | ok | `square` ×4, `double` ×4 | all valid | — |
-| llsq | `-n 16 -m 4` | ok | `primal` ok | valid | `gradient`: success false, "not implemented" |
-| lse | `-n 4` | ok | `primal` ok | valid | `gradient`: not implemented |
-| det | `-l 2` | ok | `primal` ok | valid | `gradient`: not implemented |
-| ode | `-n 4 -s 1` | ok | `primal` ok | valid | `gradient`: not implemented |
-| kmeans | `-k 2 -n 8 -d 2` | ok | `cost` ok | valid | `dir`: not implemented |
-| gmm | `-d 2 -k 5 -n 10` | ok | `objective` ok | valid | `jacobian`: not implemented |
-| lstm | `-l 2 -c 4` | ok | `objective` ok | valid | `jacobian`: not implemented |
-| ba | `--min 1 --max 1` (ba1) | ok | `objective` ok | valid | `jacobian`: not implemented |
-| ht | `--min 1 --max 1 --model small --variant simple` / `complicated` | ok | `objective` ok | valid (both) | `jacobian`: not implemented |
-| particle | — (w = 0) | ok | `rr`, `ff`, `fr`, `rf` ok (one primal) | all valid | — |
-| saddle | — (start = (1, 1)) | ok | `rr`, `ff`, `fr`, `rf` ok | all valid | — |
+| eval | args | evaluations valid | failed | seconds |
+|---|---|---:|---:|---:|
+| hello | default | 8 | 0 | 0 |
+| llsq | default | 22 | 0 | 23 |
+| lse | default | 20 | 0 | 75 |
+| det | default | 14 | 0 | 27 |
+| ode | default | 18 | 0 | 22 |
+| kmeans | default | 24 | 0 | 29 |
+| gmm | default | 50 | 0 | 92 |
+| lstm | default | 18 | 0 | 20 |
+| ba | default | 28 | 0 | 35 |
+| ht | --model big --variant simple | 24 | 0 | 134 |
+| ht | --model big --variant complicated | 24 | 0 | 162 |
+| ht | --model small --variant simple | 24 | 0 | 126 |
+| ht | --model small --variant complicated | 24 | 0 | 154 |
+| particle | default | 4 | 0 | 4 |
+| saddle | default | 4 | 0 | 4 |
 
-The evals' default `--min-seconds 1` makes the tool repeat each primal for a second. All twelve evals exit 0.
+The evals' default `--min-seconds 1` makes the tool repeat each function for a second. Copying the binary breaks its `$ORIGIN` rpath: set `LD_LIBRARY_PATH` to `.lake/packages/NumLean/.lake/build/lib`.
 
 ## Timing: `gradbench-time`
 
@@ -66,7 +69,7 @@ The `#eval` reference checks interpret the primals (`ba1` takes 3 s there); the 
 - `lse` takes `R^[n+1]` and `kmeans` takes centroids `R^[k+1, d]`, the convention of `Tensor.maxEntry` (G2); the
   reference's `+∞` initial minimum is replaced by the distance to centroid `0`.
 - `det`: `R^[m+1, m+1]` recursion on `m` (so the base case is `A[0, 0]` without casts); `primal 0 _ = 1`; the
-  alternating sign is the second component of the fold state (no `^`).
+  alternating sign is `sign j`, a constant of the column index. `autodiff` differentiates the recursion.
 - No `ToReal R` anywhere.
 - `gmm` keeps GradBench's packed `l` (column-major strict lower triangle) and indexes it with
   `triIdx i j : Fin (triSize d)` whose bound is a proved lemma (`triIdx_lt`, `nlinarith` + `omega`), so the
@@ -77,18 +80,15 @@ The `#eval` reference checks interpret the primals (`ba1` takes 3 s there); the 
   (b = 7 bits follows from the text); lstm's generator is seeded 31337 once (GradBench's is unseeded).
 - Index maps are `Tensor.LookupMap` (checked `mk?` in the decoders, functional `get` in the primal): ba
   observations, ht parents (`22` = root), triangles (three maps), correspondences.
-- ba's `reprojErr` is one `ofFn` over `R^[p, 2]`, so `project` runs twice per observation (no tensor-of-tensors
-  `ofFn` over `Fin p` producing `R^[2]` rows in the surface); same pattern in ht's `posedRelatives` (the Euler
-  matrix per entry). Correctness first; the engine's `ofFn` rule decides sharing.
+- ba's `reprojErr` is an `ofFn` over `Fin p` of the row `reprojErrObs`, uncurried: one projection per observation.
 - ht fixes `nBones = 22` (an `abbrev`; `omega` needs the bound restated as `b.val < 22`); its skinning stays a
   `sum 22 (w · sum 4 …)` because a single `matMul` would need a stacked `R^[22, 4, 4]` operand (G12).
 - Squared norms are `Tensor.dot` of a row built by `ofFn` (gmm, kmeans, ba), solver norms `RNorm.rnorm`, matrix
   products `Tensor.matMul` where both operands exist as tensors (ht).
-- particle/saddle: the inner derivatives are hand-written (closed-form `∇p`, a forward-mode pass through the Euler
-  loop, `∂f/∂y`, and the envelope gradient `∂f/∂x` for the outer descent) in a marked section, as stand-ins until
-  `data_synth` does nested AD; the solver and the Euler loop are structural recursions on a fuel the callers pass
-  (`solverFuel`, `eulerFuel` = 10⁸, never reached), returning the current iterate when exhausted, instead of the
-  reference's unbounded `while`.
+- particle: the discrete decision (the Euler steps before the crossing, `crossing`) is taken on the primal and the
+  smooth function with it fixed differentiated (`eulerR`, `eulerF`, recursions on that number), the inner `∇ₓ p`
+  a primitive (`accelR`, `accelF`) over the unfolded gradient. saddle: the inner derivatives are synthesized, the
+  outer one is the envelope theorem at the inner maximiser (gaps note E27).
 - particle/saddle reference data are the evals' own `expect` constants (`run.py`), since `tools/manual` has no
   binaries for them (`tools/manual/evals.txt`); the four function names share one primal.
 - The test library is not a default target (`lake build NumLeanADGradBenchTests`; its `#eval`s interpret the
