@@ -425,3 +425,19 @@ Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-
 | lstm | lstm-l4-c16.json | 140.22 | 139.40 | 181.93 | 180.28 | 0.77 | 161.41 | 158.90 | 0.87 | tape2: 280.22 | 278.24 (0.50) | 0.000000 |
 ```
 
+## Tape form through the engine (2026-11-05, `ad/tape-folds`)
+
+Old (`fd083e3`) and new binaries interleaved, three rounds of 50 reps each on CPU 3, load under 1.5, medians of the three medians, µs. Unlisted gradients moved under 3%.
+`particle` showed 5-7% against yesterday's baseline, but under 3% interleaved, so comparing across days has about that much noise.
+
+| gradient | before | now | factor | hand-written tape |
+|---|---:|---:|---:|---:|
+| `llsq` n16 m128 | 118.8 | 70.5 | 0.59 | |
+| `llsq` n64 m128 | 482 | 299 | 0.62 | |
+| `gmm` d2 | 28.9 | 18.3 | 0.63 | 13 |
+| `gmm` d10 | 192 | 96.2 | 0.50 | 58 |
+
+`llsq`'s line is still the closure form, improved by the `let`s under binders. Its engine tape form (`tapebench`, `TapeEngine.llsqGradientStack`), n64 m128: **28.5 µs**, hand-written `gradientTape` 15.5, 1.8×.
+
+Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%.
+

@@ -124,7 +124,7 @@ engine's program with one difference removed each time:
    loop allocates the state pair per step, while `for_all_fast` with two `mut`s gets the components as two loop arguments. Threading `dx₂` through the
    inner state (cause 3) is only about 3%: 91 → 88.
 
-What is left between 28.6 and 15.9 has not been measured. Candidates: the inert `dx₂` in the inner state, `0 + dy`, `TapeStack` writes of `Unit`.
+What is left between 28.6 and 15.9 has not been measured. Candidates: the inert `dx₂` in the inner state and the writes of the `Unit` stack (`0 + dy` is gone: `ops_simp` removes it).
 
 **Correction.** The earlier version of this note said the stack form was "accepted by the kernel". It was not: `assuming … rewrite_by` kept the rewritten term
 and dropped the proof, so a `def`'s proof never reached the kernel, and the stack form's proof was ill-formed (`fP`, `fB`, `hs` were free variables in a
@@ -135,9 +135,18 @@ one older (gaps note E23: a rule's `Prop` class hypothesis inside its codomain's
 Families now state the tape: `qv' := (qv.1, tape)` with `F' x = qv'` by `t` under `funext` (`forceFam`), so a rewrite in a tape is visible to whatever reads the
 family, and the emitter's lambda pairing and `lamBridge` are gone, with no pin moved.
 
-Open: `Fin.foldl`'s stack rule states `τ S : Type u`, a level the pattern does not see (the `for_all_fast` rule fixed this by `τ S : Type v` with `A : Type v`);
-no `ofFn` tape rule; nested primitives still contribute closures; the wrapper form of the opt-in. E21 lead: the comment in `mkInstCore` says `shareCommon`
-conflates two lets differing only in type, which is E21's symptom.
+**Across primitives (`gmm`).** `Tensor.ofFn`'s stack rule (`Tape/OfFn.lean`), and `autodiff (rules := tape)` with file-local rules, so that a loop calling a primitive stores its tape.
+The first version copied whole parameter tensors per point: `pointTerm.Tape` was `(am, ql, y)`. An input is no slot now: `TapeSplit f' c fP fB` hands the backward pass `c x`, `splitChild` reads a
+projection chain of `x` from it, and a primitive's pullback takes its named arguments. At one named argument the pullback also accumulates in place (`revDerivUpdatePullback`), routed at a projection
+chain, which is why `gmm`'s primitives take one tuple. `gmm` d10: 192 → 96 µs (hand 58), and the stored `ofFn` rules are gone (E15).
+
+**The policy is the program's.** Per file `attribute [local data_synth 1200] …`, per site `Tensor.ofFnStacked` and `forAllInAccStacked` (`Tape/Stacked.lean`, ordinary definitions and rules). The engine
+holds no switch. It has to stay a choice: `det` l5 in tape form went from 20.5 to 25.5 µs (it stores per column what a closure holds by reference), and the hand-written tapes do not beat the closure on
+`ode`, `kmeans`, `lse`, `lstm`. A rule of thumb from those numbers, not measured beyond them: a tape pays for long loops of cheap steps, or entries that are expensive to recompute.
+
+Open: several named arguments keep `dx + da` (`gmm`'s `qTimesX`); the gap of `gmm` to hand-written and of `llsq` from 28.5 to 15.5 is not attributed; `TapeStack` copies a tensor slot by value, by
+reference not tried through the engine (hand-written `gmm` shows no difference); merging into `ad/numlean-rules` is undecided. E21 lead: the comment in `mkInstCore` says `shareCommon` conflates two lets
+differing only in type, which is E21's symptom.
 
 ## What the engine needs
 

@@ -67,7 +67,7 @@ def cellStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (hci : (R^[b] × R^[b]
 
 -- The `let`s are under the `ofFn` binder (each used once): zeta-reduced before the engine.
 autodiff cellStep in W hci
-  (conv := simp -zeta only [cellStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
+  (conv := simp only [cellStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
   (disch := scalar_ne_zero) (rules := rev)
 
 /-- The new hidden state of layer `i`: `ic = (input, cell')`. -/
@@ -76,7 +76,7 @@ def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (ic : R^[b] × R^[b]
     sigmoid (ic.1[j] * W[i, weight, outgate, j] + W[i, bias, outgate, j]) * ROps.tanh ic.2[j]
 
 autodiff hiddenStep in W ic
-  (conv := simp -zeta only [hiddenStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
+  (conv := simp only [hiddenStep, sigmoid]; simp -zeta only [revFDeriv_simproc, ops_simp])
   (disch := scalar_ne_zero) (rules := rev)
 
 /-- The `(hidden, cell)` of layer `i` of the state. -/
@@ -141,7 +141,7 @@ def stepBody {l b c : Nat} (P : Params (Rs := Rs) R l b) (s : R × R^[l, 2, b]) 
   (s.1 - stepLoss ypred (Tensor.ofFn fun j => seq[t.succ, j]), r.2)
 
 autodiff stepBody in P s
-  (conv := simp -zeta only [stepBody, runLayers, for_all_simp]
+  (conv := simp only [stepBody, runLayers, for_all_simp]
            simp -zeta only [revFDeriv_simproc, ops_simp])
   (rules := rev)
 
@@ -179,28 +179,26 @@ fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
         let da := x.1;
         let db := x.2;
         let dxy := dx.1;
-        let dxy_1 := dxy.1;
-        let dx' := dxy_1.1;
-        let dy' := dxy_1.2;
-        let dv₁₁₁₁ := dx' + da;
-        have dv₁₁₂ := dxy.2;
+        let dx' := dxy.1;
+        let dy' := dxy.2;
+        let dv₁₁₁ := dx' + da;
         have dv₁₂ := dx.2;
         have dv₂ := db;
-        have x := df dv₂ (((dv₁₁₁₁, dy'), dv₁₁₂), dv₁₂);
+        have x := df dv₂ ((dv₁₁₁, dy'), dv₁₂);
         have da := x.1;
         have dx := x.2;
         (da, dx));
   let a := x.1;
   let df := x.2;
-  let x₁ := P;
-  let x₁ := x₁.2;
-  let x₁_1 := a.1;
-  let x := outAffine.revDeriv x₁ x₁_1;
-  let w := x.1;
-  let dF_1 := x.2;
   let x₁ := s;
   let x₁ := x₁.1;
-  let x := stepLoss.revDerivUpdate w ⊞ j => seq[(t.succ, j)];
+  let x₁_1 := P;
+  let x₁_2 := x₁_1.2;
+  let x₁_3 := a.1;
+  let x := outAffine.revDeriv x₁_2 x₁_3;
+  let w := x.1;
+  let dF_1 := x.2;
+  let x := stepLoss.revDeriv w ⊞ j => seq[(t.succ, j)];
   let w := x.1;
   let dF_2 := x.2;
   let y₁ := x₁ - w;
@@ -208,24 +206,21 @@ fun {R Rs} [RealModelOps R Rs] {l b c} P s seq t =>
   ((y₁, x₁), fun dy =>
     let dy_1 := dy.1;
     let dz := dy.2;
-    let dz_1 := -dy_1;
-    let dx₁ := dF_2 dz_1 0;
-    let x := dF_1 dx₁;
+    let dw := -dy_1;
+    let da := dF_2 dw;
+    let x := dF_1 da;
     let da := x.1;
     let db := x.2;
-    let x := df (db, dz) (((0, da), dy_1, 0), 0);
+    let x := df (db, dz) ((0, da), dy_1, 0);
     let da := x.1;
     let dx := x.2;
-    let dx' := dx.1;
-    let dy' := dx.2;
-    let dx₂ := dy' + da;
-    let dy := dx₂.1;
-    let dz := dx₂.2;
-    let dxy := dx'.1;
+    let dy := da.1;
+    let dz := da.2;
+    let dxy := dx.1;
     let dx₁₁ := dxy.1;
     let dv := dxy.2;
     let dx₁₂ := dF dy dv;
-    let dx₂ := dx'.2;
+    let dx₂ := dx.2;
     let dx' := dx₂.1;
     let dy' := dx₂.2;
     let dx₂₂ := dy' + dz;
@@ -262,7 +257,7 @@ def jacobian {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2
     (revFDeriv R (fun P : Params (Rs := Rs) R l b => objective (Rs := Rs) P.1 P.2 state0 seq)
       (W, E)).2 1
   rewrite_by
-    simp -zeta only [objective, for_all_simp]
+    simp only [objective, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
 -- The synthesized program: the step loop calls `stepBody.revDeriv` once per step and pulls back
@@ -297,11 +292,11 @@ fun {R Rs} [RealModelOps R Rs] {l b c} W E state0 seq =>
             (da, dx));
       have a := x.1;
       have df := x.2;
-      have y₁ := a.1;
-      have y₁ := y₁ / ↑(b * c);
+      have x₁ := a.1;
+      have y₁ := x₁ / ↑(b * c);
       (y₁, fun dy =>
-        have dx := dy * (1 / ↑(b * c));
-        have x := df (dx, 0) 0;
+        have dz := dy * (1 / ↑(b * c));
+        have x := df (dz, 0) 0;
         have dx := x.2;
         dx)).2
     1
