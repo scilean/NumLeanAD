@@ -433,7 +433,12 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         return some fun _ => stage encode (Ht.jacobianComplicated theta usT hmodel corrMap points)
   | "particle", "ff" | "particle", "fr" | "particle", "rf" | "particle", "rr" =>
     let w ← ofExcept (getField input "w" >>= getFloat)
-    return some (ready fun _ => Particle.primal (R := Float64) w)
+    let run : Float64 → Float64 := match function with
+      | "ff" => Particle.ff
+      | "fr" => Particle.fr
+      | "rf" => Particle.rf
+      | _ => Particle.rr
+    return some (ready fun _ => run w)
   | "saddle", "ff" | "saddle", "fr" | "saddle", "rf" | "saddle", "rr" =>
     let s ← ofExcept (getField input "start" >>= getFloats >>= (vectorOf "start" · 2))
     let run : Float64^[2] → Float64^[2] × Float64^[2] := match function with
