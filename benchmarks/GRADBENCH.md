@@ -442,5 +442,8 @@ n16 m4 0.7 µs (was 2.7), n16 m128 7.4 (was 118.8), n64 m128 **29.1** (was 482):
 
 Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%.
 
-`lstm`'s `stepBody` takes `((W, E), s)` as one tuple, the loop's packed variable (structure eta, `Fwd.etaPair`), so its pullback accumulates in place: l4 c16 143 → 139 µs, 2-3% over three interleaved rounds, on a machine that was not quiet (load 8), so a smoke number.
+`lstm`'s `stepBody` takes `((W, E), s)` as one tuple, the loop's packed variable (structure eta, `Fwd.etaPair`), so its pullback accumulates in place: about 1% (below).
+
+Head (7739c61) against `fd083e3`, quiet, interleaved, three rounds of 50, every gradient over 1 µs. Moved: `llsq` n64 m128 481 → 28.6, `gmm` d10 191 → 98, `gmm` d2 28.8 → 18.5, `kmeans` k2 1.2 → 1.1 and k3 2.7 → 2.6
+(values near the printed resolution). Within 3%: `ode`, `det`, `lstm`, `ba`, `ht`, `saddle` and `particle` (one of its four pairings, `fr`, at 1.03).
 
