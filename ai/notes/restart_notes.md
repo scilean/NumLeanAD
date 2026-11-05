@@ -3,7 +3,17 @@
 Read first: `ai/notes/overnight_report.md` (status, numbers, next steps), `ai/notes/overnight_decisions.md` (every
 decision with its reason, chronological), then this file for the mechanics.
 
-## Update 2026-11-05 (read this first)
+## Update 2026-11-05 afternoon (read this first; paused for a restart)
+
+Tomas's plan: merge (done, `ad/numlean-rules` at 496c80a), then a **complete pass over all GradBench evals, then update NumLeanAD `master`** (he asked for this; `master` is an ancestor of `ad/numlean-rules`, so it fast-forwards), then back to NumLean for the gaps including views (G22), then NumLeanAD again.
+
+Work in progress on **`ad/gradbench-pass`** (`~/Documents/NumLeanAD-rules`, pushed, full target build NOT yet run on it):
+- `saddle` and `particle`: all four modes engine-derived, validated end to end. Nested AD needs no machinery: unfolding the inner gradient to arithmetic is enough (Tomas's point, confirmed). `InvPow` rules added. Still written out: `saddle`'s envelope form of the outer derivative, `particle`'s Euler driver.
+- **Full default grid through GradBench's evals (`scripts/gradbench_run.py`, venv in the scratchpad needs recreating: pydantic, dataclasses-json):** passes for llsq, lse, ode, kmeans, gmm, lstm, ba, ht big (both variants). **Fails: `det` gradient for ell 6 to 11** (the eval's default is 5 to 11; `Json.lean` serves the unrolled 1 to 5 only). Not finished: `ht --model small` at full grid (stopped by the restart).
+
+Next: (1) `det` gradient to ell = 11; (2) full target build on the branch, `HypothesesUseTest` for `particle`'s `hr`, tool note `ai/notes/gradbench_tool.md` is stale; (3) finish the grid, merge, update `master` (fast-forward, no force). Ideas logged for `ht` (vectorized `X → X^[I] → Y × Y^[I]`, runtime sparsity, SciLean's prototypes and sparse formats) are in the gaps note, not for now.
+
+## Update 2026-11-05 morning
 
 Tomas's decision: pursue the tape form of reverse mode; the engine supports **both** forms, and storage policy lives in the program, never in the engine.
 All of it is on **`ad/tape-folds`** in `~/Documents/NumLeanAD-rules`, pushed, every target green, **not merged** into `ad/numlean-rules`. Read
