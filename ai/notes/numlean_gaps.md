@@ -858,3 +858,9 @@ Tomas: the pattern cannot be static; something like `structure SparseVector wher
 ## E25: `unexpected bound variable #11` synthesizing `revDerivUpdate` of a one-call primitive
 
 `def c1 (A : R^[6, 6]) : R := det5 (minor A (0 : Fin 6))`, `autodiff c1 in A (rules := rev) (conv := …)`: the program `c1.revDeriv` and its theorem pass, `c1.revDerivUpdate` fails with `unexpected bound variable #11`. Seen in passing while bisecting E24 (unsealed `det5`), not reduced or investigated. `c2 := sign 0 * det5 (minor A 0)` passes.
+
+## E27: a branch on a value has no rule, and the rule compiler cannot state one
+
+`if a x < b x then f x else g x` under the variable: the rule compiler needs a premise for every `x`-dependent argument of a head (`compileHead: no premise for the argument a x < b x`), and a data instance such as `DecidableLT T` must be determined by a match. So a frozen-branch rule (side condition: the condition is constant) cannot be stated without engine work. The existing `ite` output would also evaluate both branches, fatal for a recursion with fuel.
+
+What the benchmarks do instead, without any rule or `sorry`: **take the discrete decision on the primal, then differentiate the smooth function with it fixed**. `kmeans`: the assignment (`argmin`), then `assignedCost`. `particle`: the number of Euler steps (`crossing`), then `eulerR`/`eulerF`, a recursion on that number. `saddle` has not got this: its solver's accept/reject decisions and step sizes are many, so its outer derivative is the envelope theorem (`outerGrad`), stated as such.

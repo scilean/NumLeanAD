@@ -124,11 +124,13 @@ syntax autodiffReducible := atomic(" (" &"reducible" " := ") ident ")"
 (`data_synth.sorrySides`), so the theorems use `sorry`, which Lean reports. -/
 syntax autodiffUnsafe := atomic(" (" "unsafe" " := ") ident ")"
 
+/-- An option of `autodiff`, in any order. -/
+syntax autodiffOpt := autodiffConv <|> autodiffDisch <|> autodiffAssuming <|> autodiffRules <|>
+  autodiffReducible <|> autodiffUnsafe
+
 /-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
-(reducible := true)? (unsafe := true)?` (the module docstring). -/
-syntax (name := autodiffCmd) "autodiff " ident " in " ident+
-  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)?
-  (autodiffUnsafe)? : command
+(reducible := true)? (unsafe := true)?`, the options in any order (the module docstring). -/
+syntax (name := autodiffCmd) "autodiff " ident " in " ident+ (autodiffOpt)* : command
 
 /-- The request, parsed. -/
 structure Request where
@@ -1088,53 +1090,32 @@ def parseBool (key : String) (b : Ident) : CoreM Bool :=
   | _ => throwErrorAt b "autodiff: `({key} := true)` or `({key} := false)`"
 
 /-- The options as parsed, the command's and the attribute's. -/
-def parseRequest (foo : Name) (args : Array Ident) (conv? disch? assum? rules? red? uns? :
-    Option Syntax) : CoreM (Request × Bool) := do
-  let conv? ← conv?.mapM fun c => match c with
-    | `(autodiffConv| (conv := $cs)) => pure cs
-    | _ => throwUnsupportedSyntax
-  let disch? ← disch?.mapM fun d => match d with
-    | `(autodiffDisch| (disch := $tac)) => pure tac
-    | _ => throwUnsupportedSyntax
-  let extra ← match assum? with
-    | some a => match a with
-      | `(autodiffAssuming| (assuming := $bs*)) => pure bs
-      | _ => throwUnsupportedSyntax
-    | none => pure #[]
-  let mut rev := true
-  let mut fwd := true
-  let mut tape := false
-  if let some r := rules? then
-    match r with
+def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM (Request × Bool) := do
+  let mut req : Request :=
+    { foo, named := args.map (·.getId), conv? := none, disch? := none, extra := #[], rev := true,
+      fwd := true, tape := false, reducible := false }
+  let mut sorrySides := false
+  for o in opts do
+    match o[0] with
+    | `(autodiffConv| (conv := $cs)) => req := { req with conv? := some cs }
+    | `(autodiffDisch| (disch := $tac)) => req := { req with disch? := some tac }
+    | `(autodiffAssuming| (assuming := $bs*)) => req := { req with extra := bs }
     | `(autodiffRules| (rules := $rs*)) =>
-      tape := rs.any (·.getId == `tape)
-      rev := tape || rs.any (·.getId == `rev)
-      fwd := rs.any (·.getId == `fwd)
       for r in rs do
         unless r.getId == `rev || r.getId == `fwd || r.getId == `tape do
           throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd` or `tape`)"
+      let tape := rs.any (·.getId == `tape)
+      req := { req with tape, rev := tape || rs.any (·.getId == `rev), fwd := rs.any (·.getId == `fwd) }
+    | `(autodiffReducible| (reducible := $b)) => req := { req with reducible := ← parseBool "reducible" b }
+    | `(autodiffUnsafe| (unsafe := $b)) => sorrySides ← parseBool "unsafe" b
     | _ => throwUnsupportedSyntax
-  let reducible ← match red? with
-    | some r => match r with
-      | `(autodiffReducible| (reducible := $b)) => parseBool "reducible" b
-      | _ => throwUnsupportedSyntax
-    | none => pure false
-  let sorrySides ← match uns? with
-    | some u => match u with
-      | `(autodiffUnsafe| (unsafe := $b)) => parseBool "unsafe" b
-      | _ => throwUnsupportedSyntax
-    | none => pure false
-  return ({ foo, named := args.map (·.getId), conv?, disch?, extra, rev, fwd, tape, reducible },
-    sorrySides)
+  return (req, sorrySides)
 
 @[command_elab autodiffCmd] def elabAutodiffCmd : CommandElab := fun stx => do
   match stx with
-  | `(autodiff $fooId:ident in $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]?
-      $[$red?]? $[$uns?]?) =>
+  | `(autodiff $fooId:ident in $args:ident* $opts:autodiffOpt*) =>
     let foo ← liftCoreM (realizeGlobalConstNoOverloadWithInfo fooId)
-    let (req, sorrySides) ← liftCoreM <| parseRequest foo args (conv?.map (·.raw))
-      (disch?.map (·.raw)) (assum?.map (·.raw)) (rules?.map (·.raw)) (red?.map (·.raw))
-      (uns?.map (·.raw))
+    let (req, sorrySides) ← liftCoreM <| parseRequest foo args (opts.map (·.raw))
     withScope (fun sc => if sorrySides then
         { sc with opts := sc.opts.setBool `data_synth.sorrySides true } else sc) do
       liftTermElabM (elabAutodiff req)
@@ -1143,9 +1124,7 @@ def parseRequest (foo : Name) (args : Array Ident) (conv? disch? assum? rules? r
 /-- `@[autodiff x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
 (reducible := true)? (unsafe := true)?] def foo …`: the command `autodiff foo in x y …` right after
 the definition. -/
-syntax (name := «autodiff») "autodiff " ident+
-  (autodiffConv)? (autodiffDisch)? (autodiffAssuming)? (autodiffRules)? (autodiffReducible)?
-  (autodiffUnsafe)? : attr
+syntax (name := «autodiff») "autodiff " ident+ (autodiffOpt)* : attr
 
 initialize registerBuiltinAttribute {
   name := `«autodiff»
@@ -1154,10 +1133,8 @@ initialize registerBuiltinAttribute {
   add := fun foo stx kind => do
     unless kind == .global do throwError "@[autodiff]: only global"
     match stx with
-    | `(attr| autodiff $args:ident* $[$conv?]? $[$disch?]? $[$assum?]? $[$rules?]? $[$red?]?
-        $[$uns?]?) =>
-      let (req, sorrySides) ← parseRequest foo args (conv?.map (·.raw)) (disch?.map (·.raw))
-        (assum?.map (·.raw)) (rules?.map (·.raw)) (red?.map (·.raw)) (uns?.map (·.raw))
+    | `(attr| autodiff $args:ident* $opts:autodiffOpt*) =>
+      let (req, sorrySides) ← parseRequest foo args (opts.map (·.raw))
       withOptions (fun o => if sorrySides then o.setBool `data_synth.sorrySides true else o) do
         -- not exported, as under the command: the programs' bodies stay in their module
         withoutExporting (Term.TermElabM.run' (elabAutodiff req)).run'
