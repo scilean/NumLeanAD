@@ -1,6 +1,8 @@
 module
 
 public import NumLeanAD.AD.HasVecFwdFDeriv.Basic
+public import Mathlib.Analysis.Calculus.Deriv.Pow
+public import Mathlib.Analysis.Calculus.Deriv.Inv
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 /-!
@@ -222,5 +224,110 @@ theorem HMul.hMul.arg_a0a1.HasVecFwdFDeriv_comp_rule
   · show col K ((f' x dX).1 • (g' x dX).2 + (g' x dX).1 • (f' x dX).2) i
       = f x • dg x (col K dX i) + g x • df x (col K dX i)
     rw [col_add, col_smul, col_smul, ← hgc, ← hfc, hfv, hgv]
+
+/-- `h (f x)` for a scalar function `h` with the derivative `c x` at `f x`: the batch scaled,
+`c x • dY`; the rules of `⁻¹`, `^` and the division by a constant. -/
+theorem HasVecFwdFDeriv.comp_scalar {f : X → K} {f' : X → XI → K × KI}
+    (hf : HasVecFwdFDeriv K I f f') (h : K → K) (c : X → K) (hh : ∀ x, HasDerivAt h (c x) (f x)) :
+    HasVecFwdFDeriv K I (fun x => h (f x))
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        (h y, c x • dY)) := by
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  refine hasVecFwdFDeriv_from_hasFDerivAt (df := fun x => c x • df x)
+    (fun x => (hh x).comp_hasFDerivAt x (hfd x)) (fun x dX => ?_) (fun x dX i => ?_)
+  · show h (f' x dX).1 = h (f x)
+    rw [hfv]
+  · show col K (c x • (f' x dX).2) i = (c x • df x) (col K dX i)
+    rw [col_smul, ← hfc]
+    rfl
+
+@[data_synth]
+theorem Inv.inv.arg_a0.HasVecFwdFDeriv_rule {g : X → K} {g' : X → XI → K × KI}
+    (hg : HasVecFwdFDeriv K I g g') (hg' : ∀ x, g x ≠ 0) :
+    HasVecFwdFDeriv K I (fun x => (g x)⁻¹)
+      (fun x dX =>
+        let' (z, dZ) := g' x dX
+        (z⁻¹, (-(z ^ 2)⁻¹) • dZ)) := by
+  refine hasVecFwdFDeriv_from_hasVecFwdFDeriv
+    (HasVecFwdFDeriv.comp_scalar hg Inv.inv (fun x => -(g x ^ 2)⁻¹)
+      fun x => hasDerivAt_inv (hg' x)) ?_
+  funext x dX
+  simp only [hg.1]
+
+@[data_synth]
+theorem HPow.hPow.arg_a0.HasVecFwdFDeriv_rule {f : X → K} {f' : X → XI → K × KI} (n : ℕ)
+    (hf : HasVecFwdFDeriv K I f f') :
+    HasVecFwdFDeriv K I (fun x => f x ^ n)
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        (y ^ n, ((n : K) * y ^ (n - 1)) • dY)) := by
+  refine hasVecFwdFDeriv_from_hasVecFwdFDeriv
+    (HasVecFwdFDeriv.comp_scalar hf (fun y => y ^ n) (fun x => (n : K) * f x ^ (n - 1))
+      fun x => hasDerivAt_pow n (f x)) ?_
+  funext x dX
+  simp only [hf.1]
+
+@[data_synth]
+theorem HDiv.hDiv.arg_a0.HasVecFwdFDeriv_comp_rule {f : X → K} (c : K)
+    {f' : X → XI → K × KI} (hf : HasVecFwdFDeriv K I f f') :
+    HasVecFwdFDeriv K I (fun x => f x / c)
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        (y / c, c⁻¹ • dY)) := by
+  refine hasVecFwdFDeriv_from_hasVecFwdFDeriv
+    (HasVecFwdFDeriv.comp_scalar hf (fun y => y / c) (fun _ => c⁻¹)
+      fun x => by simpa only [one_div] using (hasDerivAt_id' (f x)).div_const c) ?_
+  funext x dX
+  simp only [hf.1]
+
+/-- `f x / g x`: `z⁻¹ • dY - (y / z ^ 2) • dZ`. -/
+@[data_synth]
+theorem HDiv.hDiv.arg_a0a1.HasVecFwdFDeriv_comp_rule {f g : X → K} {f' g' : X → XI → K × KI}
+    (hf : HasVecFwdFDeriv K I f f') (hg : HasVecFwdFDeriv K I g g') (hg' : ∀ x, g x ≠ 0) :
+    HasVecFwdFDeriv K I (fun x => f x / g x)
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        let' (z, dZ) := g' x dX
+        (y / z, z⁻¹ • dY - (y / z ^ 2) • dZ)) := by
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgc⟩ := hg
+  have e : (fun x => f x / g x) = f * fun x => (g x)⁻¹ := funext fun x => div_eq_mul_inv _ _
+  refine hasVecFwdFDeriv_from_hasFDerivAt
+    (df := fun x => f x • ((ContinuousLinearMap.smulRight (1 : K →L[K] K) (-(g x ^ 2)⁻¹)).comp (dg x))
+      + (g x)⁻¹ • df x)
+    (fun x => ?_) (fun x dX => ?_) (fun x dX i => ?_)
+  · rw [e]
+    exact (hfd x).mul ((hasFDerivAt_inv (hg' x)).comp x (hgd x))
+  · show (f' x dX).1 / (g' x dX).1 = f x / g x
+    rw [hfv, hgv]
+  · show col K ((g' x dX).1⁻¹ • (f' x dX).2 - ((f' x dX).1 / (g' x dX).1 ^ 2) • (g' x dX).2) i = _
+    rw [col_sub, col_smul, col_smul, ← hfc, ← hgc, hfv, hgv]
+    simp only [add_apply, smul_apply,
+      ContinuousLinearMap.comp_apply, ContinuousLinearMap.smulRight_apply,
+      one_apply_eq_self, smul_eq_mul]
+    have hz := hg' x
+    field_simp
+    ring
+
+/-- `if c then f x else g x` with `c` independent of `x`: the branch taken (`Rules/NumLean/Ite.lean`
+for the other relations). -/
+@[data_synth]
+theorem ite.arg_te.HasVecFwdFDeriv_rule (c : Prop) [Decidable c] (f g : X → Y)
+    {f' g' : X → XI → Y × YI} (hf : HasVecFwdFDeriv K I f f') (hg : HasVecFwdFDeriv K I g g') :
+    HasVecFwdFDeriv K I (fun x => if c then f x else g x)
+      (fun x dX => if c then f' x dX else g' x dX) := by
+  split <;> assumption
+
+/-- `if h : c then f h x else g h x`: the branches under the proof binder. -/
+@[data_synth]
+theorem dite.arg_te.HasVecFwdFDeriv_rule (c : Prop) [Decidable c] (f : c → X → Y) (g : ¬c → X → Y)
+    {f' : c → X → XI → Y × YI} {g' : ¬c → X → XI → Y × YI}
+    (hf : ∀ h, HasVecFwdFDeriv K I (f h) (f' h)) (hg : ∀ h, HasVecFwdFDeriv K I (g h) (g' h)) :
+    HasVecFwdFDeriv K I (fun x => if h : c then f h x else g h x)
+      (fun x dX => if h : c then f' h x dX else g' h x dX) := by
+  split
+  · exact hf _
+  · exact hg _
 
 end NumLeanAD

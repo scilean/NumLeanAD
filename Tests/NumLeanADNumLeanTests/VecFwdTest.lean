@@ -1,0 +1,47 @@
+module
+
+import NumLeanAD
+meta import NumLeanAD
+meta import NumLean
+
+/-!
+# Vectorized forward mode end to end at `Float64`
+
+`f x = Σᵢ exp xᵢ · xᵢ · c` through a vectorized primitive (`autodiff (rules := vfwd)`) and the
+`ofFn`/`getElem`/`exp` rules: the batched program at the identity batch (the Jacobian in one pass)
+against the forward program run once per direction.
+-/
+
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
+open NumLeanAD
+
+/-- `c ⟪x, x⟫`, a vectorized primitive. -/
+@[autodiff x (rules := fwd vfwd)]
+def vq {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (c : R) : R := c * x.dot x
+
+/-- `(exp x₀ · x₀, …) ` and `vq` of it: the program of the batch. -/
+def vjac {R Rs : Type} [RealModelOps R Rs] {n m : ℕ} (c : R) (x : R^[n]) (dX : R^[n, m]) :
+    R × R^[m] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    vecFwdFDeriv R (Fin m) (fun x : R^[n] => vq (Tensor.ofFn fun i : Fin n => ROps.exp x[i] * x[i]) c) x dX
+  rewrite_by simp -zeta only [vecFwdFDeriv_simproc]
+
+/-- The same function in forward mode, one direction. -/
+def fjac {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (c : R) (x dx : R^[n]) : R × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    fwdFDeriv R (fun x : R^[n] => vq (Tensor.ofFn fun i : Fin n => ROps.exp x[i] * x[i]) c) x dx
+  rewrite_by simp -zeta only [fwdFDeriv_simproc]
+
+def x3 : Float64^[3] := ⊞[0.5, -1.0, 2.0]
+
+/-- The identity batch: column `m` the basis vector `m`. -/
+def eye3 : Float64^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
+
+/-- info: [8.154845,0.000000,1310.355601] -/
+#guard_msgs in
+#eval (vjac (2.0 : Float64) x3 eye3).2
+
+/-- info: [8.154845,0.000000,1310.355601] -/
+#guard_msgs in
+#eval (Tensor.ofFn fun j : Fin 3 =>
+  (fjac (2.0 : Float64) x3 (Tensor.ofFn fun i : Fin 3 => if i = j then 1 else 0)).2 : Float64^[3])
