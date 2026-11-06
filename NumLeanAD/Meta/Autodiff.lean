@@ -3,7 +3,7 @@ module
 public import NumLeanAD.Rules.NumLean.Basic
 public import NumLeanAD.Rules.NumLean.Scalar
 public import NumLeanAD.Rules.NumLean.Positivity
-public import NumLeanAD.AD.Uncurry
+public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.AD.Tape.Basic
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
 public import NumLeanAD.Meta.Tactic.Assuming

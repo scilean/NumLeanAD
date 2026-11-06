@@ -22,11 +22,10 @@ public import NumLeanAD.Rules.NumLean.DivConst
 public import NumLeanAD.Rules.NumLean.Positivity
 public import NumLeanAD.Rules.NumLean.Domain
 public import NumLeanAD.Rules.NumLean.Tape.Stack
-public import NumLeanAD.AD.InvPow
 public import NumLeanAD.Rules.NumLean.Tape.Rules
 public import NumLeanAD.Rules.NumLean.Tape.OfFn
 public import NumLeanAD.Rules.NumLean.Tape.Stacked
 public import NumLeanAD.Meta.Deriving.ProdEquiv
 public import NumLeanAD.Meta.Deriving.Structure
-public import NumLeanAD.AD.Uncurry
+public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.Meta.Autodiff
