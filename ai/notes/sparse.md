@@ -57,3 +57,33 @@ tangent of `absolute_{parent b}` times `relative_b` plus `absolute_{parent b}` t
 G33: a sparse vector/tensor type in NumLean (the format above, `Buffer`-backed arrays rather than
 `Array`), with kernels: merge-add, scale, dense-sparse `dot`, sparse `axpy` into a dense tensor,
 dense matrix × sparse matrix (stored rows), and a sparse `ofFn` (`ofFn` with a support).
+
+## Sparse batches, sparse in the direction index (`NumLeanAD/Data/Sparse/Batch.lean`, 2026-11-06)
+
+What is sparse in `ht` is the direction, not the bone: a bone's transform moves only under the
+parameters of its ancestors (about 5 of 26), a skinned vertex under those of its bones. So the
+batch is a list of `(direction, value)` entries, values in `X` (any `X`: a tensor, a pair, a
+scalar), and every linear operation on the batch is a `map` over the stored values.
+
+`SparseBatch n X` is the quotient of the representations (`SparseRep n X = List (Fin n × X)`, kept
+sorted, the sum a merge) by the batch they denote (`i ↦` the sum of the values stored at `i`). The
+quotient is a lawful vector space without canonical forms (stored zeros and unmerged entries are
+harmless), normed through the dense form (`NormedAddCommGroup.induced`, `NormedSpace.induced`).
+`VecTangent K (SparseDir n) X (SparseBatch n X)` and `VecSpread` for every `X`; the engine runs
+vectorized forward mode on it unchanged (`Tests/NumLeanADTests/Sparse/BatchTest.lean` pins the
+program of `x.1 * x.2 + x.1`: merges and scalings of sparse batches). All proved.
+
+What blocks running it: at `Float64` there is no `AddCommGroup`, only NumLean's operations, and
+the quotient's sum needs the addition laws of `X` (the merge respects "denotes the same batch" only
+for an associative, commutative addition), so a quotient over operations alone cannot be built,
+and a lawful-class argument would stay in every program (`assuming` requires the result free of
+the assumed instances). The way through is the note's option 2: relax `HasVecFwdFDeriv` to read
+the batch only through `col`, with `XI` carrying operations (`Add`, `Zero`, `Neg`, `SMul K`) and no
+laws, the laws of `col` as the class's fields. The relation's prefix changes (the batch's instance
+block), which `argPrefix`/`mkPre` would follow. Then the rules of the Tensor primitives for a
+sparse batch (each a `map` of the forward rule's tangent over the stored directions), and
+`autodiff (rules := vfwd)` generic in the batch instance.
+
+Expected gain in `ht` (not measured): the bone loop and the skinning compute each tangent for the
+directions that move it (≈5 of 26 per bone) instead of all 26; the overhead is the merge (per
+addition, linear in the stored directions) and one allocation per stored entry.

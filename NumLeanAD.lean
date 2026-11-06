@@ -15,6 +15,7 @@ public import NumLeanAD.AD.Monad.Ref
 public import NumLeanAD.AD.HasRevFDeriv
 public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.Data.Sparse.Vector
+public import NumLeanAD.Data.Sparse.Batch
 public import NumLeanAD.AD.Tape.Basic
 public import NumLeanAD.AD.Tape.Stack
 public import NumLeanAD.AD.Tape.Vector

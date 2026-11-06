@@ -43,6 +43,9 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `AD/Monad/Ref.lean` — differentiable references: the interface `MonadRefOf ρ α m`, the model (a
   store `Fin n → α` in `StateT`, writes `Function.update`, `updateCLM` and its adjoint), the forward
   and reverse `getRef`/`setRef` rules, the `IO` instances `Refs` and `DiffRefs`.
+- `Data/Sparse/Batch.lean` — `SparseBatch n X`, a sparse batch of tangents over `n` directions: the
+  sorted `(direction, value)` entries up to the batch they denote (a quotient, a lawful normed
+  space through the dense form), its `VecTangent K (SparseDir n) X` and `VecSpread` instances.
 - `Data/Sparse/Vector.lean` — `SparseVector R n` (increasing indices, values), a prototype for
   NumLean (`ai/notes/sparse.md`).
 - `AD/Tape/Basic.lean` — `HasRevFDerivTape K f τ fP fB` (reverse mode with an explicit tape: `fP` returns the value and the tape, `fB : τ → Y → X` the shared backward pass; the closure relation on the recombined pair, the tape type an output), `HasRevFDerivTapeUpdate`, the conversions and the tape forms of the lambda and arithmetic rules with their tapes (`ai/notes/tape_reverse_mode.md`); `AD/Tape/Stack.lean` — `TapeStack τ n S` (`Unit`, products) and the tape rule of `Fin.foldl` (forward `set` at `i`, backward `Fin.foldr` reading `get`), proved by induction on a prefix of the fold; `AD/Tape/Vector.lean` — `TapeStack.vector`, the stack by reference (`Vector τ n`, no copy), a definition selected with `letI`, and `Zero (Vector τ n)`.
@@ -134,6 +137,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `DataSynth/RevFixturesTest.lean` — user-level fixtures of reverse mode.
 - `DataSynth/LLSQTest.lean` — GradBench's `llsq` at `m = 4`, end to end.
 - `AssumingTest.lean` — `assuming … in … rewrite_by …` with plain Mathlib instances.
+- `Sparse/BatchTest.lean` — the merge at `Float`, vectorized forward mode on a sparse batch.
 - `Monad/RefTest.lean` — a program over `MonadRefOf`: its forward and reverse derivatives proved in
   the model, the derivative programs run in `IO` on `Float` (tangent and cotangent references).
 - `Naive.lean`, `NaiveTest.lean` — the naive reference synthesizer.
