@@ -5,6 +5,7 @@ public import NumLeanAD.Rules.NumLean.Scalar
 public import NumLeanAD.Rules.NumLean.Positivity
 public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.AD.Tape.Basic
+public import NumLeanAD.AD.HasVecFwdFDeriv
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
 public import NumLeanAD.Meta.Tactic.Assuming
 public meta import Lean
@@ -215,6 +216,9 @@ structure Request where
   fwd : Bool
   /-- `tape` among `(rules := …)`: the tape form of the reverse derivative (implies `rev`). -/
   tape : Bool
+  /-- `vfwd` among `(rules := …)`: vectorized forward mode, `foo.vecFwdDeriv` (the value and a
+  batch of tangents indexed by a type `M`) with its rule. -/
+  vfwd : Bool := false
   /-- `(reducible := true)`: the programs are not made irreducible. -/
   reducible : Bool
 
@@ -461,12 +465,13 @@ def Context.conv (c : Context) (update := false) :
       let foo := mkIdent c.req.foo
       let rev := mkIdent revSimproc
       let fwd := mkIdent ``NumLeanAD.fwdFDeriv_simproc
+      let vfwd := mkIdent ``NumLeanAD.vecFwdFDeriv_simproc
       let ops := mkIdent `ops_simp
       let loops := mkIdent `for_all_simp
       let inl := mkIdent `ad_inline
       `(Lean.Parser.Tactic.Conv.convSeq|
         simp -zeta only [$foo:ident, $loops:ident, $inl:ident]
-        simp -zeta only [$rev:ident, $fwd:ident, $ops:ident])
+        simp -zeta only [$rev:ident, $fwd:ident, $vfwd:ident, $ops:ident])
   match c.req.disch? with
   | some tac => withDisch cs tac
   | none => pure cs
@@ -1101,6 +1106,75 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   if c.recVar?.isNone then
     if c.arity == 1 then c.generateRevUpdate ys else c.generateRevUpdateTuple ys
 
+/-- Vectorized forward mode (`(rules := vfwd)`, `ai/notes/vectorized_ad.md`): under a batch index
+`M` (`IndexType M nM`), the program `foo.vecFwdDeriv` (`vecFwdFDeriv R M` of `foo` at the named
+arguments: the value and a batch of tangents, the batch types found by `VecTangent`), its uncurried
+theorem and the `fn` rule `HasVecFwdFDeriv R M (fun v => foo (f v) …)` with one premise per named
+argument. -/
+def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let names := c.req.named.toList
+  let name := foo ++ `vecFwdDeriv
+  withLocalDeclD `M (mkSort levelOne) fun M => withLocalDeclD `nM (mkConst ``Nat) fun nM => do
+  let instTy ← mkAppM ``NumLean.IndexType #[M, nM]
+  withLocalDecl `instM .instImplicit instTy fun instM => do
+  let Mb := #[M, nM, instM]
+  let Mstx ← exprToSyntax M
+  -- the program
+  let cs ← c.conv
+  let extra := c.req.extra
+  let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R] $extra*
+      (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
+      NumLeanAD.vecFwdFDeriv $R $Mstx $(c.Fu) $(c.pt)
+    rewrite_by $cs)
+  let value ← step m!"the program {shortName name} (the synthesis, or a normalization survivor)"
+    (elabClosedTerm stx none)
+  addDefinition name (c.xs ++ Mb)  value
+    s!"The vectorized forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
+      directional derivatives along a batch of tangents indexed by `M`, a program over the \
+      operations classes."
+  let VD ← exprToSyntax (← mkLambdaFVars c.named (mkAppN (mkConst name c.lvls) (c.xs ++ Mb)))
+  -- the uncurried theorem
+  let uncName := foo ++ c.argSuffix ++ `HasVecFwdFDeriv_uncurried
+  let VDu ← c.uncurry VD
+  addTheorem uncName (ys ++ Mb)
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasVecFwdFDeriv $R $Mstx $(c.Fu) $VDu))
+    (← c.uncurriedProof ``NumLeanAD.hasVecFwdFDeriv_from_hasVecFwdFDeriv name)
+    s!"`{name}` is the vectorized forward derivative of `{foo}` uncurried over `{names}` \
+      (`autodiff`)."
+  -- the rule: `∀ {V} [..] {VI} [..] [VecTangent R M V VI] (f : V → X) … {f' …} (hf : …) …`
+  let i := c.ids
+  let n := c.arity
+  let VI := mkIdent `VI
+  let mut bs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+  bs := bs.push (← `(bracketedBinder| {$(i.V) : Type}))
+  bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $(i.V)]))
+  bs := bs.push (← `(bracketedBinder| [NormedSpace $R $(i.V)]))
+  bs := bs.push (← `(bracketedBinder| {$VI : Type}))
+  bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $VI]))
+  bs := bs.push (← `(bracketedBinder| [NormedSpace $R $VI]))
+  bs := bs.push (← `(bracketedBinder| [NumLeanAD.VecTangent $R $Mstx $(i.V) $VI]))
+  for j in [0:n] do
+    bs := bs.push (← `(bracketedBinder| ($(i.fs[j]!) : $(i.V) → $(c.types[j]!))))
+  let fs' := i.fs'.extract 0 n
+  bs := bs.push (← `(bracketedBinder| {$fs'*}))
+  for j in [0:n] do
+    bs := bs.push (← `(bracketedBinder|
+      ($(i.hfs[j]!) : NumLeanAD.HasVecFwdFDeriv $R $Mstx $(i.fs[j]!) $(i.fs'[j]!))))
+  let fnBody ← c.fnBody
+  let output ← c.fwdOutput VD
+  let ruleName := foo ++ c.argSuffix ++ `HasVecFwdFDeriv_rule
+  addTheorem ruleName (ys ++ Mb)
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+      ∀ $bs*, NumLeanAD.HasVecFwdFDeriv $R $Mstx $fnBody $output))
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasVecFwdFDeriv) uncName (ys ++ Mb) 6)
+    s!"The `HasVecFwdFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the batch of tangents \
+      through `{name}`."
+  addRule ruleName ``NumLeanAD.HasVecFwdFDeriv foo
+  sealProgram c.req name
+
 /-- The forward program and rule. -/
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
@@ -1224,6 +1298,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       let ys := others ++ zs
       if req.rev then c.generateRev ys
       if req.fwd then c.generateFwd ys
+      if req.vfwd then c.generateVecFwd ys
 
 /-- The boolean of `(key := true)`. -/
 def parseBool (key : String) (b : Ident) : CoreM Bool :=
@@ -1245,10 +1320,12 @@ def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM
     | `(autodiffAssuming| (assuming := $bs*)) => req := { req with extra := bs }
     | `(autodiffRules| (rules := $rs*)) =>
       for r in rs do
-        unless r.getId == `rev || r.getId == `fwd || r.getId == `tape do
-          throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd` or `tape`)"
+        unless r.getId == `rev || r.getId == `fwd || r.getId == `tape || r.getId == `vfwd do
+          throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd`, `tape` or `vfwd`)"
       let tape := rs.any (·.getId == `tape)
-      req := { req with tape, rev := tape || rs.any (·.getId == `rev), fwd := rs.any (·.getId == `fwd) }
+      let vfwd := rs.any (·.getId == `vfwd)
+      req := { req with tape, vfwd, rev := tape || rs.any (·.getId == `rev),
+                        fwd := rs.any (·.getId == `fwd) }
     | `(autodiffReducible| (reducible := $b)) => req := { req with reducible := ← parseBool "reducible" b }
     | `(autodiffUnsafe| (unsafe := $b)) => sorrySides ← parseBool "unsafe" b
     | _ => throwUnsupportedSyntax
