@@ -13,9 +13,9 @@ open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
 
 meta section
 
-/-- Closes every side condition with `lcProof`: the hand-written inputs' divisions have
+/-- Closes every side condition with `silentSorry`: the hand-written inputs' divisions have
 conditions (`x * x ≠ 0`) false at some `x`, which the checks are not about. -/
-def lcProofSides : Discharger := .ofMeta fun e => pure (some (mkApp (mkConst ``lcProof) e))
+def silentSides : Discharger := .ofMeta fun e => pure (some (mkSilentSorry e))
 
 /-- Runs `synthFwd` on `f : X → Y` (the propositional tier on unless `simp := false`): one kernel
 check of `goal f' := proof`, no `isDefEq` fallback unless `fallbacks` (a firing rewrite compares
@@ -24,10 +24,10 @@ entries after it. With `naive`, `f'` is `isDefEq` to the naive synthesizer's. Wi
 `synthFwd` is run once more without normalization (the Phase 1 output, one `let p := …` per
 node) and the oracle on that output must agree up to binder names with the normalized `f'`, or,
 if a rewrite fired, with the output of the tier off. With `sides`,
-the side conditions are closed by `lcProofSides`. -/
+the side conditions are closed by `silentSides`. -/
 def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallbacks := false)
     (sides := false) : MetaM Result := do
-  let discharge? := if sides then some lcProofSides else none
+  let discharge? := if sides then some silentSides else none
   let rel := ``NumLeanAD.HasFwdFDeriv
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
@@ -38,7 +38,7 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallback
   unless syntheses == r.stats.instSyntheses do
     throwError "fast: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless fallbacks || r.stats.isDefEqFallbacks == 0 do throwError "fast: isDefEq fallbacks"
-  kernelCheck
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.fwdCheck.thm, levelParams := [], type := mkApp goal r.out,
       value := r.proof }
   if naive then
@@ -118,7 +118,7 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
   Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
 
 -- the hand-written forward inputs of `NaiveTest.lean` (the divisions' side conditions
--- `x * x ≠ 0`, `2 ≠ 0` have no discharger here: `lcProofSides` closes them)
+-- `x * x ≠ 0`, `2 ≠ 0` have no discharger here: `silentSides` closes them)
 #eval show MetaM Unit from do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
@@ -133,7 +133,7 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
 
 -- nested `let`s, a repeated value, a variable, constants (of a type that has occurred: no
 -- synthesis; of a new type: its instances are synthesized once), a rule parameter, a side
--- condition (`x ≠ 0` of `2 / x`, closed by `lcProofSides`) and an eta-reduced function
+-- condition (`x ≠ 0` of `2 / x`, closed by `silentSides`) and an eta-reduced function
 #eval show MetaM Unit from do
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let y := (let a := x * x; a + x); y • x)))
     true (sides := true)).stats

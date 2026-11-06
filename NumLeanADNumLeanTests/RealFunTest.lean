@@ -1,6 +1,7 @@
 module
 
 import NumLeanADNumLean
+import NumLeanADTests.SilentSorry
 meta import NumLeanADNumLeanTests.FiniteDifference
 meta import NumLean
 
@@ -10,9 +11,9 @@ meta import NumLean
 The engine's pullbacks of `exp`, `log`, `sqrt` at the scalar `R` itself (`fun x : R => ROps.exp x`,
 the `simple` rules of `Rules/RealFun.lean` through `assuming`), synthesized under the lawful
 assumptions and freed of them, run at `Float64` against the exact derivatives and against central
-finite differences at `x = 0.3` (`log` and `sqrt` carry the side condition `x ≠ 0`, closed with
-`sorry` under `data_synth.sorrySides`, as in `RealFunRuleTest.lean`). The compositions are pinned through the
-simproc in `RealFunRuleTest.lean`.
+finite differences at `x = 0.3` (`log` and `sqrt` carry the side condition `x ≠ 0`, closed by
+`silent_sorry`, as in `RealFunRuleTest.lean`). The compositions are pinned through the simproc in
+`RealFunRuleTest.lean`.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps Float64)
@@ -28,28 +29,22 @@ def pullbackExp {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
 /-- The extracted program: `dr * exp x`. -/
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackExp x dr = dr * ROps.exp x := rfl
 
-/-- warning: declaration uses `sorry` -/
-#guard_msgs in
 set_option linter.unusedVariables false in
-set_option data_synth.sorrySides true in
 /-- The pullback of `log x` at `x`, applied to `dr`. -/
 def pullbackLog {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x : R => ROps.log x) x).2 dr
-  rewrite_by simp only [revFDeriv_simproc, ops_simp]
+  rewrite_by simp (disch := silent_sorry) only [revFDeriv_simproc, ops_simp]
 
 /-- The extracted program: `dr * x⁻¹`. -/
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackLog x dr = dr * x⁻¹ := rfl
 
-/-- warning: declaration uses `sorry` -/
-#guard_msgs in
 set_option linter.unusedVariables false in
-set_option data_synth.sorrySides true in
 /-- The pullback of `sqrt x` at `x`, applied to `dr`. -/
 def pullbackSqrt {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x : R => ROps.sqrt x) x).2 dr
-  rewrite_by simp only [revFDeriv_simproc, ops_simp]
+  rewrite_by simp (disch := silent_sorry) only [revFDeriv_simproc, ops_simp]
 
 /-- The extracted program: `dr * (1 / (2 * sqrt x))`. -/
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) :

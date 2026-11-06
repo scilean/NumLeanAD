@@ -63,8 +63,7 @@ def variantName (v : List String) : String :=
   | _ => ",".intercalate v
 
 /-- One kernel check of `pre f' := proof` under the harness budget: its ms and the heartbeats it
-allocated (thousands), `none` on a timeout. The `declaration uses sorry` message of a skipped
-variant is dropped. -/
+allocated (thousands), `none` on a timeout. Its messages are dropped. -/
 def kernelCheck (pre f' proof : Expr) : MetaM (Option (Float × Float)) := do
   let decl : Declaration := .thmDecl
     { name := `NumLeanADTests.RevProf.thm, levelParams := [], type := mkApp pre f', value := proof }

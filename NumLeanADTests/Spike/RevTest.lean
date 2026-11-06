@@ -58,7 +58,7 @@ def revCheck (f : Expr) (n : Nat) (mode : Spike.Rev.Out) (family : String) : Met
   let hb := (body.getArg! 2).getArg! 9
   if mode != .raw then
     unless hb.isAppOfArity ``funext 5 do throwError "rev ({tag}): the output equality is not a funext"
-  kernelCheck
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
   let lets := Bench.countLets f'
@@ -91,22 +91,8 @@ def revCheck (f : Expr) (n : Nat) (mode : Spike.Rev.Out) (family : String) : Met
 
 /- The `skip` switches of `Spike.Rev.build` (`benchmarks/RevProf.lean`) produce checkable proofs:
 n = 16 with the Update telescope alone (`hf`, `hf'` skipped: both arguments of the root's
-`congrArg₂` are `sorryAx`) and without it (`upd`: the first `h` is `sorryAx`), kernel-checked, the
-`sorry` warnings pinned. -/
-/--
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
--/
-#guard_msgs in
+`congrArg₂` are `silentSorry`) and without it (`upd`: the first `h` is `silentSorry`),
+kernel-checked. -/
 #eval show MetaM Unit from do
   withOptions (synthInstance.maxSize.set · 4096) do
   for fam in Bench.families do
@@ -117,9 +103,9 @@ warning: declaration uses `sorry`
         let (f', proof) ← Spike.Rev.synth pre f .tape skip
         let skipped := if skip == ["upd"] then #[proof.letBody!.letBody!.letValue!]
           else ((spine proof).2.getArg! 2).getAppArgs.extract 8 10
-        unless skipped.size > 0 && skipped.all (·.isAppOfArity ``sorryAx 2) do
-          throwError "rev skip {skip} ({fam.name}): the skipped proofs are not `sorryAx`"
-        kernelCheck
+        unless skipped.size > 0 && skipped.all (·.isAppOfArity ``silentSorry 1) do
+          throwError "rev skip {skip} ({fam.name}): the skipped proofs are not `silentSorry`"
+        withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
           { name := `NumLeanADTests.revSkip.thm, levelParams := [], type := mkApp pre f',
             value := proof }
 

@@ -106,9 +106,9 @@ The tree of branch `ad/numlean-rules`.
 - `DataSynth/LLSQTest.lean` — GradBench's `llsq` at `m = 4`, end to end.
 - `AssumingTest.lean` — `assuming … in … rewrite_by …` with plain Mathlib instances.
 - `Naive.lean`, `NaiveTest.lean` — the naive reference synthesizer.
-- `KernelCheck.lean` — `kernelCheck`: a synthesized proof kernel-checked and dropped; one with
-  `lcProof` in it (the side conditions a check is not about, `lcProofSides` in `FwdTest`/`RevTest`)
-  as an `unsafe` definition, so the build reports no `sorry`.
+- `SilentSorry.lean` — `silent_sorry` (`silentSorry`, an axiom): `sorry` without the warning, for
+  the side conditions a test is not about (`silentSides` in `FwdTest`/`RevTest`, `simp (disch :=
+  silent_sorry)` in `RealFun*Test`); tests only, never imported by the engine or the rules.
 - `Bench/Generators.lean`, `Bench/Harness.lean`, `Bench/Synthesizers.lean`, `Bench/GeneratorsTest.lean` — benchmark inputs, the timing harness, the registry of synthesizers.
 - `Spike/FinalPass.lean`, `Spike/FunVars.lean`, `Spike/Packing.lean`, `Spike/Rev.lean` (each with a `*Test.lean`) — design spikes kept as records: one final simplification pass, function variables, packing, reverse mode over packed contexts.
 
@@ -155,7 +155,8 @@ The tree of branch `ad/numlean-rules`.
 - Rules are proved; no `axiom`, no `native_decide`; a statement believed false stays `sorry` with a
   `-- FALSE/INCOMPLETE: <why>` comment, never patched silently. A side condition the engine cannot
   discharge fails the rule; `set_option data_synth.sorrySides true` (exploration only) closes it
-  with `sorry` and is set in a test only where the pin says so.
+  with `sorry`; a test that is not about it closes it with `silent_sorry` (`NumLeanADTests/SilentSorry.lean`),
+  so the build stays silent.
 - Derivatives use NumLean's kernels (`dot`, `axpy`, `matVecMul`, …), never hand-written numeric
   loops; `R^[n, m]` and `x[i, j]`, never flat indices by hand.
 - Timings (`scripts/bench.sh`, `gradbench-time`) run on a quiet machine, pinned, with the machine

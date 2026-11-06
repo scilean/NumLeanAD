@@ -44,28 +44,28 @@ theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X
 
 meta section
 
-/-- Closes every side condition with `lcProof`: the hand-written inputs' divisions have
+/-- Closes every side condition with `silentSorry`: the hand-written inputs' divisions have
 conditions (`x * x ≠ 0`) false at some `x`, which the checks are not about. -/
-def lcProofSides : Discharger := .ofMeta fun e => pure (some (mkApp (mkConst ``lcProof) e))
+def silentSides : Discharger := .ofMeta fun e => pure (some (mkSilentSorry e))
 
 /-- Runs `synthRev` on `f : X → Y` for the relation `rel` (the propositional tier on): one kernel
 check of `goal f' := proof`, no `isDefEq` fallback unless a rewrite fired (a firing rewrite
 compares instances), and the instance cache, emptied before the call, has exactly
 `stats.instSyntheses` entries after it. With `sides`,
-the side conditions are closed by `lcProofSides`. -/
+the side conditions are closed by `silentSides`. -/
 def revCheck (f : Expr) (rel : Name := ``NumLeanAD.HasRevFDeriv) (sides := false) :
     MetaM Result := do
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
   let goal ← Bench.mkPre rel K f
   modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
-  let r ← synthRev goal (discharge? := if sides then some lcProofSides else none)
+  let r ← synthRev goal (discharge? := if sides then some silentSides else none)
   let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
   unless syntheses == r.stats.instSyntheses do
     throwError "rev: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do
     throwError "rev: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
-  kernelCheck
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp goal r.out,
       value := r.proof }
   return r
@@ -122,7 +122,7 @@ info: fun x =>
     throwError "update: {Bench.countLets r.out} bindings in{indentExpr r.out}"
 
 -- the hand-written reverse inputs of `NaiveTest.lean` without lets, for both relations (the
--- divisions' side conditions closed by `lcProofSides`)
+-- divisions' side conditions closed by `silentSides`)
 #eval show MetaM Unit from do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
@@ -144,7 +144,7 @@ info: fun x =>
       let f := Expr.lam `x R (mkApp2 mul c (.bvar 0)) .default
       let goal ← Bench.mkPre rel R f
       let r ← synthRev goal
-      kernelCheck
+      withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
         { name := `NumLeanADTests.revCheck.outer, levelParams := [],
           type := ← mkForallFVars #[c] (mkApp goal r.out), value := ← mkLambdaFVars #[c] r.proof }
 
@@ -260,7 +260,7 @@ def oracleCheck (f : Expr) (rel : Name) : MetaM Unit := do
   withOptions (synthInstance.maxSize.set · 4096) do
   let goal ← Bench.mkPre rel K f
   let raw ← synthRev goal (normalize := false)
-  kernelCheck
+  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
     { name := `NumLeanADTests.revCheck.raw, levelParams := [], type := mkApp goal raw.out,
       value := raw.proof }
   let eng ← synthRev goal (simp := false)

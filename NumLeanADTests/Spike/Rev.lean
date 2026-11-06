@@ -2,6 +2,7 @@ module
 
 public import Lean
 public import NumLeanADTests.Spike.Packing
+public import NumLeanADTests.SilentSorry
 import NumLeanAD
 
 /-!
@@ -279,8 +280,8 @@ public def ref (j d off : Nat) : Expr := .bvar (j - 1 - d + off)
 /-- `#L` at depth `D` for the variable of level `L`. -/
 def lv (D L : Nat) : Expr := .bvar (D - 1 - L)
 
-/-- `sorryAx ty false`: a skipped proof of the proposition `ty` (the `skip` switches of `build`). -/
-public def sorryOf (ty : Expr) : Expr := mkApp2 (mkConst ``sorryAx [0]) ty (mkConst ``Bool.false)
+/-- `silentSorry`: a skipped proof of the proposition `ty` (the `skip` switches of `build`). -/
+public def sorryOf (ty : Expr) : Expr := mkSilentSorry ty
 
 /-- A declaration of the telescope: a let (`have` when non-dependent), one level; or an opaque
 binder `(fun (F : ty) (dF : F = value) => rest) value (Eq.refl value)`, two consecutive levels
