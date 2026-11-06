@@ -308,18 +308,33 @@ def argPrefix (rel : RelDecl) (concl : Expr) : HoleM (Option Expr) := do
     let mut cod : Array (Option Nat) := (Array.replicate m none).set! iY (some iX)
     let mut ys' := #[Y]
     let mut xs' := #[X]
+    let mut lvls : Array (Name × Name) := #[(nX, nY)]
     for q in [0:m] do
       let t ← inferType ys[q]!
-      if q == iY || !ys'.any (t.containsFVar ·.fvarId!) then continue
-      let t := (t.replaceFVars ys' xs').instantiateLevelParams [nY] [.param nX]
+      if q == iY then continue
+      -- another type of the codomain block (the batch `YI` of vectorized forward mode): the type at
+      -- the same offset of the domain block
+      if q > iY && !ys'.any (t.containsFVar ·.fvarId!) then
+        let p := q - (iY - iX)
+        if let .sort uq := t then
+          if let (.sort up, true) := (← inferType ys[p]!, decide (p < iY)) then
+            if let (.param nq, .param np) := (uq.getLevelOffset, up.getLevelOffset) then
+              cod := cod.set! q (some p)
+              ys' := ys'.push ys[q]!
+              xs' := xs'.push ys[p]!
+              lvls := lvls.push (np, nq)
+        continue
+      let t := (t.replaceFVars ys' xs').instantiateLevelParams (lvls.map (·.2)).toList
+        (lvls.map (.param ·.1)).toList
       let some p ← (Array.range m).findM? (fun p => return (← inferType ys[p]!) == t) | return none
       cod := cod.set! q (some p)
       ys' := ys'.push ys[q]!
       xs' := xs'.push ys[p]!
-    return some (cod, sig.levelParams.idxOf nX, sig.levelParams.idxOf nY)
-  let some (cod, lX, lY) := roles? | return none
+    return some (cod, lvls.map fun (a, b) => (sig.levelParams.idxOf a, sig.levelParams.idxOf b))
+  let some (cod, lpairs) := roles? | return none
   let ls ← ls.mapIdxM fun i l => do
-    if i == lY then pure ls[lX]! else if i == lX then newLevel else pure l
+    if let some (lX, _) := lpairs.find? (·.2 == i) then pure ls[lX]!
+    else if lpairs.any (·.1 == i) then newLevel else pure l
   let mut ty := sig.type.instantiateLevelParams sig.levelParams ls
   let mut args := #[]
   for q in [0:m] do

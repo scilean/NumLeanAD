@@ -5,6 +5,7 @@ public meta import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Discharge
 import NumLeanAD.AD.HasFwdFDeriv
+import NumLeanAD.AD.HasVecFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
 
 /-!
@@ -65,6 +66,13 @@ Side conditions of rules go to the default discharger, then to `simp`'s
 the term is left as it is. -/
 simproc_decl fwdFDeriv_simproc (NumLeanAD.fwdFDeriv _ _) :=
   dataSynthSimproc ``HasFwdFDeriv ``fwdFDeriv_from_hasFwdFDeriv
+    fun pre disch? => DataSynth.synthFwd pre (discharge? := disch?)
+
+/-- `vecFwdFDeriv_simproc`: rewrite `vecFwdFDeriv K I f` (vectorized forward mode: the value and the
+directional derivatives along a batch of tangents) to a program, by the forward engine on
+`HasVecFwdFDeriv`. -/
+simproc_decl vecFwdFDeriv_simproc (NumLeanAD.vecFwdFDeriv _ _ _) :=
+  dataSynthSimproc ``HasVecFwdFDeriv ``vecFwdFDeriv_from_hasVecFwdFDeriv
     fun pre disch? => DataSynth.synthFwd pre (discharge? := disch?)
 
 /-- `revFDeriv_simproc`: rewrite `revFDeriv K f` to a program that computes `f` and its pullback,

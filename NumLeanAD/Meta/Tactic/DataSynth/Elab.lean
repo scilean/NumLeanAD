@@ -68,6 +68,7 @@ syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tacti
   let pre := goal.appFn!
   let r ← match goal.getAppFn.constName? with
     | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)
+    | some `NumLeanAD.HasVecFwdFDeriv => synthFwd pre (discharge? := discharge?)
     | some ``NumLeanAD.HasRevFDeriv | some ``NumLeanAD.HasRevFDerivUpdate =>
       synthRev pre (discharge? := discharge?)
     | some n => throwError "data_synth: no synthesizer for the relation {n}"

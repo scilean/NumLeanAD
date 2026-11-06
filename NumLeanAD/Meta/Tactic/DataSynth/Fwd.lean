@@ -128,7 +128,7 @@ public section
 
 namespace NumLeanAD.DataSynth
 
-universe u v w
+universe u v w u'
 
 theorem congrSlots₁ {α : Sort u} {β : Sort v} (f : α → β) {a a' : α} (h : a = a') : f a = f a' :=
   h ▸ rfl
@@ -185,8 +185,9 @@ theorem congrSlots₈.{u₁, u₂, u₃, u₄, u₅, u₆, u₇, u₈, v₀} {α
   h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ h₆ ▸ h₇ ▸ h₈ ▸ rfl
 
 /-- `h : R F F'` along the pointwise equalities `F = f` and `F' = f'`. -/
-theorem fwdTransport {α : Sort u} {β : Sort v} {γ : Sort w} (R : (α → β) → (α → α → γ) → Prop)
-    {F f : α → β} {F' f' : α → α → γ} (h : R F F') (e : ∀ x, F x = f x)
+theorem fwdTransport {α : Sort u} {β : Sort v} {γ : Sort w} {δ : Sort u'}
+    (R : (α → β) → (α → δ → γ) → Prop)
+    {F f : α → β} {F' f' : α → δ → γ} (h : R F F') (e : ∀ x, F x = f x)
     (e' : ∀ x dx, F' x dx = f' x dx) : R f f' := by
   cases funext e
   cases (funext fun x => funext (e' x) : F' = f')
@@ -1045,13 +1046,16 @@ type whose domain is the function's. -/
 def relArity (rel : RelDecl) : FwdM Nat := do
   if let some a := (← get).arities.find? rel.name then return a
   let tys := binderTypes (← getConstInfo rel.name).type rel.nargs
-  let .forallE _ (.bvar bX) _ _ := tys[rel.fnArg]! | unsupported (mkConst rel.name)
-  let iX := rel.fnArg - 1 - bX
+  let .forallE _ (.bvar bX) (.bvar bY) _ := tys[rel.fnArg]! | unsupported (mkConst rel.name)
+  let (iX, iY) := (rel.fnArg - 1 - bX, rel.fnArg - bY)
   let mut t := tys[rel.outArg]!
   let mut a := 0
+  -- the leading binders whose type is a type of the domain block (`X`, or the batch `XI` of
+  -- vectorized forward mode)
   repeat
     let .forallE _ (.bvar k) b _ := t | break
-    unless k == rel.outArg + a - 1 - iX do break
+    let p := rel.outArg + a - 1 - k
+    unless iX ≤ p && p < iY do break
     t := b
     a := a + 1
   modify fun s => { s with arities := s.arities.insert rel.name a }
@@ -3192,8 +3196,15 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
       pure (xn, X, ← mkAppS f₀ (← mkBVarS 0))
   let varBase ← mkFreshId
   let (x, dx) := (← mkFVarS ⟨.num varBase 0⟩, ← mkFVarS ⟨.num varBase 1⟩)
+  -- the tangent's type: the second argument of the output (`X` in forward mode, the batch `XI`
+  -- in vectorized forward mode)
+  let dX ← do
+    let .forallE _ f'T _ _ ← whnfR (← Sym.inferType goal) | pure X
+    match f'T with
+    | .forallE _ _ (.forallE _ T _ _) _ => if T.hasLooseBVars then pure X else pure T
+    | _ => pure X
   let lctx := (← getLCtx).mkLocalDecl x.fvarId! xn X
-    |>.mkLocalDecl dx.fvarId! (xn.appendAfter "'") X
+    |>.mkLocalDecl dx.fvarId! (xn.appendAfter "'") dX
   let simp? ← if simp && normalize then some <$> getSimpTheorems else pure none
   let ctx : Ctx :=
     { rel, instArgs := ← rel.instArgs, codInstArgs := ← rel.codInstArgs, goalPre, X, x,
@@ -3206,7 +3217,7 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
     let n ← visit body #[x]
     let s ← get
     let bx : Binder := { fvarId := x.fvarId!, name := xn, type := X }
-    let bdx : Binder := { fvarId := dx.fvarId!, name := xn.appendAfter "'", type := X }
+    let bdx : Binder := { fvarId := dx.fvarId!, name := xn.appendAfter "'", type := dX }
     -- without its dead bindings (`A`, `B` and the proof keep theirs: harmless under zeta)
     let f' ← closeTelescope (#[bx, bdx] ++ s.outs) n.p (dropUnused := normalize)
     -- `A`, `B` and the head of the proof under the declarations, then the declarations
@@ -3214,8 +3225,9 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
     -- the proof is consumed by the kernel only: its telescopes are not hash-consed
     let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) n.e N (share := false)
     let B ← closeTelescope (s.decls ++ #[bx, bdx] ++ s.eqB) n.e' N (share := false)
-    let head ← mkAppNS (← mkConstS ``fwdTransport [← Sym.getLevel X, g.uY, g.uP])
-      #[X, g.Y, g.P, goalPre, n.F, f, n.F', f', n.h]
+    let head ← mkAppNS (← mkConstS ``fwdTransport [← Sym.getLevel X, g.uY, g.uP,
+        ← Sym.getLevel dX])
+      #[X, g.Y, g.P, dX, goalPre, n.F, f, n.F', f', n.h]
     let proof ← closeTelescope s.decls
       (mkApp2 (← closeTelescope s.decls head N (share := false)) A B) (share := false)
     let stats := { s.stats with
