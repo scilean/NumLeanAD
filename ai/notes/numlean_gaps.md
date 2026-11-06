@@ -45,6 +45,38 @@ limits of the engine met while writing the rules are in the second section.
   NumLeanAD would then only tag them (`attribute [data_synth_simp] …`, as `ops_simp` tags
   `LawfulModuleOps.one_smul`). Also missing: `axpy a x 0 = a • x` (seen in `TensorOpsRuleTest`).
 
+## G31: no index type for the strict lower triangle
+
+- What. GradBench's `gmm` stores the strict lower triangle of each component's `Q` packed, column
+  by column (`Qtimesx` of `gmm.hpp`). The primal carries the packing itself: `triSize d =
+  d (d − 1) / 2` and `triIdx i j h = i (2d − i − 1) / 2 + (j − i − 1)` (`Gmm.lean`), read as
+  `l[ik, triIdx i j _]` in `qTimesX`'s innermost loop. Each read evaluates the formula on boxed
+  `Nat` (a multiply and a divide) and the stride `triSize d` again (34% of the primal, profiled
+  2026-11-06; `@[inline]` removes only the calls, G27).
+- Proposed. An index type `TriLower d` (pairs `(i, j)`, `i < j < d`) with `IndexType (TriLower d)
+  (d * (d - 1) / 2)`, `toIdx`/`fromIdx` the column-major packing computed in `USize`, so that
+  `l : R^[k + 1, TriLower d]` and the read is `l[ik, ⟨i, j, h⟩]`; ideally iteration over it in
+  packing order (`for_all_fast p : TriLower d`), the running position of the C++
+  (`Lparamsidx++`) with no division at all.
+
+## G32: no squared-distance kernel (`dist2`)
+
+- What. `‖x − y‖²` is written `sqnorm (Tensor.ofFn fun l => x[l] - y[l])` (`dot` of a temporary)
+  or as a scalar `sum` loop. `kmeans`' `sqDist` (rows of the points and the centroids, evaluated
+  `n (k + 1)` times by `argmin` and `cost`): the temporary costs 1.8× on `cost` (0.9 against 0.5
+  µs, the `sum` form measured 2026-11-06). `gmm` has the same pattern (`x[ix, :] − μ[ik, :]`, and
+  the norms of rows of `qdiag` and `l`).
+- Proposed (Tomas, 2026-11-06): the core operation on flat data with layouts, as `dot` is
+  (`View.dot x y = TensorRingOps.tensorDot x.data.flat x.flatLayout y.data.flat y.flatLayout`,
+  `dotStrided` the loop): `TensorRingOps.tensorDist2 xs xLayout ys yLayout : K`, implemented by a
+  `dist2Strided` loop (`acc + (xs[xIdx] − ys[yIdx])²` per strided run, `USize` counters, no
+  allocation), with `View.dist2` and `Tensor.dist2` as its front ends, so that a row of a matrix is
+  an argument without a copy: `dist2 P[i, :]& C[j, :]&`. Lawful-tier spec `dist2 x y =
+  (x - y).dot (x - y)` (and its `View` form through `extract`). NumLeanAD then gives it a rule
+  (`Rules/NumLean/Dist2.lean`, two arguments as `dot`'s: gradient `2 (x − y)` and `−2 (x − y)`;
+  the cotangent of a view argument an axpy into the slice of the cotangent, G22). Until then
+  `sqDist` is the `sum` form.
+
 ## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
 
 - What: Mathlib's `∑ i, f i` (`Finset.sum`) needs `AddCommMonoid R`. NumLean gives it only through
@@ -974,12 +1006,16 @@ Probed with `@[autodiff]` on small functions. **Gone:** a `let` under a loop's o
 - An abbreviation in a tensor-state loop (`ht`): `0...nBones` is seen as `0...22` while the state's type keeps `nBones`, so `forAllInAcc`'s rule does not match. A scalar state is fine. `ht` writes the literal `22`. An engine defect, cheap to fix in the matcher.
 - E17 for several named arguments: only a one-argument primitive accumulates in place, so the primitives a loop calls at its packed variable take one tuple (`lstm`'s `stepBody`, `gmm`'s `compTerm`, `pointTerm`, `sumPoints`). An engine limit, the main remaining distortion of the primals. The packing elsewhere (`cellStep`, `hiddenStep`, `qTimesX`) cost nothing to remove (within noise).
 
-## E29: the loop tape stores reads of loop-invariant inputs
+## E29: (withdrawn) the loop tape stores reads of loop-invariant inputs
 
-`gmm`'s `qTimesX` pullback re-runs the forward loop and stores `l[…]` and `xc[i]` on the tape,
-though they do not change in the loop; the hand-written tape (`TapeGmm.lean`) reads them in the
-backward loop: 56 against 98 µs (`tapebench`, 1.75×). The tape rule of `for_all_fast` should store
-only the values computed in the body, not reads of variables bound outside it.
+Diagnosed from the investigation of 2026-11-06, checked the same day: wrong. `gmm`'s
+`qTimesX.Tape` is `Unit`, its pullback reads `l[…]` and `xc[i]` from its parameters (the split
+already reads projection chains of the step's input from `xp`, `splitChild`), and a getElem rule
+for reads of outer variables changed no program of the benchmarks (tried, reverted). The 1.75× of
+the hand-written tape (`tapebench`) comes from E17: `qTimesX.revDerivPullback` starts from a zero
+`(R^[k, d] × R^[k, triSize d] × R^[d])` (`Fin.foldl d … 0`) on each of its 60 calls, and
+`compTerm` adds the three to its own cotangent (`dx' + da`, `dy' + db`); the hand version
+accumulates into the caller's.
 
 ## E30: products with a zero tangent (fixed)
 
@@ -1008,3 +1044,14 @@ not fold `1 * x` on floats).
 `llsq`'s backward step: `let dy₁ := t.2 * dy; let dy₂ := t.2 * dy; dy₁ + dy₂` (the two uses of
 the square's operand). `shareLets` (E16) shares values of the forward pass, not cotangent terms
 built twice.
+
+## E34: loop state that does not depend on the variable is differentiated and taped
+
+`llsq` with the powers accumulated (`acc := acc + x[j] * p; p := p * t`, the reference's form,
+two independent chains): the primal goes from 8.5 to 5.4 µs (C++ 4.5), but the gradient from 27.7
+to 162 µs. `p` does not depend on `x`, yet the engine builds its cotangent chain (`dz`) and stores
+a per-step tape `(p, x_j)` of length `m` in every outer step (two `R^[m]` allocations per point,
+the outer tape holding them); Horner's step tapes nothing. Needed: activity analysis of the loop
+state (a component independent of the variable is a constant of the derivative), and for such a
+cheap inactive component, recomputation in the backward loop instead of a tape. Until then `llsq`
+keeps Horner's scheme and its 1.9× primal gap (2026-11-06, reverted).

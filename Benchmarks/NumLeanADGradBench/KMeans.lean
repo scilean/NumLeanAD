@@ -29,11 +29,19 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 
-/-- `‖P_i − C_j‖²`. -/
+-- the coordinate loop of `sqDist` in tape form: one stack of `d` scalars per call, no closure per
+-- coordinate (`Benchmarks/GRADBENCH.md`)
+attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
+
+/-- `‖P_i − C_j‖²`, a sum over the coordinates (no temporary `P_i − C_j`: it is evaluated
+`n (k + 1)` times by `argmin` and `cost`). To be `dist2 P[i, :]& C[j, :]&` once NumLean has a
+squared-distance kernel over views (`ai/notes/numlean_gaps.md`, G32, G22). -/
 @[autodiff centroids]
 def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
     (j : Fin (k + 1)) : R :=
-  sqnorm (Tensor.ofFn fun l : Fin d => points[i, l] - centroids[j, l])
+  sum d fun l =>
+    let r := points[i, l] - centroids[j, l]
+    r * r
 
 /-- GradBench `kmeans/cost`: `Σ_i min_j ‖P_i − C_j‖²`. -/
 def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
@@ -107,26 +115,32 @@ info: @[irreducible] def NumLeanADGradBench.KMeans.sqDist.revDerivUpdate : {R Rs
   [inst : RealModelOps R Rs] →
     {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → Fin n → Fin (k + 1) → R × (R → R^[k + 1, d] → R^[k + 1, d]) :=
 fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
-  let y₁ :=
-    ⊞ i_1 =>
-      let y₁ := points[(i, i_1)];
-      let y₁_1 := centroids[(j, i_1)];
-      let y₁ := y₁ - y₁_1;
-      y₁;
-  let x := sqnorm.revDeriv y₁;
-  let w := x.1;
-  let dF := x.2;
-  (w, fun dw dv =>
-    let da := dF dw;
-    let dv :=
-      Fin.foldl d
-        (fun dx i =>
-          let dyi := da[i];
-          let dr := -dyi;
-          have dx := dx.set (j, i) (dx[(j, i)] + dr);
-          dx)
-        dv;
-    dv)
+  let as :=
+    forAllInAcc₂ (0...d) ⟨0, TapeStack.empty R d⟩ fun as i_1 h =>
+      let xa₂ := as.fst;
+      let y₁ := points[(i, finOfMem i_1 h)];
+      let x₁ := centroids[(j, finOfMem i_1 h)];
+      let y₁ := y₁ - x₁;
+      let y₁_1 := y₁ * y₁;
+      let y₁_2 := xa₂ + y₁_1;
+      ⟨y₁_2, TapeStack.set as.snd (finOfMem i_1 h) y₁⟩;
+  let a := as.fst;
+  let s := as.snd;
+  (a, fun da dx =>
+    let dxda :=
+      forAllInAcc₂ (0...d) ⟨dx, da⟩ fun dxda k_1 h =>
+        let t := TapeStack.get s (finOfMem k_1 h).rev;
+        let dy := dxda.snd;
+        let dx₁ := dxda.fst;
+        let dx₂ := dy;
+        let dy₁ := t * dy;
+        let dy₂ := t * dy;
+        let dx₂_1 := dy₁ + dy₂;
+        let dz := -dx₂_1;
+        have dx₁ := dx₁.set (j, (finOfMem k_1 h).rev) (dx₁[(j, (finOfMem k_1 h).rev)] + dz);
+        ⟨dx₁, dx₂⟩;
+    have dx := dxda.fst;
+    dx)
 -/
 #guard_msgs in
 set_option pp.deepTerms true in

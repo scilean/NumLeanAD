@@ -52,9 +52,10 @@ index arithmetic, small allocations and work the C++ does not do.
 
 ## The engine's output
 
-1. **A loop's tape stores reads of loop-invariant inputs** (E29). `gmm`'s `qTimesX` pullback
-   re-runs the forward loop and tapes `l[…]` and `xc[i]`; the hand-written tape reading them in
-   the backward loop is **1.75× faster (measured, `tapebench`: 56 against 98 µs)**.
+1. **Zero cotangents of a several-argument primitive** (E17, the cause of what was first read as
+   E29, withdrawn): the hand-written tape of `gmm` accumulating into the caller's cotangent is
+   **1.75× faster (measured, `tapebench`: 56 against 98 µs)**; `qTimesX`'s tape is already
+   `Unit` and its pullback reads its inputs directly.
 2. **Zero cotangents and full-size adds for primitives with several named arguments** (E17):
    `gmm`'s `qTimesX` allocates zeroed cotangents of its three arguments on each of 60 calls;
    `odeFun` 8 zero tensors per step; `ba`'s gathers zero `R^[11]`s.
@@ -82,9 +83,9 @@ index arithmetic, small allocations and work the C++ does not do.
 
 ## The primals (idiomatic changes)
 
-- `llsq`: Horner's `acc * t + x` puts a multiply and an add on the loop-carried chain;
-  accumulating powers (as the C++ does) gives two one-operation chains, and `t` is data, so the
-  derivative pays nothing. The whole 1.9× primal gap.
+- `llsq` (tried, blocked by E34: the gradient 6× slower): Horner's `acc * t + x` puts a multiply and an add on the loop-carried chain;
+  accumulating powers (as the C++ does) gives two one-operation chains: primal 8.5 → 5.4 µs, but
+  the engine differentiates and tapes the inactive power `p` (gradient 27.7 → 162 µs). Reverted.
 - `gmm`: `triIdx`/`triSize` are out-of-line `Nat` functions in the innermost loop (34% of the
   primal, profiled); inlined or a running index, about 1.4×. `logGammaDistrib` computed once.
 - `kmeans`: `sqDist` as a scalar loop, not through a temporary vector; fuse the passes. About
@@ -98,13 +99,13 @@ index arithmetic, small allocations and work the C++ does not do.
    `@[data_synth_simp]`, the programs inlined for the compiler (irreducible for the kernel
    still). Status below.
 2. The primal changes above.
-3. The tape rule without loop-invariant reads (E29): `gmm` about 1.75×.
-4. E17 for several named arguments: `gmm` 1.5–2× more, `ode` about 25%, `ba`.
-5. NumLean (G22, G27–G29): `USize` decoding and counters first, the widest gain.
-6. Vectorized forward mode, then sparsity: what closes `ht`.
+3. E17 for several named arguments (E29 withdrawn, its 1.75× on `gmm` is E17): `gmm` about
+   1.75×, `ode` about 25%, `ba`.
+4. NumLean (G22, G27–G29): `USize` decoding and counters first, the widest gain.
+5. Vectorized forward mode, then sparsity: what closes `ht`.
 
 Rough combined estimates: `gmm` Jacobian from 23× to about 6× C++, `llsq` gradient from 3× to
-about 1.5×, `det` gradient about 4× faster; `ht` needs step 6.
+about 1.5×, `det` gradient about 4× faster; `ht` needs step 5.
 
 ## Status of step 1
 

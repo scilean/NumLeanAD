@@ -25,7 +25,7 @@ namespace NumLeanADGradBench.Gmm
 open NumLean NumLeanAD
 
 /-- Entries of the strict lower triangle of a `d × d` matrix. -/
-def triSize (d : Nat) : Nat := d * (d - 1) / 2
+@[inline] def triSize (d : Nat) : Nat := d * (d - 1) / 2
 
 theorem triIdx_lt {d i j : Nat} (hij : i < j) (hj : j < d) :
     i * (2 * d - i - 1) / 2 + (j - i - 1) < triSize d := by
@@ -44,7 +44,7 @@ theorem triIdx_lt {d i j : Nat} (hij : i < j) (hj : j < d) :
 
 /-- Position of the entry (row `j`, column `i`), `i < j`, in GradBench's packed strict lower
 triangle: column by column, as `Qtimesx` of `gmm.hpp` consumes `l`. -/
-def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
+@[inline] def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
   ⟨i.val * (2 * d - i.val - 1) / 2 + (j.val - i.val - 1), triIdx_lt h j.isLt⟩
 
 variable {R Rs : Type} [RealModelOps R Rs]
