@@ -66,7 +66,7 @@ The completed smoke baseline instead pins **Mathlib `v4.34.1` directly**, revisi
 10. Prove the mathematical rules actually used by new successes. A term accepted using inherited proof placeholders is not evidence of a verified AD implementation.
 11. Use `module` in active/new Lean modules, with explicit public imports/sections where declarations must be exposed. Historical files are converted only if selected for retention.
 
-Suggested new home: `NumLeanAD/Tactic/DataSynth/`, with tests under `Tests/DataSynth/`. This is a new implementation, not `FwdDeriv3` or another wrapper around the old recursive engine. Reuse small audited components where useful; do not import an entire old tactic tree to obtain one helper.
+Suggested new home: `NumLeanAD/Meta/Tactic/DataSynth/`, with tests under `Tests/DataSynth/`. This is a new implementation, not `FwdDeriv3` or another wrapper around the old recursive engine. Reuse small audited components where useful; do not import an entire old tactic tree to obtain one helper.
 
 ## Retention and cleanup policy
 
@@ -74,7 +74,7 @@ Tomáš explicitly permits removing most failed implementation attempts. There i
 
 During Phase 2, record a brief retain/extract/delete decision for each retired family in that phase's **Cleanup decisions** section below. Git history is the archive; do not copy entire old Lean trees into an `Archive/` directory that future builds then discover. This review is part of cleanup, not work to complete before running the plan.
 
-Likely retirement candidates: `NumLeanAD/Tactic/FwdDeriv/`, `FwdDeriv2/`, `FwdDerivNew/`, `FwdDerivSym/`, their umbrella modules, implementation-specific tests, and obsolete benchmark runners. These are candidates, not an instruction to delete unread material blindly.
+Likely retirement candidates: `NumLeanAD/Meta/Tactic/FwdDeriv/`, `FwdDeriv2/`, `FwdDerivNew/`, `FwdDerivSym/`, their umbrella modules, implementation-specific tests, and obsolete benchmark runners. These are candidates, not an instruction to delete unread material blindly.
 
 Evaluate for selective retention:
 
@@ -96,7 +96,7 @@ Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow
 
 - Original HEAD: `156457c5df5b74300d760b5dd4968ca4651a399a`, Lean 4.30.0.
 - Old direct dependency: NumLean `89d65bfb3e43ee290ba88ff915c961c798f440af` from `https://github.com/lecopivo/NumLean`; inherited Mathlib `v4.30.0`, revision `c5ea00351c28e24afc9f0f84379aa41082b1188f`.
-- Old root imported `NumLeanAD.Basic`, `NumLeanAD.Tactic.FwdDeriv`, and NumLean, with unrestricted library globs. The default test root was `NumLeanAD.Tactic.FwdDerivSym.Test`; the `numleanad` executable used the NumLean array greeting in `Main.lean`.
+- Old root imported `NumLeanAD.Basic`, `NumLeanAD.Meta.Tactic.FwdDeriv`, and NumLean, with unrestricted library globs. The default test root was `NumLeanAD.Meta.Tactic.FwdDerivSym.Test`; the `numleanad` executable used the NumLean array greeting in `Main.lean`.
 - The old-toolchain baseline was deliberately not rebuilt: Tomáš requested the minimal upgrade instead of recovering those attempts.
 - The new `NumLeanAD`/`NumLeanADTests` targets use explicit root-only globs. `Main.lean` is now a standalone smoke import, with no executable target.
 - The old `Basic`, `AD`, `Mathlib`, and tactic subtrees, old tests, and benchmark runners remain on disk but disconnected from the active build. They have not been migrated or certified on 4.34.1; Phase 2 reviews and retires them selectively.
@@ -135,9 +135,9 @@ Completed directly on 2026-10-02 at Tomáš's request, rather than by a workflow
 
 1. Review the disconnected families listed in Phase 1, record retain/extract/delete decisions below, and remove obsolete tactic implementations, their dead imports, implementation-only tests, and redundant executable scaffolding.
 2. Extract a small set of useful semantic fixtures and benchmark inputs before deleting their old runners. Preserve their mathematical expectations rather than obsolete internal APIs or exact generated variable names.
-3. Establish the `NumLeanAD/Tactic/DataSynth/` core and `Tests/DataSynth/` test layout, a maintained test aggregation root, and a README naming the new scope and current capabilities.
+3. Establish the `NumLeanAD/Meta/Tactic/DataSynth/` core and `Tests/DataSynth/` test layout, a maintained test aggregation root, and a README naming the new scope and current capabilities.
 4. Keep reusable mathematical definitions minimal; avoid retaining every experimental relation variant just because it exists. Document any deliberate retained-API redesign for gate review.
-5. Wire all new regression tests into `NumLeanADTests`; remove the old default import of `NumLeanAD.Tactic.FwdDerivSym.Test`. Record active build/test commands and the retained-math proof status.
+5. Wire all new regression tests into `NumLeanADTests`; remove the old default import of `NumLeanAD.Meta.Tactic.FwdDerivSym.Test`. Record active build/test commands and the retained-math proof status.
 
 ### Exit criterion
 

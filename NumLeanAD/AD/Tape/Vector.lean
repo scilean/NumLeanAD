@@ -7,7 +7,7 @@ public import NumLeanAD.AD.Tape.Stack
 
 `TapeStack.vector`: the `n` tapes of a fold kept in a `Vector τ n`, each slot a reference to the
 step's tape as the forward pass built it, no copy. The dense stacks (`Tensor τ (Fin n)`,
-`NumLeanAD/NumLean/Tape/Stack.lean`) copy a tensor tape into the slab at `set` and out of it at
+`NumLeanAD/Rules/NumLean/Tape/Stack.lean`) copy a tensor tape into the slab at `set` and out of it at
 `get`; when a step's tape is a large tensor the two copies can cost more than the step, and this
 storage keeps the pointer instead (`Vector.set`, `Vector.get`, a boxed array of `n` references).
 The laws are `Vector.getElem_set_self`/`Vector.getElem_set_ne`.

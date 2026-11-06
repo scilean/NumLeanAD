@@ -3,7 +3,7 @@ module
 public import Mathlib.Analysis.Calculus.FDeriv.Basic
 public import Mathlib.Analysis.Calculus.FDeriv.Prod
 public import NumLeanAD.Mathlib.AdjointSpace.Adjoint
-public import NumLeanAD.Notation.LetPrime
+public import NumLeanAD.Meta.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
 public import NumLeanAD.Mathlib.Data.Fin.Foldl
 public import Mathlib.Analysis.Calculus.FDeriv.Add
@@ -11,8 +11,8 @@ public import Mathlib.Analysis.Calculus.FDeriv.Mul
 public import Mathlib.Analysis.Calculus.Deriv.Inv
 public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
-meta import NumLeanAD.Tactic.DataSynth.Attr
-public import NumLeanAD.Tactic.DataSynth.Rule
+meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+public import NumLeanAD.Meta.Tactic.DataSynth.Rule
 
 @[expose] public section
 

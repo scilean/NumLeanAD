@@ -12,7 +12,7 @@ lake build NumLeanAD NumLeanADTests
 ## What is supported
 
 **Relations.** `data_synth` proves `HasFwdFDeriv K f f'`, `HasRevFDeriv K f f'` and `HasRevFDerivUpdate K f f'`
-(`NumLeanAD/Tactic/DataSynth/Elab.lean`: a forward goal goes to `synthFwd`, the two reverse ones to `synthRev`, a goal of
+(`NumLeanAD/Meta/Tactic/DataSynth/Elab.lean`: a forward goal goes to `synthFwd`, the two reverse ones to `synthRev`, a goal of
 any other relation is an error that names it). If `f'` is a metavariable it is synthesized, else it must be definitionally
 equal to the synthesized one; this `isDefEq` and the declaration's kernel check are the only checks (`set_option
 data_synth.check true` also runs `Meta.check` on the proof). The simproc form (`Simproc.lean`): `fwdFDeriv_simproc` and
@@ -199,10 +199,10 @@ skewed (ours at m = 128, theirs at 32); its exponent 16→32 is 2.9: both are su
 
 ## NumLean rules
 
-The derivative rules of NumLean's `Tensor` live in `NumLeanAD/NumLean/` (library `NumLeanADNumLean`), stated
+The derivative rules of NumLean's `Tensor` live in `NumLeanAD/Rules/NumLean/` (library `NumLeanADNumLean`), stated
 at a generic lawful real scalar `R` through `rclikeOfRCOps R` and proved; `ai/notes/numlean_ad_rules.md` is the
 design. `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by …`
-(`NumLeanAD/Tactic/Assuming.lean`) runs the engine under the lawful instances and returns an Ops-tier program
+(`NumLeanAD/Meta/Tactic/Assuming.lean`) runs the engine under the lawful instances and returns an Ops-tier program
 that runs at `Float64`; `NumLeanADNumLeanTests/` pins the outputs and checks them against finite differences.
 The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchTool.lean` and
 `benchmarks/GRADBENCH.md`; the file map of the whole tree and the working rules are in `AGENTS.md`.
@@ -214,7 +214,7 @@ The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchToo
   rule and both conversions. Of the `from_has*` theorems, `hasFwdFDeriv_from_hasFDerivAt`, `hasFwdFDeriv_from_hasFwdFDeriv`,
   `hasRevFDeriv_from_hasRevFDeriv` and `hasRevFDerivUpdate_from_hasRevFDerivUpdate` are proved; the simprocs'
   `fwdFDeriv_from_hasFwdFDeriv` and `revFDeriv_from_hasRevFDeriv` are `sorry`.
-- Side conditions of rules (the `x ≠ 0` of `/`, `log`, `sqrt`): `discharge` in `NumLeanAD/Tactic/DataSynth/Fwd.lean`
+- Side conditions of rules (the `x ≠ 0` of `/`, `log`, `sqrt`): `discharge` in `NumLeanAD/Meta/Tactic/DataSynth/Fwd.lean`
   runs the caller's discharger (`data_synth (disch := tac)`; the simproc form uses `simp`'s) on the condition stated
   over the source, then instance synthesis for a `Prop` class, and otherwise fails the rule, naming the condition.
   `set_option data_synth.sorrySides true` restores the exploration behaviour: the condition is closed with `sorryAx`

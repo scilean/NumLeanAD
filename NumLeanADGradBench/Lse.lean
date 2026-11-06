@@ -11,7 +11,7 @@ public import NumLeanADGradBench.Common
 `cpp/gradbench/evals/lse.hpp`). The primal is NumLean's `Tensor.logSumExp`
 (`NumLean/Algorithms/LogSumExp.lean`: the same algorithm, `maxEntry` then the fold
 `Tensor.sumExpSub`, on `R^[n+1]`), which the engine differentiates by its own rule
-(`NumLeanAD/NumLean/Rules/LogSumExp.lean`): the gradient is `softmax`, with no derivative of the
+(`NumLeanAD/Rules/NumLean/LogSumExp.lean`): the gradient is `softmax`, with no derivative of the
 maximum (the shift cancels), so the program is as the reference check sees it and the rule is
 honest.
 -/

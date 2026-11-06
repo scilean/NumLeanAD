@@ -730,10 +730,10 @@ Paths and line ranges refer to the inspected files. The function names are the d
 
 | ID | File and locations |
 |---|---|
-| N1 | `NumLeanAD/Tactic/FwdDerivSym/BackwardRule.lean:8–59,112–213` — binder plans, production patterns and eligibility |
-| N2 | `NumLeanAD/Tactic/FwdDerivSym/Dependency.lean:7–18,119–190`; `ProductContext.lean` — dependency cache and exact product structure machinery |
-| N3 | `NumLeanAD/Tactic/FwdDerivSym/ProductionMatch.lean:227–243,471–547` — state-owner transactions and reconstructed leading-let functions |
-| N4 | `NumLeanAD/Tactic/FwdDerivSym/Realize.lean:249–341`; `README.md:33–69` — proof-recipe realization and current compatibility boundaries |
-| N5 | `ai/notes/FwdDerivSymMRedesign.md:1–6,32–34`; `RuleCompiler.lean` and `OutputProgram.lean` under `NumLeanAD/Tactic/FwdDerivSym/` — historical design and bounded closed-rule experiments |
+| N1 | `NumLeanAD/Meta/Tactic/FwdDerivSym/BackwardRule.lean:8–59,112–213` — binder plans, production patterns and eligibility |
+| N2 | `NumLeanAD/Meta/Tactic/FwdDerivSym/Dependency.lean:7–18,119–190`; `ProductContext.lean` — dependency cache and exact product structure machinery |
+| N3 | `NumLeanAD/Meta/Tactic/FwdDerivSym/ProductionMatch.lean:227–243,471–547` — state-owner transactions and reconstructed leading-let functions |
+| N4 | `NumLeanAD/Meta/Tactic/FwdDerivSym/Realize.lean:249–341`; `README.md:33–69` — proof-recipe realization and current compatibility boundaries |
+| N5 | `ai/notes/FwdDerivSymMRedesign.md:1–6,32–34`; `RuleCompiler.lean` and `OutputProgram.lean` under `NumLeanAD/Meta/Tactic/FwdDerivSym/` — historical design and bounded closed-rule experiments |
 
 **Supporting experiment:** [DataSynthSymmProbe.lean](notes/DataSynthSymmProbe.lean), run explicitly with Lean 4.34.1 as described above.

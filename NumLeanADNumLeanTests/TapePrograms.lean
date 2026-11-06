@@ -8,7 +8,7 @@ public import NumLeanADGradBench.Ode
 /-!
 # Hand-written tape-form gradients: `llsq` and the RK4 step of `ode`
 
-The programs the tape rules (`NumLeanAD/AD/Tape/*.lean`, `NumLeanAD/NumLean/Tape/*.lean`) would
+The programs the tape rules (`NumLeanAD/AD/Tape/*.lean`, `NumLeanAD/Rules/NumLean/Tape/*.lean`) would
 produce for two GradBench gradients, written by hand in the shape of the rules so that their run
 time can be measured against the closure form the engine emits today (`Llsq.gradient`,
 `Ode.gradient`; `NumLeanADTapeBench.lean`). Over `[RealModelOps R Rs]`, run at `Float64`.

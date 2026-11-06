@@ -1,7 +1,7 @@
 module
 
 import NumLeanAD
-meta import NumLeanAD.Tactic.DataSynth.Close
+meta import NumLeanAD.Meta.Tactic.DataSynth.Close
 
 /-!
 # `closeTelescope`: dependent domains, lets, offsets, sharing and linear time

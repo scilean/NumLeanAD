@@ -3,7 +3,7 @@ module
 import NumLeanAD
 
 /-!
-# `assuming … in … rewrite_by …` (`NumLeanAD/Tactic/Assuming.lean`), with plain Mathlib
+# `assuming … in … rewrite_by …` (`NumLeanAD/Meta/Tactic/Assuming.lean`), with plain Mathlib
 -/
 
 namespace NumLeanADTests.Assuming

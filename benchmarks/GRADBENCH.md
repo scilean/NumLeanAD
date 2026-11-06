@@ -39,7 +39,7 @@ simp call of its file unless said otherwise). Size: the `let` bindings of `#prin
 |---|---|---|---|---:|---:|---|
 | hello | `ops_simp` set (`conj x = x`, `a • b = a * b`, units) | `x + x` | ok, 2 files (`double`) | 18 ms whole file | 0 lets | |
 | llsq | `getElem` (`x[i]`, proved: one-hot adjoint, `set` update), engine: lambda arguments as holes, `assuming` runs the conv under the let-bound instance, a throwing discharger is a failing one | two `Fin.foldl` tapes (sum over `n`, Horner over `m`); each `x[j]` read pulls back as `dx + (0).set j da`; `(sign t − horner)` computed twice (no `let` under the sum's binder) | ok, 12 files | 17 ms simp, 29 ms sym typeclass (whole file 0.15 s) | 44 `have`s (60 lines of `#print`) | 6c688e8 |
-| lse | `Tensor.logSumExp` (`NumLeanAD/NumLean/Rules/LogSumExp.lean`, proved); `rclikeOfOps`; `one_smul` in `ops_simp` | `x.softmax` (the primal is `x.logSumExp`; the maximum's shift cancels in the rule) | ok, 3 files | 1.3 ms simp, 135 ms typeclass (whole file) | 0 lets (`x.softmax`) | dd3d70f |
+| lse | `Tensor.logSumExp` (`NumLeanAD/Rules/NumLean/LogSumExp.lean`, proved); `rclikeOfOps`; `one_smul` in `ops_simp` | `x.softmax` (the primal is `x.logSumExp`; the maximum's shift cancels in the rule) | ok, 3 files | 1.3 ms simp, 135 ms typeclass (whole file) | 0 lets (`x.softmax`) | dd3d70f |
 | ode | `Tensor.ofFn` (pi form, the eval's one `sorry`: ofFn as a CLM with adjoint `dy ↦ (dy[i])ᵢ`, composed with the pre-existing sorry'd `pi_rule`); engine: instance copies from the conclusion's codomain (`Rule.hasCod`) | `dsimp` inlines `rk4Step`'s four stages (`k₄ ⊃ k₃ ⊃ k₂ ⊃ k₁`, no `let` under the fold's binder); the `s` steps taped by the fold; each `ofFn` pulled back entry by entry with one-hot adds | not finished: `OdeTest` stopped after 10.9 h, definition not committed | 155 ms simp (whole file; `revFDeriv_simproc` interpretation 0.7 s) | 213 `have`s (280 lines of `#print`) | |
 
 Run time against GradBench's hand-written C++ (`tools/manual`), same inputs, both pinned to CPU 3, 50 runs each,
@@ -78,7 +78,7 @@ costs 4× over a flat index in both `Tensor.ofFn` and `getElem` (`IndexType.inst
 `Nat` (1.5× over a `USize` loop), and an `ofFn` temporary costs about 12% over the fused loop. Flat-index NumLean code runs
 within 1.5× of a raw `USize` loop.
 
-`ode` (`autodiff rk4Step in x y`, `autodiff odeFun in x y`, `NumLeanAD/NumLean/Autodiff.lean`): the fold body is one
+`ode` (`autodiff rk4Step in x y`, `autodiff odeFun in x y`, `NumLeanAD/Meta/Autodiff.lean`): the fold body is one
 `rk4Step.revDeriv` call per step, the four stages shared inside it (a function boundary makes them top-level `let`s, which
 reverse mode takes; inlined into the fold's binder they had blown up: a Float64 check of that form ran 10.9 h and was
 stopped). Whole `NumLeanADGradBenchTests` build with the ode checks: 17 s. Quiet run (11:26, commit 90e277d): gradient

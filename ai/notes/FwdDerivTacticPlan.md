@@ -21,14 +21,14 @@ Mathlib pull request and is not available in the stock Mathlib version used by t
 ## Proposed modules
 
 ```text
-NumLeanAD/Tactic/FwdDeriv/Types.lean
-NumLeanAD/Tactic/FwdDeriv/Decl.lean
-NumLeanAD/Tactic/FwdDeriv/Theorems.lean
-NumLeanAD/Tactic/FwdDeriv/Dependency.lean
-NumLeanAD/Tactic/FwdDeriv/Projection.lean
-NumLeanAD/Tactic/FwdDeriv/Core.lean
-NumLeanAD/Tactic/FwdDeriv/Elab.lean
-NumLeanAD/Tactic/FwdDeriv.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Decl.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Theorems.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Dependency.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Projection.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean
+NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean
+NumLeanAD/Meta/Tactic/FwdDeriv.lean
 ```
 
 The implementation will take useful ideas from:

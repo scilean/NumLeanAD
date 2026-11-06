@@ -47,7 +47,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   `HasRevFDeriv` for them is false at ties; `logSumExp` is differentiated as one kernel instead.
 - **Rules are stated over component classes**, not the bundled `RealModelOps`, because the pattern compiler only sees its
   projections (gap logged). `letI := rclikeOfRCOps R` sits inside each statement.
-- **Scalar rules at a NumLean real scalar leave `conj y • dy`; an `ops_simp` set rewrites it** (`NumLeanAD/NumLean/Rules/Scalar.lean`:
+- **Scalar rules at a NumLean real scalar leave `conj y • dy`; an `ops_simp` set rewrites it** (`NumLeanAD/Rules/NumLean/Scalar.lean`:
   `conj_eq_self`, `smul_eq_mul`, `mul_one`, `one_mul`, `zero_add`, `add_zero`) inside the `rewrite_by` of every gradient
   (`simp only [f, revFDeriv_simproc, ops_simp]`). `starRingEnd R` has no operations-tier counterpart, so `assuming` cannot
   normalize it, and `star x = x` is a law (`LawfulROps.star_eq`), not a `rfl`: the spec theorems therefore go through
@@ -100,7 +100,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   The eval agent's last round ended at 21:15 waiting on `lake build … NumLeanADGradBenchTests`; `OdeTest` (the Float64
   check of the synthesized ode gradient, `n ≤ 16`, `s ≤ 10`) was still elaborating after 10.9 h and was stopped; the machine
   was otherwise idle all night. Kept and committed (90f6c4a): `Rule.hasCod`/`RelDecl.codInstArgs` (instance copies from the
-  conclusion's codomain), `NumLeanAD/NumLean/Rules/OfFn.lean` (three rules, `sorry`, listed), `OfFnRuleTest`. Reverted:
+  conclusion's codomain), `NumLeanAD/Rules/NumLean/OfFn.lean` (three rules, `sorry`, listed), `OfFnRuleTest`. Reverted:
   `Ode.gradient`, `shiftWeight`/`shiftConst`, the tool registration (patch kept outside the tree). The agent was stopped when
   it restarted the same build from a stale tree.
 - **`ad/rules-linear` merged into `ad/numlean-rules`** (c4af0e7: tensor `•`/axpy/reindex/reshape rules, `AGENTS.md`); full

@@ -19,7 +19,7 @@ transparency. So a structure needs
    instances (`with_reducible_and_instances rfl` in the tests). Otherwise the output of a rule
    (`dv + dw`, `c • dv`) would carry a lawful-tier `Add` that `assuming` cannot normalize.
 
-## The equivalence route (`NumLeanAD/NumLean/Derive/ProdEquiv.lean`)
+## The equivalence route (`NumLeanAD/Meta/Deriving/ProdEquiv.lean`)
 
 One declaration per structure: `S.prodEquiv : ProdEquiv K S P`, the equivalence with the
 right-nested product `P` of the field types, with `map_add`, `map_zero`, `map_neg`, `map_sub`,
@@ -57,7 +57,7 @@ rules, by `simp only [add_def, add_zero]`). The engine applies the projections a
 exactly like `Prod.fst`; `ops_simp` gets `<field>_zero : (0 : S).field = 0` (the seed `0` of an
 accumulator, as `getElem_zero` for `Tensor`).
 
-## The command (`NumLeanAD/NumLean/Derive/Structure.lean`)
+## The command (`NumLeanAD/Meta/Deriving/Structure.lean`)
 
 `derive_ad_structure S (scalar := R)`, a `command` elaborator building the declarations as
 syntax (quotations) and running `elabCommand`; `R` is an identifier:

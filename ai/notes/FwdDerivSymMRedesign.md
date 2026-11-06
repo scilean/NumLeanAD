@@ -37,20 +37,20 @@ dependency upgrade and benchmark reset.
 
 The current implementation is split across:
 
-- `NumLeanAD/Tactic/FwdDeriv/Types.lean`: `Goal`, `Result`, caches, statistics, and
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean`: `Goal`, `Result`, caches, statistics, and
   `ReaderT Context (StateT State MetaM)`;
-- `NumLeanAD/Tactic/FwdDeriv/Decl.lean`: goal recognition, universe closure, and transactional final
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Decl.lean`: goal recognition, universe closure, and transactional final
   commit;
-- `NumLeanAD/Tactic/FwdDeriv/Database.lean`: environment registration plus runtime
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Database.lean`: environment registration plus runtime
   `RefinedDiscrTree` lookup;
-- `NumLeanAD/Tactic/FwdDeriv/Core.lean`: theorem preparation, recursive metavariable discharge,
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean`: theorem preparation, recursive metavariable discharge,
   candidate rollback, and result caches;
-- `NumLeanAD/Tactic/FwdDeriv/Dependency.lean`: right-associated context flattening and occurrence
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Dependency.lean`: right-associated context flattening and occurrence
   masks;
-- `NumLeanAD/Tactic/FwdDeriv/Projection.lean`: structural instance synthesis, primal projection,
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Projection.lean`: structural instance synthesis, primal projection,
   tangent CLM, nested `HasTDerivAt` proof construction, and projection theorem application;
-- `NumLeanAD/Tactic/FwdDeriv/Structural.lean`: let and Pi structural rules;
-- `NumLeanAD/Tactic/FwdDeriv/Elab.lean`: tactic/command entry points, final closure, commit, and phase
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Structural.lean`: let and Pi structural rules;
+- `NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean`: tactic/command entry points, final closure, commit, and phase
   reporting;
 - `NumLeanAD/AD/HasFwdDeriv.lean`: the current general `hasFwdDeriv_proj` theorem.
 
@@ -565,8 +565,8 @@ Changes:
 
 - update `benchmarks/FwdDeriv/run.py` with an in-process warm suite and cold/warm cache columns;
 - update `benchmarks/FwdDeriv/README.md` with warm methodology;
-- update `NumLeanAD/Tactic/FwdDeriv/Types.lean` with non-overlapping counters;
-- update `NumLeanAD/Tactic/FwdDeriv/Elab.lean` to report them;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean` with non-overlapping counters;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean` to report them;
 - update `ai/notes/FwdDerivBenchmarks.md` with baseline warm results.
 
 No semantic changes. Go if warm measurements are repeatable enough that median phase totals vary by
@@ -580,14 +580,14 @@ Changes:
   one `ProductProjection.hasTDerivAt` theorem;
 - update `NumLeanAD/AD/HasFwdDeriv.lean` with `hasFwdDeriv_productProjection` or move the bridge into
   `ProductProjection.lean` if that avoids an import cycle;
-- add `NumLeanAD/Tactic/FwdDeriv/ProjectionDecl.lean` for keying, environment extension, generation,
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/ProjectionDecl.lean` for keying, environment extension, generation,
   and lookup;
-- update `NumLeanAD/Tactic/FwdDeriv/Projection.lean` behind `Config.generatedProjection` to apply the
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Projection.lean` behind `Config.generatedProjection` to apply the
   generated theorem instead of `buildLeafProjection`/`mkTDerivComp`/`mkTDerivProd`;
-- update `NumLeanAD/Tactic/FwdDeriv/Types.lean` with the flag and cache counters;
-- update `NumLeanAD/Tactic/FwdDeriv/ProjectionTest.lean` and
-  `NumLeanAD/Tactic/FwdDeriv/CorrectnessTest.lean`;
-- update `NumLeanAD/Tactic/FwdDeriv.lean` imports only if the new module is not reached through
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean` with the flag and cache counters;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/ProjectionTest.lean` and
+  `NumLeanAD/Meta/Tactic/FwdDeriv/CorrectnessTest.lean`;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv.lean` imports only if the new module is not reached through
   `Elab.lean`.
 
 Benchmark old and new paths in the same binary. Go if warm projection-16 full improves by at least
@@ -599,14 +599,14 @@ large, cache keys depend on local values, or full/synthetic outputs diverge.
 
 Changes:
 
-- add `NumLeanAD/Tactic/FwdDeriv/Sym.lean` with `NodeId`, interners, normalized import, context
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/Sym.lean` with `NodeId`, interners, normalized import, context
   lineage, `ReaderT Context (StateRefT State MetaM)`, and explicit checkpoints;
-- update `NumLeanAD/Tactic/FwdDeriv/Types.lean` to separate legacy and symbolic state during the
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean` to separate legacy and symbolic state during the
   migration;
-- add `NumLeanAD/Tactic/FwdDeriv/SymTest.lean`;
-- update `NumLeanAD/Tactic/FwdDeriv/Dependency.lean` with a reflected dependency path behind
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/SymTest.lean`;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Dependency.lean` with a reflected dependency path behind
   `Config.symbolicCore`;
-- update `NumLeanAD/Tactic/FwdDeriv/Elab.lean` to initialize `SymM` and emit sharing metrics.
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean` to initialize `SymM` and emit sharing metrics.
 
 Do not change rule search yet. Go if normalized output remains definitionally equal in every
 correctness fixture, nested lets remain shared, repeated-node pointer-hit rate exceeds 80% on
@@ -617,14 +617,14 @@ reuse across incompatible contexts or metavariable-bearing stable key.
 
 Changes:
 
-- add `NumLeanAD/Tactic/FwdDeriv/Pattern.lean`;
-- add `NumLeanAD/Tactic/FwdDeriv/BackwardRule.lean`;
-- update `NumLeanAD/Tactic/FwdDeriv/Database.lean` to compile and store rules in its environment
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/Pattern.lean`;
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/BackwardRule.lean`;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Database.lean` to compile and store rules in its environment
   extension;
-- update `NumLeanAD/Tactic/FwdDeriv/DatabaseTest.lean` and
-  `NumLeanAD/Tactic/FwdDeriv/RulesTest.lean`;
-- update `NumLeanAD/Tactic/FwdDeriv/Rules.lean` only if registrations need explicit annotations;
-- update `NumLeanAD/Tactic/FwdDeriv/Core.lean` to select legacy or compiled lookup/application by
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/DatabaseTest.lean` and
+  `NumLeanAD/Meta/Tactic/FwdDeriv/RulesTest.lean`;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Rules.lean` only if registrations need explicit annotations;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean` to select legacy or compiled lookup/application by
   configuration.
 
 Go if every production rule compiles (composition may temporarily use a measured fallback), rule
@@ -636,15 +636,15 @@ validated or if fallback frequency exceeds 5% in representative benchmarks.
 
 Changes:
 
-- add `NumLeanAD/Tactic/FwdDeriv/Solution.lean` with recipe arena and output programs;
-- add `NumLeanAD/Tactic/FwdDeriv/Search.lean` with assignment-vector matching, memoization, explicit
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/Solution.lean` with recipe arena and output programs;
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/Search.lean` with assignment-vector matching, memoization, explicit
   checkpoints, and stable rejection values;
-- update `NumLeanAD/Tactic/FwdDeriv/Structural.lean` to emit recipe nodes for let/Pi;
-- update `NumLeanAD/Tactic/FwdDeriv/Projection.lean` to emit a projection recipe reference;
-- update `NumLeanAD/Tactic/FwdDeriv/Core.lean` to adapt legacy `Result` callers to a realized recipe;
-- update `NumLeanAD/Tactic/FwdDeriv/CoreTest.lean`,
-  `NumLeanAD/Tactic/FwdDeriv/StructuralTest.lean`, and
-  `NumLeanAD/Tactic/FwdDeriv/CorrectnessTest.lean`.
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Structural.lean` to emit recipe nodes for let/Pi;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Projection.lean` to emit a projection recipe reference;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean` to adapt legacy `Result` callers to a realized recipe;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/CoreTest.lean`,
+  `NumLeanAD/Meta/Tactic/FwdDeriv/StructuralTest.lean`, and
+  `NumLeanAD/Meta/Tactic/FwdDeriv/CorrectnessTest.lean`.
 
 Go if legacy and symbolic paths choose equivalent outputs/rules on all fixtures, synthetic performs
 zero proof realization, left-mul-65 recursive search is <= 250 ms warm, and projection-16 recipe
@@ -655,13 +655,13 @@ leave a MetaM assignment or if recipe realization can fail after recipe validati
 
 Changes:
 
-- add `NumLeanAD/Tactic/FwdDeriv/Realize.lean`;
-- update `NumLeanAD/Tactic/FwdDeriv/Decl.lean` so finalization accepts a realized root and performs
+- add `NumLeanAD/Meta/Tactic/FwdDeriv/Realize.lean`;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Decl.lean` so finalization accepts a realized root and performs
   exactly one root validation;
-- update `NumLeanAD/Tactic/FwdDeriv/Elab.lean` for final full/synthetic/data semantics;
-- update `NumLeanAD/Tactic/FwdDeriv/Core.lean` to make symbolic search the default and retain the
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean` for final full/synthetic/data semantics;
+- update `NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean` to make symbolic search the default and retain the
   legacy path behind a temporary flag;
-- update all tests under `NumLeanAD/Tactic/FwdDeriv/*Test.lean` and
+- update all tests under `NumLeanAD/Meta/Tactic/FwdDeriv/*Test.lean` and
   `benchmarks/FwdDeriv/run.py`.
 
 Go if all soundness tests pass, warm targets are met or projection is at least 5x faster with no
@@ -768,17 +768,17 @@ recipe architecture; a failure supplies specific evidence before replacing the s
 
 This section supersedes the earlier Stage 2 proposal to add a private `NodeId` interner under the
 legacy `FwdDeriv` tree. `NumLeanAD/AD/ProductProjection.lean` and the reflected path in
-`NumLeanAD/Tactic/FwdDeriv/Projection.lean` now exist. The next experiment must be a parallel tactic,
+`NumLeanAD/Meta/Tactic/FwdDeriv/Projection.lean` now exist. The next experiment must be a parallel tactic,
 not a flag, fallback, or mutation of legacy `FwdDerivM`, `Core.synthesize`, `Dependency`, `Projection`,
 or `Elab`.
 
 ### Public surface and ownership
 
-Use the module prefix `NumLeanAD.Tactic.FwdDerivSym` and namespace
+Use the module prefix `NumLeanAD.Meta.Tactic.FwdDerivSym` and namespace
 `NumLean.Tactic.FwdDerivSym`. The only user-facing import is:
 
 ```lean
-import NumLeanAD.Tactic.FwdDerivSym
+import NumLeanAD.Meta.Tactic.FwdDerivSym
 ```
 
 It exposes exactly the independent syntax (the existing `optConfig` grammar may be reused, but not
@@ -794,7 +794,7 @@ profiling and bounded search controls and rejects legacy proof-mode keys. `fwd_d
 one goal, realizes and root-checks a complete proof, then commits it transactionally.
 `#fwd_deriv_sym` realizes and root-checks the same proof and restores caller state without committing
 the goal or output. Neither entry point uses `sorry` or a proofless validation path. Do not import
-`NumLeanAD.Tactic.FwdDeriv` from the new umbrella and do not add the new umbrella to the legacy one.
+`NumLeanAD.Meta.Tactic.FwdDeriv` from the new umbrella and do not add the new umbrella to the legacy one.
 
 The finalized S5 implementation intentionally supports only the families proven by
 `S5CoverageTest.lean`; registration alone is not a support claim:
@@ -813,11 +813,11 @@ The finalized S5 implementation intentionally supports only the families proven 
 Structural identity, structural constant, and the explicit-product projection bridge have separate
 full realization/commit probes. `S5CoverageTest.lean` also checks that its table exactly equals the
 registered rule set, so adding a registration requires adding either a successful full probe or a
-precise expected rejection. All Sym tests are imported by `NumLeanAD.Tactic.FwdDerivSym.Test` and the
+precise expected rejection. All Sym tests are imported by `NumLeanAD.Meta.Tactic.FwdDerivSym.Test` and the
 default `NumLeanADTests` Lake target.
 
 The theorem attribute remains `@[fwd_deriv]`. Reuse registration data through a new read-only public
-query in the existing leaf module `NumLeanAD/Tactic/FwdDeriv/Database.lean` (for example
+query in the existing leaf module `NumLeanAD/Meta/Tactic/FwdDeriv/Database.lean` (for example
 `registeredTheorems : CoreM (Array TheoremInfo)`, in priority/order order). S1/S2 may inspect these
 records but must not call `lookupM`, alter `databaseExt`, compile a second registration extension, or
 run legacy candidate search. This is the sole planned edit to legacy production code and belongs to
@@ -853,7 +853,7 @@ immutable fields copied into `DomainState` at request start. Do not modify `Sym.
 
 ### S1 data and APIs
 
-Place the following minimal types in `NumLeanAD/Tactic/FwdDerivSym/Types.lean`:
+Place the following minimal types in `NumLeanAD/Meta/Tactic/FwdDerivSym/Types.lean`:
 
 ```lean
 structure Config where profile : Bool := false
@@ -945,32 +945,32 @@ structures or construct a derivative certificate.
 
 1. Existing leaves: `NumLeanAD/AD/HasFwdDeriv.lean`, then
    `NumLeanAD/AD/ProductProjection.lean`.
-2. `NumLeanAD/Tactic/FwdDerivSym/Types.lean`: imports `Lean.Meta.Sym` and
+2. `NumLeanAD/Meta/Tactic/FwdDerivSym/Types.lean`: imports `Lean.Meta.Sym` and
    `NumLeanAD.AD.ProductProjection`; owns config, extension state, reflected records, and recipe stub.
-3. `NumLeanAD/Tactic/FwdDerivSym/Preprocess.lean`: imports `Types`; the only ordinary `MetaM`
+3. `NumLeanAD/Meta/Tactic/FwdDerivSym/Preprocess.lean`: imports `Types`; the only ordinary `MetaM`
    recognition boundary.
-4. `NumLeanAD/Tactic/FwdDerivSym/Reflect.lean`: imports `Preprocess`; sharing, lineage, and reflected
+4. `NumLeanAD/Meta/Tactic/FwdDerivSym/Reflect.lean`: imports `Preprocess`; sharing, lineage, and reflected
    goal.
-5. `NumLeanAD/Tactic/FwdDerivSym/Dependency.lean`: imports `Reflect`; pointer-keyed DAG traversal.
-6. `NumLeanAD/Tactic/FwdDerivSym/ProductContext.lean`: imports `Dependency`; context/tangent topology,
+5. `NumLeanAD/Meta/Tactic/FwdDerivSym/Dependency.lean`: imports `Reflect`; pointer-keyed DAG traversal.
+6. `NumLeanAD/Meta/Tactic/FwdDerivSym/ProductContext.lean`: imports `Dependency`; context/tangent topology,
    mask, and `ProductProjection` lowering descriptor (not a proof).
-7. Optional S2 read-only adapter `NumLeanAD/Tactic/FwdDerivSym/Rules.lean`: imports
-   `NumLeanAD.Tactic.FwdDeriv.Database` and `ProductContext`; no reverse import is allowed.
-8. `NumLeanAD/Tactic/FwdDerivSym/Elab.lean`: imports `ProductContext` (and `Rules` only when added);
+7. Optional S2 read-only adapter `NumLeanAD/Meta/Tactic/FwdDerivSym/Rules.lean`: imports
+   `NumLeanAD.Meta.Tactic.FwdDeriv.Database` and `ProductContext`; no reverse import is allowed.
+8. `NumLeanAD/Meta/Tactic/FwdDerivSym/Elab.lean`: imports `ProductContext` (and `Rules` only when added);
    owns both new elaborators.
-9. `NumLeanAD/Tactic/FwdDerivSym.lean`: imports only `FwdDerivSym.Elab`.
+9. `NumLeanAD/Meta/Tactic/FwdDerivSym.lean`: imports only `FwdDerivSym.Elab`.
 10. Tests compile afterward and separately:
-    `NumLeanAD/Tactic/FwdDerivSym/PreprocessTest.lean`, `ReflectTest.lean`,
+    `NumLeanAD/Meta/Tactic/FwdDerivSym/PreprocessTest.lean`, `ReflectTest.lean`,
     `DependencyTest.lean`, `ProductContextTest.lean`, and `ElabTest.lean`; each imports the narrow
-    module under test, while end-to-end syntax tests import `NumLeanAD.Tactic.FwdDerivSym`.
+    module under test, while end-to-end syntax tests import `NumLeanAD.Meta.Tactic.FwdDerivSym`.
 
 This direction prevents cycles: the new implementation points down to AD mathematics and, optionally,
 sideways to the legacy database leaf; no AD, legacy database, legacy umbrella, or legacy test imports
 any `FwdDerivSym` module. Tests comparing tactics import both umbrellas in a test-only
-`NumLeanAD/Tactic/FwdDerivSym/ComparisonTest.lean`.
+`NumLeanAD/Meta/Tactic/FwdDerivSym/ComparisonTest.lean`.
 
 Benchmarks live in a new `benchmarks/FwdDerivSym/` directory with their own `run.py`, `README.md`, and
-sources importing only `NumLeanAD.Tactic.FwdDerivSym`. Do not add `fwd_deriv_sym` cases to the legacy
+sources importing only `NumLeanAD.Meta.Tactic.FwdDerivSym`. Do not add `fwd_deriv_sym` cases to the legacy
 runner during S1/S2. A separate comparison script may invoke both runners/processes; this keeps import
 cost and initialization attributable and proves the symbolic module is not reached by legacy imports.
 

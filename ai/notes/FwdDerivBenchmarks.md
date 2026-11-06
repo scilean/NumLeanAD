@@ -88,7 +88,7 @@ Exact reproduction and focused follow-up commands, run from the repository root:
 
 ```sh
 lake build NumLeanAD
-lake env lean NumLeanAD/Tactic/FwdDeriv/CorrectnessTest.lean
+lake env lean NumLeanAD/Meta/Tactic/FwdDeriv/CorrectnessTest.lean
 python3 benchmarks/FwdDeriv/run.py --suite core --repetitions 3
 python3 benchmarks/FwdDeriv/run.py --suite representative --repetitions 3
 python3 benchmarks/FwdDeriv/run.py --suite core --case left-mul --mode full --repetitions 3
@@ -412,7 +412,7 @@ validation, proof DAG sizing, and goal commit. Clock reads and statistic updates
 profiling is disabled. Some projection subphases are intentionally nested under planning and search;
 the call counts and top-level search timer make that containment explicit without emitting traces.
 
-After a warm `lake build NumLeanAD.Tactic.FwdDeriv`, each bounded measurement below used a separate
+After a warm `lake build NumLeanAD.Meta.Tactic.FwdDeriv`, each bounded measurement below used a separate
 fresh `lake env lean` process. These are one-run diagnostic profiles, not stable performance claims.
 Complete generated inputs, logs, and CSV rows are under
 `benchmarks/FwdDeriv/results-phase-profile-2026-07-11-v2/`.

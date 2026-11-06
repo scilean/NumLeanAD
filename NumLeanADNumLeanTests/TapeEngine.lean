@@ -1,8 +1,8 @@
 module
 
 public import NumLeanADGradBench.Llsq
-public import NumLeanAD.NumLean.Tape.Rules
-public import NumLeanAD.NumLean.Tape.Stack
+public import NumLeanAD.Rules.NumLean.Tape.Rules
+public import NumLeanAD.Rules.NumLean.Tape.Stack
 
 @[expose] public section
 

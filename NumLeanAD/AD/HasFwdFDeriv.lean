@@ -6,10 +6,10 @@ public import Mathlib.Analysis.Calculus.FDeriv.Add
 public import Mathlib.Analysis.Calculus.FDeriv.Mul
 public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
-public import NumLeanAD.Notation.LetPrime
+public import NumLeanAD.Meta.Notation.LetPrime
 public import NumLeanAD.Analysis.IsContinuousLinearMap
-meta import NumLeanAD.Tactic.DataSynth.Attr
-public import NumLeanAD.Tactic.DataSynth.Rule
+meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+public import NumLeanAD.Meta.Tactic.DataSynth.Rule
 
 @[expose] public section
 

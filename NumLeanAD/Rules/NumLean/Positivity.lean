@@ -1,0 +1,78 @@
+module
+
+public import NumLeanAD.Rules.NumLean.Scalar
+public import NumLeanAD.Rules.NumLean.LogSumExp
+public import Mathlib.Tactic.Positivity
+public import Mathlib.Tactic.Positivity.Finset
+public meta import Lean
+
+/-!
+# `scalar_ne_zero`: a side condition `f x ≠ 0` that holds by positivity
+
+The `log`, `sqrt` and division rules leave `∀ x, f x ≠ 0` to the discharger; at a lawful real
+scalar `R` the engine's default (`intros; first | assumption | norm_num`) proves only numerals.
+`scalar_ne_zero` reads the scalar through `toReal` (`ne_zero_of_toReal_pos`), pushes `toReal`
+through `+ − * /`, `exp`, `sumExp` and the numerals (`toReal_simp`), and closes `0 < …` with
+Mathlib's `positivity`; so `1 + exp (−x) ≠ 0` and `sumExp y + 2 ≠ 0` are discharged, as in
+`autodiff sigmoid in x (disch := scalar_ne_zero)` (`NumLeanADGradBench/Lstm.lean`).
+-/
+
+@[expose] public section
+
+-- The proofs put `rclikeOfOps R` in scope with `letI`.
+set_option linter.style.haveILetI false
+
+namespace NumLeanAD.Scalar
+
+open NumLean (ROps ToReal LawfulROps)
+open NumLean.ToReal (toReal)
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+
+/-- `x ≠ 0` when its real value is positive. -/
+theorem ne_zero_of_toReal_pos {x : R} (h : 0 < toReal x) : x ≠ 0 := fun hx => by
+  rw [hx, NumLean.LawfulRCOps.toReal_zero (K := R)] at h
+  exact lt_irrefl _ h
+
+/-! The transport lemmas restated with the file's instance binders: the class fields
+(`LawfulRCOps.toReal_add`) carry their `ToReal` through the class and do not fire as `simp`
+lemmas against a context's own `[ToReal R]`. -/
+
+theorem toReal_add (x y : R) : toReal (x + y) = toReal x + toReal y :=
+  NumLean.LawfulRCOps.toReal_add (K := R) x y
+
+theorem toReal_neg (x : R) : toReal (-x) = -toReal x :=
+  NumLean.LawfulRCOps.toReal_neg (K := R) x
+
+theorem toReal_mul (x y : R) : toReal (x * y) = toReal x * toReal y := LawfulROps.toReal_mul x y
+
+theorem toReal_sub (x y : R) : toReal (x - y) = toReal x - toReal y := LawfulROps.toReal_sub x y
+
+theorem toReal_div (x y : R) : toReal (x / y) = toReal x / toReal y := LawfulROps.toReal_div x y
+
+theorem toReal_one : toReal (1 : R) = 1 := LawfulROps.toReal_one_eq
+
+theorem toReal_ofNat (n : ℕ) [n.AtLeastTwo] :
+    toReal (no_index (OfNat.ofNat n) : R) = OfNat.ofNat n := by
+  letI := rclikeOfOps R
+  exact map_ofNat (LawfulROps.toRealHom (R := R)) n
+
+theorem toReal_natCast (n : ℕ) : toReal (n : R) = n := by
+  letI := rclikeOfOps R
+  exact map_natCast (LawfulROps.toRealHom (R := R)) n
+
+end NumLeanAD.Scalar
+
+public meta section
+
+/-- `scalar_ne_zero`: `∀ …, f x ≠ 0` at a lawful real scalar by `0 < toReal (f x)`, `toReal`
+pushed through the operations, `positivity`. -/
+macro "scalar_ne_zero" : tactic =>
+  `(tactic| (intros
+             refine NumLeanAD.Scalar.ne_zero_of_toReal_pos ?_
+             simp only [NumLeanAD.Scalar.toReal_add, NumLeanAD.Scalar.toReal_neg,
+               NumLeanAD.Scalar.toReal_mul, NumLeanAD.Scalar.toReal_sub,
+               NumLeanAD.Scalar.toReal_div, NumLeanAD.Scalar.toReal_exp,
+               NumLeanAD.Scalar.toReal_one, NumLeanAD.Scalar.toReal_ofNat,
+               NumLeanAD.Scalar.toReal_natCast, NumLeanAD.Tensor.toReal_sumExp]
+             positivity))

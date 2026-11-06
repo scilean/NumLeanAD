@@ -1,6 +1,6 @@
 # NumLean gaps
 
-Missing or awkward things in NumLean v4.35.0 met by the AD rules (`NumLeanAD/NumLean/Rules/`) and
+Missing or awkward things in NumLean v4.35.0 met by the AD rules (`NumLeanAD/Rules/NumLean/`) and
 by the GradBench primals (`NumLeanADGradBench/`). NumLean is not edited from this repository; each
 entry says what is missing, where it is hit and a proposed signature. One list, most important
 first; the ids are stable (`benchmarks/GRADBENCH.md` cites G1–G12), so they are not in order. The
@@ -17,7 +17,7 @@ limits of the engine met while writing the rules are in the second section.
   the `for_all_fast` loop `Id.run do let mut s := 0; for_all_fast h : i in 0...n do s := s + f
   (finOfMem i h); return s` (`ForAllIn'.forAllIn'` over `Std.Rco Nat`, the loop NumLean's own
   `Tensor.sumExp` runs), differentiated by the `forAllInAcc` rules
-  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block (or
+  (`NumLeanAD/Rules/NumLean/ForAllIn.lean`) once `for_all_simp` has unfolded the `do` block (or
   `sum_eq_forAllInAcc`, `Common.lean`, has rewritten the call in one step, leaving no `have` of
   the block behind: a gradient that keeps the primal's `let`s with `-zeta` needs that), with one
   closure per iteration on the tape; the engine's `Finset.sum` rule
@@ -40,7 +40,7 @@ limits of the engine met while writing the rules are in the second section.
 - Where hit: every rewritten loop of the primals (`NumLeanADGradBench/Common.lean` `sum`, Horner
   in `Llsq.lean`, `KMeans.lean`, `Lstm.lean`, `Ht.lean`, `Det.lean`): `for_all_fast h : i in
   0...n do let i := finOfMem i h; …` with `NumLeanAD.finOfMem i h : Fin n := ⟨i, h.2⟩`
-  (`NumLeanAD/NumLean/Rules/ForAllIn.lean`).
+  (`NumLeanAD/Rules/NumLean/ForAllIn.lean`).
 - Proposed: `def Std.Rco.toFin {n : Nat} (i : Nat) (h : i ∈ (0...n : Std.Rco Nat)) : Fin n` (or
   `Fin.ofMem`), or a `for_all_fast i : Fin n in …` form of the elaborator that binds the index as
   `Fin n` over a `Nat` range `0...n`.
@@ -51,7 +51,7 @@ limits of the engine met while writing the rules are in the second section.
   acc => Id.run (have …; pure acc'))) (fun acc => …))`. To state anything about the loop (here: to
   hand it to the AD engine) the `Id` wrappers must go; core has `Id.run_pure`/`Id.run_bind` but no
   `bind x f = f x`/`pure a = a` for `Id`, and NumLean has no simp set for its own `do` elements.
-- Where hit: `@[for_all_simp]` (`NumLeanAD/NumLean/Rules/ForAllIn.lean`): `Id.run`'s unfolding,
+- Where hit: `@[for_all_simp]` (`NumLeanAD/Rules/NumLean/ForAllIn.lean`): `Id.run`'s unfolding,
   `Id.bind_eq_apply`, `Id.pure_eq_val`, `forAllIn'_eq_forAllInAcc` and the `Nat`-indexed read as
   a `Fin` read; `simp only [primal, …, for_all_simp]` before the engine in every gradient. The
   block's `have`s must be zeta-reduced (the engine takes `let` telescopes, not `have`), which
@@ -67,7 +67,7 @@ limits of the engine met while writing the rules are in the second section.
   the kernels of a stacked tape, but neither has a lemma on its entries (`(dst.set src)[i, j] =
   src[j]`, `(v.extract)[j] = …`); `TensorType.getElem_copySlice` speaks of the flat buffer and its
   layouts only.
-- Where hit: `TapeStack` (`NumLeanAD/NumLean/Tape/Stack.lean`): the stack of `n` tapes `τ` needs
+- Where hit: `TapeStack` (`NumLeanAD/Rules/NumLean/Tape/Stack.lean`): the stack of `n` tapes `τ` needs
   `get (set s i t) i = t` and `get (set s i t) j = get s j`. It is `Tensor τ (Fin n)` instead
   (the layout of `Tensor R (Fin n × I)`, which `Tensor.curry` reinterprets), where `Tensor.set`
   writes the slab (`HasFlatRepr.set`, a block copy) and `getElem` reads it (`readBlock`), with
@@ -80,7 +80,7 @@ limits of the engine met while writing the rules are in the second section.
 ## G12: kernels in use whose AD rules do not exist
 
 The primals use these NumLean operations; goal 2 needs a `HasRevFDeriv`/`HasFwdFDeriv` rule for
-each. With rules (`NumLeanAD/NumLean/Rules/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
+each. With rules (`NumLeanAD/Rules/NumLean/`): `getElem` (`x[i]`, `x[i, j]` and any index type,
 proved), `Tensor.dot`, `matVecMul`, `vecMatMul`, `matMul` (proved; `matMul` over `Fin` shapes,
 E4), `sumExp`, `logSumExp` (proved), `•`, `axpy`, `reindex`, `reshape` (proved), `ROps.exp`,
 `log`, `sqrt`, `sin`, `cos`, `tanh` (proved), `Tensor.ofFn` (proved, pi form: `Rules/OfFn.lean`;
@@ -141,7 +141,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   exposed variables are read off `Tensor.instNormedAddCommGroup`); every scalar rule of
   `Rules/RealFun.lean`.
 - Workaround (NumLeanAD side): `NumLeanAD.rclikeOfOps R := rclikeOfRCOps R` with
-  `@[instance_reducible]` (`NumLeanAD/NumLean/Basic.lean`); every rule, test and `assuming`
+  `@[instance_reducible]` (`NumLeanAD/Rules/NumLean/Basic.lean`); every rule, test and `assuming`
   binder is stated with `letI := rclikeOfOps R`, the pattern compiler copies it and reads
   `ToReal R`, `LawfulROps R` off its arguments, and `.instances` transparency still unfolds it.
 - Proposed: `rclikeOfRCOps` as `instanceReducible` (`@[instance_reducible]` or a local instance
@@ -153,7 +153,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 - What: the flat buffers have `TensorRingOps.tensorSum` and views have `View.sum`
   (`NumLean/Data/Tensor/View.lean:252`), but there is no `Tensor.sum (x : Tensor R I) : R` with a
   `getElem`-level specification `x.sum = ∑ i, x[i]`.
-- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean`: the adjoint of `c ↦ replicate c` is the
+- Where hit: `NumLeanAD/Rules/NumLean/Replicate.lean`: the adjoint of `c ↦ replicate c` is the
   sum of the entries of `dy`; the rules state it as the kernel `dy.dot (replicate 1)`
   (`dot_replicate_one`), one allocation of a tensor of ones per pullback.
 - Proposed: `Tensor.sum (x : Tensor X I) : X` through `tensorSum`, with
@@ -166,8 +166,8 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   (`NumLeanAD/Mathlib/AdjointSpace/Basic.lean:72`, data: `core : InnerProductSpace.Core`);
   `NumLean.HasAdjoint` (`NumLean/Mathlib/AdjointSpace/Adjoint.lean:44`, a `Prop` structure) and
   `_root_.HasAdjoint` of NumLeanAD. Same names, same purpose, different classes.
-- Where hit: `NumLeanAD/NumLean/Basic.lean`: with `open NumLean`, `AdjointSpace R (R^[n])` is
-  ambiguous. The modules under `NumLeanAD/NumLean/` open `NumLean` only for named declarations
+- Where hit: `NumLeanAD/Rules/NumLean/Basic.lean`: with `open NumLean`, `AdjointSpace R (R^[n])` is
+  ambiguous. The modules under `NumLeanAD/Rules/NumLean/` open `NumLean` only for named declarations
   and write `_root_.AdjointSpace`.
 - Proposed: one `AdjointSpace` for both repositories. NumLeanAD's engine is free of NumLean, so
   the class should live in NumLean (or a shared Mathlib-only package) and NumLeanAD import it:
@@ -180,7 +180,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 - What: `TensorRingOps.tensorGer` (`NumLean/Interfaces/TensorAlgebra.lean:72`, `A += α x yᵀ` on
   flat buffers with layouts) has no `Tensor` wrapper the way `tensorGemv`/`tensorGemm` have
   `matVecMul`, `vecMatMul`, `matMul` (`Data/Tensor/Algebra/VMul.lean`).
-- Where hit: `NumLeanAD/NumLean/Rules/MatVecMul.lean`: the pullback of `A ↦ A *ᵥ x` is the outer
+- Where hit: `NumLeanAD/Rules/NumLean/MatVecMul.lean`: the pullback of `A ↦ A *ᵥ x` is the outer
   product `dy ⊗ x`, written `Tensor.ofFn fun ij => dy[ij.1] * x[ij.2]` (an `ofFn`, not a kernel).
   Likewise `vecMatMul` in `A` (`x ⊗ dy`).
 - Proposed: `def Tensor.outer (x : Tensor R I) (y : Tensor R J) : Tensor R (I × J)` by
@@ -191,7 +191,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: no transpose of a matrix tensor (`Tensor R (I × J) → Tensor R (J × I)`), neither as a
   copy nor as a view with a swapped layout.
-- Where hit: `NumLeanAD/NumLean/Rules/MatMul.lean`: the pullbacks of `A *ᵥ B` are `dC *ᵥ Bᵀ` and
+- Where hit: `NumLeanAD/Rules/NumLean/MatMul.lean`: the pullbacks of `A *ᵥ B` are `dC *ᵥ Bᵀ` and
   `Aᵀ *ᵥ dC`; the transposes are `Tensor.ofFn fun ji => A[ji.2, ji.1]` (a copy by `ofFn`).
 - Proposed: `def Tensor.transpose (A : Tensor R (I × J)) : Tensor R (J × I)` with
   `getElem_transpose : Aᵀ[j, i] = A[i, j]`, or `tensorGemm` with the transposed layout flags so
@@ -200,7 +200,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 ## G15: no elementwise `exp` (`Tensor.exp`)
 
 - What: no elementwise `exp` (or `log`, `sqrt`) on tensors; `sumExp` loops over `ROps.exp x[i]`.
-- Where hit: `NumLeanAD/NumLean/Rules/LogSumExp.lean`: the gradient of `sumExp` is the elementwise
+- Where hit: `NumLeanAD/Rules/NumLean/LogSumExp.lean`: the gradient of `sumExp` is the elementwise
   exponential, written `Tensor.ofFn fun i => ROps.exp x[i]` (an `ofFn`, not a kernel).
 - Proposed: `def Tensor.exp (x : Tensor R I) : Tensor R I` (a `map` kernel) with
   `getElem_exp : (exp x)[i] = ROps.exp x[i]`; the rule then rewrites the `ofFn` to it.
@@ -210,7 +210,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 - What: `Algorithms/LogSumExp.lean` has rounding bounds for `logSumExp` and `softmax` but no exact
   identities at a lawful real scalar: `sumExp x = ∑ i, exp x[i]`, `logSumExp x = log (sumExp x)`
   (the max shift cancels), `softmax x = ofFn fun i => exp x[i] / sumExp x`.
-- Where hit: `NumLeanAD/NumLean/Rules/LogSumExp.lean`: `Tensor.sumExp_eq_sum` (from
+- Where hit: `NumLeanAD/Rules/NumLean/LogSumExp.lean`: `Tensor.sumExp_eq_sum` (from
   `Fin.foldl_add_eq_sum`), `logSumExp_eq_log_sumExp`, `softmax_eq`, proved there from `LawfulROps`
   through `toReal` (`toReal_injective`, `exp_eq_ofReal`, `log_eq_ofReal`, `Real.log_mul`); the AD
   rule for `logSumExp` is for the smooth function `log (∑ exp)`, whose gradient is `softmax`.
@@ -222,7 +222,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 - What: `Tensor X I` has `linearEquivFun : Tensor X I ≃ₗ[K] (I → X)` and `euclideanEquiv` but no
   `FiniteDimensional` instance, which `LinearMap.continuous_of_finiteDimensional` and the
   boundedness of bilinear kernels need.
-- Where hit: `NumLeanAD/NumLean/Rules/MatVecMul.lean`, `Tensor.finiteDimensional` (a theorem under
+- Where hit: `NumLeanAD/Rules/NumLean/MatVecMul.lean`, `Tensor.finiteDimensional` (a theorem under
   `letI := rclikeOfOps R`, from `linearEquivFun.symm.finiteDimensional`), used as `haveI`.
 - Proposed: `instance [FiniteDimensional K X] : FiniteDimensional K (Tensor X I) :=
   linearEquivFun.symm.finiteDimensional` next to `instModule` in `Data/Tensor/Algebra/Equiv.lean`.
@@ -370,7 +370,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 # Engine limits met by the rules
 
-Limits of `data_synth` (`NumLeanAD/Tactic/DataSynth/`) met while writing the Tensor rules, with
+Limits of `data_synth` (`NumLeanAD/Meta/Tactic/DataSynth/`) met while writing the Tensor rules, with
 the workaround the rules take. Two others are resolved in NumLeanAD and are not listed: the
 simproc's input is `instantiateMVars`'d (`Simproc.lean`; under NumLean's `t rewrite_by cs` the
 term's instance arguments are metavariables that `Simp` hands the simproc assigned), and
@@ -384,7 +384,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   local instance, so the synthesis fails ("premise hf on c: failed to synthesize
   NormedAddCommGroup R"). Tensor-typed constants are fine (`Tensor.instNormedAddCommGroup` is
   global).
-- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `•` and `axpy` with a constant scalar.
+- Where hit: `NumLeanAD/Rules/NumLean/TensorOps.lean`: `•` and `axpy` with a constant scalar.
   Also a `Fin.foldl` with a scalar state over a tensor variable at a generic `R`
   (`fun x : R^[3] => Fin.foldl 3 (fun acc i => acc + …) 0`): "premise hf (∀ i, …) … failed to
   synthesize NormedAddCommGroup (R^[3] × R)" (`NumLeanADNumLeanTests/IteRuleTest.lean`, pinned).
@@ -401,7 +401,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   (h : nI = nJ)`) may not mention that argument: the matcher treats it as a side condition and
   never reads it, so an output `dy.reindex h.symm` is emitted with a dummy
   (`(kernel) unknown constant '_inhabitedExprDummy'`), with or without a discharger.
-- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`: `reshape`/`reindex` (rules for the same
+- Where hit: `NumLeanAD/Rules/NumLean/TensorOps.lean`: `reshape`/`reindex` (rules for the same
   cardinality variable, output proof `rfl`); `TensorOpsRuleTest` has no reshape pin,
   `TensorOpsTest` pins the extracted program.
 - Proposed: reading a `Prop` argument of the body as a variable of the pattern when the output
@@ -414,7 +414,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   Ops tier ("the instance subterm `Field.toSemifield.toNonAssocSemiring` could not be
   normalized"); composed with `dot` the proof term was also rejected by the kernel (a
   `DenselyNormedField` field of `rclikeOfRCOps R` stated with `toReal (rnorm a)` against `‖a‖`).
-- Where hit: `NumLeanAD/NumLean/Rules/TensorOps.lean`.
+- Where hit: `NumLeanAD/Rules/NumLean/TensorOps.lean`.
 - Workaround: Tensor rules for `•` at priority 1100
   (`HSMul.hSMul.arg_a0a1.*_tensor_rule`) with the pullback `(c • dy, x.dot dy)` (`conj c = c`,
   `conj ⟪dy, x⟫ = x.dot dy`). `+`, `-`, unary `-` need none: the generic rules' outputs are `dy`,
@@ -427,7 +427,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   argument of `Tensor`, which the matcher holes (`Rule.lean`, `compileHead`: "unseen variables").
   `Tensor R J` and `Tensor R I` in the `matVecMul` rules carry their instances bare, so those
   rules are generic.
-- Where hit: `NumLeanAD/NumLean/Rules/MatMul.lean`: the rules are stated over `R^[n, m]`,
+- Where hit: `NumLeanAD/Rules/NumLean/MatMul.lean`: the rules are stated over `R^[n, m]`,
   `R^[m, k]` (`Fin` shapes, no instance variables).
 - Proposed: let `holeify` read bare variables inside an instance argument whose head is an
   instance (`instProd I J nI nJ inst_I inst_J`), as `selectCopies` does for a premise's instance
@@ -445,9 +445,9 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   target keys carried `inst` (`data_synth.debugMatch`: `Key.slot x (HasRevFDeriv R) (Key.inst
   inst …)`) and no `simple` rule at the scalar matched (`Tensor.replicate c`, `ROps.exp x`, `sin`,
   `cos`, `tanh`); `fn` rules hole their instance entries and were unaffected.
-- Where hit: `NumLeanAD/NumLean/Rules/Replicate.lean`, `NumLeanADNumLeanTests/TrigTest.lean`,
+- Where hit: `NumLeanAD/Rules/NumLean/Replicate.lean`, `NumLeanADNumLeanTests/TrigTest.lean`,
   `RealFunRuleTest.lean`.
-- Fix: `assuming` parses its term at precedence 2 (`NumLeanAD/Tactic/Assuming.lean`), so its own
+- Fix: `assuming` parses its term at precedence 2 (`NumLeanAD/Meta/Tactic/Assuming.lean`), so its own
   `rewrite_by` always applies, on the term with the let-bound values inlined; the rules of
   `Rules/TensorOps.lean` and `Rules/Replicate.lean` are stated with `letI := rclikeOfOps R` like
   every other rule file, and `TrigTest`, `RealFunTest`, `ReplicateTest` extract the scalar-domain
@@ -459,7 +459,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   projections (`RealModelOps.toROps R Rs inst`, `…toArrayType`, …), which the engine's pattern
   compiler holes (`Rule.lean`, `compileHead`: a non-variable instance argument is a hole), so the
   variable `inst` is never determined by a match and the rule compiles to kind `other`.
-- Where hit: `NumLeanAD/NumLean/Rules/Dot.lean`, the `dot` rules stated over
+- Where hit: `NumLeanAD/Rules/NumLean/Dot.lean`, the `dot` rules stated over
   `[RealModelOps R Rs]`.
 - Workaround: the rules are stated over the component classes of `Lawful.lean`'s section
   (`[ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
@@ -470,7 +470,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 
 ## E7: `dite` rules with the function slots under the proof binder
 
-- What: `dite.arg_te.<Relation>_rule` in `NumLeanAD/NumLean/Rules/Ite.lean`
+- What: `dite.arg_te.<Relation>_rule` in `NumLeanAD/Rules/NumLean/Ite.lean`
   (`fun x => if h : c then f h x else g h x` with premises `∀ h, HasRevFDeriv K (f h) (f' h)`,
   output `(if h : c then (f' h x).1 else (g' h x).1, fun dy => if h : c then (f' h x).2 dy else …)`)
   has its function slots `f h x` under the binder `h` of the `dite`, where the premise's function
@@ -598,7 +598,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `f : (a : α) → a ∈ xs → β → β`), the accumulator last; a rule stated on it with the body
   `fun i h acc => f x acc i h` compiles to `other` ("the argument … is not `F x is`") and is never
   selected.
-- Where hit: `NumLeanAD/NumLean/Rules/ForAllIn.lean`.
+- Where hit: `NumLeanAD/Rules/NumLean/ForAllIn.lean`.
 - Workaround: `forAllInAcc xs init (fun acc i h => …) := forAllIn' xs init (fun i h acc => …)`,
   the rules stated on it, and `@[for_all_simp] forAllIn'_eq_forAllInAcc` (`rfl`) applied with the
   `do` block's `Id` wrappers before the engine (`simp only [for_all_simp]` in the `rewrite_by`).

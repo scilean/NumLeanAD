@@ -28,7 +28,7 @@ depend on them, which `assuming` checks), `(rules := …)` selects `rev`
 (`setIrreducibleAttribute`) right after its rules are registered, so that its own theorems see its
 body and the theorems of the primitives that call it compare its calls by their arguments (E13).
 
-## What is generated (`NumLeanAD/NumLean/Autodiff.lean`)
+## What is generated (`NumLeanAD/Meta/Autodiff.lean`)
 
 For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
 

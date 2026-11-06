@@ -10,7 +10,7 @@ determined by `τ` and `n` (an `outParam`), with `set`, `get` and `empty` and th
 rule's proof needs. `Unit` is stored as `Unit` (a fold of tapeless steps tapes nothing) and a
 product as a product of stacks (structure of arrays); the dense layouts `R ↦ R^[n]` and
 `Tensor R I ↦ Tensor (Tensor R I) (Fin n)` are NumLean's and live in
-`NumLeanAD/NumLean/Tape/Stack.lean`.
+`NumLeanAD/Rules/NumLean/Tape/Stack.lean`.
 
 `Fin.foldl.arg_initf.HasRevFDerivTapeUpdate_rule`: the forward pass runs the fold with the state
 `(a, s)`, writing step `i`'s tape at `i`; the backward pass is `Fin.foldr`, step `n - 1` first,

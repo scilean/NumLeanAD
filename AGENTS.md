@@ -40,7 +40,7 @@ The tree of branch `ad/numlean-rules`.
 - `Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`.
 - `Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
-## `NumLeanAD/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
+## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
 
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
 - `Rules/Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof).

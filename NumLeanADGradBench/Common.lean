@@ -14,12 +14,12 @@ The primals are generic over the real scalar, `{R Rs : Type} [RealModelOps R Rs]
 primals goes through the single loop `NumLeanADGradBench.sum` below, a `for_all_fast` over
 `0...n` (NumLean's loop, `ForAllIn'.forAllIn'`: the bound is erased and the counter is unboxed)
 in the same left-to-right order as NumLean's own `Tensor.sumExp`/`Tensor.maxEntry`; the engine
-differentiates it through the `forAllInAcc` rules (`NumLeanAD/NumLean/Rules/ForAllIn.lean`) once
+differentiates it through the `forAllInAcc` rules (`NumLeanAD/Rules/NumLean/ForAllIn.lean`) once
 `for_all_simp` has unfolded the `do` block. The other loops of the primals are `for_all_fast` as
 well, the index as `Fin n` through `finOfMem`.
 
 A program is its primal with `@[autodiff x]` on the functions to differentiate
-(`NumLeanAD/NumLean/Autodiff.lean`), and a gradient is the pullback of the generated program at `1`:
+(`NumLeanAD/Meta/Autodiff.lean`), and a gradient is the pullback of the generated program at `1`:
 `def gradient x := (primal.revDeriv x).2 1`.
 -/
 
@@ -40,7 +40,7 @@ its pullback is one `axpy`-like update. -/
 @[autodiff v (rules := rev fwd tape)]
 def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot v
 
-/-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/NumLean/Rules/ForAllIn.lean`). -/
+/-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/Rules/NumLean/ForAllIn.lean`). -/
 @[for_all_simp] theorem sum_eq_forAllInAcc {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) :
     sum n f = NumLeanAD.forAllInAcc (0...n) 0 (fun acc i h => acc + f (finOfMem i h)) := rfl
 

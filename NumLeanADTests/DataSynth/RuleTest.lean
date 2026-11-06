@@ -1,7 +1,7 @@
 module
 
 import NumLeanAD
-meta import NumLeanAD.Tactic.DataSynth.Rule
+meta import NumLeanAD.Meta.Tactic.DataSynth.Rule
 
 /-!
 # Rule compilation: kinds, patterns and sample matches for the forward rules

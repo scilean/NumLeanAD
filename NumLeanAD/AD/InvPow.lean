@@ -2,7 +2,7 @@ module
 
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
-meta import NumLeanAD.Tactic.DataSynth.Attr
+meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 /-!
 # The rules of `x⁻¹` and `x ^ n`

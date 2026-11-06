@@ -11,7 +11,7 @@ Tomáš authorized a minimal cached-Mathlib upgrade without recovering the old A
 - Direct dependency: NumLean at `89d65bfb3e43ee290ba88ff915c961c798f440af` from `https://github.com/lecopivo/NumLean`.
 - Inherited Mathlib: `v4.30.0`, `c5ea00351c28e24afc9f0f84379aa41082b1188f`.
 - Library root: `NumLeanAD.lean` imported `NumLeanAD.Basic`, the old `FwdDeriv` tactic, and NumLean. The unrestricted library glob included experimental submodules.
-- Default test target: `NumLeanAD.Tactic.FwdDerivSym.Test`.
+- Default test target: `NumLeanAD.Meta.Tactic.FwdDerivSym.Test`.
 - Executable: `numleanad`, rooted at `Main.lean` (NumLean array greeting).
 - An old-toolchain baseline build was deliberately not attempted: the user requested the minimal upgrade rather than recovery of these attempts.
 
@@ -27,7 +27,7 @@ Tomáš authorized a minimal cached-Mathlib upgrade without recovering the old A
 ### Disconnected, not deleted or migrated
 
 - `NumLeanAD/Basic.lean`, `NumLeanAD/AD/`, and `NumLeanAD/Mathlib/`.
-- `NumLeanAD/Tactic/FwdDeriv/`, `FwdDeriv2/`, `FwdDerivNew/`, `FwdDerivSym/`, and their entry modules.
+- `NumLeanAD/Meta/Tactic/FwdDeriv/`, `FwdDeriv2/`, `FwdDerivNew/`, `FwdDerivSym/`, and their entry modules.
 - Old tests under `Tests/` and the former symbolic-tactic test root.
 - Old benchmark runners/data.
 

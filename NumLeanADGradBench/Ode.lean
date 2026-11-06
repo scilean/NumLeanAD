@@ -13,7 +13,7 @@ steps of RK4, `h = 2/s`; the output is the final `y` (`evals/ode/README.md`,
 whose body ignores the step index.
 
 The gradient is of the last component of the final `y` with respect to `x`. `odeFun` and
-`rk4Step` are AD primitives (`autodiff`, `NumLeanAD/NumLean/Autodiff.lean`): the engine
+`rk4Step` are AD primitives (`autodiff`, `NumLeanAD/Meta/Autodiff.lean`): the engine
 differentiates each once, as a function of `(x, y)`, and the fold's body applies the `rk4Step` rule
 (one call of `rk4Step.revDeriv` per step, the four stages shared inside it) instead of unfolding
 the stages into the fold, where their `let`s could not be taken.

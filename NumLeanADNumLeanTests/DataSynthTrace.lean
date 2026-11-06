@@ -1,7 +1,7 @@
 module
 
 public meta import Lean
-public meta import NumLeanAD.Tactic.DataSynth.Elab
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Elab
 
 /-!
 # `data_synth_trace`: the engine's output as a message
