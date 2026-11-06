@@ -45,6 +45,28 @@ contracts over the middle axis of the batch matrix: no NumLean kernel, G33; `A *
 constant `A` is one `matMul` and is easy), the loops (`forAllInAcc`, `Fin.foldl`), `replicate`,
 LookupMap reads; then `ht`'s primitives with `(rules := vfwd)` and the Jacobian as one pass.
 
+### `ht` (branch `ad/ht-vec`)
+
+Every `ht` primitive has `(rules := fwd vfwd)`; `jacobianSimple` is one pass of
+`objectiveSimple.vecFwdDeriv` at the identity batch `eye26`, transposed; `jacobianSimpleCols` keeps
+the 26 forward passes. The reference test passes. Timing (`gradbench-time --inputs ht-simple`,
+pinned to one core, interleaved with the per-column binary, load ≈ 4 from another user, the numbers
+stable across three rounds): vectorized 19.7 ms, per column 14.2 ms (C++ manual: see
+`GRADBENCH.md`).
+
+The first version took 11.2 s: the tensor `ofCols v` was `ofFn fun (j, q) => (v q)[j]`, recomputing
+the column `v q` (here two `matMul`s, in `skinStep` a `544 × 4` by `4 × 3` product) for every entry.
+`ofCols` now computes the columns once into a `Vector` (as the `ofFn` rule stores its entries), the
+pair instance still calls the column function once per component.
+
+Where the remaining time goes (no profiler on the machine; from the program): the `ofFn` rule
+allocates one `R^[26]` per entry (the entry's batch: 1632 entries per `skinStep`, × 22 bones) and
+the batch tensor is assembled entry by entry; the `matMul` rule runs 2 × 26 small `matMul`s per
+product. Next: the batched product as kernels — `y *ᵥ dZ` for all columns is one `matMul` on the
+batch reshaped `R^[m, k × M]` (the flat layout of `R^[(m × k) × M]`, `Tensor.reindex`), `dY *ᵥ z`
+needs the batch axis moved before the contraction (a copy by `ofFn`, or a layout: G32/G33); and
+entries whose batch is a small fixed-size vector (G28).
+
 Lessons: the batch type must be the `outParam` (the engine builds prefixes for intermediate
 types and must find their batches); the instance paths of the scalar's `NormedSpace` must agree
 across rule files (the matcher compares a premise's codomain instances syntactically: VecFwd.lean

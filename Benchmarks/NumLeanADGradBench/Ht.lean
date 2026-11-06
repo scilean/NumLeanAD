@@ -81,14 +81,14 @@ def crossEntry (n : R^[3]) (i j : Fin 3) : R :=
 `1 / ‖aa‖` is written on the source expression, not on the `let` `norm` (E18). -/
 @[autodiff aa
   (conv := simp -zeta only [angleAxisToRotationMatrix, crossEntry, hnorm, ite_false]
-           simp -zeta only [fwdFDeriv_simproc, ops_simp])
+           simp -zeta only [fwdFDeriv_simproc, vecFwdFDeriv_simproc, ops_simp])
   (disch := intros
             first
             | exact Scalar.ne_zero_of_pos (hpos _)
             | exact Scalar.sqrt_ne_zero_of_pos (hpos _))
   (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
                (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def angleAxisToRotationMatrix (aa : R^[3]) : R^[3, 3] :=
   if ROps.sqrt (aa.dot aa) < 0.0001 then identity3
   else
@@ -119,7 +119,7 @@ info: @angleAxisToRotationMatrix.arg_aa.HasFwdFDeriv_rule : ∀ {R Rs : Type} [i
 #check @angleAxisToRotationMatrix.arg_aa.HasFwdFDeriv_rule
 
 /-- Rotation by `t` about coordinate axis `axis`. -/
-@[autodiff t (rules := fwd)]
+@[autodiff t (rules := fwd vfwd)]
 def rotAxis (axis : Fin 3) (t : R) : R^[3, 3] :=
   let c := ROps.cos t
   let s := ROps.sin t
@@ -129,14 +129,14 @@ def rotAxis (axis : Fin 3) (t : R) : R^[3, 3] :=
     else if Ba.rot3 axis 1 = ij.1 then -s else s
 
 /-- `euler_angles_to_rotation_matrix`: `Rz(xzy₁) · Ry(xzy₂) · Rx(xzy₀)`. -/
-@[autodiff xzy (rules := fwd)]
+@[autodiff xzy (rules := fwd vfwd)]
 def eulerAnglesToRotationMatrix (xzy : R^[3]) : R^[3, 3] :=
   (rotAxis 2 xzy[(1 : Fin 3)] *ᵥ rotAxis 1 xzy[(2 : Fin 3)]) *ᵥ rotAxis 0 xzy[(0 : Fin 3)]
 
 /-- `to_pose_params`: `R^[3, 25]`; column 0 rotation, 1 scale (`1`), 2 translation, 3–4 zero
 (wrist), then for finger `f` the columns `5 + 4f + k`: `k = 0` rows `(θ₆₊₄f, θ₇₊₄f, 0)`, `k = 1`
 `(θ₈₊₄f, 0, 0)`, `k = 2` `(θ₉₊₄f, 0, 0)`, `k = 3` zero. The branches are on the index. -/
-@[autodiff theta (rules := fwd)]
+@[autodiff theta (rules := fwd vfwd)]
 def toPoseParams (theta : R^[26]) : R^[3, 25] :=
   Tensor.ofFn fun rc =>
     if rc.2.val = 0 then theta[(⟨rc.1.val, by omega⟩ : Fin 26)]
@@ -153,7 +153,7 @@ def toPoseParams (theta : R^[26]) : R^[3, 25] :=
     else 0
 
 /-- The rotation in homogeneous coordinates. -/
-@[autodiff Rm (rules := fwd)]
+@[autodiff Rm (rules := fwd vfwd)]
 def homogeneous (Rm : R^[3, 3]) : R^[4, 4] :=
   Tensor.ofFn fun ij =>
     if h : ij.1.val < 3 ∧ ij.2.val < 3 then Rm[(⟨ij.1.val, h.1⟩ : Fin 3), (⟨ij.2.val, h.2⟩ : Fin 3)]
@@ -163,7 +163,7 @@ def homogeneous (Rm : R^[3, 3]) : R^[4, 4] :=
 `b`): `relative_b = baseRelative_b · hom(euler(pose col b+3))`, `absolute_b = absolute_{parent b} ·
 relative_b` (the root's parent is `nBones`: `relative_b` itself), written into row `b` of the
 absolutes `acc`. Parents precede children, so one pass over the bones fills `acc`. -/
-@[autodiff pose acc (rules := fwd)]
+@[autodiff pose acc (rules := fwd vfwd)]
 def boneStep {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) (acc : R^[22, 4, 4])
     (b : Fin 22) : R^[22, 4, 4] :=
   let tr := homogeneous (eulerAnglesToRotationMatrix
@@ -178,7 +178,7 @@ def boneStep {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) (acc : 
 
 /-- The absolute transform of every bone: the skeleton pass over the bones in order. -/
 @[autodiff pose
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     R^[22, 4, 4] := Id.run do
   let mut acc : R^[22, 4, 4] := Tensor.replicate 0
@@ -189,7 +189,7 @@ def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
 /-- One bone of the skinning (`get_skinned_vertex_positions`): with `transform_b = absolute_b ·
 inverseBaseAbsolute_b`, adds `weight_{v,b} (transform_b p_v)_{0..2}` to every vertex; the bone's
 contribution is one `nv × 4` by `4 × 3` product. (A `sum` over the bones inside the `ofFn` is E19.) -/
-@[autodiff abs acc (rules := fwd)]
+@[autodiff abs acc (rules := fwd vfwd)]
 def skinStep {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (acc : R^[nv, 3])
     (b : Fin 22) : R^[nv, 3] :=
   let Tb : R^[4, 4] := (Tensor.ofFn fun ij : Fin 4 × Fin 4 => abs[b, ij.1, ij.2]) *ᵥ
@@ -201,7 +201,7 @@ def skinStep {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (acc 
 /-- The skinned positions `Σ_b weight_{v,b} (transform_b p_v)_{0..2}`: the skinning loop over the
 bones. -/
 @[autodiff abs
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
     R^[nv, 3] := Id.run do
   let mut acc : R^[nv, 3] := Tensor.replicate 0
@@ -213,7 +213,7 @@ def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4
 @[autodiff pose
   (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
                (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def skinnedVertexPositions {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     R^[nv, 3] :=
   let positions := skinnedPositions model (absolutes model pose)
@@ -230,7 +230,7 @@ differentiated input is `theta`. -/
 @[autodiff theta
   (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
                (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def objectiveSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
     (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[np, 3] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
@@ -239,14 +239,14 @@ def objectiveSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
 /-- The residual of one point of the complicated variant: `point − (u₀ P₀ + u₁ P₁ + (1 − u₀ − u₁) P₂)`
 for the triangle's vertex positions `P` (one per row). Its derivative in `u` gives the two
 barycentric columns of the Jacobian, in `P` the path from `theta`. -/
-@[autodiff u P (rules := fwd)]
+@[autodiff u P (rules := fwd vfwd)]
 def baryResidual (u : R^[2]) (P : R^[3, 3]) (point : R^[3]) : R^[3] :=
   Tensor.ofFn fun j =>
     point[j] - (u[(0 : Fin 2)] * P[(0 : Fin 3), j] + u[(1 : Fin 2)] * P[(1 : Fin 3), j] +
       (1 - u[(0 : Fin 2)] - u[(1 : Fin 2)]) * P[(2 : Fin 3), j])
 
 /-- The three vertex rows of triangle `t`. -/
-@[autodiff pos (rules := fwd)]
+@[autodiff pos (rules := fwd vfwd)]
 def triangleRows {nv nt : Nat} (model : Model R Rs nv nt) (pos : R^[nv, 3]) (t : Fin nt) :
     R^[3, 3] :=
   Tensor.ofFn fun kj =>
@@ -259,7 +259,7 @@ coordinates `us_i`. The differentiated inputs are `theta` and `us`. -/
 @[autodiff theta
   (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
                (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
-  (rules := fwd)]
+  (rules := fwd vfwd)]
 def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (model : Model R Rs nv nt) (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) : R^[np, 3] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
@@ -274,10 +274,21 @@ def unit26 (c : Fin 26) : R^[26] := Tensor.ofFn fun k => if k = c then 1 else 0
 
 /-- GradBench `ht/jacobian`, simple variant: column `c` is the directional derivative of
 `objectiveSimple` along `e_c`, as `R^[26, np, 3]` (`J[c, i, j] = ∂ err_{i,j} / ∂ θ_c`). -/
-def jacobianSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
+def jacobianSimpleCols {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
     (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[26, np, 3] :=
   (Tensor.ofFn fun c : Fin 26 =>
     (objectiveSimple.fwdDeriv theta model corr points (unit26 c)).2).uncurry
+
+/-- The 26 directions of `theta` as one batch: the identity, column `c` the basis vector `c`. -/
+def eye26 : R^[26, 26] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
+
+/-- GradBench `ht/jacobian`, simple variant, in one vectorized pass (`vecFwdDeriv` at the batch
+`eye26`: the primal once, the 26 tangents together), read into `R^[26, np, 3]`.
+`jacobianSimpleCols` is the forward pass per direction. -/
+def jacobianSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
+    (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[26, np, 3] :=
+  let J := (objectiveSimple.vecFwdDeriv theta model corr points (Fin 26) 26 eye26).2
+  Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)]
 
 /-- GradBench `ht/jacobian`, complicated variant: the `theta` columns as `R^[26, np, 3]` and the
 two barycentric columns of every point as `R^[np, 3, 2]` (`Ju[i, j, k] = ∂ err_{i,j} / ∂ us_{i,k}`,

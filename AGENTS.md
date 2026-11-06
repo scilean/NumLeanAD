@@ -24,6 +24,19 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 - `AD/HasFwdFDeriv/` (imported by `AD/HasFwdFDeriv.lean`) — `Basic.lean`: `HasFwdFDeriv K f f'`, `fwdFDeriv` and the conversions; `Lambda.lean`: `id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`; `Arith.lean`: `+ − neg • * /`, `x⁻¹`, `x ^ n`, `Real.exp/sin/cos`; `Fold.lean`: `Finset.sum`, `Fin.foldl`; `Uncurry.lean`: the arity lemmas of `autodiff` (`fn_rule_of_uncurried₁` to `₄`, right-nested pairs, turning the uncurried theorem into the rule). All proved.
 - `AD/HasRevFDeriv/` (imported by `AD/HasRevFDeriv.lean`) — the same split for `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, `revFDerivUpdate` (`Basic.lean`, with the two conversions); `Lambda.lean` also holds `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`, the hypothesis of the two `proj_rule`s, with the lemmas the engine builds its instances from: `fst`, `snd`, `consLive`, `consDead`) and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component).
+- `AD/HasVecFwdFDeriv/` (imported by `AD/HasVecFwdFDeriv.lean`) — vectorized forward mode
+  (`ai/notes/vectorized_ad.md`): `Basic.lean`: `VecTangent K I X XI` (a batch of tangents read by
+  columns, `XI` the `outParam`; `ofCols`), `VecSpread` (the outer product of a scalar batch with a
+  vector), `HasVecFwdFDeriv K I f f'` (`col (f' x dX).2 i = fderiv f x (col dX i)`), `vecFwdFDeriv`,
+  `HasVecFwdFDeriv.of_fwd`; `Lambda.lean`: `id`, `const`, `comp`, `let`, `Prod`, `+ - neg • * / ⁻¹ ^`,
+  `if`, `dite`; `Uncurry.lean`: the arity lemmas of `autodiff (rules := vfwd)`; `Fold.lean`:
+  `Fin.foldl`; `Rev.lean`: `vecRevFDeriv` through `revFDeriv` (one forward pass, the pullback per
+  cotangent).
+- `AD/Monad/Fwd.lean` — forward mode of monadic functions (`ai/notes/monadic_ad.md`):
+  `FwdFDerivMonad K m m'` (`HasFwdFDerivM`, `pure`, `comp`, `bind` with a joint continuation),
+  instances `Id`, `StateT` (nesting; `get`, `set`, `run` rules), `ReaderT` (`read`).
+- `Data/Sparse/Vector.lean` — `SparseVector R n` (increasing indices, values), a prototype for
+  NumLean (`ai/notes/sparse.md`).
 - `AD/Tape/Basic.lean` — `HasRevFDerivTape K f τ fP fB` (reverse mode with an explicit tape: `fP` returns the value and the tape, `fB : τ → Y → X` the shared backward pass; the closure relation on the recombined pair, the tape type an output), `HasRevFDerivTapeUpdate`, the conversions and the tape forms of the lambda and arithmetic rules with their tapes (`ai/notes/tape_reverse_mode.md`); `AD/Tape/Stack.lean` — `TapeStack τ n S` (`Unit`, products) and the tape rule of `Fin.foldl` (forward `set` at `i`, backward `Fin.foldr` reading `get`), proved by induction on a prefix of the fold; `AD/Tape/Vector.lean` — `TapeStack.vector`, the stack by reference (`Vector τ n`, no copy), a definition selected with `letI`, and `Zero (Vector τ n)`.
 - `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition of `proj_rule`.
 - `Meta/Notation/LetPrime.lean` — `let' (x, y) := v` as projections, the shape of every witness.
@@ -52,6 +65,9 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `VecMatMul.lean` — `x *ᵥ A`.
 - `MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
 - `LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
+- `VecFwd.lean` — vectorized forward mode on `Tensor`: the batches `R^[M]`, `R^[J, M]`, the rules of
+  `dot`, `x[i]`, `ofFn`, `exp`/`sin`/`cos`/`sqrt`/`log`, `*ᵥ` (per column), `•` of a tensor, the
+  `for_all_fast` loop; `col`/`ofCols`/`spread` as `ops_simp`.
 - `TensorOps.lean` — `•` at a real scalar (`HSMul.hSMul.arg_*.<Relation>_tensor_rule`, priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
 - `GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
 - `OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; the reverse rules store the entries' `(value, pullback)` pairs once in a `Vector` (`ydf`), read by the value tensor and the pullback's fold, so an entry's forward pass is not recomputed in the backward pass; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
@@ -77,6 +93,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
   `(assuming := …)`, `(rules := rev fwd tape)`, `(reducible := true)`, `(unsafe := true)`; `tape`:
   `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`; for one named argument also
   `foo.revDerivUpdate` and its `simple` rule, E17; structural recursion on `Nat` by induction).
+- `Autodiff.lean`'s `(rules := vfwd)`: `foo.vecFwdDeriv` under a batch index `M`; several named arguments also get `foo.revDerivUpdate` over the tuple, `foo.uncurried` and the tuple's `simple` rule, which the engine applies through a lens of disjoint projection chains (`HasRevFDerivUpdate.restrictLens`, E17).
 - `Notation/Deriv.lean` — `set_default_scalar K`; `∂`, `∂>`, `<∂`, `∇` (old SciLean's notation, lambda-like binders, several variables as one of the product) and `∂>!`, `<∂!`, `∇!` (`rewrite_by autodiff`, the conv tactic); `assuming lawful R in …`; the scalar's view (`RCLike` instance, lawful classes in context: `letI := rclikeOfOps K`, operations only: the `!` forms under `assuming lawful`).
 
 ## `Tests/NumLeanADNumLeanTests/`
@@ -135,6 +152,8 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 - `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
+- `vectorized_ad.md`, `sparse.md`, `monadic_ad.md` — the explorations of 2026-11-06: vectorized
+  forward and reverse mode, sparse tangents, monadic differentiation (status, design, next steps).
 - `performance.md` — where the time of the primals and derivatives goes against GradBench's C++ (the generated C, the programs, the causes ranked, the plan).
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
 - `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.

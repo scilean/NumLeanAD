@@ -66,10 +66,13 @@ noncomputable instance vecTangentTensor :
     VecTangent R M (Tensor R J) (Tensor R (J × M)) :=
   letI := rclikeOfOps R
   { col := fun dX m => Tensor.ofFn fun j => dX[j, m]
-    ofCols := fun v => Tensor.ofFn fun jm : J × M => (v jm.2)[jm.1]
+    ofCols := fun v =>
+      let cs := Vector.ofFn fun k : Fin nM => v (IndexType.fromFin k)
+      Tensor.ofFn fun jm : J × M => cs[IndexType.toFin jm.2][jm.1]
     col_ofCols := fun v m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn]
+      simp only [NumLean.Tensor.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta,
+        IndexType.fromFin_toFin]
     col_add := fun a b m => by
       ext j
       simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add]
@@ -96,7 +99,8 @@ noncomputable instance vecTangentTensor :
 @[simp, ops_simp] theorem ofCols_tensor (v : M → Tensor R J) :
     letI := rclikeOfOps R
     ofCols (K := R) (X := Tensor R J) (XI := Tensor R (J × M)) v =
-      Tensor.ofFn fun jm : J × M => (v jm.2)[jm.1] := rfl
+      let cs := Vector.ofFn fun k : Fin nM => v (IndexType.fromFin k)
+      Tensor.ofFn fun jm : J × M => cs[IndexType.toFin jm.2][jm.1] := rfl
 
 /-- The outer product of a scalar batch with a vector: `spread dY z = z ⊗ dY`. -/
 noncomputable instance vecSpreadTensor :

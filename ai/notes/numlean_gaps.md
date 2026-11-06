@@ -77,6 +77,20 @@ limits of the engine met while writing the rules are in the second section.
   the cotangent of a view argument an axpy into the slice of the cotangent, G22). Until then
   `sqDist` is the `sum` form.
 
+## G33: batched kernels for vectorized AD, and a sparse tensor
+
+- What. Vectorized forward mode keeps a batch of `M` tangents of `R^[J]` as the matrix `R^[J, M]`
+  (`ai/notes/vectorized_ad.md`). `A *ᵥ dX` with a constant `A` is one `matMul`, but the batch of
+  `dA *ᵥ x` (or `dA *ᵥ B`) contracts the middle axis of `dA : R^[(I × J) × M]`: no kernel, so the
+  rule (`Rules/NumLean/VecFwd.lean`) applies the forward formula per column with `matMul` and
+  reassembles the columns (`ofCols`): a copy of each column and `M` small products. `ht`'s skinning
+  and bone products are of this kind.
+- Proposed. A batched (strided) `matMul` over a stacked operand: `C[i, l, m] = Σ_j A[i, j, m] B[j, l]`
+  and `Σ_j A[i, j] B[j, l, m]` as views of `R^[(I × J) × M]` (the layout is row-major, so these are
+  `matMul`s with strides); and the sparse format of `ai/notes/sparse.md` (`SparseVector`:
+  increasing indices, values; kernels merge-add, scale, dense·sparse `dot`, sparse `axpy` into a
+  dense tensor, dense × sparse-rows `matMul`).
+
 ## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
 
 - What: Mathlib's `∑ i, f i` (`Finset.sum`) needs `AddCommMonoid R`. NumLean gives it only through
