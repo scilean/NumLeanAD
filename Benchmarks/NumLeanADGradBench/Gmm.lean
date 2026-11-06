@@ -190,7 +190,7 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
   let x₁_2 := (mu, q, l);
   let x₁_3 := x₁_2.2;
   let x₁_4 := x₁_3.2;
-  let x := logWishartPrior.revDeriv m gamma w_1 w x₁_4;
+  let x := logWishartPrior.revDerivUpdate m gamma w_1 w x₁_4;
   let w := x.1;
   let dF_3 := x.2;
   let y₁ := y₁ + w;
@@ -198,25 +198,24 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
     let dy_1 := -dy;
     let dy₁ := y₁_2 * dy_1;
     let dz := dy₁ • x₁.softmax;
-    let x := dF_3 dy;
-    let da := x.1;
-    let dbc := x.2;
-    let db := dbc.1;
-    let dc := dbc.2;
-    let da_1 := dF_2 dy;
-    let dy := da_1.1;
-    let dz_1 := da_1.2;
+    let da := dF_3 dy (0, 0, 0);
+    let dx₂₂₁ := da.1;
+    let dx₂₂₂₁ := da.2.1;
+    let dx₂₂₂₂₂₂₂ := da.2.2;
+    let da := dF_2 dy;
+    let dy := da.1;
+    let dz_1 := da.2;
     let dy_2 := dy.1;
     let dz_2 := dy.2;
-    let dx₂₂₂₁ := dz + dy_2;
-    let dx₂₁ := da + dy_2;
+    let dx₂₂₂₁_1 := dz + dy_2;
+    let dx₂₁ := dx₂₂₁ + dy_2;
     let dy := dz_1.1;
     let dz := dz_1.2;
-    let dx₂₂₁ := db + dy;
-    let dx₂₂₂₂₂₂ := dc + dz;
-    have dx₂₂₂₁_1 := dF_1 dx₂₁ 0;
-    have dx₂₂₁ := dF dx₂₂₁ dx₂₂₂₁_1;
-    (dx₂₂₂₁, dz_2, dx₂₂₁, dx₂₂₂₂₂₂))
+    let dx₂₂₁ := dx₂₂₂₁ + dy;
+    let dx₂₂₂₂₂₂ := dx₂₂₂₂₂₂₂ + dz;
+    have dx₂₂₂₁ := dF_1 dx₂₁ 0;
+    have dx₂₂₁ := dF dx₂₂₁ dx₂₂₂₁;
+    (dx₂₂₂₁_1, dz_2, dx₂₂₁, dx₂₂₂₂₂₂))
 -/
 #guard_msgs in
 set_option pp.deepTerms true in

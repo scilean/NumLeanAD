@@ -25,6 +25,112 @@ variable
 ----------------------------------------------------------------------------------------------------
 
 variable (K) in
+/-- A part of `X` with its update: `get x : X₁` reads the part, `set a x` replaces it by `a`. The
+laws the restriction needs (`HasRevFDerivUpdate.restrictLens`): `set (get x) x = x`, `get` and
+`set` continuous linear (`set` jointly in the part and the whole), and `a ↦ set a 0` the adjoint
+of `get`. The engine's lenses read several disjoint projection chains of its variable, in any
+order, as a right-nested tuple (`x ↦ (x.2.2, x.1)`, `(a, x) ↦ (a.2, (x.2.1, a.1))`): the
+arguments of a primitive with several named arguments, so that its accumulating pullback updates
+those components of the cotangent in place (E17); `lens_prove` proves the laws of such a lens. -/
+structure Lens {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    (get : X → X₁) (set : X₁ → X → X) : Prop where
+  set_get : ∀ x, set (get x) x = x
+  get_clm : IsContinuousLinearMap K get
+  set_clm : IsContinuousLinearMap K (fun ax : X₁ × X => set ax.1 ax.2)
+  adj : HasAdjoint K get (fun a => set a 0)
+
+/-- `set` is additive in the part and the whole together. -/
+theorem Lens.set_add {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {get : X → X₁} {set : X₁ → X → X} (h : Lens K get set) (a a' : X₁) (x x' : X) :
+    set (a + a') (x + x') = set a x + set a' x' :=
+  h.set_clm.linear.map_add (a, x) (a', x')
+
+/-- The inner product of a pair, componentwise (`rfl`; `prod_inner_apply'` is stated at a local
+instance): what `lens_prove` unfolds. -/
+theorem Lens.inner_prod_eq (x y : X × Y) : inner K x y = inner K x.1 y.1 + inner K x.2 y.2 := rfl
+
+namespace Lens
+
+/-- The whole space as its own part. -/
+theorem self (K : Type*) [RCLike K] (X : Type*) [NormedAddCommGroup X] [NormedSpace K X]
+    [AdjointSpace K X] : Lens K (fun x : X => x) (fun a _ => a) where
+  set_get _ := rfl
+  get_clm := by fun_prop
+  set_clm := by fun_prop
+  adj := ⟨fun _ _ => rfl⟩
+
+/-- A part of the first component of a pair. -/
+theorem fst {K : Type*} [RCLike K]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {g : X → X₁} {s : X₁ → X → X} (h : Lens K g s)
+    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y] :
+    Lens K (fun xy : X × Y => g xy.1) (fun a xy => (s a xy.1, xy.2)) where
+  set_get xy := by simp only [h.set_get]
+  get_clm := by have := h.get_clm; fun_prop
+  set_clm := by
+    have hs := h.set_clm
+    exact IsContinuousLinearMap.prod_mk_rule _
+      (IsContinuousLinearMap.comp_rule (fun ax : X₁ × (X × Y) => (ax.1, ax.2.1)) (by fun_prop)
+        (fun ax : X₁ × X => s ax.1 ax.2) hs) _ (by fun_prop)
+  adj := ⟨fun xy a => by
+    show inner K (s a 0) xy.1 + inner K (0 : Y) xy.2 = inner K a (g xy.1)
+    rw [h.adj.adjoint_inner_left, inner_zero_left', add_zero]⟩
+
+/-- A part of the second component of a pair. -/
+theorem snd {K : Type*} [RCLike K]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {g : X → X₁} {s : X₁ → X → X} (h : Lens K g s)
+    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y] :
+    Lens K (fun xy : Y × X => g xy.2) (fun a xy => (xy.1, s a xy.2)) where
+  set_get xy := by simp only [h.set_get]
+  get_clm := by have := h.get_clm; fun_prop
+  set_clm := by
+    have hs := h.set_clm
+    exact IsContinuousLinearMap.prod_mk_rule _ (by fun_prop) _
+      (IsContinuousLinearMap.comp_rule (fun ax : X₁ × (Y × X) => (ax.1, ax.2.2)) (by fun_prop)
+        (fun ax : X₁ × X => s ax.1 ax.2) hs)
+  adj := ⟨fun xy a => by
+    show inner K (0 : Y) xy.1 + inner K (s a 0) xy.2 = inner K a (g xy.2)
+    rw [h.adj.adjoint_inner_left, inner_zero_left', zero_add]⟩
+
+/-- Two lenses with disjoint parts (`hd`: setting the second part leaves the first; `rfl` for two
+disjoint projection chains) as one, their parts paired. -/
+theorem pair {K : Type*} [RCLike K]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {g₁ : X → X₁} {s₁ : X₁ → X → X} {g₂ : X → X₂} {s₂ : X₂ → X → X}
+    (h₁ : Lens K g₁ s₁) (h₂ : Lens K g₂ s₂) (hd : ∀ b x, g₁ (s₂ b x) = g₁ x) :
+    Lens K (fun x => (g₁ x, g₂ x)) (fun ab x => s₁ ab.1 (s₂ ab.2 x)) where
+  set_get x := by simp only [h₂.set_get, h₁.set_get]
+  get_clm := by have := h₁.get_clm; have := h₂.get_clm; fun_prop
+  set_clm := by
+    have hs₁ := h₁.set_clm
+    have hs₂ := h₂.set_clm
+    exact IsContinuousLinearMap.comp_rule
+      (fun ax : (X₁ × X₂) × X => (ax.1.1, s₂ ax.1.2 ax.2))
+      (IsContinuousLinearMap.prod_mk_rule _ (by fun_prop) _
+        (IsContinuousLinearMap.comp_rule (fun ax : (X₁ × X₂) × X => (ax.1.2, ax.2)) (by fun_prop)
+          (fun ax : X₂ × X => s₂ ax.1 ax.2) hs₂))
+      (fun ax : X₁ × X => s₁ ax.1 ax.2) hs₁
+  adj := ⟨fun x ab => by
+    -- `s₁ a (s₂ b 0) = s₁ a 0 + s₂ b 0`: `s₁ 0` fixes `s₂ b 0`, whose first part is `g₁ 0 = 0`
+    have hz : s₁ 0 (s₂ ab.2 0) = s₂ ab.2 0 := by
+      have e : g₁ (s₂ ab.2 0) = 0 := by
+        rw [hd]; exact (h₁.get_clm.linear.mk' g₁).map_zero
+      conv_rhs => rw [← h₁.set_get (s₂ ab.2 0), e]
+    have hs : s₁ ab.1 (s₂ ab.2 0) = s₁ ab.1 0 + s₂ ab.2 0 :=
+      calc s₁ ab.1 (s₂ ab.2 0) = s₁ (ab.1 + 0) (0 + s₂ ab.2 0) := by rw [add_zero, zero_add]
+        _ = s₁ ab.1 0 + s₁ 0 (s₂ ab.2 0) := h₁.set_add _ _ _ _
+        _ = s₁ ab.1 0 + s₂ ab.2 0 := by rw [hz]
+    show inner K (s₁ ab.1 (s₂ ab.2 0)) x = inner K ab.1 (g₁ x) + inner K ab.2 (g₂ x)
+    rw [hs, inner_add_left', h₁.adj.adjoint_inner_left, h₂.adj.adjoint_inner_left]⟩
+
+end Lens
+
+variable (K) in
 /-- `X` decomposed as `X₁ × X₂` by the projections `p₁`, `p₂` and the pairing `q`, orthogonally:
 the three laws of the pairing, the three maps continuous linear, and `fun a => q a 0` the adjoint
 of `p₁`, so that the adjoint of `g ∘ p₁` is `dy ↦ q (g† dy) 0` (the pullback the `proj_rule`s
@@ -531,6 +637,50 @@ theorem NumLeanAD.HasRevFDerivUpdate.restrict
   · exact HasAdjoint.comp (hga (p₁ x)) hD.adj₁
   · show q ((g' (p₁ x)).2 dz (p₁ dx)) (p₂ dx) = dx + q (dg' (p₁ x) dz) 0
     rw [hgu, ← add_zero (p₂ dx), hD.q_add, hD.mk_proj]
+
+/-- `g` on the part `get x` of a lens: the accumulating pullback updates that part of the
+cotangent, `set (dg dz (get dx)) dx` (the update bound once: `set` reads each entry), and the
+rest passes through. With the lens of several
+disjoint projection chains, a primitive with several named arguments accumulates into their
+components in place (E17); `restrict` is the special case of one component. -/
+theorem NumLeanAD.HasRevFDerivUpdate.restrictLens
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {get : X → X₁} {set : X₁ → X → X}
+    (hL : Lens K get set) (g : X₁ → Z) {g'} (hg : HasRevFDerivUpdate K g g') :
+    HasRevFDerivUpdate K (fun x => g (get x))
+      (fun x =>
+        let' (z, dg) := g' (get x)
+        (z, fun dz dx =>
+          let da := dg dz (get dx)
+          set da dx)) := by
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  let P : X →L[K] X₁ := { toLinearMap := hL.get_clm.linear.mk' get, cont := hL.get_clm.cont }
+  refine ⟨fun x => hgv (get x), fun x => (dg (get x)).comp P,
+    fun x => (hgd (get x)).comp x P.hasFDerivAt, fun x => ?_, fun x => ?_, fun x dz dx => ?_⟩
+  · exact
+      { toLinearMap :=
+          { toFun := fun dz => set (dg' (get x) dz) 0
+            map_add' := fun a b => by
+              rw [(dg' (get x)).map_add, ← hL.set_add, add_zero]
+            map_smul' := fun c a => by
+              rw [(dg' (get x)).map_smul]
+              have := hL.set_clm.linear.map_smul c (dg' (get x) a, 0)
+              simpa using this }
+        cont := hL.set_clm.cont.comp ((dg' (get x)).continuous.prodMk continuous_const) }
+  · exact HasAdjoint.comp (hga (get x)) hL.adj
+  · show set ((g' (get x)).2 dz (get dx)) dx = dx + set (dg' (get x) dz) 0
+    rw [hgu, ← add_zero dx, hL.set_add, add_zero, hL.set_get]
+
+/-- Proves `Lens K get set` for a lens of projection chains (`Lens`): `set_get` by `rfl`, the
+linearity by `fun_prop`, the adjoint by unfolding the inner products of the pairs. -/
+macro "lens_prove" : tactic => `(tactic| exact
+  { set_get := fun _ => rfl
+    get_clm := by fun_prop
+    set_clm := by fun_prop
+    adj := ⟨fun _ _ => by
+      simp only [NumLeanAD.Lens.inner_prod_eq, Prod.fst_zero, Prod.snd_zero, inner_zero_left',
+        inner_zero_right', add_zero, zero_add]
+      try ac_rfl⟩ })
 
 /-- `g` on the first component of a pair: `restrict` at `Decomposition.fst`. -/
 theorem NumLeanAD.HasRevFDerivUpdate.restrict_fst (g : X → Z) {g'}

@@ -985,6 +985,75 @@ def Context.generateRevUpdate (c : Context) (ys : Array Expr) : TermElabM Unit :
   if c.req.tape then c.generateTape ys updProg uncName updValue (update := true)
   sealProgram c.req updProg
 
+/-- The accumulating form of a primitive with several named arguments (E17): the program
+`foo.revDerivUpdate` (the pullback adds into the cotangents of the named arguments, as a tuple),
+its uncurried theorem, `foo.uncurried` (`foo` over the tuple of its named arguments, the other
+binders first) and the `simple` rule of `HasRevFDerivUpdate` at `foo.uncurried`'s tuple, priority
+1100. The engine applies it to `foo … a b …` when the named arguments are disjoint projection
+chains of its variable (`Fwd.lensPieces`, `HasRevFDerivUpdate.restrictLens`), so that the
+pullback updates their components of the cotangent in place. -/
+def Context.generateRevUpdateTuple (c : Context) (ys : Array Expr) : TermElabM Unit := do
+  let foo := c.req.foo
+  let R := c.R
+  let names := c.req.named.toList
+  let updProg := foo ++ `revDerivUpdate
+  let updValue ← c.addProgram updProg ``NumLeanAD.revFDerivUpdate
+    s!"The accumulating reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
+      pullback adding into the cotangents of the named arguments (a tuple) in place, a program \
+      over the operations classes." (update := true)
+  let RDUu ← c.uncurry (← c.overNamed updProg)
+  let uncName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_uncurried
+  addTheorem uncName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasRevFDerivUpdate $R $(c.Fu) $RDUu))
+    (← c.uncurriedProof ``NumLeanAD.hasRevFDerivUpdate_from_hasRevFDerivUpdate updProg)
+    s!"`{updProg}` is the accumulating reverse derivative of `{foo}` uncurried over `{names}` \
+      (`autodiff`)."
+  -- `foo.uncurried`: `foo` over the tuple of its named arguments
+  let tupleName := foo ++ `uncurried
+  let Fu ← Core.betaReduce (← elabClosedTerm c.Fu none)
+  addDefinition tupleName c.others Fu
+    s!"`{foo}` over the tuple of its named arguments `{names}` (`autodiff`): the function of the \
+      accumulating `simple` rule that the engine applies when the arguments are disjoint \
+      projection chains of its variable." (expose := true) (inline := false)
+  -- the `simple` rule over the tuple
+  let ruleName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_tuple_rule
+  let hF ← exprToSyntax (mkAppN (mkConst uncName c.lvls) ys)
+  let i := c.ids
+  let tupleF ← exprToSyntax (mkAppN (mkConst tupleName c.lvls) c.others)
+  let D ← c.domain
+  let p := i.p
+  -- the output over the tuple `p`: `foo.revDerivUpdate` at its projections, no beta-redex
+  let DE ← elabClosedTerm D none
+  let outStx ← withLocalDeclD `p DE fun pv => do
+    let mut projs : Array Expr := #[]
+    let mut rest := pv
+    for k in [0:c.named.size] do
+      if k + 1 == c.named.size then projs := projs.push rest
+      else
+        projs := projs.push (← mkAppM ``Prod.fst #[rest])
+        rest ← mkAppM ``Prod.snd #[rest]
+    let args := c.xs.map fun x => match c.named.idxOf? x with
+      | some k => projs[k]!
+      | none => x
+    let progStx ← exprToSyntax (mkAppN (mkConst updProg c.lvls) args)
+    let body ← elabClosedTerm (← `(let' ($(i.w), $(i.dF)) := $progStx
+        ($(i.w), fun $(i.dw) $(i.dv) => $(i.dF) $(i.dw) $(i.dv)))) none
+    exprToSyntax (← mkLambdaFVars #[pv] body)
+  addTheorem ruleName ys
+    (← `(letI := NumLeanAD.rclikeOfOps $R
+         NumLeanAD.HasRevFDerivUpdate $R (fun ($p : $D) => $tupleF $p) $outStx))
+    (← `(by
+      let inst := NumLeanAD.rclikeOfOps $R
+      exact NumLeanAD.hasRevFDerivUpdate_from_hasRevFDerivUpdate $hF (by funext $p:ident; rfl)))
+    s!"The `HasRevFDerivUpdate` rule of `{foo}` over the tuple of its arguments `{names}` \
+      (`autodiff`): applied when the arguments are disjoint projection chains of the engine's \
+      variable, the pullback calls `{updProg}` and accumulates into their components in place."
+  addRule ruleName ``NumLeanAD.HasRevFDerivUpdate tupleName 1100
+  -- (the tape form of the accumulating program is generated for one named argument only)
+  let _ := updValue
+  sealProgram c.req updProg
+
 /-- The reverse programs and rules. -/
 def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
@@ -1029,7 +1098,8 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
       | throwError "autodiff: the tape form of a recursive function is not supported"
     c.generateTape ys revName uncName revValue
   sealProgram c.req revName
-  if c.arity == 1 && c.recVar?.isNone then c.generateRevUpdate ys
+  if c.recVar?.isNone then
+    if c.arity == 1 then c.generateRevUpdate ys else c.generateRevUpdateTuple ys
 
 /-- The forward program and rule. -/
 def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do

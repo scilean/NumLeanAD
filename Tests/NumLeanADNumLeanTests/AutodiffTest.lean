@@ -740,6 +740,10 @@ def invDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R :
 warning: declaration uses `sorry`
 ---
 warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
 -/
 #guard_msgs in
 autodiff invDot in a x (rules := rev) (unsafe := true)

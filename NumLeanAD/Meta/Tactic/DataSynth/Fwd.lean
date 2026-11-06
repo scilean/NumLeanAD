@@ -288,6 +288,9 @@ inductive InstMode where
   | direct
   | comp
   | restrict (chain : Array Nat)
+  /-- A `simple` rule over a tuple, at the disjoint projection chains `chains` of `x` (in the
+  tuple's order) through the lens they form (`lensPieces`, `HasRevFDerivUpdate.restrictLens`). -/
+  | lens (chains : Array (Array Nat))
   deriving Inhabited
 
 /-- The name of the instance templates of `r` under the mode (`State.instTmpls`, `State.insts`). -/
@@ -297,6 +300,9 @@ def InstMode.name (m : InstMode) (r : Rule) : Name :=
   | .comp => r.thmName ++ `comp
   | .restrict chain =>
     chain.foldl (fun n i => n.str (if i == 0 then "fst" else "snd")) (r.thmName ++ `restrict)
+  | .lens chains =>
+    chains.foldl (init := r.thmName ++ `lens) fun n ch =>
+      (ch.foldl (fun n i => n.str (if i == 0 then "fst" else "snd")) n).str "next"
 
 /-- A rule (after a `simple` rule: the `comp` rule) at given universe levels, as templates over
 the values of its pattern variables (`numVars` loose bvars, in the order of
@@ -1887,6 +1893,108 @@ def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Arr
   return ({ thm, pre, fn := f, «out» }, #[default, default, default], #[(0, 1, 2)], { done },
     #[← Slot.ofPre gPre])
 
+/-- `e = ∀ x₁ … xₙ, b` at `args` (`n = args.size`), without reducing: `b[args]`. -/
+def instForall (e : Expr) (args : Array Expr) : Expr := Id.run do
+  let mut b := e
+  for _ in [0:args.size] do b := b.bindingBody!
+  return b.instantiateRev args
+
+/-- The lens of the disjoint projection chains `chains` (each from the variable outward) of a
+variable of type `X` (`HasRevFDerivUpdate.Lens`), as a proof term built from `Lens.self`, `fst`,
+`snd` and `pair` (the disjointness of `pair` by `rfl`: the projections of the constructors
+reduce), with its `get` and `set` read off its type: `get x` the chains' terms as a right-nested
+tuple in the order of `chains`. `K`, `instK` the scalar and its instance. -/
+def lensOfChains (K instK X : Expr) (chains : Array (Array Nat)) : MetaM (Expr × Expr × Expr) := do
+  let rec ofChain (X : Expr) : List Nat → MetaM Expr
+    | [] => mkAppOptM `NumLeanAD.Lens.self #[K, instK, X, none, none, none]
+    | i :: rest => do
+      let X ← whnfR X
+      unless X.isAppOfArity ``Prod 2 do throwError "data_synth: a lens through{indentExpr X}"
+      let (A, B) := (X.getArg! 0, X.getArg! 1)
+      -- `Lens.fst`/`snd`: `K _ X _ _ _ X₁ _ _ _ g s h Y _ _ _`
+      let wrap (n : Name) (h Y : Expr) : MetaM Expr :=
+        mkAppOptM n ((Array.replicate 12 none).push (some h) |>.push (some Y)
+          |>.push none |>.push none |>.push none)
+      if i == 0 then wrap `NumLeanAD.Lens.fst (← ofChain A rest) B
+      else wrap `NumLeanAD.Lens.snd (← ofChain B rest) A
+  let parts (h : Expr) : MetaM (Expr × Expr) := do
+    let ty ← whnfR (← inferType h)
+    let args := ty.getAppArgs
+    return (args[args.size - 2]!, args[args.size - 1]!)
+  let ls ← chains.mapM fun ch => ofChain X ch.toList
+  let mut h := ls.back!
+  for k in [1:ls.size] do
+    let h₁ := ls[ls.size - 1 - k]!
+    let (g₁, _) ← parts h₁
+    let (_, s₂) ← parts h
+    let X₂ := (← inferType (← parts h).1).bindingBody!
+    let hd ← withLocalDeclD `b X₂ fun b => withLocalDeclD `x X fun x => do
+      mkLambdaFVars #[b, x] (← mkEqRefl (← Core.betaReduce (mkApp g₁ x)))
+    let _ := s₂
+    h ← mkAppM `NumLeanAD.Lens.pair #[h₁, h, hd]
+  let (get, set) ← parts h
+  return (h, get, set)
+
+/-- The universe levels of the constant `n` from the values of some of its binders of type
+`Type u` (binder index, value): `u` is the value's universe. -/
+def constLevels (n : Name) (binders : Array (Nat × Expr)) : MetaM (List Level) := do
+  let ci ← getConstInfo n
+  let mut ty := ci.type
+  let mut tys : Array Expr := #[]
+  while ty.isForall do
+    tys := tys.push ty.bindingDomain!
+    ty := ty.bindingBody!
+  let mut m : Std.HashMap Name Level := {}
+  for (i, v) in binders do
+    match tys[i]! with
+    | .sort (.succ (.param u)) => m := m.insert u (← getDecLevel v)
+    | t => throwError "data_synth: constLevels: binder {i} of {n} is{indentExpr t}"
+  return ci.levelParams.map (m.getD · .zero)
+
+/-- The pieces of a `simple` rule over a tuple (`HasRevFDerivUpdate` of `fun p => foo.uncurried …
+p`) applied at the disjoint projection chains `chains` of `x` through their lens: one
+`HasRevFDerivUpdate.restrictLens`, the output's `get x` the primal of the slot's output (the tuple's
+node), as `restrictPieces` does for one chain. The lemma is applied by `mkAppN` (the template is
+over placeholders: the kernel checks the instance), the lens's laws at the engine's domain. -/
+def lensPieces (r : Rule) (us : List Level) (vars : Array Expr) (chains : Array (Array Nat)) :
+    FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Sides × Array Slot) := do
+  let c ← read
+  let ts ← getTmpl r us
+  let (sargs, done) ← sideVars (← sidesOf r us)
+    (r.args.map fun | .var k => vars[k]! | _ => default)
+  let (fs, f's, hs) := (ts.fn.instantiateRev sargs, ts.out.instantiateRev sargs,
+    ← mkAppNS ts.thm sargs)
+  let pre₀ ← instantiateRevS ts.pre sargs
+  let (gv, gF, g'F, hgF) := (← newVar, ← newVar, ← newVar, ← newVar)
+  let (h, body, pre, f) ← inCtx do
+    let (ds, ps) := (c.goalPre.getAppArgs, pre₀.getAppArgs)
+    let (hL, get, set) ← lensOfChains ds[0]! ds[1]! c.X chains
+    let n := `NumLeanAD.HasRevFDerivUpdate.restrictLens
+    let lvls ← constLevels n #[(0, ds[0]!), (2, ds[2]!), (6, ps[6]!), (10, ps[2]!)]
+    let lem := Expr.const n lvls
+    let args (g' hg : Expr) : Array Expr :=
+      #[ds[0]!, ds[1]!, ds[2]!, ds[3]!, ds[4]!, ds[5]!, ps[6]!, ps[7]!, ps[8]!, ps[9]!,
+        ps[2]!, ps[3]!, ps[4]!, ps[5]!, get, set, hL, fs, g', hg]
+    let h := mkAppN lem (args f's hs)
+    let lty ← instantiateTypeLevelParams (← getConstInfo n).toConstantVal lvls
+    -- the conclusion with the rule's output the variable `gv`, beta-reduced at `x`, `get x` the
+    -- primal of the slot's output, then the rule's output put back
+    let concl := instForall lty (args gv default)
+    let concl' := instForall lty (args f's hs)
+    let b ← Core.betaReduce (mkApp concl.appArg! c.x)
+    let getX ← Core.betaReduce (mkApp get c.x)
+    let primal := Expr.proj ``Prod 0 (mkApp g'F c.x)
+    let b := b.replace fun e => if e == getX then some primal else none
+    return (h, b, concl'.appFn!.appFn!, concl'.appFn!.appArg!)
+  let body := body.replaceFVar gv f's
+  let outT := Expr.lam `x c.X (body.abstract #[gF, g'F, hgF, c.x]) .default
+  let pre ← shareCommon pre
+  let gPre ← getPre (← atDomain pre₀)
+  let thm := Expr.lam `g gPre.fT (.lam `g' gPre.f'T
+    (.lam `hg (mkApp2 gPre.pre (.bvar 1) (.bvar 0)) h .default) .default) .default
+  return ({ thm, pre, fn := f, «out» := outT }, #[default, default, default], #[(0, 1, 2)],
+    { done }, #[← Slot.ofPre gPre])
+
 /-- The placeholders of the rule's split (`ArgSource.split`), in the order of `splitParts`. -/
 def splitPlaceholders (r : Rule) (phs : Array Expr) : Array Expr :=
   (Array.range splitParts.size).filterMap fun k =>
@@ -1904,6 +2012,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
     | .direct => rulePieces r us vars phs types
     | .comp => compPieces r us vars
     | .restrict chain => restrictPieces r us vars chain
+    | .lens chains => lensPieces r us vars chains
   -- the side conditions over the variables alone (the slots' arguments are placeholders yet)
   let (args, sides, vars, preSides) ← do
     let mut (args, pos, vs, ps) := (args, #[], vars, #[])
@@ -2705,6 +2814,19 @@ partial def visitOpen (v : Expr) : FwdM Node := do
     if rs.isEmpty then noRule v
     let ty ← inCtx (Sym.inferType v)
     let body : Typed := { e := v, ty, lvl := ← Sym.getLevel ty }
+    -- a primitive with several named arguments at disjoint projection chains of `x`: its
+    -- accumulating rule over the tuple, through their lens (`tryLens`); else the rules below
+    if hd.isConst then
+      let (scopes, outs, created) := ((← get).activeScopes, (← get).outs, (← get).created.size)
+      try
+        if let some n ← tryLens body then
+          modify fun s => { s with memo := s.memo.insert ⟨v⟩ n }
+          return n
+      catch ex =>
+        modify fun s => { s with activeScopes := scopes, outs, failure := none }
+        forgetNodes created
+        if (← getOptions).getBool `data_synth.debugMatch then
+          logInfo m!"data_synth: the lens of {head} failed: {ex.toMessageData}"
     -- the rules in order; a rule that fails (a premise without a rule) or does not match is
     -- recorded and the next one is tried: what it left behind is complete nodes and dead
     -- declarations; the scope stack and the program of the enclosing scope are restored
@@ -2827,11 +2949,86 @@ partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
   let some ft := ft? | unsupported a
   return { n with split? := some (← splitChild sc child childOuts ft XA true) }
 
+/-- `foo … a b …` where `foo` has an accumulating rule over the tuple of its named arguments (the
+`simple` rule of `foo.uncurried`, `autodiff`) and the named arguments are disjoint projection
+chains of `x` (`Node.chain`): the rule applied at `foo.uncurried … (a, b, …)` through the lens of
+the chains (`InstMode.lens`), so that the pullback accumulates into their components of the
+cotangent in place (E17). `none` when it does not apply. -/
+partial def tryLens (body : Typed) : FwdM (Option Node) := do
+  let c ← read
+  let v := body.e
+  let .const foo ls := v.getAppFn | return none
+  let uncName := foo ++ `uncurried
+  let env ← getEnv
+  unless env.contains uncName && env.contains (c.rel.name ++ `restrictLens) do return none
+  let rs ← getRules c.rel.name uncName
+  if rs.isEmpty then return none
+  let some info := env.find? uncName | return none
+  let some value := info.value? | return none
+  let fooInfo ← getConstInfo foo
+  let uls := info.levelParams.map fun n =>
+    ((fooInfo.levelParams.zip ls).find? (·.1 == n)).map (·.2) |>.getD Level.zero
+  let value := value.instantiateLevelParams info.levelParams uls
+  let vargs := v.getAppArgs
+  -- the positions of the named arguments (in the tuple's order) and the values of the other
+  -- binders of `foo.uncurried`, read off its body `foo … p.1 p.2.1 …`
+  let parsed? ← inCtx <| lambdaTelescope value fun xs b => do
+    let p := xs.back!
+    let ys := xs.pop
+    let bargs := b.getAppArgs
+    unless b.getAppFn.isConstOf foo && bargs.size == vargs.size do return none
+    let mut ysv : Array (Option Expr) := ys.map fun _ => none
+    let mut named : Array (Nat × Nat) := #[]
+    for h : j in [0:bargs.size] do
+      let a := bargs[j]
+      if let some i := ys.idxOf? a then
+        ysv := ysv.set! i (some vargs[j]!)
+      else if a.containsFVar p.fvarId! then
+        -- the entry `k` of the tuple: `(p.2…2).1` with `k` `snd`s, or the last `p.2…2`
+        let (outerFst, inner) := if a.isAppOfArity ``Prod.fst 3 then (true, a.appArg!) else (false, a)
+        let mut e := inner
+        let mut k := 0
+        while e.isAppOfArity ``Prod.snd 3 do
+          e := e.appArg!
+          k := k + 1
+        unless e == p do return none
+        let _ := outerFst
+        named := named.push (k, j)
+    unless ysv.all (·.isSome) do return none
+    return some (ysv.map (·.get!), (named.qsort (·.1 < ·.1)).map (·.2))
+  let some (ysv, positions) := parsed? | return none
+  if positions.size < 2 then return none
+  -- the named arguments' nodes: disjoint, non-empty projection chains of `x`
+  let mut chains : Array (Array Nat) := #[]
+  for j in positions do
+    let n ← visit vargs[j]! #[]
+    let some ch := n.chain | return none
+    if ch.isEmpty then return none
+    chains := chains.push ch
+  for h₁ : a in [0:chains.size] do
+    for h₂ : b in [0:chains.size] do
+      if a != b then
+        let (ca, cb) := (chains[a], chains[b])
+        if ca.size ≤ cb.size && cb.extract 0 ca.size == ca then return none
+  let tup ← inCtx do
+    let es := positions.map (vargs[·]!)
+    let mut t := es.back!
+    for k in [1:es.size] do t ← mkAppM ``Prod.mk #[es[es.size - 1 - k]!, t]
+    pure t
+  let v' ← shareCommon (mkAppN (.const uncName uls) (ysv.push tup))
+  let body' : Typed := { body with e := v' }
+  if (← getOptions).getBool `data_synth.debugMatch then
+    logInfo m!"data_synth: {foo} at the chains {chains} of x, through their lens"
+  for r in rs do
+    if let some n ← tryRule r body' (lens? := some chains) then return some n
+  return none
+
 /-- The rule `r` on the application `body`: the arguments at the entries of `r` are visited (a
 constant one is a constant node; at a binder slot, `binderSlot`, at a packed one, `packedSlot`),
 the others must not depend on `x`; then the application with the atoms of these nodes is
 matched. -/
-partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
+partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Nat)) := none) :
+    FwdM (Option Node) := do
   let args := body.e.getAppArgs
   if (← getOptions).getBool `data_synth.debugMatch then
     logInfo m!"data_synth: tryRule {r.thmName} on{indentExpr body.e}"
@@ -2880,7 +3077,7 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let atX := r.kind == .simple && es[0]!.atom == c.x
   -- a `simple` rule of the engine's relation on a projection chain of `x` (`Node.chain`) applies
   -- at the component when the relation has the restriction lemmas for the chain
-  let chain? ← match r.kind == .simple && own && !atX, es[0]!.chain with
+  let chain? ← match r.kind == .simple && own && !atX && lens?.isNone, es[0]!.chain with
     | true, some ch =>
       if !ch.isEmpty && (← ch.allM fun i => return (← restrictRule i).isSome) then pure (some ch)
       else pure none
@@ -2892,7 +3089,7 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   -- (a rule of the sibling relation at `x`, a hypothesis `hf : HasRevFDeriv K f f'` in an
   -- accumulating synthesis, goes through `comp` with `x`'s identity node as `g`)
   if r.kind == .simple then
-    unless (atX && own) || chain?.isSome
+    unless (atX && own) || chain?.isSome || (lens?.isSome && own)
         || r.relName == (c.fRel?.map (·.1)).getD c.rel.name do
       if (← getOptions).getBool `data_synth.debugMatch then
         logInfo m!"data_synth: {r.thmName}: a simple rule of {r.relName} not at x"
@@ -2930,7 +3127,10 @@ partial def tryRule (r : Rule) (body : Typed) : FwdM (Option Node) := do
   let (i, ns, slotOf) ← if r.kind == .simple then
       if atX && own then pure (← ruleInst r res, #[], r.entries)
       else
-        let mode := match chain? with | some ch => .restrict ch | none => .comp
+        let mode := match lens?, chain? with
+          | some cs, _ => .lens cs
+          | none, some ch => .restrict ch
+          | none, none => .comp
         pure (← ruleInst r res mode, #[es[0]!], r.entries)
     else
       let ns := (Array.range r.numSlots).map fun s => es[(r.entries.idxOf? s).getD 0]!
