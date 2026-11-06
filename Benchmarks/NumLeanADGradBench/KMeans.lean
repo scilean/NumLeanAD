@@ -27,6 +27,8 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- `‖P_i − C_j‖²`. -/
 @[autodiff centroids]
 def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
@@ -63,7 +65,7 @@ def assignedCost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
 /-- `J = ∇_C Σ_i ‖P_i − C_{a i}‖²`. -/
 def gradient {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (a : Fin n → Fin (k + 1)) : R^[k + 1, d] :=
-  (assignedCost.revDeriv points centroids a).2 1
+  ∇! (C := centroids), assignedCost points C a
 
 -- The synthesized program: the loop over the points calls `sqDist.revDerivUpdate` once per point
 -- (the centroids are the loop's variable, so the one-argument `simple` rule applies and the

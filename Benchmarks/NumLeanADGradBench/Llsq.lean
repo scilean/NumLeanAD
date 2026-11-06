@@ -19,6 +19,8 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- The node `t_i = −1 + i·2/(n−1)`, computed in `R` as the reference does (`i * 2 / (n - 1)`). -/
 def node (n : Nat) (i : Fin n) : R :=
   -1 + (i.val : R) * 2 / ((n - 1 : Nat) : R)
@@ -47,6 +49,6 @@ def primal {m : Nat} (x : R^[m]) (n : Nat) : R :=
 
 /-- GradBench `llsq/gradient`: `∇_x y(x)`. Both loops write their tapes to stacks (Horner's step
 tapes nothing, the outer one `(t, r)`) and run backward over them. -/
-def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] := (primal.revDeriv x n).2 1
+def gradient {m : Nat} (x : R^[m]) (n : Nat) : R^[m] := ∇! (x' := x), primal x' n
 
 end NumLeanADGradBench.Llsq

@@ -22,11 +22,13 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- GradBench `lse/primal`: `a + log Σ_i exp (x_i − a)`, `a = max_i x_i`, as `Tensor.logSumExp`. -/
 @[autodiff x (rules := rev)]
 def primal {n : Nat} (x : R^[n + 1]) : R := x.logSumExp
 
 /-- GradBench `lse/gradient`: `∇ LSE = softmax x`. -/
-def gradient {n : Nat} (x : R^[n + 1]) : R^[n + 1] := (primal.revDeriv x).2 1
+def gradient {n : Nat} (x : R^[n + 1]) : R^[n + 1] := ∇! (x' := x), primal x'
 
 end NumLeanADGradBench.Lse

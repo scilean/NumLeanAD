@@ -24,6 +24,8 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- `(−1)^j` as a constant of the index: `1` for even `j`, `−1` for odd. -/
 def sign (j : Nat) : R := if j % 2 = 0 then 1 else -1
 
@@ -45,7 +47,7 @@ def primal : (ell : Nat) → R^[ell, ell] → R
   | m + 1, A => detByMinor m A
 
 /-- GradBench `det/gradient` at `ell = m + 1`. -/
-def gradient (m : Nat) (A : R^[m + 1, m + 1]) : R^[m + 1, m + 1] := (detByMinor.revDeriv m A).2 1
+def gradient (m : Nat) (A : R^[m + 1, m + 1]) : R^[m + 1, m + 1] := ∇! (A' := A), detByMinor m A'
 
 -- The synthesized level: the expansion's loop calls `minor.revDerivUpdate` (one argument at the
 -- variable `A`: its pullback accumulates into `dx` in place, E17) and the level below `fn'`, and

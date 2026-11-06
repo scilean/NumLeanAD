@@ -22,6 +22,8 @@ open NumLean NumLeanAD GradientDescent
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- The iteration bound of both descents (the reference has none; never reached here). -/
 def solverFuel : Nat := 100000000
 
@@ -30,16 +32,16 @@ def solverFuel : Nat := 100000000
 def objective (x y : R^[2]) : R := x.dot x - y.dot y
 
 /-- `∂f/∂y (x, y)`, reverse mode. -/
-def gradYr (x y : R^[2]) : R^[2] := ((objective.revDeriv x y).2 1).2
+def gradYr (x y : R^[2]) : R^[2] := ∇! (y' := y), objective x y'
 
 /-- `∂f/∂x (x, y)`, reverse mode. -/
-def gradXr (x y : R^[2]) : R^[2] := ((objective.revDeriv x y).2 1).1
+def gradXr (x y : R^[2]) : R^[2] := ∇! (x' := x), objective x' y
 
 /-- The directional derivative of `f` in `y`, forward mode. -/
-def dirY (x y dy : R^[2]) : R := (objective.fwdDeriv x y (0, dy)).2
+def dirY (x y dy : R^[2]) : R := ∂! (y' := y; dy), objective x y'
 
 /-- The directional derivative of `f` in `x`, forward mode. -/
-def dirX (x y dx : R^[2]) : R := (objective.fwdDeriv x y (dx, 0)).2
+def dirX (x y dx : R^[2]) : R := ∂! (x' := x; dx), objective x' y
 
 /-- The unit direction `e_k`. -/
 def unit2 (k : Fin 2) : R^[2] := Tensor.ofFn fun j => if j = k then 1 else 0

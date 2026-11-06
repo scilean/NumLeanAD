@@ -212,6 +212,7 @@ structure DiffVar where
   ty? : Option Term
   val? : Option Term
   dir? : Option Term
+  deriving Inhabited
 
 def DiffVar.ofSyntax (b : TSyntax ``diffBinder) : MacroM DiffVar :=
   match b with
@@ -233,7 +234,7 @@ def tupleOf (vs : Array DiffVar) (get : DiffVar → Option Term) (what : String)
   `(($(ts[0]!), $rest,*))
 
 /-- The function of the variables `vs` with body `b`, and its point and direction if given:
-one variable is `fun x => b`; several are one variable of the product, `fun p => let' (x, y) := p; b`. -/
+one variable is `fun x => b`; several are one variable of the product, `fun p => let x := p.1; let y := p.2; b`. -/
 def lambdaOf (vs : Array DiffVar) (b : Term) : MacroM (Term × Option Term × Option Term) := do
   let val? ← tupleOf vs (·.val?) "point"
   let dir? ← tupleOf vs (·.dir?) "direction"
@@ -245,8 +246,16 @@ def lambdaOf (vs : Array DiffVar) (b : Term) : MacroM (Term × Option Term × Op
     return (f, val?, dir?)
   let tys ← vs.mapM fun v => match v.ty? with | some t => pure t | none => `(_)
   let T ← tys.pop.foldrM (fun t acc => `($t × $acc)) tys.back!
-  let xs := vs.map (·.x)
-  let f ← `(fun (p : $T) => let' ($xs,*) := p; $b)
+  -- `x₀ := p.1`, `x₁ := p.2.1`, …, the last `p.2.….2`: the right-nested tuple's components
+  let p ← `(p)
+  let mut body := b
+  for h : k in [0:vs.size] do
+    let i := vs.size - 1 - k
+    let mut proj : Term := p
+    for _ in [0:i] do proj ← `(Prod.snd $proj)
+    if i < vs.size - 1 then proj ← `(Prod.fst $proj)
+    body ← `(let $(vs[i]!.x):ident := $proj; $body)
+  let f ← `(fun ($p : $T) => $body)
   return (f, val?, dir?)
 
 /-- `head f val? dir?` applied to the given point and direction. -/

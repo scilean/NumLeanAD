@@ -33,6 +33,8 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 
 /-! Index constants of the layouts (typed, so that `W[i, weight, forget, j]` is a `Fin` tuple). -/
 abbrev weight : Fin 2 := 0
@@ -232,7 +234,7 @@ def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 
 /-- GradBench `lstm/jacobian`: the gradient of `objective` with respect to `(W, E)`. -/
 def jacobian {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b])
     (seq : R^[c + 1, b]) : Params (Rs := Rs) R l b :=
-  (objective.revDeriv W E state0 seq).2 1
+  ∇! (W' := W) (E' := E), objective W' E' state0 seq
 
 -- The synthesized program: the step loop calls `stepBody.revDerivUpdate` once per step (`((W, E), s)`
 -- is the loop's packed variable, so the pullback accumulates in place).

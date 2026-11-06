@@ -19,8 +19,12 @@ differentiates it through the `forAllInAcc` rules (`NumLeanAD/Rules/NumLean/ForA
 well, the index as `Fin n` through `finOfMem`.
 
 A program is its primal with `@[autodiff x]` on the functions to differentiate
-(`NumLeanAD/Meta/Autodiff.lean`), and a gradient is the pullback of the generated program at `1`:
-`def gradient x := (primal.revDeriv x).2 1`.
+(`NumLeanAD/Meta/Autodiff.lean`), and a gradient is written with the derivative notation
+(`NumLeanAD/Meta/Notation/Deriv.lean`, `set_default_scalar R` in each file):
+`def gradient x := ∇! (x' := x), primal x'`, which the engine computes through `primal`'s rule, a
+call of `primal.revDeriv` (or `primal.revDerivUpdate` seeded with `0`). Primitives whose rules
+carry hypotheses (`(assuming := …)`: `ba`, `ht`, `particle`) are called through their programs,
+`(foo.revDeriv x).2 1`, since `∇!` does not supply hypotheses.
 -/
 
 namespace NumLeanADGradBench

@@ -25,6 +25,8 @@ open NumLean NumLeanAD
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- The right-hand side `z_0 = x_0`, `z_i = x_i y_{i−1}`. The branch is on the index only (an `ite`,
 so that the engine's `ite` rule applies; the index `i − 1` is in range for every `i`). -/
 @[autodiff x y]
@@ -55,7 +57,7 @@ def lastOutput {n : Nat} (x : R^[n + 1]) (s : Nat) : R :=
   (primal (Rs := Rs) x s)[(⟨n, by omega⟩ : Fin (n + 1))]
 
 /-- GradBench `ode/gradient`: `∇_x y_{n}(2)`. -/
-def gradient {n : Nat} (x : R^[n + 1]) (s : Nat) : R^[n + 1] := (lastOutput.revDeriv x s).2 1
+def gradient {n : Nat} (x : R^[n + 1]) (s : Nat) : R^[n + 1] := ∇! (x' := x), lastOutput x' s
 
 -- The synthesized program: the fold's body calls `rk4Step.revDeriv` once per step (the stages
 -- are inside it, shared), the final read seeds the pullback with a one-hot.

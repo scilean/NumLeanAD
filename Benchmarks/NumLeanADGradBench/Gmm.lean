@@ -49,6 +49,8 @@ def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 -- gmm's entries have expensive forward passes and its loops call primitives, so it runs in tape
 -- form: one forward pass per entry or step, the tapes in `TapeStack`s, no closure per entry or step
 -- (`Benchmarks/GRADBENCH.md`). `sqnorm` is in tape form here only (`kmeans` keeps its in-place
@@ -142,7 +144,7 @@ abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
 /-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`. -/
 def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
-  let g := (objective.revDeriv alpha mu q l x m gamma).2 1
+  let g := ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objective α μ q' l' x m gamma
   ((g.1, g.2.1), g.2.2)
 
 -- The synthesized program: the four `let` values call their programs (`sumPoints.revDeriv` holds
