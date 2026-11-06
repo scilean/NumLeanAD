@@ -28,6 +28,8 @@ def pullbackExp {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
 /-- The extracted program: `dr * exp x`. -/
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackExp x dr = dr * ROps.exp x := rfl
 
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
 set_option linter.unusedVariables false in
 set_option data_synth.sorrySides true in
 /-- The pullback of `log x` at `x`, applied to `dr`. -/
@@ -39,6 +41,8 @@ def pullbackLog {R Rs : Type} [RealModelOps R Rs] (x dr : R) : R :=
 /-- The extracted program: `dr * x⁻¹`. -/
 example {R Rs : Type} [RealModelOps R Rs] (x dr : R) : pullbackLog x dr = dr * x⁻¹ := rfl
 
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
 set_option linter.unusedVariables false in
 set_option data_synth.sorrySides true in
 /-- The pullback of `sqrt x` at `x`, applied to `dr`. -/

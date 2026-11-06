@@ -13,26 +13,32 @@ open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
 
 meta section
 
+/-- Closes every side condition with `lcProof`: the hand-written inputs' divisions have
+conditions (`x * x ≠ 0`) false at some `x`, which the checks are not about. -/
+def lcProofSides : Discharger := .ofMeta fun e => pure (some (mkApp (mkConst ``lcProof) e))
+
 /-- Runs `synthFwd` on `f : X → Y` (the propositional tier on unless `simp := false`): one kernel
 check of `goal f' := proof`, no `isDefEq` fallback unless `fallbacks` (a firing rewrite compares
 instances), and the instance cache, emptied before the call, has exactly `stats.instSyntheses`
 entries after it. With `naive`, `f'` is `isDefEq` to the naive synthesizer's. With `oracle`,
 `synthFwd` is run once more without normalization (the Phase 1 output, one `let p := …` per
 node) and the oracle on that output must agree up to binder names with the normalized `f'`, or,
-if a rewrite fired, with the output of the tier off. -/
-def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallbacks := false) :
-    MetaM Result := do
+if a rewrite fired, with the output of the tier off. With `sides`,
+the side conditions are closed by `lcProofSides`. -/
+def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallbacks := false)
+    (sides := false) : MetaM Result := do
+  let discharge? := if sides then some lcProofSides else none
   let rel := ``NumLeanAD.HasFwdFDeriv
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
   let goal ← Bench.mkPre rel K f
   modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
-  let r ← synthFwd goal (simp := simp)
+  let r ← synthFwd goal (simp := simp) (discharge? := discharge?)
   let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
   unless syntheses == r.stats.instSyntheses do
     throwError "fast: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless fallbacks || r.stats.isDefEqFallbacks == 0 do throwError "fast: isDefEq fallbacks"
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.fwdCheck.thm, levelParams := [], type := mkApp goal r.out,
       value := r.proof }
   if naive then
@@ -40,9 +46,9 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallback
     unless ← isDefEq r.out g' do
       throwError "fast: f' differs from the naive one for{indentExpr f}{indentExpr r.out}"
   if oracle then
-    let raw ← synthFwd goal (normalize := false)
+    let raw ← synthFwd goal (normalize := false) (discharge? := discharge?)
     let off ← if r.stats.rewrites == 0 then pure r.out
-      else (·.out) <$> synthFwd goal (simp := false)
+      else (·.out) <$> synthFwd goal (simp := false) (discharge? := discharge?)
     let x := Oracle.normalizeCore raw.out
     unless Oracle.agree x off do
       throwError "fast: the oracle on the raw output{indentExpr raw.out}\ngives{indentExpr x}\n\
@@ -112,9 +118,8 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
   Term.TermElabM.run' do instantiateMVars (← Term.elabTermAndSynthesize stx none)
 
 -- the hand-written forward inputs of `NaiveTest.lean` (the divisions' side conditions
--- `x * x ≠ 0`, `2 ≠ 0` have no discharger here: `data_synth.sorrySides` closes them with `sorry`)
+-- `x * x ≠ 0`, `2 ≠ 0` have no discharger here: `lcProofSides` closes them)
 #eval show MetaM Unit from do
-  withOptions (·.setBool `data_synth.sorrySides true) do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
       ← `(fun x : ℝ => let y := x * x; y + x),
@@ -124,31 +129,30 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
       ← `(fun x : ℝ => x • x),
       ← `(fun x : ℝ => Real.cos (Real.exp (x * x)) / 2),
       ← `(fun x : ℝ × ℝ × ℝ => let y := x.2.1 • x.2.2; (-y, x.1 - y, (3 : ℝ)))] do
-    discard <| fwdCheck (← elabFn stx) true
+    discard <| fwdCheck (← elabFn stx) true (sides := true)
 
 -- nested `let`s, a repeated value, a variable, constants (of a type that has occurred: no
 -- synthesis; of a new type: its instances are synthesized once), a rule parameter, a side
--- condition (`x ≠ 0` of `2 / x`, `sorry` under `data_synth.sorrySides`) and an eta-reduced function
+-- condition (`x ≠ 0` of `2 / x`, closed by `lcProofSides`) and an eta-reduced function
 #eval show MetaM Unit from do
-  withOptions (·.setBool `data_synth.sorrySides true) do
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let y := (let a := x * x; a + x); y • x)))
-    true).stats
+    true (sides := true)).stats
   unless s.nodes == 4 do throwError "{s.nodes} nodes"
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => let a := x * x; let b := x * x; a + b)))
-    true).stats
+    true (sides := true)).stats
   unless s.nodes == 3 do throwError "{s.nodes} nodes"
-  discard <| fwdCheck (← elabFn (← `(fun x : ℝ => x))) true
+  discard <| fwdCheck (← elabFn (← `(fun x : ℝ => x))) true (sides := true)
   -- with the tier on, the zeros of the tangents of the numerals are rewritten and the lemmas'
   -- instances synthesized (and `f'` is no longer `isDefEq` to the naive one): the tier off here
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => (x * 2 + 3) * (2 / x) + Real.exp 3 / 2)))
-    true (simp := false)).stats
+    true (sides := true) (simp := false)).stats
   unless s.instSyntheses == 0 do throwError "{s.instSyntheses} instance syntheses"
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => (x, ((3 : ℝ), (4 : ℝ)), ((3 : ℝ), (4 : ℝ))))))
-    true).stats
+    true (sides := true)).stats
   unless 2 ≤ s.instSyntheses ∧ s.instSyntheses ≤ 4 do
     throwError "{s.instSyntheses} instance syntheses"
-  discard <| fwdCheck (← elabFn (← `(fun _ : ℝ => (2 : ℝ)))) true
-  discard <| fwdCheck (mkConst ``Real.sin) true
+  discard <| fwdCheck (← elabFn (← `(fun _ : ℝ => (2 : ℝ)))) true (sides := true)
+  discard <| fwdCheck (mkConst ``Real.sin) true (sides := true)
 
 -- the five constant families: one kernel check each, no trivial binding, at most `2n` bindings
 -- (fewer on `let chain const` once it has a `+ 3` binding, `n ≥ 6`: its tangent is the atom

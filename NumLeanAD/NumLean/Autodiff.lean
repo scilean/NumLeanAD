@@ -11,6 +11,8 @@ public meta import Lean
 public meta import NumLeanAD.Tactic.DataSynth.Attr
 public meta import NumLeanAD.Tactic.DataSynth.Elab
 public meta import NumLeanAD.NumLean.SimpAttr
+meta import Batteries.Linter.UnreachableTactic
+meta import Mathlib.Tactic.Linter.UnusedTactic
 
 /-!
 # `autodiff foo in x y`: a user function as an AD primitive
@@ -110,6 +112,12 @@ syntax autodiffConv := atomic(" (" &"conv" " := ") Lean.Parser.Tactic.Conv.convS
 /-- `(disch := tac)`: the tactic added to the discharger of the engine's side conditions, in the
 programs (the `simp` steps of the `rewrite_by` sequence) and in the uncurried theorems. -/
 syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSeq ")"
+
+-- the tactic runs inside the engine's discharger, whose info trees are not kept: the tactic
+-- linters skip it, as they skip `simp`'s `(disch := tac)` (`Lean.Parser.Tactic.discharger`)
+initialize
+  Batteries.Linter.UnreachableTactic.addIgnoreTacticKind ``autodiffDisch
+  Mathlib.Linter.UnusedTactic.addIgnoreTacticKind ``autodiffDisch
 
 /-- `(assuming := [insts]*)`: binders added to the theorems. -/
 syntax autodiffAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"

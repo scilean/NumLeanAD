@@ -1,6 +1,7 @@
 module
 
 public import Lean
+public import NumLeanADTests.KernelCheck
 import NumLeanAD
 
 /-!
@@ -124,7 +125,7 @@ mutual
 
 /-- Applies the theorem `thm` to `goal`: unifies its conclusion with the goal, then solves every
 hypothesis that is one of the relations (under its binders, if any) recursively and closes the
-other propositions (side conditions) with `sorry`. Restores the state and returns `none` if the
+other propositions (side conditions) with `lcProof`. Restores the state and returns `none` if the
 conclusion does not unify. -/
 partial def applyRule (thm : Name) (goal : Expr) (named : List (Name × Expr) := []) :
     MetaM (Option Expr) := do
@@ -143,7 +144,7 @@ partial def applyRule (thm : Name) (goal : Expr) (named : List (Name × Expr) :=
       else if isRel type.getForallBody then
         x.mvarId!.assign (← forallTelescope type fun is t => do mkLambdaFVars is (← solve t))
       else if ← isProp type then
-        x.mvarId!.assign (← mkSorry type false)
+        x.mvarId!.assign (mkApp (mkConst ``lcProof) type)
   return proof
 
 /-- Proves `goal : rel K f ?f'`, assigning `?f'`. -/

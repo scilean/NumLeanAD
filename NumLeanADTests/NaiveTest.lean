@@ -15,7 +15,7 @@ def naiveCheck (rel : Name) (f : Expr) : MetaM Expr := do
   let (f', proof) ← Naive.synth rel K f
   let type ← mkAppM rel #[K, f, f']
   -- synchronously, so that a kernel error is thrown here
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.naiveCheck.thm, levelParams := [], type, value := proof }
   return f'
 

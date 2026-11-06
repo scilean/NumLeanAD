@@ -45,6 +45,8 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.exp (x * x))) =
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
 set_option data_synth.sorrySides true in
 /-- `log` under `x * x` (the side condition `x * x ≠ 0` is closed with `sorry`). -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.log (x * x))) =
@@ -53,6 +55,8 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.log (x * x))) =
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
 set_option data_synth.sorrySides true in
 /-- `sqrt` (the side condition `x ≠ 0` is closed with `sorry`). -/
 example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.sqrt x)) =
@@ -61,6 +65,8 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.sqrt x)) =
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
 set_option data_synth.sorrySides true in
 /-- `log`, forward (the side condition `x ≠ 0` is closed with `sorry`). -/
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => ROps.log x)) =

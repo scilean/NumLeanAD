@@ -152,7 +152,7 @@ def runOnceCore (synth : Synthesizer) (rel : Name) (K f pre : Expr) :
   let (f', proof, stats) ← synth.run rel K f pre
   let t1 ← IO.monoNanosNow
   let type := mkApp pre f'
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.Bench.thm, levelParams := [], type, value := proof }
   let t2 ← IO.monoNanosNow
   return ((t2 - t0).toFloat / 1e6, (t1 - t0).toFloat / 1e6, f', countLets f', stats)

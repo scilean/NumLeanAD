@@ -58,7 +58,7 @@ def revCheck (f : Expr) (n : Nat) (mode : Spike.Rev.Out) (family : String) : Met
   let hb := (body.getArg! 2).getArg! 9
   if mode != .raw then
     unless hb.isAppOfArity ``funext 5 do throwError "rev ({tag}): the output equality is not a funext"
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp pre f',
       value := proof }
   let lets := Bench.countLets f'
@@ -91,7 +91,22 @@ def revCheck (f : Expr) (n : Nat) (mode : Spike.Rev.Out) (family : String) : Met
 
 /- The `skip` switches of `Spike.Rev.build` (`benchmarks/RevProf.lean`) produce checkable proofs:
 n = 16 with the Update telescope alone (`hf`, `hf'` skipped: both arguments of the root's
-`congrArg₂` are `sorryAx`) and without it (`upd`: the first `h` is `sorryAx`), kernel-checked. -/
+`congrArg₂` are `sorryAx`) and without it (`upd`: the first `h` is `sorryAx`), kernel-checked, the
+`sorry` warnings pinned. -/
+/--
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+---
+warning: declaration uses `sorry`
+-/
+#guard_msgs in
 #eval show MetaM Unit from do
   withOptions (synthInstance.maxSize.set · 4096) do
   for fam in Bench.families do
@@ -104,7 +119,7 @@ n = 16 with the Update telescope alone (`hf`, `hf'` skipped: both arguments of t
           else ((spine proof).2.getArg! 2).getAppArgs.extract 8 10
         unless skipped.size > 0 && skipped.all (·.isAppOfArity ``sorryAx 2) do
           throwError "rev skip {skip} ({fam.name}): the skipped proofs are not `sorryAx`"
-        withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+        kernelCheck
           { name := `NumLeanADTests.revSkip.thm, levelParams := [], type := mkApp pre f',
             value := proof }
 
@@ -122,15 +137,13 @@ def revTime (synth : Bench.Synthesizer) (n : Nat) : MetaM Float := do
     ts := ts.push ms
   return Bench.median ts
 
-/- Smoke test of the kernel cost: synthesis plus the kernel check on the let chain from n = 32 to
-n = 64, printed. The ratio is not asserted: the raw output is quadratic on the let chain (the `x`
-chains, s2.1). -/
+/- Smoke test of the kernel cost: synthesis plus the kernel check on the let chain at n = 32 and
+n = 64, not printed (timings belong to `scripts/bench.sh`). The ratio is not asserted: the raw
+output is quadratic on the let chain (the `x` chains, s2.1). -/
 #eval show MetaM Unit from do
   let synth := Bench.spikeRevFull
-  let t32 ← revTime synth 32
-  let t64 ← revTime synth 64
-  logInfo m!"{synth.name}, let chain: {Bench.fmt t32} ms at n = 32, {Bench.fmt t64} ms at n = 64, \
-    ratio {Bench.fmt (t64 / t32) 2}"
+  discard <| revTime synth 32
+  discard <| revTime synth 64
 
 /-- The tape of `fam` at `n`: both tapes type-check; the zeros-kept tape agrees with the oracle
 (`normalizeCore` then `sparse`) on the raw output; the zeros-removed tape has `expectedLets`
@@ -166,11 +179,25 @@ def emitRaw (fam : Bench.Family) (n : Nat) : MetaM (Nat × Nat) := do
   let (r, visits) ← Sym.SymM.run (normalizeFun raw (← mkFreshId))
   return (Bench.countLets r, visits)
 
-/- The emitter on the raw output, printed to the log (not asserted on time), at n = 32 and 64: the
+/- The emitter on the raw output, pinned, at n = 32 and 64: the
 contexts are wider than two entries from `k = 2` on, so the paths keep the `comp_rule` chains and
 the output keeps tuple-valued sums and their projections
 (`dx := (0, 0, 0, 0) + (dy, 0); dy := dx.1; dx := dx.2`, `6 n + 1` and `7 n + 1` bindings), and the
 visits grow 5.2–5.3× per doubling (100–116 thousand at n = 32, 545–611 thousand at 64). -/
+/--
+info: emitter on raw, let chain, n = 32: 193 bindings, 115709 visits
+---
+info: emitter on raw, let chain, n = 64: 385 bindings, 611405 visits
+---
+info: emitter on raw, diamond, n = 32: 193 bindings, 100484 visits
+---
+info: emitter on raw, diamond, n = 64: 385 bindings, 545220 visits
+---
+info: emitter on raw, repeated squaring, n = 32: 225 bindings, 106442 visits
+---
+info: emitter on raw, repeated squaring, n = 64: 449 bindings, 557066 visits
+-/
+#guard_msgs in
 #eval show MetaM Unit from do
   for fam in Bench.families do
     if ["let chain", "diamond", "repeated squaring"].contains fam.name then

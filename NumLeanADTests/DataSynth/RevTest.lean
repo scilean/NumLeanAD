@@ -44,22 +44,28 @@ theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X
 
 meta section
 
+/-- Closes every side condition with `lcProof`: the hand-written inputs' divisions have
+conditions (`x * x ≠ 0`) false at some `x`, which the checks are not about. -/
+def lcProofSides : Discharger := .ofMeta fun e => pure (some (mkApp (mkConst ``lcProof) e))
+
 /-- Runs `synthRev` on `f : X → Y` for the relation `rel` (the propositional tier on): one kernel
 check of `goal f' := proof`, no `isDefEq` fallback unless a rewrite fired (a firing rewrite
 compares instances), and the instance cache, emptied before the call, has exactly
-`stats.instSyntheses` entries after it. -/
-def revCheck (f : Expr) (rel : Name := ``NumLeanAD.HasRevFDeriv) : MetaM Result := do
+`stats.instSyntheses` entries after it. With `sides`,
+the side conditions are closed by `lcProofSides`. -/
+def revCheck (f : Expr) (rel : Name := ``NumLeanAD.HasRevFDeriv) (sides := false) :
+    MetaM Result := do
   let K := mkConst ``Real
   withOptions (synthInstance.maxSize.set · 4096) do
   let goal ← Bench.mkPre rel K f
   modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
-  let r ← synthRev goal
+  let r ← synthRev goal (discharge? := if sides then some lcProofSides else none)
   let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
   unless syntheses == r.stats.instSyntheses do
     throwError "rev: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do
     throwError "rev: {r.stats.isDefEqFallbacks} isDefEq fallbacks without a rewrite"
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.revCheck.thm, levelParams := [], type := mkApp goal r.out,
       value := r.proof }
   return r
@@ -116,9 +122,8 @@ info: fun x =>
     throwError "update: {Bench.countLets r.out} bindings in{indentExpr r.out}"
 
 -- the hand-written reverse inputs of `NaiveTest.lean` without lets, for both relations (the
--- divisions' side conditions have no discharger here: `data_synth.sorrySides`)
+-- divisions' side conditions closed by `lcProofSides`)
 #eval show MetaM Unit from do
-  withOptions (·.setBool `data_synth.sorrySides true) do
   for stx in [
       ← `(fun x : ℝ => x * x + Real.sin x),
       ← `(fun x : ℝ => -x - x),
@@ -128,7 +133,7 @@ info: fun x =>
       ← `(fun x : ℝ × ℝ => (x.1 * x.2, Real.exp x.2)),
       ← `(fun _ : ℝ => (2 : ℝ))] do
     for rel in rels do
-      discard <| revCheck (← elabFn stx) rel
+      discard <| revCheck (← elabFn stx) rel (sides := true)
   -- an eta-reduced function, and an outer variable `c` (a constant node), the theorem closed
   -- over it
   let R := mkConst ``Real
@@ -139,7 +144,7 @@ info: fun x =>
       let f := Expr.lam `x R (mkApp2 mul c (.bvar 0)) .default
       let goal ← Bench.mkPre rel R f
       let r ← synthRev goal
-      withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+      kernelCheck
         { name := `NumLeanADTests.revCheck.outer, levelParams := [],
           type := ← mkForallFVars #[c] (mkApp goal r.out), value := ← mkLambdaFVars #[c] r.proof }
 
@@ -255,7 +260,7 @@ def oracleCheck (f : Expr) (rel : Name) : MetaM Unit := do
   withOptions (synthInstance.maxSize.set · 4096) do
   let goal ← Bench.mkPre rel K f
   let raw ← synthRev goal (normalize := false)
-  withoutModifyingEnv <| withOptions (Elab.async.set · false) <| addDecl <| .thmDecl
+  kernelCheck
     { name := `NumLeanADTests.revCheck.raw, levelParams := [], type := mkApp goal raw.out,
       value := raw.proof }
   let eng ← synthRev goal (simp := false)
@@ -360,18 +365,25 @@ def revTime (name : String) (n : Nat) : MetaM Float := do
     ts := ts.push ms
   return Bench.median ts
 
--- the 32 → 64 smoke: synthesis plus the kernel check on the three let families, printed; the let
--- chain's ratio asserted below 4 (s5.5, as the spike's)
+-- the 32 → 64 smoke: synthesis plus the kernel check on the three let families, not printed
+-- (timings belong to `scripts/bench.sh`); the let chain's ratio asserted below 4 (s5.5, as the
+-- spike's)
 #eval show MetaM Unit from do
   for name in ["let chain", "diamond", "repeated squaring"] do
     let (t32, t64) := (← revTime name 32, ← revTime name 64)
-    logInfo m!"{name}, synthesis plus kernel check: {Bench.fmt t32} ms at n = 32, \
-      {Bench.fmt t64} ms at n = 64, ratio {Bench.fmt (t64 / t32) 2}"
     if name == "let chain" then
       unless t64 / t32 < 4 do throwError "let chain: ratio {Bench.fmt (t64 / t32) 2} is not below 4"
 
 -- the emitter's visits (s5.5): synthesis only, at n = 64 and 512 on the three let families, at
 -- most 9× apart (every pullback closure is replayed once, the cotangents passed as values)
+/--
+info: let chain: emitter visits 45527 at n = 64, 367639 at n = 512
+---
+info: diamond: emitter visits 45527 at n = 64, 367639 at n = 512
+---
+info: repeated squaring: emitter visits 70930 at n = 64, 566866 at n = 512
+-/
+#guard_msgs in
 #eval show MetaM Unit from do
   for name in ["let chain", "diamond", "repeated squaring"] do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"

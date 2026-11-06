@@ -1,6 +1,7 @@
 module
 
 import NumLeanAD
+import NumLeanADTests.KernelCheck
 import NumLeanADTests.Bench.GeneratorsTest
 import NumLeanADTests.NaiveTest
 import NumLeanADTests.Bench.Harness
