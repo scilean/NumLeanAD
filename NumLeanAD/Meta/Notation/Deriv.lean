@@ -9,6 +9,8 @@ public import NumLeanAD.Rules.NumLean.SimpAttr
 public import NumLeanAD.Rules.NumLean.Positivity
 public import Mathlib.Analysis.Calculus.Deriv.Basic
 public import NumLean.Meta.RewriteBy
+public import NumLeanAD.Meta.Tactic.Assuming
+public import NumLeanAD.Rules.NumLean.Basic
 
 /-!
 # Derivative notation: `∂`, `∂>`, `<∂`, `∇`
@@ -33,6 +35,21 @@ function directly (`<∂ f`, `<∂ f x`), or binders like a `fun`:
 
 The variants `∂>!`, `<∂!`, `∇!` also compute: they are the same term followed by
 `rewrite_by autodiff`, the conv tactic that runs the AD engine (`revFDeriv_simproc`, …).
+
+**The scalar as a real field.** A derivative needs the scalar `K` to be a real field (`RCLike K`).
+The notation looks at the context:
+
+* `RCLike K` is an instance (`ℝ`): nothing is added;
+* `[ToReal K] [LawfulRealModelOps K]` are in context (a theorem about a generic program): every
+  form gets `letI := rclikeOfOps K`, the instance built from them;
+* only `[RealModelOps K Ks]` (a program that runs at `Float64`): the `!` forms compute under
+  `assuming lawful K in …`, and `assuming` checks that the computed program does not depend on the
+  lawful assumptions; a plain form is an error, since an uncomputed derivative would depend on them
+  and not be computable.
+
+So a program is `def g … := ∇! (x' := x), f x'` and a fact about it is
+`theorem … [ToReal R] [LawfulRealModelOps R] : g … = ∇ (x' := x), f x'`, with no `assuming` or
+`letI` written by hand.
 -/
 
 public meta section
@@ -59,6 +76,29 @@ set_default_scalar R
 -/
 macro "set_default_scalar " k:term : command =>
   `(local macro_rules | `(defaultScalar%) => do pure (← `($k)).raw)
+
+open Lean.Parser.Tactic.Conv in
+/-- `assuming lawful R in t rewrite_by conv`: `assuming` with the lawful view of the real scalar
+`R`, short for
+
+```
+assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in t rewrite_by conv
+```
+
+Computes `t` (typically a derivative, which needs `R` to be a real field) treating `R` as one, and
+checks that the result is a program over `R`'s operations only, which runs at `Float64`. The `!`
+derivative notation (`∇!`, `<∂!`, `∂>!`) adds it by itself when the context has only
+`[RealModelOps R Rs]`. -/
+syntax (name := assumingLawful)
+  "assuming " &"lawful " term:max " in " term:2 (" rewrite_by " convSeq)? : term
+
+macro_rules
+  | `(assuming lawful $R in $t rewrite_by $cs) =>
+    `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
+        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in $t rewrite_by $cs)
+  | `(assuming lawful $R in $t) =>
+    `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
+        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in $t)
 
 /-- The type of a variable of the derivative notation: `x : X`. -/
 syntax diffBinderType := " : " term
@@ -96,9 +136,7 @@ syntax (name := revDerivNotation) "<∂ " term:66 : term
 pair `(x, y)`, a pair. `∇!` also computes it:
 
 ```
-def gradient (A : R^[n, n]) (x : R^[n]) : R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    ∇! (x' := x), (A *ᵥ x').dot x'
+def gradient (A : R^[n, n]) (x : R^[n]) : R^[n] := ∇! (x' := x), (A *ᵥ x').dot x'
 ```
 -/
 syntax (name := gradNotation) "∇ " term:66 : term
@@ -196,44 +234,92 @@ macro_rules
   | `(∇ $[($xs)]*, $b) => do
     let (f, v?, _) ← lambdaOf (← xs.mapM DiffVar.ofSyntax) b
     `(∇ $(← applyTo f #[v?]))
-  -- the computing variants: the term, then `rewrite_by autodiff`
-  | `(∂>! $x:diffBinder, $b) => `((∂> $x:diffBinder, $b) rewrite_by autodiff)
-  | `(∂>! $[($xs)]*, $b) => `((∂> $[($xs)]*, $b) rewrite_by autodiff)
-  | `(∂>! $f) => `((∂> $f) rewrite_by autodiff)
-  | `(<∂! $x:diffBinder, $b) => `((<∂ $x:diffBinder, $b) rewrite_by autodiff)
-  | `(<∂! $[($xs)]*, $b) => `((<∂ $[($xs)]*, $b) rewrite_by autodiff)
-  | `(<∂! $f) => `((<∂ $f) rewrite_by autodiff)
-  | `(∇! $x:diffBinder, $b) => `((∇ $x:diffBinder, $b) rewrite_by autodiff)
-  | `(∇! $[($xs)]*, $b) => `((∇ $[($xs)]*, $b) rewrite_by autodiff)
-  | `(∇! $f) => `((∇ $f) rewrite_by autodiff)
+
+/-- How a scalar `K` can be read as a real field, which `fderiv`, `fwdFDeriv`, `revFDeriv` need. -/
+inductive ScalarView where
+  /-- `RCLike K` is an instance (`ℝ`, or after `letI := rclikeOfOps K`). -/
+  | rclike
+  /-- `[ToReal K] [LawfulRealModelOps K]` are in context: `rclikeOfOps K` builds `RCLike K`. -/
+  | lawful
+  /-- Only the operations (`[RealModelOps K Ks]`): a program that runs at `Float64`. -/
+  | ops
+
+open Elab Term Meta in
+def scalarView (K : Expr) : TermElabM ScalarView := do
+  -- `mkAppOptM`: the class's trailing instance arguments (`LawfulRealModelOps R` takes
+  -- `[RealModelOps R Rs] [ToReal R]` after `R`) are synthesized too
+  let has (c : Name) (nargs : Nat) : TermElabM Bool := do
+    try return (← synthInstance? (← mkAppOptM c (#[some K] ++ .replicate nargs none))).isSome
+    catch _ => return false
+  if ← has ``RCLike 0 then return .rclike
+  if (← has ``NumLean.ToReal 0) && (← has ``NumLean.LawfulRealModelOps 3) then return .lawful
+  return .ops
+
+open Elab Term Meta in
+/-- Elaborates the derivative term `t` (of the notation `form`) at the default scalar: as it is
+when the scalar is a real field, under `letI := rclikeOfOps K` when the lawful classes are in
+context, an error otherwise (a derivative of a program over the operations only would depend on
+assumptions and not be computable; the `!` form computes it). -/
+def elabAtScalar (form : String) (t : Term) : TermElabM Expr := do
+  let sK ← `(defaultScalar%)
+  let K ← elabTerm sK none
+  match ← scalarView K with
+  | .rclike => elabTerm t none
+  | .lawful => elabTerm (← `(letI := NumLeanAD.rclikeOfOps $sK; $t)) none
+  | .ops => throwError "{form}: a derivative needs the scalar `{K}` to be a real field, and here it \
+      has only its operations (no `RCLike {K}`, no `[ToReal {K}] [LawfulRealModelOps {K}]` to build \
+      one from). To compute a program, use the `!` form ({form}! …), which computes the derivative \
+      under the lawful assumptions and checks that the program does not depend on them; to state a \
+      fact about the derivative, add `[ToReal {K}] [LawfulRealModelOps {K}]` to the context."
+
+open Elab Term Meta in
+/-- Elaborates the `!` form of the derivative term `s`: `s rewrite_by autodiff`, and at a scalar
+with only its operations inside `assuming lawful K in …`, so that the computed program is free of
+the lawful assumptions (checked by `assuming`). -/
+def elabComputing (s : Term) : TermElabM Expr := do
+  let sK ← `(defaultScalar%)
+  let K ← elabTerm sK none
+  match ← scalarView K with
+  | .ops => elabTerm (← `(assuming lawful $sK in ($s) rewrite_by autodiff)) none
+  | _ => elabTerm (← `(($s) rewrite_by autodiff)) none
 
 open Elab Term Meta in
 elab_rules : term
   | `(∂ $f $x $xs*) => do
     let K ← elabTerm (← `(defaultScalar%)) none
     let X ← inferType (← elabTerm x none)
-    if (← isDefEq K X) then elabTerm (← `(deriv $f $x $xs*)) none
+    if (← isDefEq K X) then elabAtScalar "∂" (← `(deriv $f $x $xs*))
     else
       let sX ← exprToSyntax X
-      elabTerm (← `(fderiv defaultScalar% (E := $sX) $f $x $xs*)) none
+      elabAtScalar "∂" (← `(fderiv defaultScalar% (E := $sX) $f $x $xs*))
   | `(∂ $f) => do
     let K ← elabTerm (← `(defaultScalar%)) none
     let fe ← withoutPostponing <| elabTerm f none
     let some (X, _) := (← whnfR (← inferType fe)).arrow? | throwUnsupportedSyntax
-    if (← isDefEq K X) then elabTerm (← `(deriv $f)) none
-    else elabTerm (← `(fderiv defaultScalar% $f)) none
+    if (← isDefEq K X) then elabAtScalar "∂" (← `(deriv $f))
+    else elabAtScalar "∂" (← `(fderiv defaultScalar% $f))
   | `(∂> $f $x $xs*) => do
     let sX ← exprToSyntax (← inferType (← elabTerm x none))
-    elabTerm (← `(NumLeanAD.fwdFDeriv defaultScalar% (X := $sX) $f $x $xs*)) none
-  | `(∂> $f) => do elabTerm (← `(NumLeanAD.fwdFDeriv defaultScalar% $f)) none
+    elabAtScalar "∂>" (← `(NumLeanAD.fwdFDeriv defaultScalar% (X := $sX) $f $x $xs*))
+  | `(∂> $f) => do elabAtScalar "∂>" (← `(NumLeanAD.fwdFDeriv defaultScalar% $f))
   | `(<∂ $f $x $xs*) => do
     let sX ← exprToSyntax (← inferType (← elabTerm x none))
-    elabTerm (← `(NumLeanAD.revFDeriv defaultScalar% (X := $sX) $f $x $xs*)) none
-  | `(<∂ $f) => do elabTerm (← `(NumLeanAD.revFDeriv defaultScalar% $f)) none
+    elabAtScalar "<∂" (← `(NumLeanAD.revFDeriv defaultScalar% (X := $sX) $f $x $xs*))
+  | `(<∂ $f) => do elabAtScalar "<∂" (← `(NumLeanAD.revFDeriv defaultScalar% $f))
   | `(∇ $f $x) => do
     let sX ← exprToSyntax (← inferType (← elabTerm x none))
-    elabTerm (← `((NumLeanAD.revFDeriv defaultScalar% (X := $sX) $f $x).2 1)) none
+    elabAtScalar "∇" (← `((NumLeanAD.revFDeriv defaultScalar% (X := $sX) $f $x).2 1))
   | `(∇ $f) => do
-    elabTerm (← `(fun x => (NumLeanAD.revFDeriv defaultScalar% $f x).2 1)) none
+    elabAtScalar "∇" (← `(fun x => (NumLeanAD.revFDeriv defaultScalar% $f x).2 1))
+  -- the computing variants
+  | `(∂>! $x:diffBinder, $b) => do elabComputing (← `(∂> $x:diffBinder, $b))
+  | `(∂>! $[($xs)]*, $b) => do elabComputing (← `(∂> $[($xs)]*, $b))
+  | `(∂>! $f) => do elabComputing (← `(∂> $f))
+  | `(<∂! $x:diffBinder, $b) => do elabComputing (← `(<∂ $x:diffBinder, $b))
+  | `(<∂! $[($xs)]*, $b) => do elabComputing (← `(<∂ $[($xs)]*, $b))
+  | `(<∂! $f) => do elabComputing (← `(<∂ $f))
+  | `(∇! $x:diffBinder, $b) => do elabComputing (← `(∇ $x:diffBinder, $b))
+  | `(∇! $[($xs)]*, $b) => do elabComputing (← `(∇ $[($xs)]*, $b))
+  | `(∇! $f) => do elabComputing (← `(∇ $f))
 
 end NumLeanAD.Notation

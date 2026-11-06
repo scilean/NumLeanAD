@@ -69,10 +69,30 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 
-/-- The gradient of `x ↦ ⟪x, A x⟫`, written with `∇!` and extracted as an Ops-tier program. -/
-def gradQuad {n : ℕ} (A : R^[n, n]) (x : R^[n]) : R^[n] :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    ∇! (x' := x), x'.dot (A *ᵥ x')
+/-- The gradient of `x ↦ ⟪x, A x⟫`, written with `∇!`: at a scalar with only its operations it is
+computed under `assuming lawful R`, and the result is a program over the operations. -/
+def gradQuad {n : ℕ} (A : R^[n, n]) (x : R^[n]) : R^[n] := ∇! (x' := x), x'.dot (A *ᵥ x')
+
+/-- The same with the assumptions written out, `assuming lawful R in`. -/
+def gradQuad' {n : ℕ} (A : R^[n, n]) (x : R^[n]) : R^[n] :=
+  assuming lawful R in (∇ (x' := x), x'.dot (A *ᵥ x')) rewrite_by autodiff
+
+example {n : ℕ} (A : R^[n, n]) (x : R^[n]) : gradQuad A x = gradQuad' A x := rfl
+
+-- a plain derivative needs the lawful view of `R`, which a program over the operations does not
+-- have
+/--
+error: ∇: a derivative needs the scalar `R` to be a real field, and here it has only its operations (no `RCLike R`, no `[ToReal R] [LawfulRealModelOps R]` to build one from). To compute a program, use the `!` form (∇! …), which computes the derivative under the lawful assumptions and checks that the program does not depend on them; to state a fact about the derivative, add `[ToReal R] [LawfulRealModelOps R]` to the context.
+-/
+#guard_msgs in
+noncomputable def gradPlain {n : ℕ} (x : R^[n]) : R^[n] := ∇ (x' := x), x'.dot x'
+
+/-- With the lawful classes in context, the plain form states the derivative (`letI :=
+rclikeOfOps R` added by the notation): `gradQuad` is the gradient. -/
+theorem gradQuad_spec [ToReal R] [LawfulRealModelOps R] {n : ℕ} (A : R^[n, n]) (x : R^[n]) :
+    gradQuad A x = ∇ (x' := x), x'.dot (A *ᵥ x') := by
+  unfold gradQuad
+  conv => rhs; autodiff
 
 end Generic
 
