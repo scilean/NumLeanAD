@@ -104,3 +104,8 @@ Still to do for `ht`: a way to extract a program over a sparse batch (not `vecFw
 needs `Ext`; e.g. `autodiff (rules := vfwd)` generic in the batch instance, the program read off
 the relation), and the Tensor primitives' rules for a sparse batch (each a `map` of the forward
 rule's tangent over the stored directions).
+
+Extraction: `data_synth% (HasVecFwdFDeriv R (SparseDir n) f)` (the engine's output, its proof
+`Meta.check`ed) under `assuming`; `VecFwdTest.lean` runs `x ↦ x₀ x₁ + x₀` on a sparse batch at
+`Float64` (the stored directions only). Remaining for `ht`: the Tensor primitives' rules for a
+sparse batch.

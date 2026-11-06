@@ -67,3 +67,19 @@ info: [1.000000,4.000000]
 -/
 #guard_msgs in
 #eval vrev A23 x3 eye2
+
+/-! ## A sparse batch at `Float64`: only the stored directions are computed -/
+
+/-- `x ↦ x₀ x₁ + x₀` over a sparse batch of 3 directions (`data_synth%`: `vecFwdFDeriv` needs a
+batch determined by its columns). -/
+def sjac {R Rs : Type} [RealModelOps R Rs] (x : R × R) (dX : SparseRep 3 R × SparseRep 3 R) :
+    R × SparseRep 3 R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (data_synth% (HasVecFwdFDeriv R (SparseDir 3) (fun x : R × R => x.1 * x.2 + x.1))) x dX
+  rewrite_by simp -zeta only [ops_simp]
+
+-- `x = (2, 5)`: `d(x₀ x₁ + x₀) = (x₁ + 1) dx₀ + x₀ dx₁`; `dx₀` stored at directions 0, 2,
+-- `dx₁` at direction 1: the batch has the three directions, `6`, `2`, `-6`
+/-- info: (12.000000, [(0, 6.000000), (1, 2.000000), (2, -6.000000)]) -/
+#guard_msgs in
+#eval sjac ((2.0 : Float64), (5.0 : Float64)) ([(0, 1.0), (2, -1.0)], [(1, 1.0)])

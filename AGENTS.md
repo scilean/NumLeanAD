@@ -65,7 +65,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `Meta/Tactic/DataSynth/SimpAttr.lean`, `Meta/Tactic/DataSynth/Simp.lean` — the attributes `@[data_synth_simp]` and `@[data_synth_disch]`; the propositional tier applied on emit.
 - `Meta/Tactic/DataSynth/Discharge.lean` — the side conditions: `Discharger := Expr → SymM (Option Expr)`, `defaultDischarger` (a hypothesis of the context, then `Sym.simp` with the `@[data_synth_disch]` set of numeral facts, then the user's tactic through `Discharger.ofTactic`), `trace.data_synth.discharge`.
 - `Meta/Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`, `revFDerivUpdate_simproc` (the default discharger, `simp`'s own as its last stage).
-- `Meta/Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`.
+- `Meta/Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`; the term `data_synth% (R … f)`, the synthesized output (the program of a sparse batch, where `vecFwdFDeriv` does not apply).
 - `Meta/Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
 ## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor`

@@ -58,6 +58,16 @@ rule applies to a subterm, the error names the subterm and each rule tried with 
 rejected. -/
 syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tactic
 
+/-- The engine of the relation of `pre` (the relation applied to all but the output). -/
+def synthOf (pre : Expr) (discharge? : Option Discharger) : MetaM Result :=
+  match pre.getAppFn.constName? with
+    | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)
+    | some `NumLeanAD.HasVecFwdFDeriv => synthFwd pre (discharge? := discharge?)
+    | some ``NumLeanAD.HasRevFDeriv | some ``NumLeanAD.HasRevFDerivUpdate =>
+      synthRev pre (discharge? := discharge?)
+    | some n => throwError "data_synth: no synthesizer for the relation {n}"
+    | none => throwError "data_synth: not a registered relation{indentExpr pre}"
+
 @[tactic dataSynth] def evalDataSynth : Tactic := fun stx => withMainContext do
   -- `(disch := tac)`: the discharger node's fourth child is the tactic sequence
   let user? : Option Discharger := stx[1].getOptional?.map fun d => .ofTactic ⟨d[3]⟩
@@ -66,13 +76,7 @@ syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tacti
   -- (`letI` in the tactic block leaves the goal under `mdata`)
   let goal := (← instantiateMVars (← g.getType)).consumeMData
   let pre := goal.appFn!
-  let r ← match goal.getAppFn.constName? with
-    | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)
-    | some `NumLeanAD.HasVecFwdFDeriv => synthFwd pre (discharge? := discharge?)
-    | some ``NumLeanAD.HasRevFDeriv | some ``NumLeanAD.HasRevFDerivUpdate =>
-      synthRev pre (discharge? := discharge?)
-    | some n => throwError "data_synth: no synthesizer for the relation {n}"
-    | none => throwError "data_synth: not a goal of a registered relation{indentExpr goal}"
+  let r ← synthOf pre discharge?
   let f' ← instantiateMVars goal.appArg!
   if f'.isMVar then
     f'.mvarId!.assign r.out
@@ -83,5 +87,20 @@ syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tacti
     Meta.check r.proof
   g.assign r.proof
   replaceMainGoal []
+
+/-- `data_synth% (R … f)`: the output of the relation `R` at `f` (the relation applied to all but
+the output), synthesized by the engine; the proof is type-checked (`Meta.check`) and dropped. The
+program of a relation without a function behind it: vectorized forward mode on a batch that is not
+determined by its columns (a sparse batch, `Data/Sparse/Batch.lean`), where `vecFwdFDeriv` does not
+apply. -/
+syntax (name := dataSynthOut) "data_synth% " term:max : term
+
+@[term_elab dataSynthOut] def elabDataSynthOut : Term.TermElab := fun stx _ => do
+  let pre ← Term.elabTerm stx[1] none
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let pre ← instantiateMVars pre
+  let r ← synthOf pre (some (← defaultDischarger none))
+  Meta.check r.proof
+  instantiateMVars r.out
 
 end NumLeanAD.DataSynth
