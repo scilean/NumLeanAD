@@ -38,6 +38,10 @@ theorem conj_eq_self (c : R) : letI := rclikeOfOps R; (starRingEnd R) c = c :=
 
 attribute [ops_simp] smul_eq_mul mul_one one_mul zero_add add_zero one_smul
 
+-- `1 • x` on a tensor at the lawful tier: NumLean's law, whose `•` is the tensor's own (Mathlib's
+-- `one_smul` is stated for a `MulAction`)
+attribute [ops_simp] NumLean.LawfulModuleOps.one_smul
+
 /-! ### Scalar derivatives at a lawful real scalar, transported along `toReal`
 
 (From the linear rules branch; `hasDerivAt_of_toReal` is the transport every scalar rule of

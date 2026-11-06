@@ -50,8 +50,7 @@ variable (f : ℝ × ℝ → ℝ) (g : ℝ → ℝ) (a b : ℝ)
 /-! ### Computing -/
 
 /-- The gradient of `x ↦ x * x` at `a` is `2 a` (the engine's `a * 1 + a * 1` form). -/
-example : (∇! (x := a), x * x) = a + a := by
-  simp only [mul_one]
+example : (∇! (x := a), x * x) = a + a := rfl
 
 /-- Several variables: the gradient of `(x, y) ↦ x * y` at `(a, b)` is `(b, a)`. -/
 example : (∇! (x := a) (y := b), x * y) = (b, a) := by
@@ -60,6 +59,26 @@ example : (∇! (x := a) (y := b), x * y) = (b, a) := by
 /-- Forward mode: the value and the derivative of `x ↦ x * x` at `a` in the direction `1`. -/
 example : (∂>! (x := a; 1), x * x) = (a * a, a + a) := by
   simp
+
+-- the scalar derivative by forward mode, direction `1`: `∂! (x : ℝ), x ^ 2`
+/-- info: fun x =>
+  have y₂ := ↑2 * x ^ (2 - 1);
+  y₂ : ℝ → ℝ -/
+#guard_msgs in
+#check ∂! (x : ℝ), x ^ 2
+
+/-- At a point, and with a direction for any variable. -/
+example : (∂! (x := a), x * x) = a + a := rfl
+example : (∂! (x := (a, b); (1, 0)), x.1 * x.2) = b := by simp
+
+-- the computed gradient is plain arithmetic: the pullback's body at `1`
+/-- info: have y₁ := a;
+have x₁ := b;
+have dy₁ := y₁;
+have dy₂ := x₁;
+(dy₂, dy₁) : ℝ × ℝ -/
+#guard_msgs in
+#check ∇! (x := a) (y := b), x * y
 
 end Real
 

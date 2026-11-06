@@ -113,6 +113,15 @@ syntax (name := derivNotation) "∂ " term:66 : term
 @[inherit_doc derivNotation] syntax "∂ " diffBinder ", " term:66 : term
 @[inherit_doc derivNotation] syntax "∂ " ("(" diffBinder ")")+ ", " term:66 : term
 
+/-- `∂! x, f x`, `∂! (x := a), f x`, `∂! (x := a; dx), f x`, `∂! f`: the derivative computed, by
+forward mode. For a scalar variable the direction is `1`, so `∂! (x : Float), x ^ 2` is the
+derivative function `fun x => 2 * x` (in the engine's form); with `(x := a; dx)` it is the
+directional derivative `∂f a dx` of a variable of any type. It is the second component of
+`∂>! …`. -/
+syntax (name := derivBangNotation) "∂! " term:66 : term
+@[inherit_doc derivBangNotation] syntax "∂! " diffBinder ", " term:66 : term
+@[inherit_doc derivBangNotation] syntax "∂! " ("(" diffBinder ")")+ ", " term:66 : term
+
 /-- `∂> f`, `∂> x, f x`, `∂> (x := a; dx), f x`: forward mode, `fwdFDeriv K f`, the value and the
 directional derivative together, `fun x dx => (f x, ∂f x dx)`. `∂>!` also computes it. -/
 syntax (name := fwdDerivNotation) "∂> " term:66 : term
@@ -146,12 +155,46 @@ syntax (name := gradNotation) "∇ " term:66 : term
 @[inherit_doc gradNotation] syntax "∇! " diffBinder ", " term:66 : term
 @[inherit_doc gradNotation] syntax "∇! " ("(" diffBinder ")")+ ", " term:66 : term
 
+/-- `(let x := v; b).1`, `(let x := v; b).2`, with the arguments of the projection when it is a
+function: the projection (and its arguments) moved inside the `let`s, definitionally, so that it
+meets the pair at the end of the telescope. The step after the AD engine that brings
+`(revFDeriv K f a).2 1` to the pullback's body at `1`, keeping the shared `let`s (not `zeta`). -/
+dsimproc_decl letProj (Prod.snd _) := fun e => do
+  let args := e.getAppArgs
+  unless e.isAppOf ``Prod.snd || e.isAppOf ``Prod.fst do return .continue
+  unless args.size ≥ 3 do return .continue
+  let p := args[2]!.consumeMData
+  let .letE n t v b nd := p | return .continue
+  let head := mkAppN e.getAppFn (args.extract 0 2)
+  return .visit (.letE n t v (mkAppN (mkApp head b)
+    ((args.extract 3 args.size).map (·.liftLooseBVars 0 1))) nd)
+
+/-- `letProj` for `Prod.fst`. -/
+dsimproc_decl letProjFst (Prod.fst _) := fun e => do
+  let args := e.getAppArgs
+  unless e.isAppOf ``Prod.fst && args.size ≥ 3 do return .continue
+  let p := args[2]!.consumeMData
+  let .letE n t v b nd := p | return .continue
+  let head := mkAppN e.getAppFn (args.extract 0 2)
+  return .visit (.letE n t v (mkAppN (mkApp head b)
+    ((args.extract 3 args.size).map (·.liftLooseBVars 0 1))) nd)
+
+/-- `(let x := v; f) a`: the application moved inside the `let`s, `let x := v; f a`, definitionally
+(then `f a` beta-reduces when `f` is a lambda). The pullback of several variables is such a
+telescope, `(let y := …; fun dy => …) 1`. Matched on any term (the head of the application is a
+`let`, which has no key of its own); run only by the final step of `autodiff`. -/
+dsimproc_decl letApp (_) := fun e => do
+  let .letE n t v b nd := e.getAppFn.consumeMData | return .continue
+  unless e.isApp do return .continue
+  return .visit (.letE n t v (mkAppN b (e.getAppArgs.map (·.liftLooseBVars 0 1))) nd)
+
 /-- `autodiff` (conv): compute the derivatives in the term with the AD engine.
 
 Unfolds the `@[ad_inline]` helpers and brings `for_all_fast` loops to the engine's form
 (`for_all_simp`), then rewrites every `revFDeriv`, `fwdFDeriv`, `revFDerivUpdate` to the
-synthesized program (`revFDeriv_simproc`, …) and tidies the scalar arithmetic (`ops_simp`); side
-conditions are tried with `scalar_ne_zero`. It is what `<∂!`, `∂>!` and `∇!` run:
+synthesized program (`revFDeriv_simproc`, …), tidies the scalar arithmetic (`ops_simp`) and
+reduces a projection or application of the computed program (`(revFDeriv K f a).2 1` to the
+pullback's body at `1`, the `let`s kept); side conditions are tried with `scalar_ne_zero`. It is what `<∂!`, `∂>!` and `∇!` run:
 `<∂! x, f x` is `(<∂ x, f x) rewrite_by autodiff`. -/
 syntax (name := convAutodiff) "autodiff" : conv
 
@@ -159,7 +202,9 @@ macro_rules
   | `(conv| autodiff) => `(conv| (
       (try simp -zeta only [for_all_simp, ad_inline])
       simp -zeta (disch := scalar_ne_zero) only [NumLeanAD.revFDeriv_simproc,
-        NumLeanAD.fwdFDeriv_simproc, NumLeanAD.revFDerivUpdate_simproc, ops_simp]))
+        NumLeanAD.fwdFDeriv_simproc, NumLeanAD.revFDerivUpdate_simproc, ops_simp]
+      (try simp -zeta only [NumLeanAD.Notation.letProj, NumLeanAD.Notation.letProjFst,
+        NumLeanAD.Notation.letApp, ops_simp])))
 
 /-- A variable of the notation, taken apart. -/
 structure DiffVar where
@@ -284,6 +329,16 @@ def elabComputing (s : Term) : TermElabM Expr := do
   | _ => elabTerm (← `(($s) rewrite_by autodiff)) none
 
 open Elab Term Meta in
+/-- `∂! vars, b`: the tangent of `∂> vars, b`, in the direction `1` when none is given (a scalar
+variable), as a function of the point when no point is given. -/
+def elabDerivBang (vs : Array DiffVar) (b : Term) : TermElabM Expr := do
+  let (f, v?, d?) ← liftMacroM <| lambdaOf vs b
+  let d ← match d? with | some d => pure d | none => `(1)
+  match v? with
+  | some v => elabComputing (← `((∂> $f $v $d).2))
+  | none => elabComputing (← `(fun (x : defaultScalar%) => (∂> $f x $d).2))
+
+open Elab Term Meta in
 elab_rules : term
   | `(∂ $f $x $xs*) => do
     let K ← elabTerm (← `(defaultScalar%)) none
@@ -311,6 +366,13 @@ elab_rules : term
     elabAtScalar "∇" (← `((NumLeanAD.revFDeriv defaultScalar% (X := $sX) $f $x).2 1))
   | `(∇ $f) => do
     elabAtScalar "∇" (← `(fun x => (NumLeanAD.revFDeriv defaultScalar% $f x).2 1))
+  -- `∂!`: forward mode, the tangent; direction `1` at a scalar variable
+  | `(∂! $x:diffBinder, $b) => do elabDerivBang #[← liftMacroM <| DiffVar.ofSyntax x] b
+  | `(∂! $[($xs)]*, $b) => do elabDerivBang (← liftMacroM <| xs.mapM DiffVar.ofSyntax) b
+  | `(∂! $f $x $xs*) => do
+    let d ← if xs.isEmpty then `(1) else pure xs[0]!
+    elabComputing (← `((∂> $f $x $d).2))
+  | `(∂! $f) => do elabComputing (← `(fun (x : defaultScalar%) => (∂> $f x 1).2))
   -- the computing variants
   | `(∂>! $x:diffBinder, $b) => do elabComputing (← `(∂> $x:diffBinder, $b))
   | `(∂>! $[($xs)]*, $b) => do elabComputing (← `(∂> $[($xs)]*, $b))
