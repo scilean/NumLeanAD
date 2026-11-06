@@ -41,11 +41,12 @@ def expectRewrite (xs : Array Expr) (e rhs : Expr) : MetaM Unit := do
       type := ← mkForallFVars xs (← mkEq e e'), value := ← mkLambdaFVars xs h }
 
 -- the set contains the 16 default theorems and the 8 zero-operand lemmas of `dot` and the products `*ᵥ`, NumLean's
--- `zero_add`, `add_zero` (`Rules/NumLean/Dot.lean`, `Scalar.lean`, …), and `VecTangent.col_zero`
+-- `zero_add`, `add_zero` (`Rules/NumLean/Dot.lean`, `Scalar.lean`, …), `VecTangent.col_zero`, and the
+-- three zero laws of a sparse batch (`Rules/NumLean/VecFwdSparse.lean`)
 #eval show MetaM Unit from do
   let thms ← DataSynth.getSimpTheorems
   let n := thms.thms.toArray.size
-  unless n == 27 do throwError "{n} theorems"
+  unless n == 30 do throwError "{n} theorems"
   withVars fun _ => do
     let e ← elabIn (← `((0 : ℝ) + $(mkIdent `y)))
     let e ← Sym.SymM.run (Sym.share e)

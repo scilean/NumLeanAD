@@ -43,9 +43,9 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `AD/Monad/Ref.lean` — differentiable references: the interface `MonadRefOf ρ α m`, the model (a
   store `Fin n → α` in `StateT`, writes `Function.update`, `updateCLM` and its adjoint), the forward
   and reverse `getRef`/`setRef` rules, the `IO` instances `Refs` and `DiffRefs`.
-- `Data/Sparse/Batch.lean` — `SparseBatch n X`, a sparse batch of tangents over `n` directions: the
-  sorted `(direction, value)` entries up to the batch they denote (a quotient, a lawful normed
-  space through the dense form), its `VecTangent K (SparseDir n) X` and `VecSpread` instances.
+- `Data/Sparse/Batch.lean` — `SparseRep n X` (sorted `(direction, value)` entries, `merge`, `map`,
+  `toFun` the batch denoted) and `SparseBatch n X` (the batch type, a `def`), its `BatchOps`, `SMul`,
+  `VecTangent K (SparseDir n) X` and `VecSpread` instances.
 - `Data/Sparse/Vector.lean` — `SparseVector R n` (increasing indices, values), a prototype for
   NumLean (`ai/notes/sparse.md`).
 - `AD/Tape/Basic.lean` — `HasRevFDerivTape K f τ fP fB` (reverse mode with an explicit tape: `fP` returns the value and the tape, `fB : τ → Y → X` the shared backward pass; the closure relation on the recombined pair, the tape type an output), `HasRevFDerivTapeUpdate`, the conversions and the tape forms of the lambda and arithmetic rules with their tapes (`ai/notes/tape_reverse_mode.md`); `AD/Tape/Stack.lean` — `TapeStack τ n S` (`Unit`, products) and the tape rule of `Fin.foldl` (forward `set` at `i`, backward `Fin.foldr` reading `get`), proved by induction on a prefix of the fold; `AD/Tape/Vector.lean` — `TapeStack.vector`, the stack by reference (`Vector τ n`, no copy), a definition selected with `letI`, and `Zero (Vector τ n)`.
@@ -86,6 +86,10 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
 - `Trig.lean` — `ROps.sin`, `ROps.cos`, `ROps.tanh` (`Real.hasDerivAt_tanh'`).
 - `Domain.lean` — `Scalar.ne_zero_of_pos`, `Scalar.sqrt_ne_zero_of_pos`: the side conditions of the division and `sqrt` rules from a positivity hypothesis on the data (`autodiff … (assuming := (h : ∀ rot, 0 < rot.dot rot)) (disch := …)`, the hypotheses form of E14).
+- `VecFwdSparse.lean` — vectorized forward mode over a sparse batch (`SparseDir n`): the instances at
+  `R` and `R^[I]`, `x[i]`, `exp`/`sin`/`cos`/`sqrt`/`log`, `dot`/`*ᵥ`/`•` (one bilinear lemma: the
+  merge of two maps), `ofFn` (`SparseBatch.stack`, the union of the entries' directions), the
+  `for_all_fast` loop; the `ops_simp` forms of the operations and the zero laws on emit.
 - `Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` with the branches under the proof binder (a binders-first slot, `Rule.slotFirst`).
 - `MProd.lean` — `MProd α β` (the state of a `for_all_fast` loop with several mutable variables) in the analytic hierarchy: the componentwise operations, `AddCommGroup`/`Module`/`NormedAddCommGroup`/`NormedSpace`/`AdjointSpace` along `toProd` (a linear isometry equivalence to `α × β`), the `MProd.mk`/`fst`/`snd` rules mirroring the `Prod` ones, and the two-variable loop as `forAllInAcc` (`@[for_all_simp] forAllIn'_mprod2_eq_forAllInAcc`).
 - `ForAllIn.lean` — `for_all_fast` loops: `forAllInAcc` (NumLean's `ForAllIn'.forAllIn'` over a native range `Std.Rco α` with the accumulator first, the engine's packed-slot shape), its three rules in the `Fin.foldl` shape with the membership proof a binder of the premise, the `@[for_all_simp]` set (the `do` block's `Id` wrappers, `forAllIn'` as `forAllInAcc`, a `Nat`-indexed read as a `Fin` read) and `finOfMem`; proved through `forAllInAcc_eq_fin_foldl` (NumLean's `foldRcoNativeLoop_eq_foldl`).
@@ -101,7 +105,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
   primitive (the programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried
   theorems by `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the
   programs `@[inline]` for the compiler and made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
-  `(assuming := …)`, `(rules := rev fwd tape)`, `(reducible := true)`, `(unsafe := true)`; `tape`:
+  `(assuming := …)`, `(rules := rev fwd tape vfwd svfwd)`, `(reducible := true)`, `(unsafe := true)`; `tape`:
   `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`; for one named argument also
   `foo.revDerivUpdate` and its `simple` rule, E17; structural recursion on `Nat` by induction).
 - `Autodiff.lean`'s `(rules := vfwd)`: `foo.vecFwdDeriv` under a batch index `M`; several named arguments also get `foo.revDerivUpdate` over the tuple, `foo.uncurried` and the tuple's `simple` rule, which the engine applies through a lens of disjoint projection chains (`HasRevFDerivUpdate.restrictLens`, E17).

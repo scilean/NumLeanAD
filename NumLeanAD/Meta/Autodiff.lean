@@ -219,6 +219,9 @@ structure Request where
   /-- `vfwd` among `(rules := …)`: vectorized forward mode, `foo.vecFwdDeriv` (the value and a
   batch of tangents indexed by a type `M`) with its rule. -/
   vfwd : Bool := false
+  /-- `svfwd`: vectorized forward mode over a sparse batch (`SparseDir n`, `SparseRep n Y`),
+  `foo.sparseVecFwdDeriv`, its program read off the relation (`data_synth%`). -/
+  svfwd : Bool := false
   /-- `(reducible := true)`: the programs are not made irreducible. -/
   reducible : Bool
 
@@ -1111,23 +1114,37 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
 arguments: the value and a batch of tangents, the batch types found by `VecTangent`), its uncurried
 theorem and the `fn` rule `HasVecFwdFDeriv R M (fun v => foo (f v) …)` with one premise per named
 argument. -/
-def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
+def Context.generateVecFwd (c : Context) (ys : Array Expr) (sparse := false) : TermElabM Unit := do
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let name := foo ++ `vecFwdDeriv
-  withLocalDeclD `M (mkSort Level.one) fun M => withLocalDeclD `nM (mkConst ``Nat) fun nM => do
-  let instTy ← mkAppM ``NumLean.IndexType #[M, nM]
-  withLocalDecl `instM .instImplicit instTy fun instM => do
-  let Mb := #[M, nM, instM]
+  let name := foo ++ (if sparse then `sparseVecFwdDeriv else `vecFwdDeriv)
+  -- the batch index: `M` (`IndexType M nM`, a dense batch), or `SparseDir nS` (a sparse one)
+  let withIndex {α} (k : Array Expr → Expr → TermElabM α) : TermElabM α :=
+    if sparse then
+      withLocalDeclD `nS (mkConst ``Nat) fun nS => do
+        k #[nS] (mkApp (mkConst `NumLeanAD.SparseDir) nS)
+    else
+      withLocalDeclD `M (mkSort Level.one) fun M => withLocalDeclD `nM (mkConst ``Nat) fun nM => do
+        let instTy ← mkAppM ``NumLean.IndexType #[M, nM]
+        withLocalDecl `instM .instImplicit instTy fun instM => k #[M, nM, instM] M
+  withIndex fun Mb M => do
   let Mstx ← exprToSyntax M
   -- the program
   let cs ← c.conv
   let extra := c.req.extra
-  let stx ← `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R] $extra*
-      (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
-      NumLeanAD.vecFwdFDeriv $R $Mstx $(c.Fu) $(c.pt)
-    rewrite_by $cs)
+  -- sparse: the conv on the function first (`data_synth%` elaborates at once, on what it is given:
+  -- the primitive unfolded), then on the program
+  let stx ← if sparse then
+      `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R] $extra*
+        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
+        (data_synth% (NumLeanAD.HasVecFwdFDeriv $R $Mstx ($(c.Fu) rewrite_by $cs))) $(c.pt)
+      rewrite_by $cs)
+    else
+      `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R] $extra*
+        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in
+        NumLeanAD.vecFwdFDeriv $R $Mstx $(c.Fu) $(c.pt)
+      rewrite_by $cs)
   let value ← step m!"the program {shortName name} (the synthesis, or a normalization survivor)"
     (elabClosedTerm stx none)
   addDefinition name (c.xs ++ Mb)  value
@@ -1136,7 +1153,8 @@ def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := d
       operations classes."
   let VD ← exprToSyntax (← mkLambdaFVars c.named (mkAppN (mkConst name c.lvls) (c.xs ++ Mb)))
   -- the uncurried theorem
-  let uncName := foo ++ c.argSuffix ++ `HasVecFwdFDeriv_uncurried
+  let uncName := foo ++ c.argSuffix ++
+    (if sparse then `HasVecFwdFDeriv_sparse_uncurried else `HasVecFwdFDeriv_uncurried)
   let VDu ← c.uncurry VD
   addTheorem uncName (ys ++ Mb)
     (← `(letI := NumLeanAD.rclikeOfOps $R
@@ -1165,7 +1183,8 @@ def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := d
       ($(i.hfs[j]!) : NumLeanAD.HasVecFwdFDeriv $R $Mstx $(i.fs[j]!) $(i.fs'[j]!))))
   let fnBody ← c.fnBody
   let output ← c.fwdOutput VD
-  let ruleName := foo ++ c.argSuffix ++ `HasVecFwdFDeriv_rule
+  let ruleName := foo ++ c.argSuffix ++
+    (if sparse then `HasVecFwdFDeriv_sparse_rule else `HasVecFwdFDeriv_rule)
   addTheorem ruleName (ys ++ Mb)
     (← `(letI := NumLeanAD.rclikeOfOps $R
       ∀ $bs*, NumLeanAD.HasVecFwdFDeriv $R $Mstx $fnBody $output))
@@ -1299,6 +1318,7 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       if req.rev then c.generateRev ys
       if req.fwd then c.generateFwd ys
       if req.vfwd then c.generateVecFwd ys
+      if req.svfwd then c.generateVecFwd ys (sparse := true)
 
 /-- The boolean of `(key := true)`. -/
 def parseBool (key : String) (b : Ident) : CoreM Bool :=
@@ -1320,11 +1340,14 @@ def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM
     | `(autodiffAssuming| (assuming := $bs*)) => req := { req with extra := bs }
     | `(autodiffRules| (rules := $rs*)) =>
       for r in rs do
-        unless r.getId == `rev || r.getId == `fwd || r.getId == `tape || r.getId == `vfwd do
-          throwErrorAt r "autodiff: unknown relation `{r.getId}` (`rev`, `fwd`, `tape` or `vfwd`)"
+        unless r.getId == `rev || r.getId == `fwd || r.getId == `tape || r.getId == `vfwd
+            || r.getId == `svfwd do
+          throwErrorAt r
+            "autodiff: unknown relation `{r.getId}` (`rev`, `fwd`, `tape`, `vfwd` or `svfwd`)"
       let tape := rs.any (·.getId == `tape)
       let vfwd := rs.any (·.getId == `vfwd)
-      req := { req with tape, vfwd, rev := tape || rs.any (·.getId == `rev),
+      let svfwd := rs.any (·.getId == `svfwd)
+      req := { req with tape, vfwd, svfwd, rev := tape || rs.any (·.getId == `rev),
                         fwd := rs.any (·.getId == `fwd) }
     | `(autodiffReducible| (reducible := $b)) => req := { req with reducible := ← parseBool "reducible" b }
     | `(autodiffUnsafe| (unsafe := $b)) => sorrySides ← parseBool "unsafe" b

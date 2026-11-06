@@ -109,3 +109,20 @@ Extraction: `data_synth% (HasVecFwdFDeriv R (SparseDir n) f)` (the engine's outp
 `Meta.check`ed) under `assuming`; `VecFwdTest.lean` runs `x ↦ x₀ x₁ + x₀` on a sparse batch at
 `Float64` (the stored directions only). Remaining for `ht`: the Tensor primitives' rules for a
 sparse batch.
+
+### Update: the Tensor rules and `autodiff (rules := svfwd)` (2026-11-06, night)
+
+`Rules/NumLean/VecFwdSparse.lean`: `x[i]`, the scalar functions, `dot`, `*ᵥ`, `•` (one lemma for a
+bounded bilinear `B`: the batch `map (B (y, ·)) dZ + map (B (·, z)) dY`), `ofFn` (the entries'
+batches stacked over the union of their directions), the loop. `autodiff (rules := svfwd)`:
+`foo.sparseVecFwdDeriv` (the program read off the relation with `data_synth%`, after the
+primitive's conv on the function). `VecFwdTest.lean`: the Jacobian of `x ↦ vq (exp xᵢ · xᵢ)` over a
+sparse identity batch at `Float64` equals the dense pass.
+
+Traps met (each cost a probe): the batch type must be a `def`, not an `abbrev` (`SparseBatch` over
+`SparseRep`): rule patterns unfold reducible definitions, the batch types the engine synthesizes do
+not; a rule whose variables appear only inside `rclikeOfOps R` gets a copy of an instance in its
+pattern, which does not match the let-bound `RCLike` instance of a goal under `assuming`: concrete
+instances at `R` and `R^[I]` (as the dense `vecTangentScalar`/`vecTangentTensor`) expose them; a
+`simple` rule on the variable did not match over the sparse batch, an `fn` rule does (not
+understood); `x[0]` with a numeral is `Tensor`'s `Nat`-indexed `GetElem` (no rule in either mode).
