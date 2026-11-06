@@ -14,6 +14,7 @@ against the forward program run once per direction.
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
 open NumLeanAD
+open scoped NumLean
 
 /-- `c ⟪x, x⟫`, a vectorized primitive. -/
 @[autodiff x (rules := fwd vfwd)]
@@ -45,3 +46,23 @@ def eye3 : Float64^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 #guard_msgs in
 #eval (Tensor.ofFn fun j : Fin 3 =>
   (fjac (2.0 : Float64) x3 (Tensor.ofFn fun i : Fin 3 => if i = j then 1 else 0)).2 : Float64^[3])
+
+/-! ## Vectorized reverse mode: one forward pass, the pullback per cotangent -/
+
+/-- The pullback of a batch of cotangents of `x ↦ A *ᵥ x` (rows of the Jacobian, transposed). -/
+def vrev {R Rs : Type} [RealModelOps R Rs] {n k m : ℕ} (A : R^[k, n]) (x : R^[n]) (dY : R^[k, m]) :
+    R^[n, m] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (vecRevFDeriv R (Fin m) (fun x : R^[n] => A *ᵥ x) x).2 dY
+  rewrite_by simp only [vecRevFDeriv_eq_revFDeriv, revFDeriv_simproc, ops_simp]
+
+def A23 : Float64^[2, 3] := Tensor.ofFn fun ij => (3 * ij.1.val + ij.2.val + 1).toFloat
+def eye2 : Float64^[2, 2] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
+
+/--
+info: [1.000000,4.000000]
+[2.000000,5.000000]
+[3.000000,6.000000]
+-/
+#guard_msgs in
+#eval vrev A23 x3 eye2

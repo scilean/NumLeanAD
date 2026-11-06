@@ -33,8 +33,11 @@ class VecTangent (K : Type*) [RCLike K] (I : Type*) (X : Type*)
     [NormedAddCommGroup X] [NormedSpace K X] (XI : outParam Type*)
     [outParam (NormedAddCommGroup XI)] [outParam (NormedSpace K XI)] where
   col : XI → I → X
+  /-- The batch of the given tangents. -/
+  ofCols : (I → X) → XI
   col_add : ∀ a b i, col (a + b) i = col a i + col b i
   col_smul : ∀ (c : K) a i, col (c • a) i = c • col a i
+  col_ofCols : ∀ v i, col (ofCols v) i = v i
   ext : ∀ a b, (∀ i, col a i = col b i) → a = b
 
 namespace VecTangent
@@ -61,6 +64,8 @@ variable {K : Type*} [RCLike K] {I : Type*}
 its own batch, a `Tensor`, uses it). -/
 instance (priority := low) pi [Fintype I] : VecTangent K I X (I → X) where
   col f := f
+  ofCols v := v
+  col_ofCols _ _ := rfl
   col_add _ _ _ := rfl
   col_smul _ _ _ := rfl
   ext _ _ h := funext h
@@ -71,6 +76,8 @@ variable {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
 /-- Pairs, componentwise. -/
 instance prod : VecTangent K I (X × Y) (XI × YI) where
   col a i := (col (K := K) (X := X) a.1 i, col (K := K) (X := Y) a.2 i)
+  ofCols v := (ofCols (K := K) fun i => (v i).1, ofCols (K := K) fun i => (v i).2)
+  col_ofCols v i := by simp only [col_ofCols]
   col_add a b i := Prod.ext (col_add a.1 b.1 i) (col_add a.2 b.2 i)
   col_smul c a i := Prod.ext (col_smul c a.1 i) (col_smul c a.2 i)
   ext a b h := Prod.ext (ext a.1 b.1 fun i => congrArg Prod.fst (h i))

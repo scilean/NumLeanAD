@@ -47,6 +47,8 @@ noncomputable instance vecTangentScalar :
     VecTangent R M R (Tensor R M) :=
   letI := rclikeOfOps R
   { col := fun dX m => dX[m]
+    ofCols := fun v => Tensor.ofFn v
+    col_ofCols := fun v m => NumLean.Tensor.getElem_ofFn v m
     col_add := fun a b m => NumLean.Tensor.getElem_add a b m
     col_smul := fun c a m => by
       rw [NumLean.Tensor.getElem_smul, smul_eq_mul]
@@ -58,6 +60,10 @@ noncomputable instance vecTangentTensor :
     VecTangent R M (Tensor R J) (Tensor R (J × M)) :=
   letI := rclikeOfOps R
   { col := fun dX m => Tensor.ofFn fun j => dX[j, m]
+    ofCols := fun v => Tensor.ofFn fun jm : J × M => (v jm.2)[jm.1]
+    col_ofCols := fun v m => by
+      ext j
+      simp only [NumLean.Tensor.getElem_ofFn]
     col_add := fun a b m => by
       ext j
       simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add]
@@ -69,13 +75,22 @@ noncomputable instance vecTangentTensor :
       have := congrArg (fun t : Tensor R J => t[j]) (h m)
       simpa only [NumLean.Tensor.getElem_ofFn] using this }
 
-@[simp] theorem col_scalar (dX : Tensor R M) (m : M) :
+@[simp, ops_simp] theorem col_scalar (dX : Tensor R M) (m : M) :
     letI := rclikeOfOps R
     col (X := R) R dX m = dX[m] := rfl
 
-@[simp] theorem col_tensor (dX : Tensor R (J × M)) (m : M) :
+@[simp, ops_simp] theorem col_tensor (dX : Tensor R (J × M)) (m : M) :
     letI := rclikeOfOps R
     col (X := Tensor R J) R dX m = Tensor.ofFn fun j => dX[j, m] := rfl
+
+@[simp, ops_simp] theorem ofCols_scalar (v : M → R) :
+    letI := rclikeOfOps R
+    ofCols (K := R) (X := R) (XI := Tensor R M) v = Tensor.ofFn v := rfl
+
+@[simp, ops_simp] theorem ofCols_tensor (v : M → Tensor R J) :
+    letI := rclikeOfOps R
+    ofCols (K := R) (X := Tensor R J) (XI := Tensor R (J × M)) v =
+      Tensor.ofFn fun jm : J × M => (v jm.2)[jm.1] := rfl
 
 /-- The outer product of a scalar batch with a vector: `spread dY z = z ⊗ dY`. -/
 noncomputable instance vecSpreadTensor :
@@ -96,6 +111,15 @@ noncomputable instance vecSpreadScalar :
   { spread := fun a z => z • a
     col_spread := fun a z m => by
       simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm] }
+
+@[simp, ops_simp] theorem spread_tensor (a : Tensor R M) (z : Tensor R J) :
+    letI := rclikeOfOps R
+    VecSpread.spread (K := R) (I := M) (Y := Tensor R J) (YI := Tensor R (J × M)) a z =
+      Tensor.ofFn fun jm : J × M => z[jm.1] * a[jm.2] := rfl
+
+@[simp, ops_simp] theorem spread_scalar (a : Tensor R M) (z : R) :
+    letI := rclikeOfOps R
+    VecSpread.spread (K := R) (I := M) (Y := R) (YI := Tensor R M) a z = z • a := rfl
 
 /-! ### `dot` -/
 
