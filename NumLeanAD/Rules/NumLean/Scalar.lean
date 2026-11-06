@@ -2,6 +2,7 @@ module
 
 public import NumLeanAD.Rules.NumLean.Basic
 public import NumLeanAD.Rules.NumLean.SimpAttr
+meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 public import Mathlib.Analysis.Calculus.FDeriv.RestrictScalars
@@ -41,6 +42,14 @@ attribute [ops_simp] smul_eq_mul mul_one one_mul zero_add add_zero one_smul
 -- `1 • x` on a tensor at the lawful tier: NumLean's law, whose `•` is the tensor's own (Mathlib's
 -- `one_smul` is stated for a `MulAction`)
 attribute [ops_simp] NumLean.LawfulModuleOps.one_smul
+
+-- `0 + a`, `a + 0` at NumLean's own `+` and `0` (a zero from a NumLean-tier lemma such as
+-- `Tensor.dot_zero_right`, which Mathlib's `zero_add` does not match under instance transparency)
+attribute [data_synth_simp, ops_simp] NumLean.Interfaces.Algebra.LawfulAddMonoidOps.zero_add
+  NumLean.Interfaces.Algebra.LawfulAddMonoidOps.add_zero
+
+-- the double reversal of an index in a reversed loop's body (the tape rule of `for_all_fast`)
+attribute [ops_simp] Fin.rev_rev
 
 /-! ### Scalar derivatives at a lawful real scalar, transported along `toReal`
 

@@ -77,8 +77,7 @@ info: fun x =>
     let dy := dy * y;
     let dy₁ := (starRingEnd R) x • dy;
     let dy₂ := (starRingEnd R) x • dy;
-    let dx := 0 + dy₁;
-    let dx := dx + dy₂;
+    let dx := dy₁ + dy₂;
     dx)
 -/
 #guard_msgs in

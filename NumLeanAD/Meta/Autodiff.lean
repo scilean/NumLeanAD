@@ -279,9 +279,13 @@ def addTheorem (name : Name) (xs : Array Expr) (stmt proof : Term) (doc : String
   addDecl (.thmDecl { name, levelParams, type, value })
   addDocStringCore name doc
 
-/-- Adds and compiles the definition `name := fun xs => value`. -/
+/-- Adds and compiles the definition `name := fun xs => value`. With `inline` (every program, not
+`foo.Tape`) it is `@[inline]` for the compiler: a caller is compiled with the program's body in
+place, so a value it does not use is not computed and the pullback closure it applies at once is
+not allocated (`ai/notes/performance.md`, E32). Irreducibility for the elaborator is apart
+(`sealProgram`). -/
 def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String)
-    (expose := false) : TermElabM Unit := do
+    (expose := false) (inline := true) : TermElabM Unit := do
   let value ← instantiateMVars (← mkLambdaFVars xs value)
   let type ← instantiateMVars (← inferType value)
   if type.hasMVar || value.hasMVar then
@@ -293,6 +297,10 @@ def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String)
   -- (a type's body must be visible to the modules that compile with it: `foo.Tape`)
   if expose then withExporting (addDecl (.defnDecl defn)) else addDecl (.defnDecl defn)
   enableRealizationsForConst name
+  if inline then
+    match Compiler.setInlineAttribute (← getEnv) name .inline with
+    | .ok env => setEnv env
+    | .error e => throwError "autodiff: @[inline] on {shortName name}: {e}"
   step m!"the compilation of {shortName name}" (compileDecl (.defnDecl defn))
   addDocStringCore name doc
 
@@ -736,7 +744,7 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
     -- `foo.Tape`, reducible, over the binders the tape type depends on
     let tapeName := foo ++ (if update then `UpdateTape else `Tape)
     let tapeXs ← usedBinders c.xs τ
-    addDefinition tapeName tapeXs τ
+    addDefinition tapeName tapeXs τ (inline := false)
       s!"The tape of `{foo}` in `{names}` (`autodiff`): the values its backward pass \
         `{foo}.revDerivPullback` reads, the product of the live values of `{foo}.revDeriv`'s \
         pullback." (expose := true)

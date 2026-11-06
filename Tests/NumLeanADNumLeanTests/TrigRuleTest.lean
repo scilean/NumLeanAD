@@ -91,8 +91,7 @@ info: fun x =>
     let dy := dy * ROps.cos y₁;
     let dy₁ := (starRingEnd R) x • dy;
     let dy₂ := (starRingEnd R) x • dy;
-    let dx := 0 + dy₁;
-    let dx := dx + dy₂;
+    let dx := dy₁ + dy₂;
     dx)
 -/
 #guard_msgs in
@@ -104,7 +103,7 @@ example : letI := rclikeOfOps R
 info: fun x =>
   let t := ROps.tanh x;
   (t, fun dy =>
-    let dx := 0 + dy * (1 - t * t);
+    let dx := dy * (1 - t * t);
     dx)
 -/
 #guard_msgs in

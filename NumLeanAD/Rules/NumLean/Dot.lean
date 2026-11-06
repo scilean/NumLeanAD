@@ -7,6 +7,7 @@ public import NumLeanAD.AD.HasRevFDeriv
 public import Mathlib.Analysis.Calculus.FDeriv.Bilinear
 public import Mathlib.Analysis.InnerProductSpace.Basic
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 
 /-!
 # The derivative rules of `Tensor.dot`
@@ -96,6 +97,18 @@ theorem hasAdjoint_dot_left (z : Tensor R I) :
   simp only [conj_eq_self]
   rw [mul_comm]
   rfl
+
+/-! ### Zero operands (`@[data_synth_simp]`, see `matMul_zero_right`) -/
+
+@[data_synth_simp]
+theorem dot_zero_right (x : Tensor R I) : x.dot 0 = 0 := by
+  letI := rclikeOfOps R
+  exact inner_zero_right (𝕜 := R) x
+
+@[data_synth_simp]
+theorem dot_zero_left (y : Tensor R I) : (0 : Tensor R I).dot y = 0 := by
+  letI := rclikeOfOps R
+  exact inner_zero_left (𝕜 := R) y
 
 end Tensor
 

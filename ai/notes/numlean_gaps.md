@@ -6,6 +6,45 @@ entry says what is missing, where it is hit and a proposed signature. One list, 
 first; the ids are stable (`Benchmarks/GRADBENCH.md` cites G1–G12), so they are not in order. The
 limits of the engine met while writing the rules are in the second section.
 
+## G27: multi-index decoding and loop counters on boxed `Nat`
+
+- What. `Tensor.ofFn`/`getElem` at a product index `Fin a × Fin b` decode the flat position with
+  `lean_nat_div`/`lean_nat_mod`/`lean_nat_mul` on boxed `Nat` and call `Fin.succ` out of line;
+  `for_all_fast` loops count with `Nat`. `microbench`: 2.3 ns per element against 0.5 for a flat
+  loop over `USize`. About a third of `det`'s primal; `llsq`'s backward step 2.5 ns against C++'s
+  0.57; also `ht`, `gmm`, `kmeans`, `ba` (`ai/notes/performance.md`).
+- Proposed. `IndexType.fromIdx`/`toIdx` with `USize` implementations (`@[implemented_by]`, the
+  `Nat` versions as the spec), products decoded by `USize` div/mod (or by nested loops in `ofFn`,
+  no division at all); `for_all_fast` over `0...n` with a `USize` counter and the `Nat` index
+  materialized only where it is used.
+
+## G28: small fixed-size tensors are heap arrays with generic strided kernels
+
+- What. `R^[2]`, `R^[3]`, `R^[11]` are `FloatArray`s; each `+`, `•`, `dot`, `*ᵥ` is a call into a
+  strided kernel with offset/stride bookkeeping. `ba`: about 20 such operations per observation
+  at about 6.5 ns each, the primal 6.8× C++.
+- Proposed. Either a small-size fast path in the kernels (contiguous, no stride, unrolled for
+  `n ≤ 4`), or a stack-allocated `STensor`-like representation for statically small shapes with
+  the same `Tensor` API (NumLean's `STensor` exists, not interchangeable with `Tensor`).
+
+## G29: no fusion: `y + c • k` is two kernels, `softmax` evaluates `exp` twice
+
+- What. `y + c • k` allocates `c • k` then adds (`ode`: 18 allocating passes per RK4 step against
+  C++'s 8); `Axpy.axpy` exists but nothing turns the expression into it. `Tensor.softmax` computes
+  `exp (x i - max)` once for the sum and again for the entries (`lse`).
+- Proposed. A Lawful-tier law `x + a • y = axpy a y x` usable as a rewrite by the AD tidy
+  (`ops_simp`) and by users; `softmax` storing the exponentials once.
+
+## G30: the zero laws of the products (`A *ᵥ 0 = 0`, `x.dot 0 = 0`, …) are not in NumLean
+
+- What. Forward mode emits `A *ᵥ 0` for a constant operand (`ht`: a whole matrix product on zeros
+  per bone). The laws hold only at a lawful scalar (at `Float`, `0 * ∞ = NaN`).
+- Done here. `matMul_zero_left/right`, `matVecMul_zero_left/right`, `vecMatMul_zero_left/right`,
+  `dot_zero_left/right` (`NumLeanAD/Rules/NumLean/{MatMul,MatVecMul,VecMatMul,Dot}.lean`, from the
+  bilinear maps), `@[data_synth_simp]`. They belong in NumLean's Lawful tier next to `VMul`;
+  NumLeanAD would then only tag them (`attribute [data_synth_simp] …`, as `ops_simp` tags
+  `LawfulModuleOps.one_smul`). Also missing: `axpy a x 0 = a • x` (seen in `TensorOpsRuleTest`).
+
 ## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
 
 - What: Mathlib's `∑ i, f i` (`Finset.sum`) needs `AddCommMonoid R`. NumLean gives it only through
@@ -392,6 +431,31 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   in-place path to be taken: the emitter would have to keep `dA` exclusive across the fold.
 - Proposed order: the read direction first (slice rules, primals rewritten, ht/ba re-timed), then
   the owning update direction with the restriction step.
+- Design (agreed with Tomas, 2026-11-06): **views are never the differentiated variable, and need
+  no algebraic structure of their own.** The variable stays the source tensor `A : Tensor R IX`;
+  `A ↦ A[i, :]` is a linear map `Tensor R IX → Tensor R I`, and its adjoint is the scatter-add
+  into the slice, `dA[i, :]& += dv`, the `InjectiveView`'s action by a `Tensor R I`. That
+  `AddTorsor` structure is exactly the right one: it is the `HasRevFDerivUpdate` shape
+  (`dx ↦ dx + adjoint dy`) restricted to the slice, so no derivative over affine spaces is needed.
+  `InjectiveView + InjectiveView → InjectiveView` is not a group operation (which source survives
+  outside the slice; no zero independent of the source); `v +ᵥ w.extract` is fine as a program
+  step. Giving the views of a fixed layout the vector space of their source would make `+` add
+  whole sources, not slices: rejected as misleading. So the rules are stated over `Tensor`
+  functions whose bodies slice, e.g. `fun A => (A[i, :]&).dot y` with pullback
+  `dA[i, :]& += dr • y` (an axpy into an injective view) and `fun A => A[i, :]& *ᵥ B` with
+  pullback `matMulAdd` into the view; views occur only transiently in emitted programs, their
+  meaning through `extract`/`ofFn` in the proofs.
+- Needed from NumLean for that, in order: Lawful-tier spec lemmas of `extract`, `set` and the
+  in-place `+=` (what `(v +ᵥ u).data` is entrywise, the outside of the slice unchanged); axpy and
+  `matMulAdd`/`vecMatMulAdd` into an `InjectiveView`, with spec lemmas; mixed `Tensor`/`View`
+  instances of `dot` and `sum`; a delaborator for the slice notation. Where it lands first: the
+  gather copies of `det` (minors), `ba`, `kmeans`, `gmm`, and the zero `R^[11]` cotangents of
+  `ba`'s gathers (`ai/notes/performance.md`); and `lstm`, where `writeLayer` rebuilds the whole
+  state `R^[l, 2, b]` by `ofFn` (three-level index decoding, G27) to replace one layer's row: per
+  step `l · 2lb` entries written (512 at `l4-c16`) against `2b` for a slice `set`, the largest
+  elementwise term of the primal by this count (not profiled). `readLayer` copies two rows, the
+  input and target rows of `seq` are copied, and the pullbacks of `readLayer`/`writeLayer` build
+  full-state cotangents where a slice `+=` and a slice zeroing would do.
 
 ## G9: `Tensor.LookupMap` has no ordering invariant (parent-before-child)
 
@@ -909,3 +973,38 @@ Probed with `@[autodiff]` on small functions. **Gone:** a `let` under a loop's o
 - E18 for a data hypothesis: `ba`'s `hrot` cannot state a fact about a `let` variable, so `invNorm` stays a primitive. A blunt `∀ r : R, 0 < r` (`particle`) does discharge it.
 - An abbreviation in a tensor-state loop (`ht`): `0...nBones` is seen as `0...22` while the state's type keeps `nBones`, so `forAllInAcc`'s rule does not match. A scalar state is fine. `ht` writes the literal `22`. An engine defect, cheap to fix in the matcher.
 - E17 for several named arguments: only a one-argument primitive accumulates in place, so the primitives a loop calls at its packed variable take one tuple (`lstm`'s `stepBody`, `gmm`'s `compTerm`, `pointTerm`, `sumPoints`). An engine limit, the main remaining distortion of the primals. The packing elsewhere (`cellStep`, `hiddenStep`, `qTimesX`) cost nothing to remove (within noise).
+
+## E29: the loop tape stores reads of loop-invariant inputs
+
+`gmm`'s `qTimesX` pullback re-runs the forward loop and stores `l[…]` and `xc[i]` on the tape,
+though they do not change in the loop; the hand-written tape (`TapeGmm.lean`) reads them in the
+backward loop: 56 against 98 µs (`tapebench`, 1.75×). The tape rule of `for_all_fast` should store
+only the values computed in the body, not reads of variables bound outside it.
+
+## E30: products with a zero tangent (fixed)
+
+`A *ᵥ 0 + dA *ᵥ B` in forward mode for a constant operand. Fixed by the zero laws as
+`@[data_synth_simp]` (G30), and NumLean's `LawfulAddMonoidOps.zero_add`/`add_zero` (Mathlib's do
+not match a zero from a NumLean-tier lemma under instance transparency); pins updated (`0 + dy₁`,
+`x.dot 0 + …` gone).
+
+## E31: `i.rev.rev` in reversed loops (fixed)
+
+The tape rule of `for_all_fast` reads the stack at `(finOfMem k h).rev` and the body's index is
+substituted into `x[i.rev]`, giving `.rev.rev`. The emit pass never sees it (the rule assembles the
+loop body); `Fin.rev_rev` is `ops_simp`, applied by `autodiff`'s tidy.
+
+## E32: the programs are not inlined for the compiler (fixed)
+
+`foo.revDeriv` returned `(value, pullback)` from an out-of-line call: the caller computed the unused
+value and allocated the closure, with boxed captured doubles. The programs are now `@[inline]`
+(`addDefinition`; not `foo.Tape`); in `lse`'s gradient at `Float64` the dead `logSumExp` and the
+closure are gone. Left: a single-variable gradient still seeds `revDerivUpdate` with a zero tensor
+and scales by the seed `1` at run time (the program is irreducible to `simp`, and the compiler does
+not fold `1 * x` on floats).
+
+## E33: equal values in a pullback are not shared
+
+`llsq`'s backward step: `let dy₁ := t.2 * dy; let dy₂ := t.2 * dy; dy₁ + dy₂` (the two uses of
+the square's operand). `shareLets` (E16) shares values of the forward pass, not cotangent terms
+built twice.

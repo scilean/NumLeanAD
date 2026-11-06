@@ -42,9 +42,9 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[m] => A *ᵥ x)) =
     (letI := rclikeOfOps R; fun x => (A *ᵥ x, fun dy => dy *ᵥ A)) := by
   simp only [revFDeriv_simproc]
 
-/-- The forward derivative of `x ↦ A *ᵥ x` (the constant's `0` tangent stays). -/
+/-- The forward derivative of `x ↦ A *ᵥ x` (the constant's `0` tangent is removed: `matMul_zero_left`, …). -/
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[m] => A *ᵥ x)) =
-    (letI := rclikeOfOps R; fun x dx => (A *ᵥ x, A *ᵥ dx + (0 : R^[n, m]) *ᵥ x)) := by
+    (letI := rclikeOfOps R; fun x dx => (A *ᵥ x, A *ᵥ dx)) := by
   simp only [fwdFDeriv_simproc]
 
 /-- The pullback of `A ↦ A *ᵥ x` is the outer product `dy ↦ dy ⊗ x`. -/

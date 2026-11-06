@@ -3,6 +3,7 @@ module
 public import NumLeanAD.Rules.NumLean.Dot
 public import NumLeanAD.Mathlib.Analysis.BoundedBilinear
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 
 /-!
 # The derivative rules of `Tensor.matVecMul`
@@ -113,6 +114,18 @@ theorem hasAdjoint_matVecMul_left (x : Tensor R J) :
     Fintype.sum_prod_type, Finset.mul_sum]
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
   ring
+
+/-! ### Zero operands (`@[data_synth_simp]`, see `matMul_zero_right`) -/
+
+@[data_synth_simp]
+theorem matVecMul_zero_right (A : Tensor R (I × J)) : A *ᵥ (0 : Tensor R J) = 0 := by
+  letI := rclikeOfOps R
+  exact (matVecMulₗ A).map_zero
+
+@[data_synth_simp]
+theorem matVecMul_zero_left (x : Tensor R J) : (0 : Tensor R (I × J)) *ᵥ x = 0 := by
+  letI := rclikeOfOps R
+  exact LinearMap.map_zero₂ (matVecMulₗ (I := I)) x
 
 end Tensor
 

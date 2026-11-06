@@ -65,7 +65,7 @@ info: fun x =>
         let dx := 0 + dy₁;
         let dx := dx + dy₂;
         dx
-      else 0 + dy;
+      else dy;
     dx)
 -/
 #guard_msgs in
@@ -95,15 +95,14 @@ info: fun x =>
   (y₁_1, fun dy =>
     let dy₁ := (starRingEnd R) y₁ • dy;
     let dy₂ := (starRingEnd R) x • dy;
-    let dx := 0 + dy₁;
     let dx :=
       if n = 0 then
-        let dy₁ := (starRingEnd R) x • dy₂;
+        let dy₁_1 := (starRingEnd R) x • dy₂;
         let dy₂ := (starRingEnd R) x • dy₂;
-        let dx := dx + dy₁;
+        let dx := dy₁ + dy₁_1;
         let dx := dx + dy₂;
         dx
-      else dx + dy₂;
+      else dy₁ + dy₂;
     dx)
 -/
 #guard_msgs in

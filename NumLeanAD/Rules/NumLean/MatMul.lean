@@ -2,6 +2,7 @@ module
 
 public import NumLeanAD.Rules.NumLean.MatVecMul
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 
 /-!
 # The derivative rules of `Tensor.matMul`
@@ -103,6 +104,23 @@ theorem hasAdjoint_matMul_left (B : Tensor R (J × L)) :
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun j _ => ?_
   ring
+
+/-! ### Zero operands
+
+The tangent of a constant operand is `0`, so forward mode emits `A *ᵥ 0` and `0 *ᵥ B`; these are
+`@[data_synth_simp]`, applied as the derivative is emitted. They hold at a lawful scalar only
+(at `Float`, `0 * ∞` is `NaN`) and belong in NumLean's Lawful tier (`ai/notes/numlean_gaps.md`,
+G30). -/
+
+@[data_synth_simp]
+theorem matMul_zero_right (A : Tensor R (I × J)) : A *ᵥ (0 : Tensor R (J × L)) = 0 := by
+  letI := rclikeOfOps R
+  exact (matMulₗ (L := L) A).map_zero
+
+@[data_synth_simp]
+theorem matMul_zero_left (B : Tensor R (J × L)) : (0 : Tensor R (I × J)) *ᵥ B = 0 := by
+  letI := rclikeOfOps R
+  exact LinearMap.map_zero₂ (matMulₗ (I := I)) B
 
 end Tensor
 

@@ -65,7 +65,7 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (x.dot y) • x 
 
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => (x.dot y) • x + z)) =
     (letI := rclikeOfOps R;
-      fun x dx => ((x.dot y) • x + z, (x.dot y) • dx + (x.dot 0 + dx.dot y) • x)) := by
+      fun x dx => ((x.dot y) • x + z, (x.dot y) • dx + (dx.dot y) • x)) := by
   simp only [fwdFDeriv_simproc]
 
 /-! ### `axpy` -/
@@ -99,7 +99,7 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot
 /-- `x ↦ axpy ⟪x, y⟫ x z`, forward: `axpy a dx (axpy da x dy)` with `dy = 0`. -/
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => Axpy.axpy (x.dot y) x z)) =
     (letI := rclikeOfOps R; fun x dx =>
-      (Axpy.axpy (x.dot y) x z, Axpy.axpy (x.dot y) dx (Axpy.axpy (x.dot 0 + dx.dot y) x 0))) := by
+      (Axpy.axpy (x.dot y) x z, Axpy.axpy (x.dot y) dx (Axpy.axpy (dx.dot y) x 0))) := by
   simp only [fwdFDeriv_simproc]
 
 /-- `x ↦ axpy c x y` with `c`, `y` constant: the pullback is `c • dy`. -/

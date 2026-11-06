@@ -40,9 +40,9 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun B : R^[m, k] => A *ᵥ B)) =
         fun dC => (Tensor.ofFn fun ji : Fin m × Fin n => A[ji.2, ji.1]) *ᵥ dC)) := by
   simp only [revFDeriv_simproc]
 
-/-- The forward derivative of `B ↦ A *ᵥ B` (the constant's `0` tangent stays). -/
+/-- The forward derivative of `B ↦ A *ᵥ B` (the constant's `0` tangent is removed: `matMul_zero_left`, …). -/
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun B : R^[m, k] => A *ᵥ B)) =
-    (letI := rclikeOfOps R; fun B dB => (A *ᵥ B, A *ᵥ dB + (0 : R^[n, m]) *ᵥ B)) := by
+    (letI := rclikeOfOps R; fun B dB => (A *ᵥ B, A *ᵥ dB)) := by
   simp only [fwdFDeriv_simproc]
 
 /-- The pullback of `A ↦ A *ᵥ B` is `dC ↦ dC *ᵥ Bᵀ`. -/

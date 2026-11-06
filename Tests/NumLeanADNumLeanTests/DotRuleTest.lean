@@ -37,9 +37,9 @@ example : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x.dot y)) =
     (letI := rclikeOfOps R; fun x => (x.dot y, fun dr => dr • y)) := by
   simp only [revFDeriv_simproc]
 
-/-- The forward output for `x ↦ ⟪x, y⟫` (the constant argument's `0` tangent stays). -/
+/-- The forward output for `x ↦ ⟪x, y⟫` (the constant argument's `0` tangent is removed: `dot_zero_right`). -/
 example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x.dot y)) =
-    (letI := rclikeOfOps R; fun x dx => (x.dot y, x.dot 0 + dx.dot y)) := by
+    (letI := rclikeOfOps R; fun x dx => (x.dot y, dx.dot y)) := by
   simp only [fwdFDeriv_simproc]
 
 /-- `x ↦ ⟪x, x⟫`: both arguments. -/

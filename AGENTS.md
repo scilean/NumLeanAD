@@ -47,7 +47,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 ## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor`
 
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
-- `Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof).
+- `Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof); `dot_zero_left/right` `@[data_synth_simp]` (the zero laws of the products, here and in the three files below, belong in NumLean: G30).
 - `MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
 - `VecMatMul.lean` — `x *ᵥ A`.
 - `MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
@@ -73,7 +73,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `Autodiff.lean` — `@[autodiff x y]` and the command `autodiff foo in x y`: a user function as an AD
   primitive (the programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried
   theorems by `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the
-  programs made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
+  programs `@[inline]` for the compiler and made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
   `(assuming := …)`, `(rules := rev fwd tape)`, `(reducible := true)`, `(unsafe := true)`; `tape`:
   `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`; for one named argument also
   `foo.revDerivUpdate` and its `simple` rule, E17; structural recursion on `Nat` by induction).
@@ -135,6 +135,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 - `numlean_ad_rules.md` — the design of the Tensor rules: generic `R`, `rclikeOfRCOps`, `assuming`, the instance normalization, the `dot` test.
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
+- `performance.md` — where the time of the primals and derivatives goes against GradBench's C++ (the generated C, the programs, the causes ranked, the plan).
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
 - `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.
 - `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
