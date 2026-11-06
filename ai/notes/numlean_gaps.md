@@ -174,6 +174,43 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   `class AdjointSpace (𝕜 E) [RCLike 𝕜] [NormedAddCommGroup E] [NormedSpace 𝕜 E] extends Norm₂ E`
   with `core`, `norm₂_sq_eq_re_inner`, `inner_top_equiv_norm` as in NumLeanAD, and
   `structure HasAdjoint (f : E → F) (f' : F → E) : Prop` with `adjoint_inner_left`.
+- Tried (2026-11-06, branch `wip/numlean-adjointspace`): NumLeanAD on NumLean's classes. No
+  blocker in the classes themselves (every space needs `[Inner K X] [AdjointSpace K X]`; the
+  engine's reverse relations carry `AdjointSpace` although their definition needs only `Inner`, so
+  that the engine copies the instance into the rules instead of synthesizing it). The cost is
+  instance search: `Tensor.instInnerTensor` takes `[Star R]` (with `RingOps R`, …), and at a
+  generic `R` under `letI := rclikeOfOps R` the search for `Star R` takes ~60 ms (it explores
+  `Field R`, `Fintype R`, `Unique R`, `Group R`, category-theory instances before succeeding);
+  `autodiff` elaborates dozens of statements over a product of tensors, ~0.3 s each, and
+  `Lstm.lean` goes from 15 s to 30 s. Priorities on NumLean's `Inner` instances do not help (the
+  cost is inside `instInnerTensor`'s own arguments). Deep products also need
+  `synthInstance.maxSize` above 128: `instInnerProd` takes `[Add K]` at every level.
+- Proposed (besides the one class): a cheap `Star R` at a `RealModelOps` scalar (an Ops-tier
+  instance, `star := id`), or `instInnerTensor` stated over the Ops tier without `Star`.
+
+## G26: `ensureProxyEquivExposed` packs a structure as `Sigma`, whatever the configuration
+
+- What: `NumLean.Meta.ExposedProxyType.ensureProxyEquivExposed config indVal`
+  (`NumLean/Meta/ExposedProxyType.lean`) takes Mathlib's `ProxyEquivConfig`, whose
+  `mkCtorProxyType` chooses the proxy type. For a structure it takes the fast path
+  `mkSingleCtorStructureEquiv?`, which packs and unpacks the fields with `Sigma.mk`/`Sigma.fst`
+  (`packProxyFields`, `unpackProxyFields`) regardless of the proxy type: with a proxy of right-nested
+  `Prod`s the proxy type is defined (`V3.proxy := Float × Float × Float`), then the equivalence
+  fails with `Sigma.fst p` at `p : Float × Float × Float`. Mathlib's own `ensureProxyEquiv` respects
+  the configuration (the `match`-based equivalence; `(e.symm s).1 = s.x` and `(e p).y = p.2.1` by
+  `rfl`), but does not expose its declarations, so those `rfl`s fail in a second module (checked).
+- Where hit: `derive_ad_structure` (`NumLeanAD/Meta/Deriving/Structure.lean`) needs `S ≃ P` with
+  `P` the right-nested product of the field types (the AD rules are stated for `Prod`; `Sigma` is
+  not a module), so it builds the equivalence itself (`S.prodEquiv`, about ten lines: `toFun s :=
+  (s.x, s.y, s.z)`, `invFun p := ⟨p.1, p.2.1, p.2.2⟩`, laws by `rfl`) instead of NumLean's proxy.
+- Proposed: the fast path packs along the configured proxy, or NumLean ships the product
+  configuration with it:
+  `def ProxyEquivConfig.prod (indVal : InductiveVal) : Mathlib.ProxyType.ProxyEquivConfig`
+  (non-dependent fields as `A × B × C`, `Unit` for none, an error on a dependent or `Prop` field),
+  with `mkSingleCtorStructureEquiv?` reading the fields through `Prod.fst`/`Prod.snd` and building
+  with `Prod.mk` when the proxy is a product. `derive_ad_structure` would then call
+  `ensureProxyEquivExposed (.prod indVal) indVal` and keep only the linearity laws
+  (`map_add`, `map_zero`, `map_neg`, `map_sub`, `map_smul`) on top of `S.proxyEquiv`.
 
 ## G13: no `Tensor`-level outer product (`ger`)
 

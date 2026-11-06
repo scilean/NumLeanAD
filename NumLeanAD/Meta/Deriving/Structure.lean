@@ -265,7 +265,10 @@ def emitOps (i : Info) : CommandElabM Unit := do
     elabCommand (← `(@[ops_simp] theorem $nm:ident $pbs* $zeroBs* :
       $(← i.proj f (← `((0 : $self)))) = 0 := rfl))
 
-/-- The equivalence with the product and the Mathlib-tier instances. -/
+/-- The equivalence with the product and the Mathlib-tier instances. The equivalence is built here
+(projections out, the anonymous constructor back, every law by `rfl`) rather than taken from
+NumLean's `ensureProxyEquivExposed`, whose structure path packs as `Sigma` whatever the configured
+proxy (`ai/notes/numlean_gaps.md`, G26); the AD rules need the product. -/
 def emitMathlib (i : Info) : CommandElabM Unit := do
   let self ← i.selfType
   let bs := (← i.paramBinders) ++ (← i.mathlibBinders)
