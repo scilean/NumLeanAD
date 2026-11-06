@@ -1116,7 +1116,7 @@ def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := d
   let R := c.R
   let names := c.req.named.toList
   let name := foo ++ `vecFwdDeriv
-  withLocalDeclD `M (mkSort levelOne) fun M => withLocalDeclD `nM (mkConst ``Nat) fun nM => do
+  withLocalDeclD `M (mkSort Level.one) fun M => withLocalDeclD `nM (mkConst ``Nat) fun nM => do
   let instTy ← mkAppM ``NumLean.IndexType #[M, nM]
   withLocalDecl `instM .instImplicit instTy fun instM => do
   let Mb := #[M, nM, instM]
