@@ -1,6 +1,6 @@
 module
 
-public import NumLeanADNumLean
+public import NumLeanAD
 meta import NumLean
 
 /-!

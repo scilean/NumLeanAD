@@ -11,6 +11,8 @@ require mathlib from git
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "v4.35.0"
 
+/-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
+and the derivative notation. -/
 @[default_target] lean_lib «NumLeanAD» where
   roots := #[`NumLeanAD]
   globs := #[Glob.one `NumLeanAD]
@@ -20,13 +22,7 @@ require NumLean from git
   roots := #[`NumLeanADTests]
   globs := #[Glob.one `NumLeanADTests]
 
-/-- The AD rules for NumLean's `Tensor`: the one library that imports NumLean. `Glob.one` on the
-root, so that `lake build NumLeanAD` never compiles NumLean. -/
-lean_lib «NumLeanADNumLean» where
-  roots := #[`NumLeanADNumLean]
-  globs := #[Glob.one `NumLeanADNumLean]
-
-lean_lib «NumLeanADNumLeanTests» where
+@[default_target] lean_lib «NumLeanADNumLeanTests» where
   srcDir := "Tests"
   roots := #[`NumLeanADNumLeanTests]
   globs := #[Glob.one `NumLeanADNumLeanTests]

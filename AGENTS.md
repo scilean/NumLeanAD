@@ -1,7 +1,7 @@
 # NumLeanAD: file map and working rules
 
-The tree of `master`. The top level: `NumLeanAD/` (the libraries `NumLeanAD` and
-`NumLeanADNumLean`, roots `NumLeanAD.lean`, `NumLeanADNumLean.lean`), `Tests/` (the three test
+The tree of `master`. The top level: `NumLeanAD/` (the library `NumLeanAD`, root
+`NumLeanAD.lean`; NumLean is a dependency of everything), `Tests/` (the three test
 libraries, their `srcDir`), `Benchmarks/` (the GradBench primals, the executables, the drivers,
 results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the directory:
 `Tests/NumLeanADTests/DataSynth/RevTest.lean` is `NumLeanADTests.DataSynth.RevTest`.
@@ -10,10 +10,9 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 | target | kind | root | holds |
 |---|---|---|---|
-| `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | the engine: relations, generic rules, `data_synth`, the simprocs, `assuming`; Mathlib only |
+| `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | everything: the engine (relations, generic rules, `data_synth`, the simprocs, `assuming`), the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`, the notation |
 | `NumLeanADTests` | `lean_lib` (default) | `Tests/NumLeanADTests.lean` | the engine's tests and benchmark harness |
-| `NumLeanADNumLean` | `lean_lib` | `NumLeanADNumLean.lean` | the AD rules for NumLean's `Tensor`; the one library that imports NumLean |
-| `NumLeanADNumLeanTests` | `lean_lib` | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
+| `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
 | `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
 | `NumLeanADGradBenchTests` | `lean_lib` | `Tests/NumLeanADGradBenchTests.lean` | the primals at `Float64` against `Benchmarks/gradbench/reference` |
 | `gradbench` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTool.lean` | the GradBench tool `numlean` (JSON lines on stdin/stdout) |
@@ -21,7 +20,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `microbench` | `lean_exe` | `Benchmarks/NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`Tests/NumLeanADNumLeanTests/Tape*.lean`) against the closure form on the `llsq`, `ode`, `kmeans`, `lse`, `gmm` and `lstm` reference inputs, the by-reference tapes as a variant column |
 
-## `NumLeanAD/` — the engine (Mathlib only, no NumLean)
+## `NumLeanAD/` — the engine (the modules below do not use NumLean; nothing enforces it)
 
 - `AD/HasFwdFDeriv/` (imported by `AD/HasFwdFDeriv.lean`) — `Basic.lean`: `HasFwdFDeriv K f f'`, `fwdFDeriv` and the conversions; `Lambda.lean`: `id`, `const`, `comp`, `let`, `pi`, `proj`, `Prod`; `Arith.lean`: `+ − neg • * /`, `x⁻¹`, `x ^ n`, `Real.exp/sin/cos`; `Fold.lean`: `Finset.sum`, `Fin.foldl`; `Uncurry.lean`: the arity lemmas of `autodiff` (`fn_rule_of_uncurried₁` to `₄`, right-nested pairs, turning the uncurried theorem into the rule). All proved.
 - `AD/HasRevFDeriv/` (imported by `AD/HasRevFDeriv.lean`) — the same split for `HasRevFDeriv`, `HasRevFDerivUpdate`, `revFDeriv`, `revFDerivUpdate` (`Basic.lean`, with the two conversions); `Lambda.lean` also holds `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`, the hypothesis of the two `proj_rule`s, with the lemmas the engine builds its instances from: `fst`, `snd`, `consLive`, `consDead`) and the restriction lemmas `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (a `simple` rule on a projection chain of the variable, applied at the component).
@@ -45,7 +44,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `Meta/Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`.
 - `Meta/Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
 
-## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor` (library `NumLeanADNumLean`)
+## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor`
 
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
 - `Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof).
@@ -67,7 +66,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `SimpAttr.lean` — `@[ops_simp]`, the normalization simp set; `@[for_all_simp]`, a `for_all_fast` block to the shape of the `forAllInAcc` rules.
 - `Tape/Stack.lean` — the dense `TapeStack` instance `τ ↦ Tensor τ (Fin n)` (`R^[n]`, the stacked tensors) through `Tensor.set`/`getElem`; `Tape/Rules.lean` — the tape forms of `getElem` (`Unit`), `dot` (the operands) and the `for_all_fast` loop over `0...n` (`forAllInAcc_zero_range_eq_fin_foldl`, the backward loop at the reversed index).
 
-## `NumLeanAD/Meta/` — the NumLean-aware metaprograms (library `NumLeanADNumLean`)
+## `NumLeanAD/Meta/` — the NumLean-aware metaprograms
 
 - `Deriving/ProdEquiv.lean` — `ProdEquiv K S P`: a structure as its product of fields; the Mathlib tier of `S` (`addCommGroup`, `module`, `normedAddCommGroup`, `normedSpace`, `innerProductSpace`, inner product the sum of the fields', `L₂` norm) and the transport lemmas (`has*_toFun`/`_invFun`, `hasRevFDerivUpdate_of_hasRevFDeriv`).
 - `Deriving/Structure.lean` — `derive_ad_structure S (scalar := R)`: generates the Ops-tier instances, `S.prodEquiv` (built here, not NumLean's proxy equivalence: G26), the Mathlib instances and the `@[data_synth]` rules of the projections and the constructor (`ai/notes/derive_ad_structure.md`).
@@ -149,8 +148,8 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 ## How to work here
 
-- Build: `lake build NumLeanAD NumLeanADTests` (the engine and its tests, the default targets),
-  `lake build NumLeanADNumLean NumLeanADNumLeanTests` (the Tensor rules and their pins),
+- Build: `lake build` (the default targets: the library and the two test libraries, the engine's
+  and the Tensor rules'),
   `lake build NumLeanADGradBench` (the primals), `lake build NumLeanADGradBenchTests` (the
   reference checks at `Float64`), `lake build gradbench gradbench-time` (the executables).
 - Never build Mathlib: `lake exe cache get` first; never `lake clean`.

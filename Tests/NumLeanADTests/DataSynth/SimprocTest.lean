@@ -49,6 +49,7 @@ error: failed to transform
   revFDeriv ℝ fun x => x / (Real.exp x + 1)
 data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
   x / (Real.exp x + 1)
+  NumLeanAD.HDiv.hDiv.arg_a0.HasRevFDerivUpdate_const_rule: the body does not match
   HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule: the side condition ∀ (x : ℝ), Real.exp x + 1 ≠ 0 was not discharged (prove it with `(disch := tac)`, or set `data_synth.sorrySides` to close it with `sorry`)
 ---
 error: `simp` made no progress

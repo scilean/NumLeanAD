@@ -174,7 +174,7 @@ def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr �
     unless got == thms do throwError "{head}: {got} instead of {thms}"
   expect ``HMul.hMul #[``HMul.hMul.arg_a0a1.HasFwdFDeriv_comp_rule]
   expect ``HDiv.hDiv #[``HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule,
-    ``HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule]
+    ``NumLeanAD.HDiv.hDiv.arg_a0.HasFwdFDeriv_const_rule, ``HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule]
   expect ``Neg.neg #[``Neg.neg.arg_a0.HasFwdFDeriv_simple_rule,
     ``Neg.neg.arg_a0.HasFwdFDeriv_comp_rule]
   expect ``Real.sin #[``Real.sin.arg_x.HasFwdFDeriv_simple_rule]

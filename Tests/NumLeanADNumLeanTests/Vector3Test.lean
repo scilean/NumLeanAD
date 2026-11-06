@@ -1,6 +1,6 @@
 module
 
-import NumLeanADNumLean
+import NumLeanAD
 import NumLeanADNumLeanTests.DataSynthTrace
 meta import NumLean
 

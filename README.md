@@ -199,7 +199,7 @@ skewed (ours at m = 128, theirs at 32); its exponent 16→32 is 2.9: both are su
 
 ## NumLean rules
 
-The derivative rules of NumLean's `Tensor` live in `NumLeanAD/Rules/NumLean/` (library `NumLeanADNumLean`), stated
+The derivative rules of NumLean's `Tensor` live in `NumLeanAD/Rules/NumLean/`, stated
 at a generic lawful real scalar `R` through `rclikeOfRCOps R` and proved; `ai/notes/numlean_ad_rules.md` is the
 design. `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by …`
 (`NumLeanAD/Meta/Tactic/Assuming.lean`) runs the engine under the lawful instances and returns an Ops-tier program

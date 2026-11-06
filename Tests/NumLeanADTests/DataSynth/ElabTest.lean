@@ -79,6 +79,7 @@ example : HasFwdFDeriv ℝ (fun x : ℝ => Real.sqrt x + x) (fun x dx => (x, dx)
 error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
   x / √x
   HDiv.hDiv.arg_a0.HasFwdFDeriv_comp_rule: the body does not match
+  NumLeanAD.HDiv.hDiv.arg_a0.HasFwdFDeriv_const_rule: the body does not match
   HDiv.hDiv.arg_a0a1.HasFwdFDeriv_comp_rule: premise hg on √x: no rule for Real.sqrt
 -/
 #guard_msgs in
@@ -87,6 +88,7 @@ example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => x / Real.sqrt x) f' := ⟨_, 
 /--
 error: data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
   x / √x
+  NumLeanAD.HDiv.hDiv.arg_a0.HasRevFDerivUpdate_const_rule: the body does not match
   HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule: premise hg on √x: no rule for Real.sqrt
 -/
 #guard_msgs in
@@ -217,6 +219,7 @@ example (c : ℝ) (hc : c ≠ 0) : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x / 
 /--
 error: data_synth: no rule of NumLeanAD.HasRevFDerivUpdate applies to
   x / c
+  NumLeanAD.HDiv.hDiv.arg_a0.HasRevFDerivUpdate_const_rule: the body does not match
   HDiv.hDiv.arg_a0a1.HasRevFDerivUpdate_rule: the side condition ∀ (x : ℝ), c ≠ 0 was not discharged (prove it with `(disch := tac)`, or set `data_synth.sorrySides` to close it with `sorry`)
 -/
 #guard_msgs in

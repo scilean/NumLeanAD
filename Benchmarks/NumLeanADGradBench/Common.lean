@@ -1,7 +1,7 @@
 module
 
 public import NumLean
-public import NumLeanADNumLean
+public import NumLeanAD
 
 @[expose] public section
 

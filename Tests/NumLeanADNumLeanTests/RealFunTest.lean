@@ -1,6 +1,6 @@
 module
 
-import NumLeanADNumLean
+import NumLeanAD
 import NumLeanADTests.SilentSorry
 meta import NumLeanADNumLeanTests.FiniteDifference
 meta import NumLean
