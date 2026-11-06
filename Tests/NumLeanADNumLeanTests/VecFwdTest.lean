@@ -50,6 +50,7 @@ def eye3 : Float64^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 /-! ## Vectorized reverse mode: one forward pass, the pullback per cotangent -/
 
 /-- The pullback of a batch of cotangents of `x ↦ A *ᵥ x` (rows of the Jacobian, transposed). -/
+set_option linter.unusedVariables false in
 def vrev {R Rs : Type} [RealModelOps R Rs] {n k m : ℕ} (A : R^[k, n]) (x : R^[n]) (dY : R^[k, m]) :
     R^[n, m] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
