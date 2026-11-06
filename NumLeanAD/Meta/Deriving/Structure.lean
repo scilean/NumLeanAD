@@ -25,7 +25,7 @@ types, the command generates (`ai/notes/derive_ad_structure.md`):
    `zero_def`, `smul_def` and the `@[ops_simp]` lemmas `<field>_zero : (0 : S …).field = 0`;
 2. `S.prodEquiv : ProdEquiv R (S …) (T₁ × … × Tₙ)` (all `rfl`) and from it the Mathlib tier
    `instNormedAddCommGroup`, `instNormedSpace`, `instInnerProductSpace` (`AdjointSpace` follows),
-   stated over `[RCLike R]` and `[NormedAddCommGroup P] [NormedSpace R P] [AdjointSpace R P]`
+   stated over `[RCLike R]` and `[NormedAddCommGroup P] [NormedSpace R P] [Inner R P] [AdjointSpace R P]`
    for every non-scalar parameter `P` that is a field type;
 3. the `@[data_synth]` rules `S.<field>.arg_self.<Rel>_simple_rule` and
    `S.mk.arg_a0…aₙ₋₁.<Rel>_comp_rule` for `HasFwdFDeriv`, `HasRevFDeriv`, `HasRevFDerivUpdate`,
@@ -38,6 +38,9 @@ may be omitted (it is that parameter). A concrete scalar (`Float64`) is not supp
 -/
 
 public meta section
+
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
 
 namespace NumLeanAD.Derive
 
@@ -159,6 +162,7 @@ def Info.mathlibBinders (i : Info) :
     let P := mkIdent p
     bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $P]))
     bs := bs.push (← `(bracketedBinder| [NormedSpace $R $P]))
+    bs := bs.push (← `(bracketedBinder| [Inner $R $P]))
     bs := bs.push (← `(bracketedBinder| [AdjointSpace $R $P]))
   return bs
 
@@ -343,7 +347,7 @@ def emitCtorRules (i : Info) : CommandElabM Unit := do
   let W := mkIdent `W
   let bs := (← i.paramBinders) ++ (← i.mathlibBinders) ++ #[← `(bracketedBinder| {$W : Type}),
     ← `(bracketedBinder| [NormedAddCommGroup $W]), ← `(bracketedBinder| [NormedSpace $R $W]),
-    ← `(bracketedBinder| [AdjointSpace $R $W])]
+    ← `(bracketedBinder| [Inner $R $W]), ← `(bracketedBinder| [AdjointSpace $R $W])]
   let pe ← i.prodEquivApp
   let n := i.fields.size
   let w := mkIdent `w

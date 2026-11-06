@@ -29,6 +29,9 @@ state, NumLean's `forAllInRcoNativeMProd2Loop_eq_foldRcoNativeLoop`), where the
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 namespace NumLeanAD
 
 universe u v
@@ -118,34 +121,10 @@ end Normed
 
 section Adjoint
 
-variable {K : Type*} [RCLike K] [NormedAddCommGroup α] [NormedAddCommGroup β] [NormedSpace K α]
-  [NormedSpace K β] [AdjointSpace K α] [AdjointSpace K β]
+variable {K : Type*} [RCLike K] [Inner K α] [Inner K β]
 
 /-- The inner product of `α × β`, through `toProd`. -/
-@[instance_reducible]
-noncomputable def innerCore : InnerProductSpace.Core K (MProd α β) where
-  inner p q := inner K (toProd p) (toProd q)
-  conj_inner_symm p q :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).conj_inner_symm (toProd p) (toProd q)
-  re_inner_nonneg p := (inferInstance : InnerProductSpace.Core K (α × β)).re_inner_nonneg (toProd p)
-  add_left p q r :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).add_left (toProd p) (toProd q) (toProd r)
-  smul_left p q a :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).smul_left (toProd p) (toProd q) a
-  definite p h :=
-    toProd_injective ((inferInstance : InnerProductSpace.Core K (α × β)).definite (toProd p) h)
-
-theorem innerCore_inner (p q : MProd α β) :
-    (innerCore (K := K)).inner p q = inner K (toProd p) (toProd q) := rfl
-
-/-- The adjoint space of `α × β`, through `toProd`. -/
-noncomputable instance : AdjointSpace K (MProd α β) where
-  norm₂ p := Norm₂.norm₂ (toProd p)
-  core := innerCore
-  norm₂_sq_eq_re_inner p := AdjointSpace.norm₂_sq_eq_re_inner (𝕜 := K) (toProd p)
-  inner_top_equiv_norm := by
-    obtain ⟨c, d, hc, hd, h⟩ := AdjointSpace.inner_top_equiv_norm (𝕜 := K) (E := α × β)
-    exact ⟨c, d, hc, hd, fun p => h (toProd p)⟩
+noncomputable instance : Inner K (MProd α β) := ⟨fun p q => inner K (toProd p) (toProd q)⟩
 
 theorem inner_def (p q : MProd α β) : inner K p q = inner K (toProd p) (toProd q) := rfl
 
@@ -160,6 +139,19 @@ theorem hasAdjoint_ofProd : HasAdjoint K (ofProd (α := α) (β := β)) toProd :
   intro x y
   cases x
   rfl
+
+/-- The adjoint space of `α × β`, through `toProd`. -/
+instance [NormedAddCommGroup α] [NormedAddCommGroup β] [NormedSpace K α] [NormedSpace K β]
+    [AdjointSpace K α] [AdjointSpace K β] : AdjointSpace K (MProd α β) :=
+  let h : AdjointSpace K (α × β) := inferInstance
+  { conj_inner_symm := fun p q => h.conj_inner_symm (toProd p) (toProd q)
+    re_inner_nonneg := fun p => h.re_inner_nonneg (toProd p)
+    add_left := fun p q r => h.add_left (toProd p) (toProd q) (toProd r)
+    smul_left := fun p q a => h.smul_left (toProd p) (toProd q) a
+    definite := fun p e => toProd_injective (h.definite (toProd p) e)
+    inner_top_equiv_norm := by
+      obtain ⟨c, d, hc, hd, h⟩ := h.inner_top_equiv_norm
+      exact ⟨c, d, hc, hd, fun p => h (toProd p)⟩ }
 
 end Adjoint
 
@@ -177,11 +169,11 @@ open _root_.NumLeanAD.MProd (toProd ofProd toProdCLE ofProdCLE hasAdjoint_toProd
 -- `MProd Y Z` puts `Y` and `Z` in one universe.
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type v} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type v} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type v} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type v} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.mk.arg_a0a1.HasFwdFDeriv_comp_rule {f : X → Y} {g : X → Z} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -202,7 +194,7 @@ theorem MProd.mk.arg_a0a1.HasFwdFDeriv_comp_rule {f : X → Y} {g : X → Z} {f'
       ContinuousLinearMap.prod_apply]
     rfl
 
-omit [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.fst.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K (fun p : MProd Y Z => p.1) (fun p dp => (p.1, dp.1)) := by
@@ -213,7 +205,7 @@ theorem MProd.fst.arg_self.HasFwdFDeriv_proj_rule :
   · intro p dp
     rfl
 
-omit [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.snd.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K (fun p : MProd Y Z => p.2) (fun p dp => (p.2, dp.2)) := by

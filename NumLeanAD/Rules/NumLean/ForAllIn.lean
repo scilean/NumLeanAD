@@ -40,6 +40,9 @@ output alike, and the `Fin.foldl` rules close the goal. `finOfMem` is the `Fin n
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 namespace NumLeanAD
 
 open NumLean (ForAllIn' RcoNativeStep rcoNativeEntries foldRcoNativeLoop foldRcoNativeLoop_eq_foldl
@@ -110,11 +113,11 @@ theorem forAllInAcc_eq_fin_foldl {α : Type u} [LE α] [LT α] [DecidableLT α] 
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
   {α : Type u} [LE α] [LT α] [DecidableLT α] [RcoNativeStep α]
   {A : Type*} [NormedAddCommGroup A] [NormedSpace K A]
 
-omit [AdjointSpace K X] in
+omit [Inner K X] [AdjointSpace K X] in
 @[data_synth]
 theorem forAllInAcc.arg_initf.HasFwdFDeriv_rule (xs : Std.Rco α)
     (init : X → A) {init'} (hinit : HasFwdFDeriv K init init')
@@ -133,7 +136,7 @@ theorem forAllInAcc.arg_initf.HasFwdFDeriv_rule (xs : Std.Rco α)
     (fun x acc i => f x acc (rcoNativeEntries xs)[i.1].1 (rcoNativeEntries xs)[i.1].2)
     (fun i => hf _ _)
 
-variable [AdjointSpace K A]
+variable [Inner K A] [AdjointSpace K A]
 
 set_option linter.unusedVariables false in
 @[data_synth]

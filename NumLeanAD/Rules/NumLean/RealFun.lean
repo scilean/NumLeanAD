@@ -21,6 +21,9 @@ of derivative `c` is `dy ↦ df (dy * c)`; at a real scalar `conj c = c`, so the
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 -- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do.
 set_option linter.style.haveILetI false
 
@@ -77,12 +80,12 @@ set_option linter.unusedVariables false in
 `df (dy * c x)`. -/
 theorem hasRevFDeriv_comp_scalar :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (h : R → R) (c : X → R) (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (h : R → R) (c : X → R) (f : X → R) {f'}
       (hf : HasRevFDeriv R f f') (hh : ∀ x, HasDerivAt h (c x) (f x)),
     HasRevFDeriv R (fun x => h (f x))
       (fun x => let' (y, df) := f' x; (h y, fun dy => df (dy * c x))) := by
   letI := rclikeOfOps R
-  intro _ _ h c f f' hf hh
+  intro _ _ _ h c f f' hf hh
   obtain ⟨hfv, df, hfd, hfa⟩ := hf
   refine ⟨fun x => by simp only [hfv], fun x => c x • df x, fun x => ?_, fun x => ?_⟩
   · exact (hh x).comp_hasFDerivAt x (hfd x)
@@ -99,12 +102,12 @@ set_option linter.unusedVariables false in
 /-- The `HasRevFDerivUpdate` rule of `fun x => h (f x)`. -/
 theorem hasRevFDerivUpdate_comp_scalar :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (h : R → R) (c : X → R) (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (h : R → R) (c : X → R) (f : X → R) {f'}
       (hf : HasRevFDerivUpdate R f f') (hh : ∀ x, HasDerivAt h (c x) (f x)),
     HasRevFDerivUpdate R (fun x => h (f x))
       (fun x => let' (y, df) := f' x; (h y, fun dy dx => df (dy * c x) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ h c f f' hf hh
+  intro _ _ _ h c f f' hf hh
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   refine ⟨fun x => by simp only [hfv], fun x => c x • df x, fun x => ?_,
     fun x => (df' x).comp ((ContinuousLinearMap.id R R).smulRight (c x)), fun x => ?_, ?_⟩
@@ -189,12 +192,12 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.log.arg_x.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) {f'} (hf : HasRevFDeriv R f f')
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) {f'} (hf : HasRevFDeriv R f f')
       (hx : ∀ x, f x ≠ 0),
     HasRevFDeriv R (fun x => ROps.log (f x))
       (fun x => let' (y, df) := f' x; (ROps.log y, fun dy => df (dy * y⁻¹))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf hx
+  intro _ _ _ f f' hf hx
   refine hasRevFDeriv_from_hasRevFDeriv
     (hasRevFDeriv_comp_scalar ROps.log (fun x => (f x)⁻¹) f hf
       fun x => Scalar.hasDerivAt_log (f x) (toReal_ne_zero (hx x))) ?_
@@ -205,12 +208,12 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.log.arg_x.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) {f'}
       (hf : HasRevFDerivUpdate R f f') (hx : ∀ x, f x ≠ 0),
     HasRevFDerivUpdate R (fun x => ROps.log (f x))
       (fun x => let' (y, df) := f' x; (ROps.log y, fun dy dx => df (dy * y⁻¹) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf hx
+  intro _ _ _ f f' hf hx
   refine hasRevFDerivUpdate_from_hasRevFDerivUpdate
     (hasRevFDerivUpdate_comp_scalar ROps.log (fun x => (f x)⁻¹) f hf
       fun x => Scalar.hasDerivAt_log (f x) (toReal_ne_zero (hx x))) ?_
@@ -238,13 +241,13 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.sqrt.arg_x.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) {f'} (hf : HasRevFDeriv R f f')
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) {f'} (hf : HasRevFDeriv R f f')
       (hx : ∀ x, f x ≠ 0),
     HasRevFDeriv R (fun x => ROps.sqrt (f x))
       (fun x => let' (y, df) := f' x; let s := ROps.sqrt y;
         (s, fun dy => df (dy * (1 / (2 * s))))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf hx
+  intro _ _ _ f f' hf hx
   refine hasRevFDeriv_from_hasRevFDeriv
     (hasRevFDeriv_comp_scalar ROps.sqrt (fun x => 1 / (2 * ROps.sqrt (f x))) f hf
       fun x => Scalar.hasDerivAt_sqrt (f x) (toReal_ne_zero (hx x))) ?_
@@ -255,13 +258,13 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.sqrt.arg_x.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) {f'}
       (hf : HasRevFDerivUpdate R f f') (hx : ∀ x, f x ≠ 0),
     HasRevFDerivUpdate R (fun x => ROps.sqrt (f x))
       (fun x => let' (y, df) := f' x; let s := ROps.sqrt y;
         (s, fun dy dx => df (dy * (1 / (2 * s))) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf hx
+  intro _ _ _ f f' hf hx
   refine hasRevFDerivUpdate_from_hasRevFDerivUpdate
     (hasRevFDerivUpdate_comp_scalar ROps.sqrt (fun x => 1 / (2 * ROps.sqrt (f x))) f hf
       fun x => Scalar.hasDerivAt_sqrt (f x) (toReal_ne_zero (hx x))) ?_

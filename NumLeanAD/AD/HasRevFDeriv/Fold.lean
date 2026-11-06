@@ -11,6 +11,9 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 open NumLeanAD ComplexConjugate
 
 open ComplexConjugate
@@ -19,10 +22,10 @@ set_option linter.unusedVariables false
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -88,7 +91,7 @@ set_option linter.unusedVariables false in
 `Fin.foldl (n+1) f a = Fin.foldl n (f · ·.succ) (f a 0)` by definition, on the values and on the
 witness alike, and the step `0` moves into the closure. -/
 private theorem Fin.foldl.hasRevFDerivUpdate_aux {n : ℕ}
-    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
     (init : X → A) (a₀ : X → A) (c : X → A → X → A × X) (fin : X → A → X → X)
     (hinit : HasRevFDerivUpdate K init
       (fun x => (a₀ x, fun da dx => let' (da, dx) := c x da dx; fin x da dx)))
@@ -143,7 +146,7 @@ private theorem Fin.foldl.hasRevFDerivUpdate_aux {n : ℕ}
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_rule {n : ℕ}
-    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
     (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
     (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :
@@ -170,7 +173,7 @@ theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_rule {n : ℕ}
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem Fin.foldl.arg_initf.HasRevFDeriv_rule {n : ℕ}
-    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
     (init : X → A) {init'} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → Fin n → A) {f' : Fin n → X×A → A×(A→X×A→X×A)}
     (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X×A => f xa.1 xa.2 i) (f' i)) :

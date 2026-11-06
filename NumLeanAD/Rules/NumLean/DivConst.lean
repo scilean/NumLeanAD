@@ -46,12 +46,12 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem HDiv.hDiv.arg_a0.HasRevFDeriv_const_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (c : R) (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (c : R) (f : X → R) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun x => f x / c)
       (fun x => let' (y, df) := f' x; (y / c, fun dy => df (dy * (1 / c)))) := by
   letI := rclikeOfOps R
-  intro _ _ c f f' hf
+  intro _ _ _ c f f' hf
   exact hasRevFDeriv_comp_scalar (fun y => y / c) (fun _ => 1 / c) f hf
     (fun x => (hasDerivAt_id (f x)).div_const c)
 
@@ -59,12 +59,12 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem HDiv.hDiv.arg_a0.HasRevFDerivUpdate_const_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (c : R) (f : X → R) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (c : R) (f : X → R) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun x => f x / c)
       (fun x => let' (y, df) := f' x; (y / c, fun dy dx => df (dy * (1 / c)) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ c f f' hf
+  intro _ _ _ c f f' hf
   exact hasRevFDerivUpdate_comp_scalar (fun y => y / c) (fun _ => 1 / c) f hf
     (fun x => (hasDerivAt_id (f x)).div_const c)
 

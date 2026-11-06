@@ -21,16 +21,19 @@ dF dw; let' (db, dc) := dbc`).
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 namespace NumLeanAD.Autodiff
 
 variable
   {K : Type*} [RCLike K]
-  {V : Type*} [NormedAddCommGroup V] [NormedSpace K V] [AdjointSpace K V]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-  {U : Type*} [NormedAddCommGroup U] [NormedSpace K U] [AdjointSpace K U]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {V : Type*} [NormedAddCommGroup V] [NormedSpace K V] [Inner K V] [AdjointSpace K V]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
+  {U : Type*} [NormedAddCommGroup U] [NormedSpace K U] [Inner K U] [AdjointSpace K U]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
 /-! ### One named argument -/
 

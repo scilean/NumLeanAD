@@ -108,7 +108,7 @@ def projectiveToEuclidean (Xcam : R^[3]) : R^[2] :=
 info: @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] [inst_1 : ToReal R]
   [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R],
   (∀ (X : R^[3]), X[2] ≠ 0) →
-    ∀ {V : Type} [inst_4 : NormedAddCommGroup V] [inst_5 : NormedSpace R V] [inst_6 : _root_.AdjointSpace R V]
+    ∀ {V : Type} [inst_4 : NormedAddCommGroup V] [inst_5 : NormedSpace R V] [Inner R V] [inst_6 : NumLean.AdjointSpace R V]
       (f : V → R^[3]) {f' : V → R^[3] × (R^[3] → V)},
       HasRevFDeriv R f f' →
         HasRevFDeriv R (fun v => projectiveToEuclidean (f v)) fun v =>

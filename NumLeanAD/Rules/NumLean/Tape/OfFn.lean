@@ -45,7 +45,7 @@ set_option linter.unusedVariables false in
 reading the tapes. -/
 theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → I → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → I → R)
       {f' : I → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i))
       {τ S : Type} [TapeStack τ nI S]
@@ -67,7 +67,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
             let dyi := dy[i]
             fB i x (TapeStack.get s j) dyi dx) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf τ S _ fP fB hs
+  intro _ _ _ f f' hf τ S _ fP fB hs
   have h := Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule (R := R) (Rs := Rs) f hf
   convert h using 1
   funext x

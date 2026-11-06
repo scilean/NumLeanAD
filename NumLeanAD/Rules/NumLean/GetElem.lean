@@ -21,6 +21,9 @@ direct `GetElem` instance of `Tensor` (an index `i : I`; `R^[n, m]` has `I = Fin
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 -- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do.
 set_option linter.style.haveILetI false
 

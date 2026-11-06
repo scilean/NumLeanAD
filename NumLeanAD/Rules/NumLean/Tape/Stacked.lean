@@ -16,6 +16,9 @@ naming the missing instance, since the program asked for the stack; it does not 
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 set_option linter.style.haveILetI false
 
 universe v
@@ -58,7 +61,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.ofFnStacked.arg_f.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → I → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → I → R)
       {f' : I → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i))
       {τ S : Type} [TapeStack τ nI S]
@@ -80,7 +83,7 @@ theorem Tensor.ofFnStacked.arg_f.HasRevFDerivUpdate_rule :
             let dyi := dy[i]
             fB i x (TapeStack.get s j) dyi dx) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf τ S _ fP fB hs
+  intro _ _ _ f f' hf τ S _ fP fB hs
   exact Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule f hf hs
 
 end OfFn
@@ -111,8 +114,8 @@ set_option linter.unusedVariables false in
 /-- The reverse rule of `forAllInAccStacked`: the stack rule of `forAllInAcc`. -/
 @[data_synth]
 theorem forAllInAccStacked.arg_initf.HasRevFDerivUpdate_rule {X A : Type v}
-    [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A] (n : ℕ)
+    [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A] (n : ℕ)
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
     {f' : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × (A → X × A → X × A)}

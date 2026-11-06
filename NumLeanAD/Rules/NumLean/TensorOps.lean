@@ -33,6 +33,9 @@ matches heads syntactically).
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 set_option linter.style.haveILetI false
 
 namespace NumLeanAD
@@ -51,17 +54,17 @@ namespace Tensor
 theorem dot_comm (x y : Tensor R I) : x.dot y = y.dot x := by
   letI := rclikeOfOps R
   calc x.dot y = conj (x.dot y) := (conj_eq_self _).symm
-    _ = y.dot x := inner_conj_symm' (𝕜 := R) (E := Tensor R I) y x
+    _ = y.dot x := AdjointSpace.inner_conj_symm (𝕜 := R) (E := Tensor R I) y x
 
 set_option linter.unusedVariables false in
 /-- The adjoint of `dw ↦ c • g dw` at a real scalar: `dy ↦ g' (c • dy)` (no `conj`). -/
 theorem hasAdjoint_smul_left' {X : Type*} [NormedAddCommGroup X] :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (c : R) {g : X → Tensor R I} {g'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (c : R) {g : X → Tensor R I} {g'}
       (hg : HasAdjoint R g g'),
     HasAdjoint R (fun dw => c • g dw) (fun dy => g' (c • dy)) := by
   letI := rclikeOfOps R
-  intro _ _ c g g' hg
+  intro _ _ _ c g g' hg
   refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.smul_left c hg) ?_
   funext dy
   rw [conj_eq_self, ← hg.map_smul]
@@ -71,11 +74,11 @@ set_option linter.unusedVariables false in
 `inner`). -/
 theorem hasAdjoint_smul_right' {X : Type*} [NormedAddCommGroup X] :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (x : Tensor R I) {f : X → R} {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (x : Tensor R I) {f : X → R} {f'}
       (hf : HasAdjoint R f f'),
     HasAdjoint R (fun dw => f dw • x) (fun dy => f' (x.dot dy)) := by
   letI := rclikeOfOps R
-  intro _ _ x f f' hf
+  intro _ _ _ x f f' hf
   refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.smul_right x hf) ?_
   funext dy
   exact congrArg f' ((conj_eq_self _).trans (dot_comm dy x))
@@ -172,7 +175,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_tensor_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g : X → Tensor R I) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) (g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => f w • g w)
       (fun w =>
@@ -184,7 +187,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_tensor_rule :
           let dw := df ds dx
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   refine ⟨fun w => ?_, fun w => f w • dg w + (df w).smulRight (g w), fun w => (hfd w).smul (hgd w),
@@ -200,7 +203,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_tensor_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g : X → Tensor R I) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) (g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => f w • g w)
       (fun w =>
@@ -212,7 +215,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_tensor_rule :
           let dw := df ds dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have h : ∀ w, HasAdjoint R (f w • dg w + (df w).smulRight (g w))
@@ -246,14 +249,14 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a1.HasRevFDeriv_tensor_rule (c : R) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g : X → Tensor R I) {g'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (g : X → Tensor R I) {g'}
       (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => c • g w)
       (fun w =>
         let' (x, dg) := g' w
         (c • x, fun dy => dg (c • dy))) := by
   letI := rclikeOfOps R
-  intro _ _ g g' hg
+  intro _ _ _ g g' hg
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   refine ⟨fun w => ?_, fun w => c • dg w, fun w => (hgd w).const_smul c, fun w => ?_⟩
   · simp only [hgv]
@@ -265,14 +268,14 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a1.HasRevFDerivUpdate_tensor_rule (c : R) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g : X → Tensor R I) {g'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (g : X → Tensor R I) {g'}
       (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => c • g w)
       (fun w =>
         let' (x, dg) := g' w
         (c • x, fun dy dw => dg (c • dy) dw)) := by
   letI := rclikeOfOps R
-  intro _ _ g g' hg
+  intro _ _ _ g g' hg
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have h : ∀ w, HasAdjoint R (c • dg w) (fun dy => dg' w (c • dy)) := fun w =>
     Tensor.hasAdjoint_smul_left' c (hga w)
@@ -314,7 +317,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Axpy.axpy.arg_a0a1a2.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g') (hk : HasRevFDeriv R k k'),
     HasRevFDeriv R (fun w => NumLean.Axpy.axpy (f w) (g w) (k w))
       (fun w =>
@@ -328,7 +331,7 @@ theorem Axpy.axpy.arg_a0a1a2.HasRevFDeriv_rule :
           let dw := df ds dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g k f' g' k' hf hg hk
+  intro _ _ _ f g k f' g' k' hf hg hk
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   obtain ⟨hkv, dk, hkd, hka⟩ := hk
@@ -350,7 +353,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Axpy.axpy.arg_a0a1a2.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → R) (g k : X → Tensor R I) {f' g' k'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g')
       (hk : HasRevFDerivUpdate R k k'),
     HasRevFDerivUpdate R (fun w => NumLean.Axpy.axpy (f w) (g w) (k w))
@@ -365,7 +368,7 @@ theorem Axpy.axpy.arg_a0a1a2.HasRevFDerivUpdate_rule :
           let dw := df ds dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g k f' g' k' hf hg hk
+  intro _ _ _ f g k f' g' k' hf hg hk
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   obtain ⟨hkv, dk, hkd, dk', hka, hku⟩ := hk
@@ -411,7 +414,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem Axpy.axpy.arg_a1a2.HasRevFDeriv_rule (a : R) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}
       (hg : HasRevFDerivUpdate R g g') (hk : HasRevFDeriv R k k'),
     HasRevFDeriv R (fun w => NumLean.Axpy.axpy a (g w) (k w))
       (fun w =>
@@ -422,7 +425,7 @@ theorem Axpy.axpy.arg_a1a2.HasRevFDeriv_rule (a : R) :
           let dw := dg (a • dy) dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ g k g' k' hg hk
+  intro _ _ _ g k g' k' hg hk
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   obtain ⟨hkv, dk, hkd, hka⟩ := hk
   have e : (fun w => NumLean.Axpy.axpy a (g w) (k w)) = fun w => a • g w + k w :=
@@ -440,7 +443,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem Axpy.axpy.arg_a1a2.HasRevFDerivUpdate_rule (a : R) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (g k : X → Tensor R I) {g' k'}
       (hg : HasRevFDerivUpdate R g g') (hk : HasRevFDerivUpdate R k k'),
     HasRevFDerivUpdate R (fun w => NumLean.Axpy.axpy a (g w) (k w))
       (fun w =>
@@ -451,7 +454,7 @@ theorem Axpy.axpy.arg_a1a2.HasRevFDerivUpdate_rule (a : R) :
           let dw := dg (a • dy) dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ g k g' k' hg hk
+  intro _ _ _ g k g' k' hg hk
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   obtain ⟨hkv, dk, hkd, dk', hka, hku⟩ := hk
   have e : (fun w => NumLean.Axpy.axpy a (g w) (k w)) = fun w => a • g w + k w :=
@@ -500,14 +503,14 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.reindex.arg_x.HasRevFDeriv_rule (h : nI = nI) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Tensor R I) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun w => (f w).reindex (J := L) h)
       (fun w =>
         let' (x, df) := f' w
         (x.reindex (J := L) h, fun dy => df (dy.reindex (J := I) rfl))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   obtain ⟨hfv, df, hfd, hfa⟩ := hf
   refine ⟨fun w => ?_, fun w => (Tensor.reindexL (R := R) (Rs := Rs) h).comp (df w),
     fun w => (Tensor.hasFDerivAt_reindex h (f w)).comp w (hfd w), fun w => ?_⟩
@@ -523,14 +526,14 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.reindex.arg_x.HasRevFDerivUpdate_rule (h : nI = nI) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Tensor R I) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun w => (f w).reindex (J := L) h)
       (fun w =>
         let' (x, df) := f' w
         (x.reindex (J := L) h, fun dy dw => df (dy.reindex (J := I) rfl) dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   have hr : ∀ w, HasAdjoint R ((Tensor.reindexL (R := R) (Rs := Rs) h).comp (df w))
       (fun dy : Tensor R L => df' w (dy.reindex (J := I) rfl)) := fun w =>
@@ -559,7 +562,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.reshape.arg_x.HasRevFDeriv_rule (h : nI = nI) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Tensor R I) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun w => (f w).reshape shape h)
       (fun w =>
@@ -571,7 +574,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.reshape.arg_x.HasRevFDerivUpdate_rule (h : nI = nI) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Tensor R I) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun w => (f w).reshape shape h)
       (fun w =>

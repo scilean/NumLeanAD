@@ -12,7 +12,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 `Tensor.ofFn : (I → R) → Tensor R I` is `R`-linear (`Tensor.linearEquivFun.symm`) and continuous
 (finite dimension: `ofFnCLM`), and its adjoint reads the entries back, `dy ↦ fun i => dy[i]`
 (`hasAdjoint_ofFn`: `⟪dy, ofFn f⟫ = ∑ i, dy[i] * f i = ⟪fun i => dy[i], f⟫` for NumLeanAD's
-`AdjointSpace R (I → R)`, `pi_inner_apply'`); so `fun x => Tensor.ofFn (fun i => f x i)` has the
+`AdjointSpace R (I → R)`, `inner_pi_def`); so `fun x => Tensor.ofFn (fun i => f x i)` has the
 derivative of `fun x i => f x i` (the `pi_rule`, whose premise is per entry) read into a tensor.
 The rules are stated in the `pi_rule`'s shape, with a premise `∀ i, HasRevFDerivUpdate R
 (fun x => f x i) (f' i)`, and the pullback accumulates the entries' pullbacks in a fold, as the
@@ -26,6 +26,9 @@ entries of most evals. A program whose entries are expensive stores their tapes 
 -/
 
 @[expose] public section
+
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
 
 -- The proofs put `rclikeOfOps R` in scope with `letI`, as the statements do.
 set_option linter.style.haveILetI false
@@ -65,7 +68,7 @@ theorem hasAdjoint_ofFn :
   letI := rclikeOfOps R
   constructor
   intro f dy
-  rw [pi_inner_apply', inner_eq_sum]
+  rw [inner_pi_def, inner_eq_sum]
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [RCLike.inner_apply, conj_eq_self, NumLean.Tensor.getElem_ofFn, mul_comm]
 
@@ -106,7 +109,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Fin n → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Fin n → R)
       {f' : Fin n → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDeriv R (fun x => Tensor.ofFn (fun i => f x i))
@@ -117,7 +120,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
             let dyi := dy[i]
             df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   refine ⟨fun x => ?_, fun x =>
@@ -137,7 +140,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
         (fun dy => ∑ i, df' i x dy[i]) := by
       constructor
       intro dx dy
-      rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+      rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
       rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
@@ -149,7 +152,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Fin n → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → Fin n → R)
       {f' : Fin n → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDerivUpdate R (fun x => Tensor.ofFn (fun i => f x i))
@@ -160,7 +163,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
             let dyi := dy[i]
             df' dyi dx) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   have h : ∀ x, HasAdjoint R
@@ -169,7 +172,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
     intro x
     constructor
     intro dx dy
-    rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+    rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
@@ -227,7 +230,7 @@ set_option linter.unusedVariables false in
 @[data_synth 900]
 theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → I → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → I → R)
       {f' : I → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDeriv R (fun x => Tensor.ofFn (fun i => f x i))
@@ -239,7 +242,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
             let dyi := dy[i]
             df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   refine ⟨fun x => ?_, fun x =>
@@ -259,7 +262,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
         (fun dy => ∑ i, df' i x dy[i]) := by
       constructor
       intro dx dy
-      rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+      rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
       rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
@@ -272,7 +275,7 @@ set_option linter.unusedVariables false in
 @[data_synth 900]
 theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → I → R)
+    ∀ [NormedSpace R X] [Inner R X] [NumLean.AdjointSpace R X] (f : X → I → R)
       {f' : I → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDerivUpdate R (fun x => Tensor.ofFn (fun i => f x i))
@@ -284,7 +287,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
             let dyi := dy[i]
             df' dyi dx) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   have h : ∀ x, HasAdjoint R
@@ -293,7 +296,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
     intro x
     constructor
     intro dx dy
-    rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
+    rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]

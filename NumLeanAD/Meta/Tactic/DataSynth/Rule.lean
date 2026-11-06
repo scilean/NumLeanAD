@@ -646,7 +646,8 @@ def bareKind (rel : RelDecl) (rels : Name → Option RelDecl) (xs : Array Expr) 
     let e := t.consumeTypeAnnotations
     if e.isAppOfArity ``Eq 3 && e.getArg! 1 == f && (e.getArg! 2).isLambda then eq := true
     if let some S ← premRel? rels x then prems := prems.push (S, t)
-    else if (← isProp t) then others := others + 1
+    -- a `Prop` class (`AdjointSpace K X`) is synthesized, not a side condition
+    else if (← isProp t) && (← isClass? t).isNone then others := others + 1
   if eq then return .proj
   if let #[(S, t)] := prems then
     if S.name != rel.name && t.getArg! S.fnArg == f && others == 0 then return .conv

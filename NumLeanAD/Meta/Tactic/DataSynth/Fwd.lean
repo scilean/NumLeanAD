@@ -958,7 +958,11 @@ def outputRev (pre : Pre) (F'x raw a eB : Expr) (ns : Array Node) (bs : Array Bi
 counted by `Stats.instSyntheses` at the end of the run). -/
 def synthInst (type : Expr) : FwdM Expr := do
   if let some i := (← get).instCache[(⟨type⟩ : ExprPtr)]? then return i
-  let some i ← Sym.synthInstance? type
+  -- the engine's spaces are nested products (the context tuple of a telescope, the state of a
+  -- loop), whose instances outgrow Lean's default `synthInstance.maxSize` (NumLean's `Inner` on a
+  -- `Prod` takes `[Add K]` at every level): at least 4096, as the engine's tests set
+  let some i ← withOptions (fun o => synthInstance.maxSize.set o (max 4096 (synthInstance.maxSize.get o)))
+      (Sym.synthInstance? type)
     | throwError "data_synth: failed to synthesize{indentExpr type}"
   let i ← shareCommon i
   modify fun s => { s with instCache := s.instCache.insert ⟨type⟩ i }

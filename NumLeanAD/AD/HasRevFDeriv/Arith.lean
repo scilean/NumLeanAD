@@ -15,6 +15,9 @@ relations. The division rules' outputs contain `(z ^ 2)⁻¹`, so a second deriv
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 open NumLeanAD ComplexConjugate
 
 open ComplexConjugate
@@ -23,10 +26,10 @@ set_option linter.unusedVariables false
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
 /-- The adjoint of `dx ↦ dx * c` on `ℝ` (the derivative map of a real function) is `dy ↦ dy * c`. -/
 theorem hasAdjoint_mul_right (c : ℝ) :
@@ -189,7 +192,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_rule
   · refine HasAdjoint.congr_adj _ _ _
       (HasAdjoint.add (HasAdjoint.smul_left (f x) (hga x)) (HasAdjoint.smul_right (g x) (hfa x))) ?_
     funext dy
-    simp only [hfv, hgv, hfu, (hga x).map_smul, inner_conj_symm']
+    simp only [hfv, hgv, hfu, (hga x).map_smul, AdjointSpace.inner_conj_symm]
 
 @[data_synth]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule
@@ -212,7 +215,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_rule
   refine ⟨fun x => ?_, fun x => f x • dg x + (df x).smulRight (g x), fun x => (hfd x).smul (hgd x),
     fun x => (h x).clm, fun x => h x, fun x dy dx => ?_⟩
   · simp only [hfv, hgv]
-  · simp only [hfv, hgv, hfu, hgu, HasAdjoint.clm_apply, map_smul, inner_conj_symm', add_assoc]
+  · simp only [hfv, hgv, hfu, hgu, HasAdjoint.clm_apply, map_smul, AdjointSpace.inner_conj_symm, add_assoc]
 
 @[data_synth]
 theorem HMul.hMul.arg_a0a1.HasRevFDeriv_rule
@@ -399,7 +402,7 @@ namespace NumLeanAD
 open scoped ComplexConjugate
 
 variable {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
 
 @[data_synth]
 theorem Inv.inv.arg_a0.HasRevFDerivUpdate_rule (g : X → K) {g'} (hg : HasRevFDerivUpdate K g g')

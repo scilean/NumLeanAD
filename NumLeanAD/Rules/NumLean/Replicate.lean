@@ -27,6 +27,9 @@ term with that value inlined (`ReplicateRuleTest`, `ReplicateTest`).
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 -- The proofs put the `RCLike R` instance in scope with `letI`, as the statements do.
 set_option linter.style.haveILetI false
 

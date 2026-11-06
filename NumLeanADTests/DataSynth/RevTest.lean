@@ -23,7 +23,7 @@ open NumLeanAD in
 rules of `*` and `+`, whose output is their composition. -/
 @[data_synth]
 theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X]
-    [NormedSpace ℝ X] [AdjointSpace ℝ X] (f g k : X → ℝ) (f' g' k')
+    [NormedSpace ℝ X] [Inner ℝ X] [NumLean.AdjointSpace ℝ X] (f g k : X → ℝ) (f' g' k')
     (hf : HasRevFDerivUpdate ℝ f f') (hg : HasRevFDerivUpdate ℝ g g')
     (hk : HasRevFDerivUpdate ℝ k k') :
     HasRevFDerivUpdate ℝ (fun x => fma3 (f x) (g x) (k x))
@@ -43,6 +43,9 @@ theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X
     (HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule f g f' g' hf hg) hk
 
 meta section
+
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
 
 /-- Closes every side condition with `silentSorry`: the hand-written inputs' divisions have
 conditions (`x * x ≠ 0`) false at some `x`, which the checks are not about. -/

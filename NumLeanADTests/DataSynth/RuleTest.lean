@@ -11,6 +11,9 @@ open Lean Meta NumLeanAD.DataSynth
 
 meta section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 /-- `HasFwdFDeriv K f f'`, registered by `@[data_synth out f' in f]`. -/
 def getFwd : MetaM RelDecl := do
   let some d ← getRelDecl? ``NumLeanAD.HasFwdFDeriv | throwError "HasFwdFDeriv is not registered"
@@ -457,7 +460,7 @@ noncomputable example (f : X → Y) : X → X → Y × Y := fwdFDeriv K f
 example (f : X → Y) {f'} (hf : HasFwdFDeriv K f f') : fwdFDeriv K f = f' :=
   fwdFDeriv_from_hasFwdFDeriv hf
 
-noncomputable example [AdjointSpace K X] [AdjointSpace K Y] (f : X → Y) : X → Y × (Y → X) :=
+noncomputable example [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] (f : X → Y) : X → Y × (Y → X) :=
   revFDeriv K f
 end
 

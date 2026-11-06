@@ -12,13 +12,16 @@ relations; `Prod.mk`, `Prod.fst`, `Prod.snd` and the restrictions to a component
 
 @[expose] public section
 
+open NumLean (AdjointSpace HasAdjoint adjoint hasAdjoint_id hasAdjoint_zero inner_prod_def
+  inner_pi_def)
+
 namespace NumLeanAD
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
 ----------------------------------------------------------------------------------------------------
 -- Decompositions: the hypothesis of the `proj_rule`s ---------------------------------------------
@@ -32,8 +35,8 @@ state; the laws alone do not give it: `p₁ x = x.1`, `p₂ x = x.2 - x.1`, `q a
 `ℝ × ℝ` satisfy them with `q dy 0 = (dy, dy) ≠ (dy, 0)`). The engine's instances are the
 projection chains of a right-nested tuple and their reassembly (`Rev.liftCont`), built from
 `Decomposition.fst`, `snd`, `consLive` and `consDead`. -/
-structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) : Prop where
   mk_proj : ∀ x, q (p₁ x) (p₂ x) = x
   proj₁_mk : ∀ a b, p₁ (q a b) = a
@@ -46,9 +49,10 @@ structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K 
 namespace Decomposition
 
 variable
-  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
 
+omit [AdjointSpace K X] in
 /-- `q` is additive: `q (a + a') (b + b') = q a b + q a' b'`. -/
 theorem q_add {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
     (a a' : X₁) (b b' : X₂) : q (a + a') (b + b') = q a b + q a' b' :=
@@ -95,6 +99,7 @@ theorem consLive {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → 
     funext a
     exact Prod.ext (add_zero a.1) (zero_add (q a.2 0))
 
+omit [AdjointSpace K X] in
 /-- One more entry in front of a decomposed tuple, dead: it joins the dead part. -/
 theorem consDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q) :
     Decomposition K (fun yx : Y × X => p₁ yx.2) (fun yx => (yx.1, p₂ yx.2))
@@ -203,7 +208,7 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
         (fun dy => ∑ i, df' i x (dy i)) := by
       constructor
       intro dx dy
-      rw [sum_inner', pi_inner_apply']
+      rw [AdjointSpace.sum_inner, inner_pi_def]
       exact Finset.sum_congr rfl fun i _ => (hda i x).adjoint_inner_left dx (dy i)
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
@@ -212,8 +217,8 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem proj_rule
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     (f : X → Y) (g : X₁ → Y) (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) {g'}
     (hg : HasRevFDeriv K g g') (hf : f = fun x => g (p₁ x) := by rfl)
     (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) (hdec : Decomposition K p₁ p₂ q) :
@@ -366,7 +371,7 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
     intro x
     constructor
     intro dx dy
-    rw [sum_inner', pi_inner_apply']
+    rw [AdjointSpace.sum_inner, inner_pi_def]
     exact Finset.sum_congr rfl fun i _ => (hda i x).adjoint_inner_left dx (dy i)
   refine ⟨fun x => rfl, fun x => ContinuousLinearMap.pi fun i => df i x, fun x => ?_,
     fun x => (h x).clm, fun x => h x, fun x dy dx => ?_⟩
@@ -378,8 +383,8 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem proj_rule
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     (f : X → Y) (g : X₁ → Y) (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) {g'}
     (hg : HasRevFDerivUpdate K g g') (hf : f = fun x => g (p₁ x) := by rfl)
     (hp₁ : IsContinuousLinearMap K p₁ := by fun_prop) (hdec : Decomposition K p₁ p₂ q) :
@@ -416,10 +421,10 @@ set_option linter.unusedVariables false
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
 @[data_synth]
 theorem Prod.mk.arg_a0a1.HasRevFDeriv_comp_rule (f : X → Y) (g : X → Z) {f' g'}
