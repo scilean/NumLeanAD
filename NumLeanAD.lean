@@ -38,6 +38,7 @@ public import NumLeanAD.Rules.NumLean.MProd
 public import NumLeanAD.Rules.NumLean.OfFn
 public import NumLeanAD.Rules.NumLean.MatVecMul
 public import NumLeanAD.Rules.NumLean.VecMatMul
+public import NumLeanAD.Rules.NumLean.VecFwd
 public import NumLeanAD.Rules.NumLean.MatMul
 public import NumLeanAD.Rules.NumLean.LogSumExp
 public import NumLeanAD.Rules.NumLean.TensorOps

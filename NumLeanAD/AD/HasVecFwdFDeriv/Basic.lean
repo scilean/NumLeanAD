@@ -130,6 +130,15 @@ theorem hasVecFwdFDeriv_from_hasVecFwdFDeriv {f : X → Y}
     {f''} (simp : f'' = f') :
     HasVecFwdFDeriv K I f (XI := XI) (YI := YI) f'' := by rw [simp]; exact deriv
 
+/-- A vectorized derivative from a forward one: the batch program `F'` computes the primal and,
+in every column, the forward tangent. -/
+theorem HasVecFwdFDeriv.of_fwd {f : X → Y} {f' : X → X → Y × Y} (hf : HasFwdFDeriv K f f')
+    {F' : X → XI → Y × YI} (val : ∀ x dX, (F' x dX).1 = f x)
+    (cols : ∀ x dX (i : I), col (K := K) (F' x dX).2 i = (f' x (col (K := K) dX i)).2) :
+    HasVecFwdFDeriv K I f F' := by
+  obtain ⟨_, df, hfd, hfd'⟩ := hf
+  exact hasVecFwdFDeriv_from_hasFDerivAt hfd val fun x dX i => by rw [cols, hfd']
+
 variable (K I) in
 /-- The value and the batch of directional derivatives: the unique `f'` of
 `HasVecFwdFDeriv K I f f'` at a differentiable `f`, by `VecTangent.ext` (`0` otherwise). -/
