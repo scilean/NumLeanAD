@@ -1140,16 +1140,40 @@ def mkPre (X? : Option Expr) (Y : Expr) : FwdM Expr := do
     ls := ls.set (sig.levelParams.idxOf nX) vX
   let mut ty := sig.type.instantiateLevelParams sig.levelParams ls
   let mut args := #[]
+  -- a type of the block other than `X`, `Y` (the batch `YI` of vectorized forward mode) and the
+  -- instances that mention it are metavariables until an instance with it as an `outParam`
+  -- (`VecTangent K I Y YI`) is synthesized
+  let mut pending := false
+  let block (d : Expr) : FwdM (Expr × Bool) := do
+    if d.isSort then return (← inCtx (mkFreshExprMVar d), true)
+    if d.hasExprMVar then
+      if let some i ← inCtx (liftM (m := MetaM) (try some <$> Meta.synthInstance d catch _ => pure none)) then
+        return (i, false)
+      return (← inCtx (mkFreshExprMVar d), true)
+    return (← synthInst (← shareCommon d), false)
   for j in [0:c.rel.nargs - 2] do
     let .forallE _ d b _ := ty | unsupported Y
-    let a ← if j == iY then pure Y
+    let (a, mv) ← if j == iY then pure (Y, false)
       else match X? with
         | some X =>
-          if j < iX then pure (c.goalPre.getArg! j) else if j == iX then pure X
-          else synthInst (← shareCommon d)
-        | none => if j < iY then pure (c.goalPre.getArg! j) else synthInst (← shareCommon d)
+          if j < iX then pure (c.goalPre.getArg! j, false) else if j == iX then pure (X, false)
+          else block d
+        | none => if j < iY then pure (c.goalPre.getArg! j, false) else block d
+    pending := pending || mv
     args := args.push a
     ty := b.instantiate1 a
+  if pending then
+    args ← inCtx do
+      -- from the last: the instance with the batch as an `outParam` assigns the batch type and
+      -- the instances before it
+      for a in args.reverse do
+        let a ← instantiateMVars a
+        if let .mvar m := a then
+          unless ← m.isAssigned do
+            let t ← instantiateMVars (← m.getType)
+            unless t.isSort do m.assign (← Meta.synthInstance t)
+      args.mapM instantiateMVars
+    if args.any (·.hasExprMVar) then unsupported Y
   shareCommon (mkAppN (.const c.rel.name ls) args)
 
 /-- The prefix `@R K _ X _ _ Y _ _` for the codomain `Y` of a constant. If none has occurred, the
@@ -3105,7 +3129,10 @@ partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Nat)
   let slots ← es.mapM fun n => if own then pure n.slot else fSlot n
   -- the codomain's instances, for a rule whose pattern copies one (synthesized once per type)
   let cod ← if r.hasCod then do
-      let p ← try some <$> preOf body.ty catch _ => pure none
+      let p ← try some <$> preOf body.ty catch ex => do
+        if (← getOptions).getBool `data_synth.debugMatch then
+          logInfo m!"data_synth: {r.thmName}: no prefix at the codomain {body.ty}: {ex.toMessageData}"
+        pure none
       match p with
       | some p =>
         let cargs := p.pre.getAppArgs

@@ -27,10 +27,11 @@ and the column specification instead of the tensor product. `ai/notes/vectorized
 namespace NumLeanAD
 
 /-- `XI` is a batch of tangents of `X` indexed by `I`: `col dX i : X` is the tangent `i`. `col` is
-linear and determines the batch. -/
-class VecTangent (K : Type*) [RCLike K] (I : Type*) (X : outParam Type*)
-    [outParam (NormedAddCommGroup X)] [outParam (NormedSpace K X)] (XI : Type*)
-    [NormedAddCommGroup XI] [NormedSpace K XI] where
+linear and determines the batch. `XI` is an `outParam`: the engine finds the batch type of every
+intermediate value's type. -/
+class VecTangent (K : Type*) [RCLike K] (I : Type*) (X : Type*)
+    [NormedAddCommGroup X] [NormedSpace K X] (XI : outParam Type*)
+    [outParam (NormedAddCommGroup XI)] [outParam (NormedSpace K XI)] where
   col : XI → I → X
   col_add : ∀ a b i, col (a + b) i = col a i + col b i
   col_smul : ∀ (c : K) a i, col (c • a) i = c • col a i
@@ -42,22 +43,23 @@ variable {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
   {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
 
-@[simp] theorem col_zero (i : I) : col (K := K) (0 : XI) i = (0 : X) := by
-  have h := col_add (K := K) (0 : XI) 0 i
+@[simp] theorem col_zero (i : I) : col (K := K) (X := X) (0 : XI) i = (0 : X) := by
+  have h := col_add (K := K) (X := X) (0 : XI) 0 i
   rw [add_zero] at h
   simpa using h.symm
 
-@[simp] theorem col_neg (a : XI) (i : I) : col (K := K) (-a) i = -col (K := K) a i := by
-  have h := col_add (K := K) a (-a) i
+@[simp] theorem col_neg (a : XI) (i : I) : col (K := K) (X := X) (-a) i = -col (K := K) (X := X) a i := by
+  have h := col_add (K := K) (X := X) a (-a) i
   rw [add_neg_cancel, col_zero] at h
   exact (neg_eq_of_add_eq_zero_right h.symm).symm
 
 @[simp] theorem col_sub (a b : XI) (i : I) :
-    col (K := K) (a - b) i = col (K := K) a i - col (K := K) b i := by
+    col (K := K) (X := X) (a - b) i = col (K := K) (X := X) a i - col (K := K) (X := X) b i := by
   rw [sub_eq_add_neg, col_add, col_neg, ← sub_eq_add_neg]
 
-/-- Functions `I → X` as a batch (finite `I`): the reference instance. -/
-instance pi [Fintype I] : VecTangent K I X (I → X) where
+/-- Functions `I → X` as a batch (finite `I`): the reference instance, at low priority (a type with
+its own batch, a `Tensor`, uses it). -/
+instance (priority := low) pi [Fintype I] : VecTangent K I X (I → X) where
   col f := f
   col_add _ _ _ := rfl
   col_smul _ _ _ := rfl
@@ -68,14 +70,14 @@ variable {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
 
 /-- Pairs, componentwise. -/
 instance prod : VecTangent K I (X × Y) (XI × YI) where
-  col a i := (col (K := K) a.1 i, col (K := K) a.2 i)
+  col a i := (col (K := K) (X := X) a.1 i, col (K := K) (X := Y) a.2 i)
   col_add a b i := Prod.ext (col_add a.1 b.1 i) (col_add a.2 b.2 i)
   col_smul c a i := Prod.ext (col_smul c a.1 i) (col_smul c a.2 i)
   ext a b h := Prod.ext (ext a.1 b.1 fun i => congrArg Prod.fst (h i))
     (ext a.2 b.2 fun i => congrArg Prod.snd (h i))
 
 @[simp] theorem col_prod (a : XI × YI) (i : I) :
-    col (K := K) a i = (col (K := K) a.1 i, col (K := K) a.2 i) := rfl
+    col (K := K) (X := X × Y) a i = (col (K := K) (X := X) a.1 i, col (K := K) (X := Y) a.2 i) := rfl
 
 /-- The batch `spread a z` of the tangents `col a i • z` (`a` a batch of scalar tangents, `z` a
 vector): the outer product of the tangent of a scalar factor with the other factor of a product. -/
@@ -83,11 +85,7 @@ class VecSpread (K : Type*) [RCLike K] (I : Type*) (KI : Type*) [NormedAddCommGr
     [NormedSpace K KI] [VecTangent K I K KI] (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y]
     (YI : Type*) [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI] where
   spread : KI → Y → YI
-  col_spread : ∀ a z (i : I), col (K := K) (spread a z) i = col (K := K) a i • z
-
-instance [Fintype I] : VecSpread K I (I → K) Y (I → Y) where
-  spread a z i := a i • z
-  col_spread _ _ _ := rfl
+  col_spread : ∀ a z (i : I), col (K := K) (X := Y) (spread a z) i = col (K := K) (X := K) a i • z
 
 instance {KI : Type*} [NormedAddCommGroup KI] [NormedSpace K KI] [VecTangent K I K KI]
     [VecSpread K I KI X XI] [VecSpread K I KI Y YI] : VecSpread K I KI (X × Y) (XI × YI) where
@@ -116,12 +114,12 @@ structure HasVecFwdFDeriv (f : X → Y) (f' : X → XI → Y × YI) : Prop where
   deriv : ∃ df : X → X →L[K] Y,
       (∀ x, HasFDerivAt f (df x) x)
       ∧
-      (∀ x dX (i : I), df x (col (K := K) dX i) = col (K := K) (f' x dX).2 i)
+      (∀ x dX (i : I), df x (col (K := K) (X := X) dX i) = col (K := K) (X := Y) (f' x dX).2 i)
 
 theorem hasVecFwdFDeriv_from_hasFDerivAt {f : X → Y}
     {df : X → X →L[K] Y} (deriv : ∀ x, HasFDerivAt (𝕜 := K) f (df x) x)
     {f' : X → XI → Y × YI} (val : ∀ x dX, (f' x dX).1 = f x)
-    (cols : ∀ x dX (i : I), col (K := K) (f' x dX).2 i = df x (col (K := K) dX i)) :
+    (cols : ∀ x dX (i : I), col (K := K) (X := Y) (f' x dX).2 i = df x (col (K := K) (X := X) dX i)) :
     HasVecFwdFDeriv K I f f' :=
   ⟨val, df, deriv, fun x dX i => (cols x dX i).symm⟩
 
@@ -134,7 +132,7 @@ theorem hasVecFwdFDeriv_from_hasVecFwdFDeriv {f : X → Y}
 in every column, the forward tangent. -/
 theorem HasVecFwdFDeriv.of_fwd {f : X → Y} {f' : X → X → Y × Y} (hf : HasFwdFDeriv K f f')
     {F' : X → XI → Y × YI} (val : ∀ x dX, (F' x dX).1 = f x)
-    (cols : ∀ x dX (i : I), col (K := K) (F' x dX).2 i = (f' x (col (K := K) dX i)).2) :
+    (cols : ∀ x dX (i : I), col (K := K) (X := Y) (F' x dX).2 i = (f' x (col (K := K) (X := X) dX i)).2) :
     HasVecFwdFDeriv K I f F' := by
   obtain ⟨_, df, hfd, hfd'⟩ := hf
   exact hasVecFwdFDeriv_from_hasFDerivAt hfd val fun x dX i => by rw [cols, hfd']
@@ -155,7 +153,7 @@ theorem vecFwdFDeriv_from_hasVecFwdFDeriv {f : X → Y} {f' : X → XI → Y × 
   obtain ⟨hv₁, df₁, hd₁, hc₁⟩ := h.choose_spec
   obtain ⟨hv₂, df₂, hd₂, hc₂⟩ := hf
   have hdf : df₁ x = df₂ x := (hd₁ x).unique (hd₂ x)
-  refine Prod.ext (by rw [hv₁, hv₂]) (VecTangent.ext (K := K) (I := I) _ _ fun i => ?_)
+  refine Prod.ext (by rw [hv₁, hv₂]) (VecTangent.ext (K := K) (I := I) (X := Y) _ _ fun i => ?_)
   rw [← hc₁, ← hc₂, hdf]
 
 end NumLeanAD

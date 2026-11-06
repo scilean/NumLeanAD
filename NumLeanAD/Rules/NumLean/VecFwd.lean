@@ -2,6 +2,10 @@ module
 
 public import NumLeanAD.Rules.NumLean.MatMul
 public import NumLeanAD.Rules.NumLean.VecMatMul
+public import NumLeanAD.Rules.NumLean.RealFun
+public import NumLeanAD.Rules.NumLean.Trig
+public import NumLeanAD.Rules.NumLean.GetElem
+public import NumLeanAD.Rules.NumLean.OfFn
 public import NumLeanAD.AD.HasVecFwdFDeriv
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
@@ -18,6 +22,11 @@ instead of 26 `matVecMul`s. The rules follow from the forward rules by
 @[expose] public section
 
 set_option linter.style.haveILetI false
+
+-- the scalar's `NormedSpace R R` as the generic rules state it (`NormedField.toNormedSpace`), not
+-- through `RCLike.innerProductSpace`: the matcher compares the instances of a premise's codomain
+-- syntactically
+attribute [local instance 2000] NormedField.toNormedSpace
 
 namespace NumLeanAD
 
@@ -57,16 +66,16 @@ noncomputable instance vecTangentTensor :
       simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul]
     ext := fun a b h => by
       ext ⟨j, m⟩
-      have := congrArg (·[j]) (h m)
+      have := congrArg (fun t : Tensor R J => t[j]) (h m)
       simpa only [NumLean.Tensor.getElem_ofFn] using this }
 
 @[simp] theorem col_scalar (dX : Tensor R M) (m : M) :
     letI := rclikeOfOps R
-    col R dX m = dX[m] := rfl
+    col (X := R) R dX m = dX[m] := rfl
 
 @[simp] theorem col_tensor (dX : Tensor R (J × M)) (m : M) :
     letI := rclikeOfOps R
-    col R dX m = Tensor.ofFn fun j => dX[j, m] := rfl
+    col (X := Tensor R J) R dX m = Tensor.ofFn fun j => dX[j, m] := rfl
 
 /-- The outer product of a scalar batch with a vector: `spread dY z = z ⊗ dY`. -/
 noncomputable instance vecSpreadTensor :
@@ -132,6 +141,146 @@ theorem Tensor.dot.arg_a0a1.HasVecFwdFDeriv_rule :
     rw [add_comm]
     congr 1
     exact Finset.sum_congr rfl fun i _ => mul_comm _ _
+
+/-! ### Scalar functions -/
+
+set_option linter.unusedVariables false in
+/-- `h (f x)` with `h' = c`: the batch scaled, `c x • dY`. -/
+theorem hasVecFwdFDeriv_comp_scalar :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (h : R → R) (c : X → R) (f : X → R) {f' : X → XI → R × Tensor R M}
+      (hf : HasVecFwdFDeriv R M f f') (hh : ∀ x, HasDerivAt h (c x) (f x)),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => h (f x))
+      (fun x dX => let' (y, dY) := f' x dX; (h y, c x • dY)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ h c f f' hf hh
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI) (YI := Tensor R M)
+    (df := fun x => c x • df x) (fun x => (hh x).comp_hasFDerivAt x (hfd x))
+    (fun x dX => ?_) (fun x dX m => ?_)
+  · show h (f' x dX).1 = h (f x)
+    rw [hfv]
+  · show col R (c x • (f' x dX).2) m = (c x • df x) (col R dX m)
+    rw [col_smul, ← hfc]
+    rfl
+
+@[data_synth]
+theorem ROps.exp.arg_x.HasVecFwdFDeriv_simple_rule :
+    letI := rclikeOfOps R
+    HasVecFwdFDeriv R M (XI := Tensor R M) (YI := Tensor R M) (fun x : R => ROps.exp x)
+      (fun x dX => let e := ROps.exp x; (e, e • dX)) := by
+  letI := rclikeOfOps R
+  refine HasVecFwdFDeriv.of_fwd ROps.exp.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
+  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+
+@[data_synth]
+theorem ROps.sin.arg_x.HasVecFwdFDeriv_simple_rule :
+    letI := rclikeOfOps R
+    HasVecFwdFDeriv R M (XI := Tensor R M) (YI := Tensor R M) (fun x : R => ROps.sin x)
+      (fun x dX => (ROps.sin x, ROps.cos x • dX)) := by
+  letI := rclikeOfOps R
+  refine HasVecFwdFDeriv.of_fwd ROps.sin.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
+  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+
+@[data_synth]
+theorem ROps.cos.arg_x.HasVecFwdFDeriv_simple_rule :
+    letI := rclikeOfOps R
+    HasVecFwdFDeriv R M (XI := Tensor R M) (YI := Tensor R M) (fun x : R => ROps.cos x)
+      (fun x dX => (ROps.cos x, (-ROps.sin x) • dX)) := by
+  letI := rclikeOfOps R
+  refine HasVecFwdFDeriv.of_fwd ROps.cos.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
+  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem ROps.sqrt.arg_x.HasVecFwdFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (f : X → R) {f' : X → XI → R × Tensor R M}
+      (hf : HasVecFwdFDeriv R M f f') (hx : ∀ x, f x ≠ 0),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => ROps.sqrt (f x))
+      (fun x dX => let' (y, dY) := f' x dX; let s := ROps.sqrt y; (s, (1 / (2 * s)) • dY)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f f' hf hx
+  refine hasVecFwdFDeriv_from_hasVecFwdFDeriv
+    (hasVecFwdFDeriv_comp_scalar ROps.sqrt (fun x => 1 / (2 * ROps.sqrt (f x))) f hf
+      fun x => Scalar.hasDerivAt_sqrt (f x) (toReal_ne_zero (hx x))) ?_
+  funext x dX
+  simp only [hf.1]
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem ROps.log.arg_x.HasVecFwdFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (f : X → R) {f' : X → XI → R × Tensor R M}
+      (hf : HasVecFwdFDeriv R M f f') (hx : ∀ x, f x ≠ 0),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => ROps.log (f x))
+      (fun x dX => let' (y, dY) := f' x dX; (ROps.log y, y⁻¹ • dY)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f f' hf hx
+  refine hasVecFwdFDeriv_from_hasVecFwdFDeriv
+    (hasVecFwdFDeriv_comp_scalar ROps.log (fun x => (f x)⁻¹) f hf
+      fun x => Scalar.hasDerivAt_log (f x) (toReal_ne_zero (hx x))) ?_
+  funext x dX
+  simp only [hf.1]
+
+/-! ### `x[i]` and `Tensor.ofFn` -/
+
+/-- `x[i]`: the row `i` of the batch. -/
+@[data_synth]
+theorem GetElem.getElem.arg_xs.HasVecFwdFDeriv_simple_rule (i : I) :
+    letI := rclikeOfOps R
+    HasVecFwdFDeriv R M (XI := Tensor R (I × M)) (YI := Tensor R M)
+      (fun x : Tensor R I => x[i]) (fun x dX => (x[i], Tensor.ofFn fun m => dX[i, m])) := by
+  letI := rclikeOfOps R
+  refine HasVecFwdFDeriv.of_fwd (GetElem.getElem.arg_xs.HasFwdFDeriv_simple_rule i)
+    (fun _ _ => rfl) (fun x dX m => ?_)
+  simp only [col_scalar, col_tensor, NumLean.Tensor.getElem_ofFn]
+
+set_option linter.unusedVariables false in
+/-- `Tensor.ofFn fun i => f x i`: every entry's value and batch computed once (`ys`, a `Vector`
+over the flat index), the values and the batch matrix read from it. -/
+@[data_synth]
+theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (f : X → I → R) {f' : I → X → XI → R × Tensor R M}
+      (hf : ∀ i, HasVecFwdFDeriv R M (fun x => f x i) (f' i)),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R (I × M))
+      (fun x => Tensor.ofFn (fun i => f x i))
+      (fun x dX =>
+        let ys := Vector.ofFn fun k : Fin nI => f' (IndexType.fromFin k) x dX
+        (Tensor.ofFn fun i => ys[IndexType.toFin i].1,
+         Tensor.ofFn fun im : I × M => ys[IndexType.toFin im.1].2[im.2])) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f f' hf
+  have hv : ∀ i x dX, (f' i x dX).1 = f x i := fun i => (hf i).val
+  choose df hdf hdf' using fun i => (hf i).deriv
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI) (YI := Tensor R (I × M))
+    (df := fun x => (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp
+      (ContinuousLinearMap.pi fun i => df i x))
+    (fun x => ?_) (fun x dX => ?_) (fun x dX m => ?_)
+  · have h : HasFDerivAt (fun x => Tensor.ofFnCLM (R := R) (Rs := Rs) (fun i => f x i))
+        ((Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x)) x := by
+      refine (Tensor.ofFnCLM (R := R) (Rs := Rs)).hasFDerivAt.comp x ?_
+      refine hasFDerivAt_pi'.2 fun i => ?_
+      rw [ContinuousLinearMap.proj_pi]
+      exact hdf i x
+    simpa only [Tensor.ofFnCLM_apply] using h
+  · show Tensor.ofFn (fun i => (Vector.ofFn fun k : Fin nI =>
+        f' (IndexType.fromFin k) x dX)[IndexType.toFin i].1) = Tensor.ofFn fun i => f x i
+    congr 1
+    funext i
+    simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, IndexType.fromFin_toFin, hv]
+  · rw [ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply]
+    dsimp only
+    ext i
+    simp only [col_tensor, NumLean.Tensor.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn,
+      Fin.eta, IndexType.fromFin_toFin, ContinuousLinearMap.pi_apply]
+    rw [hdf']
+    rfl
 
 end Rules
 
