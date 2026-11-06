@@ -6,8 +6,10 @@ public import NumLeanAD.Rules.NumLean.RealFun
 public import NumLeanAD.Rules.NumLean.Trig
 public import NumLeanAD.Rules.NumLean.GetElem
 public import NumLeanAD.Rules.NumLean.OfFn
+public import NumLeanAD.Rules.NumLean.ForAllIn
 public import NumLeanAD.AD.HasVecFwdFDeriv
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
+meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 
 /-!
 # Vectorized forward mode on `Tensor`
@@ -40,6 +42,10 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
   {I J M : Type} {nI nJ nM : ℕ} [IndexType I nI] [IndexType J nJ] [IndexType M nM]
 
 /-! ### The batches -/
+
+-- a constant's batch is `0`: its columns are `0` and the products with them vanish on emit
+attribute [data_synth_simp] VecTangent.col_zero
+
 
 /-- The batch of `M` tangents of the scalar: `R^[M]`. -/
 noncomputable instance vecTangentScalar :
@@ -305,6 +311,128 @@ theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
       Fin.eta, IndexType.fromFin_toFin, ContinuousLinearMap.pi_apply]
     rw [hdf']
     rfl
+
+/-! ### `*ᵥ`: the forward derivative per column, `matMul` kernels -/
+
+set_option linter.unusedVariables false in
+/-- `f x *ᵥ g x` (matrix–matrix, `R^[n, m]` by `R^[m, k]`): per tangent `q` of the batch,
+`y *ᵥ col dZ q + col dY q *ᵥ z` (two `matMul`s), the columns assembled by `ofCols`. A batched kernel
+contracting the batch matrices directly is NumLean's gap G33. -/
+@[data_synth]
+theorem Tensor.matMul.arg_a0a1.HasVecFwdFDeriv_rule {n m k : ℕ} :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (f : X → R^[n, m]) (g : X → R^[m, k])
+      {f' : X → XI → R^[n, m] × Tensor R ((Fin n × Fin m) × M)}
+      {g' : X → XI → R^[m, k] × Tensor R ((Fin m × Fin k) × M)}
+      (hf : HasVecFwdFDeriv R M f f') (hg : HasVecFwdFDeriv R M g g'),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R ((Fin n × Fin k) × M))
+      (fun x => f x *ᵥ g x)
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        let' (z, dZ) := g' x dX
+        (y *ᵥ z, ofCols (K := R) (X := R^[n, k]) fun q : M =>
+          y *ᵥ col (K := R) (X := R^[m, k]) dZ q + col (K := R) (X := R^[n, m]) dY q *ᵥ z)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgc⟩ := hg
+  have hb := isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m) (L := Fin k)
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI) (YI := Tensor R ((Fin n × Fin k) × M))
+    (df := fun x => (hb.deriv (f x, g x)).comp ((df x).prod (dg x)))
+    (fun x => (hb.hasFDerivAt (f x, g x)).comp x ((hfd x).prodMk (hgd x)))
+    (fun x dX => ?_) (fun x dX q => ?_)
+  · show (f' x dX).1 *ᵥ (g' x dX).1 = f x *ᵥ g x
+    rw [hfv, hgv]
+  · show col R (ofCols (K := R) (X := R^[n, k]) fun q : M =>
+        (f' x dX).1 *ᵥ col (K := R) (X := R^[m, k]) (g' x dX).2 q
+          + col (K := R) (X := R^[n, m]) (f' x dX).2 q *ᵥ (g' x dX).1) q = _
+    rw [col_ofCols, ContinuousLinearMap.comp_apply, IsBoundedBilinearMap.deriv_apply,
+      ContinuousLinearMap.prod_apply, hfc, hgc, hfv, hgv]
+
+/-! ### `for_all_fast` loops -/
+
+set_option linter.unusedVariables false in
+/-- A `for_all_fast` loop: the batch of the accumulator rides along (`Fin.foldl`'s rule). -/
+@[data_synth]
+theorem forAllInAcc.arg_initf.HasVecFwdFDeriv_rule {α : Type} [LE α] [LT α] [DecidableLT α]
+    [NumLean.RcoNativeStep α] (xs : Std.Rco α) :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] {A : Type*} [NormedAddCommGroup A] [NormedSpace R A]
+      {AI : Type*} [NormedAddCommGroup AI] [NormedSpace R AI] [VecTangent R M A AI]
+      (init : X → A) {init' : X → XI → A × AI} (hinit : HasVecFwdFDeriv R M init init')
+      (f : X → A → (i : α) → i ∈ xs → A) {f' : (i : α) → i ∈ xs → X × A → XI × AI → A × AI}
+      (hf : ∀ i h, HasVecFwdFDeriv R M (fun xa : X × A => f xa.1 xa.2 i h) (f' i h)),
+    HasVecFwdFDeriv R M
+      (fun x => forAllInAcc xs (init x) (fun acc i h => f x acc i h))
+      (fun x dX =>
+        let' (a₀, dA₀) := init' x dX
+        let' (a, dA) := forAllInAcc xs (a₀, dA₀) (fun adA i h =>
+          let' (a, dA) := adA
+          f' i h (x, a) (dX, dA))
+        (a, dA)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ A _ _ AI _ _ _ init init' hinit f f' hf
+  simp only [forAllInAcc_eq_fin_foldl]
+  exact Fin.foldl.arg_initf.HasVecFwdFDeriv_rule init hinit
+    (fun x acc i => f x acc (NumLean.rcoNativeEntries xs)[i.1].1 (NumLean.rcoNativeEntries xs)[i.1].2)
+    (fun i => hf _ _)
+
+/-! ### `•` of a tensor by a scalar (the `Tensor`'s own `SMul`, as forward mode's `tensor_rule`) -/
+
+set_option linter.unusedVariables false in
+/-- `f x • g x`: `c • dX` plus the scalar batch spread along `x` (`x ⊗ dC`). -/
+@[data_synth 1100]
+theorem HSMul.hSMul.arg_a0a1.HasVecFwdFDeriv_tensor_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (f : X → R) (g : X → Tensor R I)
+      {f' : X → XI → R × Tensor R M} {g' : X → XI → Tensor R I × Tensor R (I × M)}
+      (hf : HasVecFwdFDeriv R M f f') (hg : HasVecFwdFDeriv R M g g'),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R (I × M)) (fun w => f w • g w)
+      (fun w dW =>
+        let' (c, dC) := f' w dW
+        let' (x, dX) := g' w dW
+        (c • x, c • dX + Tensor.ofFn fun im : I × M => x[im.1] * dC[im.2])) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgc⟩ := hg
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI) (YI := Tensor R (I × M))
+    (df := fun w => f w • dg w + (df w).smulRight (g w)) (fun w => (hfd w).smul (hgd w))
+    (fun w dW => ?_) (fun w dW m => ?_)
+  · show (f' w dW).1 • (g' w dW).1 = f w • g w
+    rw [hfv, hgv]
+  · rw [add_apply, smul_apply,
+      ContinuousLinearMap.smulRight_apply, hfc, hgc]
+    ext i
+    simp only [col_tensor, col_scalar, NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add,
+      NumLean.Tensor.getElem_smul, smul_eq_mul, hfv, hgv]
+    ring
+
+set_option linter.unusedVariables false in
+/-- `c • g x` with a constant `c`. -/
+@[data_synth 1100]
+theorem HSMul.hSMul.arg_a1.HasVecFwdFDeriv_tensor_rule (c : R) :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+      [VecTangent R M X XI] (g : X → Tensor R I)
+      {g' : X → XI → Tensor R I × Tensor R (I × M)} (hg : HasVecFwdFDeriv R M g g'),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R (I × M)) (fun w => c • g w)
+      (fun w dW =>
+        let' (x, dX) := g' w dW
+        (c • x, c • dX)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ g g' hg
+  obtain ⟨hgv, dg, hgd, hgc⟩ := hg
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI) (YI := Tensor R (I × M))
+    (df := fun w => c • dg w) (fun w => (hgd w).const_smul c) (fun w dW => ?_) (fun w dW m => ?_)
+  · show c • (g' w dW).1 = c • g w
+    rw [hgv]
+  · rw [smul_apply, hgc]
+    ext i
+    simp only [col_tensor, NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul]
 
 end Rules
 

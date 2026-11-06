@@ -2953,7 +2953,15 @@ partial def packedSlot (a : Expr) (k : Nat) (split := false) : FwdM Node := do
     if T.hasLooseBVar j then unsupported a
     scopeBs := scopeBs.push (n, T.lowerLooseBVars j 1, .fn)
   scopeBs := scopeBs.push (`xa, XA, .val)
-  if c.xs.size == 2 then scopeBs := scopeBs.push (`dxa, XA, .tan)
+  -- the tangent's type: the output's second argument at the packed domain (`XA` in forward mode,
+  -- its batch in vectorized forward mode)
+  if c.xs.size == 2 then
+    let dXA ← do
+      let .forallE _ _ (.forallE _ f'T _ _) _ ← inCtx (Sym.inferType pre) | pure XA
+      match f'T with
+      | .forallE _ _ (.forallE _ T _ _) _ => if T.hasLooseBVars then pure XA else pure T
+      | _ => pure XA
+    scopeBs := scopeBs.push (`dxa, dXA, .tan)
   let mark := (← get).eqB.size
   let ((child, sc, ft?), childOuts) ← withScope scopeBs (ownDomain := true) fun sc => do
     let own := sc.ownFor .eqB
