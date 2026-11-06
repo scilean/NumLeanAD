@@ -43,3 +43,4 @@ import NumLeanADNumLeanTests.TapeKMeans
 import NumLeanADNumLeanTests.TapeGmm
 import NumLeanADNumLeanTests.TapeLstm
 import NumLeanADNumLeanTests.TapeEvalsTest
+import NumLeanADNumLeanTests.NotationTest

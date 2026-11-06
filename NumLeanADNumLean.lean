@@ -29,3 +29,4 @@ public import NumLeanAD.Meta.Deriving.ProdEquiv
 public import NumLeanAD.Meta.Deriving.Structure
 public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.Meta.Autodiff
+public import NumLeanAD.Meta.Notation.Deriv
