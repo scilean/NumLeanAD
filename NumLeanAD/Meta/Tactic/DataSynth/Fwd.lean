@@ -212,13 +212,14 @@ open Lean Meta Sym Sym.Internal
 
 register_option data_synth.debugMatch : Bool := {
   defValue := false
-  descr := "data_synth: log each rule tried on a body, the key it is matched against and why it \
-    is rejected" }
+  descr := "data_synth: log, for every subterm, each rule tried, the key it is matched against \
+    and why it is rejected (to find out why no rule applies)" }
 
 register_option data_synth.sorrySides : Bool := {
   defValue := false
-  descr := "data_synth: close a side condition that no discharger proves with `sorryAx` (the \
-    declaration then uses `sorry`) instead of failing the rule" }
+  descr := "data_synth: close a side condition of a rule that no discharger proves (such as the \
+    `x ≠ 0` of a division) with `sorry` instead of failing; exploration only, Lean reports the \
+    `sorry`" }
 
 structure Stats where
   isDefEqFallbacks : Nat := 0

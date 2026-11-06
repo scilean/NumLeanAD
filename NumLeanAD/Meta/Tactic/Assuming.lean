@@ -59,12 +59,33 @@ initialize registerTraceClass `NumLeanAD.assuming
 
 register_option NumLeanAD.assuming.check : Bool := {
   defValue := true
-  descr := "`assuming`: fail when the result depends on the assumptions (off: log the error and \
-    return the result, to inspect it)" }
+  descr := "`assuming`: fail when the result still depends on an assumption (off: log the error \
+    and return the result anyway, to inspect what is left)" }
 
 open Lean.Parser.Tactic.Conv in
-/-- `assuming bs* in t (rewrite_by conv)?`: `t` rewritten by `conv` under the assumptions `bs`,
-then freed of them (the module docstring). -/
+/-- `assuming bs in t rewrite_by conv`: compute a program with the help of facts that the program
+itself must not depend on.
+
+The typical use is to get a runnable derivative at a generic scalar. Derivatives are defined over
+Mathlib's real analysis (`RCLike R`, normed spaces), which a scalar like `Float64` does not have;
+but the program that `revFDeriv_simproc` produces only uses the arithmetic operations. So:
+
+```
+def gradDot {R Rs : Type} [RealModelOps R Rs] {n : Nat} (x y : R^[n]) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in
+    (revFDeriv R (fun x => x.dot y) x).2 1
+  rewrite_by simp only [revFDeriv_simproc]
+```
+
+`t` is elaborated with the binders `bs` (hypotheses, instances, and `(x : T := v)` for an instance
+given by a value) in scope, rewritten by `conv`, and the result must then make sense **without**
+them: every instance found through an assumption is replaced by the same instance found without
+it, and anything that still mentions an assumption is an error naming it. The rewriting is proved;
+the proof goes to the kernel as an auxiliary theorem. So `gradDot` above runs at `Float64`, and is
+known to be the gradient at every lawful scalar.
+
+`set_option trace.NumLeanAD.assuming true` shows each step; `set_option NumLeanAD.assuming.check
+false` turns the final check into a logged error, to inspect what is left. -/
 syntax (name := assumingRewriteBy)
   "assuming" (ppSpace bracketedBinder)* " in " term:2 (" rewrite_by " convSeq)? : term
 

@@ -409,6 +409,7 @@ end NumLeanAD
 
 open NumLeanAD ComplexConjugate
 
+/-- `⟪x, y⟫[K]`: the inner product of `x` and `y` over the scalar `K`, `@inner K _ _ x y`. -/
 macro "⟪" x:term ", " y:term "⟫[" K:term "]" : term => `(@Inner.inner $K _ _ $x $y)
 open ComplexConjugate
 

@@ -43,7 +43,32 @@ namespace NumLeanAD.Derive
 
 open Lean Elab Command Meta
 
-/-- `derive_ad_structure S (scalar := R)` (the module docstring). -/
+/-- `derive_ad_structure S (scalar := R)`: make a structure usable as a variable or a value of a
+differentiable program.
+
+```
+structure Particle (X : Type) where
+  pos : X
+  vel : X
+derive_ad_structure Particle (scalar := R)
+
+-- now `Particle (R^[3])` is a vector space over `R`, and programs over it are differentiated:
+-- `revFDeriv R (fun p : Particle (R^[3]) => p.pos.dot p.vel)`
+```
+
+AD needs the type of every variable to be a vector space with an inner product (to define the
+derivative and the pullback). The command gives `S` that structure by treating it as the product
+of its fields, `S ≃ T₁ × … × Tₙ`:
+
+* the arithmetic `+ - 0 •`, field by field, at the operations tier (what runs at `Float64`);
+* the analysis instances (normed space, inner product space: `⟪a, b⟫ = Σ ⟪a.fᵢ, b.fᵢ⟫`) at a
+  lawful real scalar;
+* the AD rules of the projections `s.pos` and of the constructor `⟨p, v⟩`, so the engine
+  differentiates through them.
+
+`(scalar := R)` names the scalar: a parameter of `S` (`structure Vector3 (R : Type)`), or a fresh
+name, in which case every generated declaration takes `{R : Type} [RCLike R]`. It may be omitted
+when `S` has a single parameter. Fields must be the parameters or concrete types. -/
 syntax (name := deriveAdStructure)
   "derive_ad_structure " ident (" (" &"scalar" " := " ident ")")? : command
 

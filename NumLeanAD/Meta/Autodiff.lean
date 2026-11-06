@@ -91,8 +91,11 @@ once its own theorems are proved (its uncurried theorem's `rfl` sees the body; t
 its calls by their arguments): the proofs of the rules of a primitive that calls `foo` otherwise
 unfold `foo.revDeriv`, whose body holds the programs of the primitives it calls, and their time
 doubled with every level of nesting (E13, `ai/notes/numlean_gaps.md`).
-Rejected: a recursive `foo`, a named argument that is not an explicit binder or not a module over
-the scalar, a binder or the result type that depends on a named argument. On failure the error
+A `foo` defined by structural recursion on a natural number (the two equations `0` and `n + 1`)
+gets `foo.revDeriv.base`, `foo.revDeriv.step` and `foo.revDeriv` over `natRecOn`, proved by
+induction (`Context.addRecursive`). Rejected: other recursion, a named argument that is not an
+explicit binder or not a module over the scalar, a binder or the result type that depends on a
+named argument. On failure the error
 names the step: the program (synthesis or a normalization survivor, `assuming`'s message), a side
 condition left as `sorry` (named), the uncurried theorem (the program and the engine's output
 differ), or the rule's compilation (kind `other`: the engine would never select it).
@@ -106,11 +109,39 @@ open Lean Meta Elab Command Term
 
 initialize registerTraceClass `NumLeanAD.autodiff
 
-/-- `(conv := cs)`: the `rewrite_by` sequence of the programs. -/
+/-- `(conv := cs)`: how `autodiff` turns `revFDeriv R foo` into a program.
+
+The derivative programs (`foo.revDeriv`, `foo.fwdDeriv`, …) are obtained by rewriting the
+abstract derivative, e.g. `revFDeriv R (fun x => foo x)`, with a `conv` sequence. The default is
+
+```
+simp -zeta only [foo, for_all_simp, ad_inline]   -- unfold `foo` and its `@[ad_inline]` helpers
+simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, ops_simp]   -- differentiate, tidy up
+```
+
+Give your own sequence when the default does not unfold enough, for instance to unfold a helper
+that is not `@[ad_inline]`, to rewrite with a hypothesis from `(assuming := …)`, or to unfold the
+program of another primitive that `foo` calls (`simp only [foo, bar.revDeriv]` where `bar` was
+declared with `(reducible := true)`). The same steps are tried, each under `try`, on the goal of
+the theorem that proves the program correct. -/
 syntax autodiffConv := atomic(" (" &"conv" " := ") Lean.Parser.Tactic.Conv.convSeq ")"
 
-/-- `(disch := tac)`: the tactic added to the discharger of the engine's side conditions, in the
-programs (the `simp` steps of the `rewrite_by` sequence) and in the uncurried theorems. -/
+/-- `(disch := tac)`: a tactic for the side conditions of the derivative rules.
+
+Some rules hold only under a hypothesis: the rule of `a / b` needs `∀ x, b x ≠ 0`, the rule of
+`sqrt` and `log` need their argument nonzero. The engine first tries the hypotheses in context,
+numeral facts (`2 ≠ 0`) and `scalar_ne_zero` (positivity through `toReal`); `tac` is tried after
+them. Typical use together with `(assuming := …)`, which supplies the hypothesis:
+
+```
+@[autodiff rot
+  (assuming := (h : ∀ rot : R^[3], 0 < rot.dot rot))
+  (disch := intros; exact Scalar.sqrt_ne_zero_of_pos (h _))]
+def invNorm (rot : R^[3]) : R := 1 / ROps.sqrt (rot.dot rot)
+```
+
+A side condition that no discharger proves makes the rule fail, and `autodiff` reports which
+condition was left. -/
 syntax autodiffDisch := atomic(" (" &"disch" " := ") Lean.Parser.Tactic.tacticSeq ")"
 
 -- the tactic runs inside the engine's discharger, whose info trees are not kept: the tactic
@@ -119,26 +150,51 @@ initialize
   Batteries.Linter.UnreachableTactic.addIgnoreTacticKind ``autodiffDisch
   Mathlib.Linter.UnusedTactic.addIgnoreTacticKind ``autodiffDisch
 
-/-- `(assuming := [insts]*)`: binders added to the theorems. -/
+/-- `(assuming := (h : P) …)`: hypotheses under which the derivative is correct.
+
+The binders (hypotheses or instances, written as in a `def`) are added to the correctness theorems
+and to the generated rules, never to the programs: `foo.revDeriv` must not depend on them, which
+is checked. Use it for facts the side conditions need and that hold on the data you differentiate
+at, e.g. `(assuming := (h : ∀ r : R, 0 < r))` so that `(disch := …)` can prove `r ≠ 0`. A caller
+whose own rule uses `foo` then has to provide the same hypothesis. -/
 syntax autodiffAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"
 
-/-- `(rules := rev fwd tape)`: the relations to generate (`tape`, the tape form, implies `rev`). -/
+/-- `(rules := rev fwd tape)`: which derivatives to generate.
+
+* `rev`: reverse mode, `foo.revDeriv` (value and pullback) with its rules;
+* `fwd`: forward mode, `foo.fwdDeriv` (value and tangent) with its rules;
+* `tape`: also the tape form of reverse mode (`foo.Tape`, `foo.revDerivPrimal`,
+  `foo.revDerivPullback`), where the pullback reads its inputs from an explicit tape instead of a
+  closure, so that a loop calling `foo` can store the tapes; implies `rev`.
+
+The default is `rev fwd`. Ask for one mode only when the other is not needed or does not go
+through (a primitive used only inside a gradient is `(rules := rev)`). -/
 syntax autodiffRules := atomic(" (" &"rules" " := ") ident+ ")"
 
-/-- `(reducible := true)`: the programs stay reducible (by default they are made irreducible once
-their theorems are proved). -/
+/-- `(reducible := true)`: keep the generated programs unfoldable.
+
+By default `foo.revDeriv` and `foo.fwdDeriv` are made irreducible once they are proved correct:
+a program that calls `foo` then refers to `foo.revDeriv` by name, and its proofs do not unfold the
+whole call tree (which made nested primitives exponentially slow). With `(reducible := true)` they
+stay ordinary definitions, so that another primitive can unfold them with its `(conv := …)`, e.g. a
+force computed as the gradient of a potential, `simp only [force, potential.revDeriv]`. -/
 syntax autodiffReducible := atomic(" (" &"reducible" " := ") ident ")"
 
-/-- `(unsafe := true)`: a side condition that no discharger proves is closed with `sorry`
-(`data_synth.sorrySides`), so the theorems use `sorry`, which Lean reports. -/
+/-- `(unsafe := true)`: accept side conditions that nothing proves, with `sorry`.
+
+For exploration only: a side condition (such as `∀ x, x ≠ 0` of a division) that no discharger
+proves is closed with `sorry` instead of failing, so the programs are still generated. The
+theorems then use `sorry` and Lean warns about it. -/
 syntax autodiffUnsafe := atomic(" (" "unsafe" " := ") ident ")"
 
-/-- An option of `autodiff`, in any order. -/
+/-- An option of `autodiff` and `@[autodiff]`; options may be given in any order. -/
 syntax autodiffOpt := autodiffConv <|> autodiffDisch <|> autodiffAssuming <|> autodiffRules <|>
   autodiffReducible <|> autodiffUnsafe
 
-/-- `autodiff foo in x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
-(reducible := true)? (unsafe := true)?`, the options in any order (the module docstring). -/
+/-- `autodiff foo in x y`: make the function `foo` a differentiable primitive in the arguments `x y`.
+
+The same as the attribute `@[autodiff x y]` on `foo`'s definition, for a function defined
+elsewhere. See `@[autodiff]` for what is generated and for the options. -/
 syntax (name := autodiffCmd) "autodiff " ident " in " ident+ (autodiffOpt)* : command
 
 /-- The request, parsed. -/
@@ -1135,9 +1191,38 @@ def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM
       liftTermElabM (elabAutodiff req)
   | _ => throwUnsupportedSyntax
 
-/-- `@[autodiff x y (conv := cs)? (disch := tac)? (assuming := bs)? (rules := rev fwd tape)?
-(reducible := true)? (unsafe := true)?] def foo …`: the command `autodiff foo in x y …` right after
-the definition. -/
+/-- `@[autodiff x y]`: differentiate `foo` in its arguments `x` and `y`, once, and reuse the result.
+
+```
+@[autodiff x]
+def loss {n : Nat} (A : R^[n, n]) (x : R^[n]) : R := (A *ᵥ x).dot x
+
+def gradient {n : Nat} (A : R^[n, n]) (x : R^[n]) : R^[n] := (loss.revDeriv A x).2 1
+```
+
+What it generates, for `foo … (x : X) (y : Y) … : W` (here with `x y` named):
+
+* **Programs** with exactly `foo`'s arguments, which run at `Float64`:
+  `foo.revDeriv … : W × (W → X × Y)`, the value and the pullback (reverse mode), and
+  `foo.fwdDeriv … : X × Y → W × W`, the value and the tangent (forward mode). With one named
+  argument also `foo.revDerivUpdate`, whose pullback adds into a given cotangent in place
+  (`dx ↦ dx + J† dw`), which a loop calling `foo` uses to accumulate without allocating.
+* **Theorems** that the programs are the derivatives of `foo` (at a lawful real scalar).
+* **Rules** for the AD engine, so that any program calling `foo` is differentiated by calling
+  `foo.revDeriv` instead of differentiating `foo`'s body again.
+
+Named arguments must be explicit binders whose types are vector spaces over the scalar `R`
+(`R`, tensors `R^[…]`, products of them); one to four of them. All other arguments are held
+fixed (data, sizes, indices). A function defined by structural recursion on a natural number
+(`| 0, … | n + 1, …`) is differentiated level by level, proved by induction.
+
+Options, in any order: `(conv := …)` how to unfold `foo`, `(disch := …)` a tactic for side
+conditions, `(assuming := …)` hypotheses for them, `(rules := rev fwd tape)` which modes,
+`(reducible := true)` keep the programs unfoldable, `(unsafe := true)` allow `sorry` side
+conditions. Each option has its own documentation.
+
+Errors name the step that failed: synthesizing the program (with the engine's message: which rule
+did not apply to which subterm), a side condition, the correctness theorem, or the rule. -/
 syntax (name := «autodiff») "autodiff " ident+ (autodiffOpt)* : attr
 
 initialize registerBuiltinAttribute {

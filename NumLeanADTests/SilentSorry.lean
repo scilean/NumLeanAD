@@ -25,7 +25,12 @@ axiom silentSorry {α : Sort u} : α
 def mkSilentSorry (p : Lean.Expr) : Lean.Expr :=
   Lean.mkApp (Lean.mkConst ``silentSorry [Lean.Level.zero]) p
 
-/-- Closes the goal with `silentSorry`. Tests only. -/
+/-- `silent_sorry`: close the goal without proof and without the `declaration uses sorry` warning.
+
+Tests only (`NumLeanADTests/SilentSorry.lean`, never imported by the libraries): for side
+conditions a test is not about, e.g. `simp (disch := silent_sorry) only [revFDeriv_simproc]` on
+`log (x * x)`, whose `x * x ≠ 0` does not hold everywhere. The build then stays free of warnings,
+so every warning left is real. `#print axioms` shows `silentSorry` wherever it was used. -/
 macro "silent_sorry" : tactic => `(tactic| exact NumLeanADTests.silentSorry)
 
 end NumLeanADTests

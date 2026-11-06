@@ -31,8 +31,31 @@ open Lean Meta Elab Tactic
 
 register_option data_synth.check : Bool := {
   defValue := false
-  descr := "run `Meta.check` on the proof that `data_synth` produces" }
+  descr := "data_synth: type-check the produced proof with `Meta.check` before closing the goal \
+    (debugging the engine; the kernel checks the proof anyway)" }
 
+/-- `data_synth`: compute a derivative and prove it, for a goal `HasRevFDeriv K f ?f'`,
+`HasRevFDerivUpdate K f ?f'` or `HasFwdFDeriv K f ?f'`.
+
+The goal states a relation between a function `f` and its derivative; the derivative `?f'` is
+usually left open (`∃ f', HasRevFDeriv ℝ f f'` and `⟨_, by data_synth⟩`), and the tactic fills it
+with a program and closes the goal. If `f'` is given, the computed one must be definitionally
+equal to it.
+
+```
+example : ∃ f', HasRevFDeriv ℝ (fun x : ℝ => x * Real.exp x) f' := ⟨_, by data_synth⟩
+```
+
+The derivative is assembled from rules tagged `@[data_synth]` (the chain rule, `let`, products,
+`+ * /`, `exp`, tensor operations, the user's `@[autodiff]` primitives, …), one rule per subterm
+of `f`, so its cost grows with the size of `f`, not with repeated unfolding. Usually one does not
+call the tactic directly but uses `revFDeriv_simproc` (`simp only [revFDeriv_simproc]`) or the
+`@[autodiff]` attribute, which call the same engine.
+
+`data_synth (disch := tac)` adds `tac` for the side conditions of rules (the `∀ x, g x ≠ 0` of a
+division); by default only hypotheses in context and numeral facts (`2 ≠ 0`) are used. When no
+rule applies to a subterm, the error names the subterm and each rule tried with the reason it was
+rejected. -/
 syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tactic
 
 @[tactic dataSynth] def evalDataSynth : Tactic := fun stx => withMainContext do

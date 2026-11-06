@@ -115,12 +115,33 @@ def addRule (declName : Name) (prio : Nat) (attrKind : AttributeKind) : MetaM Un
   let decls := (dataSynthExt.getState (← getEnv)).decls
   dataSynthExt.add (.rule (← compileRule rel declName prio decls.find?)) attrKind
 
-/-- `data_synth (prio)? ("out" ident+)? ("in" ident)?` -/
+/-- `@[data_synth]`: register a derivative rule (on a theorem) or a relation (on a structure).
+
+**On a theorem**: the theorem becomes a rule of the AD engine (`data_synth`, `revFDeriv_simproc`,
+`@[autodiff]`). It must conclude a registered relation about a function built from one operation,
+with premises for the pieces, e.g. the rule of a product
+
+```
+@[data_synth]
+theorem HMul.hMul.arg_a0a1.HasRevFDeriv_rule (f g : X → ℝ) (hf : HasRevFDeriv ℝ f f')
+    (hg : HasRevFDeriv ℝ g g') :
+    HasRevFDeriv ℝ (fun x => f x * g x) (fun x => … f' … g' …)
+```
+
+The rule is compiled once, here: its kind (`comp`, `let`, a function of the variable, …) and the
+pattern of the function. An error at this point says why the engine could never use it. Rules are
+tried by priority, `@[data_synth 1100]` (higher first, default 1000), then fewer function
+arguments first, then declaration order.
+
+**On a structure**: `@[data_synth out f' in f] structure R …` registers `R` as a relation whose
+argument `f` is the function and `f'` the output to compute (both must be the last two
+arguments), as `HasRevFDeriv K f f'`. This is how the engine knows which argument to fill. -/
 syntax (name := data_synth) "data_synth" (ppSpace prio)? (" out " ident+)? (" in " ident)? : attr
 
 initialize registerBuiltinAttribute {
   name := `data_synth
-  descr := "data synthesis: a relation (`out f' in f`) or a rule of a registered relation"
+  descr := "a derivative rule of the AD engine (on a theorem), or a relation it computes (on a \
+    structure: `out f' in f`)"
   applicationTime := .afterCompilation
   add := fun declName stx attrKind => discard <| MetaM.run do
     let info ← getConstInfo declName

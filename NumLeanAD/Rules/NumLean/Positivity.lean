@@ -65,8 +65,13 @@ end NumLeanAD.Scalar
 
 public meta section
 
-/-- `scalar_ne_zero`: `∀ …, f x ≠ 0` at a lawful real scalar by `0 < toReal (f x)`, `toReal`
-pushed through the operations, `positivity`. -/
+/-- `scalar_ne_zero`: prove `f x ≠ 0` at a real scalar `R` by showing `0 < f x` with `positivity`.
+
+The rules of `/`, `log` and `sqrt` leave goals like `∀ x, 1 + ROps.exp (-x) ≠ 0`. At a generic
+scalar `R` (`[RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]`) Mathlib's `positivity` does
+not apply directly; the tactic moves the goal to `ℝ` through `toReal` (exact for `+ - * /`, `exp`,
+numerals and `Tensor.sumExp`) and runs `positivity` there. `@[autodiff]` always tries it, so such
+side conditions need no `(disch := …)`. -/
 macro "scalar_ne_zero" : tactic =>
   `(tactic| (intros
              refine NumLeanAD.Scalar.ne_zero_of_toReal_pos ?_
