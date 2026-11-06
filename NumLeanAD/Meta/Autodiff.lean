@@ -1153,8 +1153,8 @@ def Context.generateVecFwd (c : Context) (ys : Array Expr) : TermElabM Unit := d
   bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $(i.V)]))
   bs := bs.push (← `(bracketedBinder| [NormedSpace $R $(i.V)]))
   bs := bs.push (← `(bracketedBinder| {$VI : Type}))
-  bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $VI]))
-  bs := bs.push (← `(bracketedBinder| [NormedSpace $R $VI]))
+  bs := bs.push (← `(bracketedBinder| [NumLeanAD.BatchOps $VI]))
+  bs := bs.push (← `(bracketedBinder| [SMul $R $VI]))
   bs := bs.push (← `(bracketedBinder| [NumLeanAD.VecTangent $R $Mstx $(i.V) $VI]))
   for j in [0:n] do
     bs := bs.push (← `(bracketedBinder| ($(i.fs[j]!) : $(i.V) → $(c.types[j]!))))

@@ -19,17 +19,17 @@ open VecTangent
 variable
   {K : Type*} [RCLike K] {I : Type*}
   {V : Type*} [NormedAddCommGroup V] [NormedSpace K V]
-  {VI : Type*} [NormedAddCommGroup VI] [NormedSpace K VI] [VecTangent K I V VI]
+  {VI : Type*} [BatchOps VI] [SMul K VI] [VecTangent K I V VI]
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
   {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
-  {YI : Type*} [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI]
+  {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z]
-  {ZI : Type*} [NormedAddCommGroup ZI] [NormedSpace K ZI] [VecTangent K I Z ZI]
+  {ZI : Type*} [BatchOps ZI] [SMul K ZI] [VecTangent K I Z ZI]
   {U : Type*} [NormedAddCommGroup U] [NormedSpace K U]
-  {UI : Type*} [NormedAddCommGroup UI] [NormedSpace K UI] [VecTangent K I U UI]
+  {UI : Type*} [BatchOps UI] [SMul K UI] [VecTangent K I U UI]
   {W : Type*} [NormedAddCommGroup W] [NormedSpace K W]
-  {WI : Type*} [NormedAddCommGroup WI] [NormedSpace K WI] [VecTangent K I W WI]
+  {WI : Type*} [BatchOps WI] [SMul K WI] [VecTangent K I W WI]
 
 theorem HasVecFwdFDeriv.fn_rule_of_uncurried₁ {F : X → W} {F' : X → XI → W × WI}
     (hF : HasVecFwdFDeriv K I F F') {f : V → X} {f' : V → VI → X × XI}

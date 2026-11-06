@@ -23,11 +23,11 @@ open VecTangent
 variable
   {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
   {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
-  {YI : Type*} [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI]
+  {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
   {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z]
-  {ZI : Type*} [NormedAddCommGroup ZI] [NormedSpace K ZI] [VecTangent K I Z ZI]
+  {ZI : Type*} [BatchOps ZI] [SMul K ZI] [VecTangent K I Z ZI]
 
 namespace HasVecFwdFDeriv
 
@@ -178,7 +178,7 @@ theorem Neg.neg.arg_a0.HasVecFwdFDeriv_comp_rule
   · show col K (-(f' x dX).2) i = -df x (col K dX i)
     rw [col_neg, ← hfc]
 
-variable {KI : Type*} [NormedAddCommGroup KI] [NormedSpace K KI] [VecTangent K I K KI]
+variable {KI : Type*} [BatchOps KI] [SMul K KI] [VecTangent K I K KI]
 
 /-- `f x • g x`: the batch `y • dZ` plus `dY` spread along `z` (`VecSpread.spread`, column `i` the
 scalar `col K dY i` times `z`), the batch analogue of `dy • z`. -/

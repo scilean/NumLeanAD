@@ -134,3 +134,25 @@ the build gave the same ratios within 0.03.
 The primals are unchanged (0.95–1.02, noise). `lse`: the dead `logSumExp` and the closure are gone
 from the compiled gradient; the zero seed, the `scal` by the seed `1` and the `axpy` into it stay
 (E32). `llsq` gains little: its cost is the loop bookkeeping (G27), not `rev.rev`.
+
+## Status of step 3 (E17 for several named arguments)
+
+`ad/e17-tuple` (`b05ae81`, the accumulating rule over the tuple applied through a lens of disjoint
+projection chains) against `master` (`662c5c6`), 2026-11-06 19:23, AMD Ryzen 9 9950X3D,
+`taskset -c 3`, three interleaved rounds of 10 reps, the medians agreeing within 1% across rounds;
+load average 1.37 (another session's Xorg holds one core).
+
+| eval | function | input | master µs | E17 µs | master/E17 |
+|---|---|---|---:|---:|---:|
+| lstm | jacobian | l2-c4 | 11.4 | 10.3 | 1.11 |
+| lstm | jacobian | l2-c16 | 53.6 | 48.7 | 1.10 |
+| lstm | jacobian | l4-c16 | 130.0 | 111.9 | 1.16 |
+| ode | gradient | n4-s10 | 3.6 | 3.3 | 1.09 |
+| ode | gradient | n16-s10 | 6.0 | 5.6 | 1.07 |
+| gmm | jacobian | d10-k5-n10 | 88.4 | 87.5 | 1.01 |
+| kmeans | dir | k3-n16-d4 | 2.0 | 2.0 | 1.00 |
+| llsq | gradient | n64-m128 | 27.9 | 28.0 | 1.00 |
+
+`lstm` (the layer body accumulates into the weights in place) and `ode` gain; `gmm` does not: its
+expensive primitive (`qTimesX`) still goes through the tape form, which has no tuple form yet, so
+the 1.75× estimated for it is not reached. Next for `gmm`: the tape form over the tuple.

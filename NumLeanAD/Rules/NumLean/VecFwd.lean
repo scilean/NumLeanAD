@@ -55,10 +55,18 @@ noncomputable instance vecTangentScalar :
   { col := fun dX m => dX[m]
     ofCols := fun v => Tensor.ofFn v
     col_ofCols := fun v m => NumLean.Tensor.getElem_ofFn v m
+    col_zero := fun m => NumLean.Tensor.getElem_zero m
     col_add := fun a b m => NumLean.Tensor.getElem_add a b m
+    col_neg := fun a m => NumLean.Tensor.getElem_neg a m
+    col_sub := fun a b m => NumLean.Tensor.getElem_sub a b m
     col_smul := fun c a m => by
-      rw [NumLean.Tensor.getElem_smul, smul_eq_mul]
-    ext := fun a b h => NumLean.Tensor.ext h }
+      rw [NumLean.Tensor.getElem_smul, smul_eq_mul] }
+
+instance vecTangentScalar_ext :
+    letI := rclikeOfOps R
+    VecTangent.Ext R M R (Tensor R M) :=
+  letI := rclikeOfOps R
+  ⟨fun _ _ h => NumLean.Tensor.ext h⟩
 
 /-- The batch of `M` tangents of `R^[J]`: the matrix `R^[J, M]`, column `m` the tangent `m`. -/
 noncomputable instance vecTangentTensor :
@@ -73,16 +81,30 @@ noncomputable instance vecTangentTensor :
       ext j
       simp only [NumLean.Tensor.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta,
         IndexType.fromFin_toFin]
+    col_zero := fun m => by
+      ext j
+      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_zero]
     col_add := fun a b m => by
       ext j
       simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add]
+    col_neg := fun a m => by
+      ext j
+      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_neg]
+    col_sub := fun a b m => by
+      ext j
+      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_sub]
     col_smul := fun c a m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul]
-    ext := fun a b h => by
-      ext ⟨j, m⟩
-      have := congrArg (fun t : Tensor R J => t[j]) (h m)
-      simpa only [NumLean.Tensor.getElem_ofFn] using this }
+      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul] }
+
+instance vecTangentTensor_ext :
+    letI := rclikeOfOps R
+    VecTangent.Ext R M (Tensor R J) (Tensor R (J × M)) :=
+  letI := rclikeOfOps R
+  ⟨fun a b h => by
+    ext ⟨j, m⟩
+    have := congrArg (fun t : Tensor R J => t[j]) (h m)
+    simpa only [col, NumLean.Tensor.getElem_ofFn] using this⟩
 
 @[simp, ops_simp] theorem col_scalar (dX : Tensor R M) (m : M) :
     letI := rclikeOfOps R
@@ -143,7 +165,7 @@ batch matrix). -/
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasVecFwdFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f g : X → Tensor R I)
       {f' g' : X → XI → Tensor R I × Tensor R (I × M)}
       (hf : HasVecFwdFDeriv R M f f') (hg : HasVecFwdFDeriv R M g g'),
@@ -182,7 +204,7 @@ set_option linter.unusedVariables false in
 /-- `h (f x)` with `h' = c`: the batch scaled, `c x • dY`. -/
 theorem hasVecFwdFDeriv_comp_scalar :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (h : R → R) (c : X → R) (f : X → R) {f' : X → XI → R × Tensor R M}
       (hf : HasVecFwdFDeriv R M f f') (hh : ∀ x, HasDerivAt h (c x) (f x)),
     HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => h (f x))
@@ -230,7 +252,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.sqrt.arg_x.HasVecFwdFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f : X → R) {f' : X → XI → R × Tensor R M}
       (hf : HasVecFwdFDeriv R M f f') (hx : ∀ x, f x ≠ 0),
     HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => ROps.sqrt (f x))
@@ -247,7 +269,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem ROps.log.arg_x.HasVecFwdFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f : X → R) {f' : X → XI → R × Tensor R M}
       (hf : HasVecFwdFDeriv R M f f') (hx : ∀ x, f x ≠ 0),
     HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R M) (fun x => ROps.log (f x))
@@ -279,7 +301,7 @@ over the flat index), the values and the batch matrix read from it. -/
 @[data_synth]
 theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f : X → I → R) {f' : I → X → XI → R × Tensor R M}
       (hf : ∀ i, HasVecFwdFDeriv R M (fun x => f x i) (f' i)),
     HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R (I × M))
@@ -325,7 +347,7 @@ contracting the batch matrices directly is NumLean's gap G33. -/
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.HasVecFwdFDeriv_rule {n m k : ℕ} :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f : X → R^[n, m]) (g : X → R^[m, k])
       {f' : X → XI → R^[n, m] × Tensor R ((Fin n × Fin m) × M)}
       {g' : X → XI → R^[m, k] × Tensor R ((Fin m × Fin k) × M)}
@@ -362,9 +384,9 @@ set_option linter.unusedVariables false in
 theorem forAllInAcc.arg_initf.HasVecFwdFDeriv_rule {α : Type} [LE α] [LT α] [DecidableLT α]
     [NumLean.RcoNativeStep α] (xs : Std.Rco α) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] {A : Type*} [NormedAddCommGroup A] [NormedSpace R A]
-      {AI : Type*} [NormedAddCommGroup AI] [NormedSpace R AI] [VecTangent R M A AI]
+      {AI : Type*} [BatchOps AI] [SMul R AI] [VecTangent R M A AI]
       (init : X → A) {init' : X → XI → A × AI} (hinit : HasVecFwdFDeriv R M init init')
       (f : X → A → (i : α) → i ∈ xs → A) {f' : (i : α) → i ∈ xs → X × A → XI × AI → A × AI}
       (hf : ∀ i h, HasVecFwdFDeriv R M (fun xa : X × A => f xa.1 xa.2 i h) (f' i h)),
@@ -390,7 +412,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a0a1.HasVecFwdFDeriv_tensor_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (f : X → R) (g : X → Tensor R I)
       {f' : X → XI → R × Tensor R M} {g' : X → XI → Tensor R I × Tensor R (I × M)}
       (hf : HasVecFwdFDeriv R M f f') (hg : HasVecFwdFDeriv R M g g'),
@@ -420,7 +442,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a1.HasVecFwdFDeriv_tensor_rule (c : R) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] {XI : Type*} [NormedAddCommGroup XI] [NormedSpace R XI]
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
       [VecTangent R M X XI] (g : X → Tensor R I)
       {g' : X → XI → Tensor R I × Tensor R (I × M)} (hg : HasVecFwdFDeriv R M g g'),
     HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R (I × M)) (fun w => c • g w)

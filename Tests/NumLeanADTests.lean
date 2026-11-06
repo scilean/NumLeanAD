@@ -25,8 +25,8 @@ import NumLeanADTests.DataSynth.SimpFixturesTest
 import NumLeanADTests.Spike.FinalPassTest
 import NumLeanADTests.Spike.RevTest
 import NumLeanADTests.AssumingTest
+import NumLeanADTests.Monad.RefTest
+import NumLeanADTests.Sparse.BatchTest
 
 -- Minimal kernel-checked smoke test for the cached Mathlib baseline.
 example (x : ℕ) : x + 0 = x := Nat.add_zero x
-import NumLeanADTests.Monad.RefTest
-import NumLeanADTests.Sparse.BatchTest

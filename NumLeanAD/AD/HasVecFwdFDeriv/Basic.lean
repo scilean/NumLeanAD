@@ -26,39 +26,55 @@ and the column specification instead of the tensor product. `ai/notes/vectorized
 
 namespace NumLeanAD
 
+/-- The additive operations of a batch: `+`, `0`, `-` (the scaling is `SMul K XI`). No laws: a batch is read through its
+columns (`VecTangent.col`), whose laws are `VecTangent`'s, so a representation with several forms
+of one batch (a sparse batch with stored zeros, `Data/Sparse/Batch.lean`) is a batch. -/
+class BatchOps (XI : Type*) extends Add XI, Zero XI, Neg XI, Sub XI
+
+/-- The operations of a group. -/
+instance (priority := low) BatchOps.ofAddCommGroup {XI : Type*} [AddCommGroup XI] : BatchOps XI where
+
+/-- Componentwise. -/
+instance BatchOps.prod {XI YI : Type*} [BatchOps XI] [BatchOps YI] : BatchOps (XI × YI) where
+  add a b := (a.1 + b.1, a.2 + b.2)
+  zero := (0, 0)
+  neg a := (-a.1, -a.2)
+  sub a b := (a.1 - b.1, a.2 - b.2)
+
 /-- `XI` is a batch of tangents of `X` indexed by `I`: `col dX i : X` is the tangent `i`. `col` is
-linear and determines the batch. `XI` is an `outParam`: the engine finds the batch type of every
-intermediate value's type. -/
+linear (the laws below are the batch's: its operations act column by column). `XI` is an
+`outParam`: the engine finds the batch type of every intermediate value's type. -/
 class VecTangent (K : Type*) [RCLike K] (I : Type*) (X : Type*)
     [NormedAddCommGroup X] [NormedSpace K X] (XI : outParam Type*)
-    [outParam (NormedAddCommGroup XI)] [outParam (NormedSpace K XI)] where
+    [outParam (BatchOps XI)] [outParam (SMul K XI)] where
   col : XI → I → X
   /-- The batch of the given tangents. -/
   ofCols : (I → X) → XI
+  col_zero : ∀ i, col 0 i = 0
   col_add : ∀ a b i, col (a + b) i = col a i + col b i
+  col_neg : ∀ a i, col (-a) i = -col a i
+  col_sub : ∀ a b i, col (a - b) i = col a i - col b i
   col_smul : ∀ (c : K) a i, col (c • a) i = c • col a i
   col_ofCols : ∀ v i, col (ofCols v) i = v i
-  ext : ∀ a b, (∀ i, col a i = col b i) → a = b
+
+/-- A batch determined by its columns: `vecFwdFDeriv` (the function) is then unique. -/
+class VecTangent.Ext (K : Type*) [RCLike K] (I : Type*) (X : Type*)
+    [NormedAddCommGroup X] [NormedSpace K X] (XI : Type*) [BatchOps XI] [SMul K XI] [VecTangent K I X XI] :
+    Prop where
+  ext : ∀ a b : XI, (∀ i : I, VecTangent.col (K := K) (X := X) a i = VecTangent.col (K := K) (X := X) b i) →
+    a = b
 
 namespace VecTangent
 
 variable {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI]
 
-@[simp] theorem col_zero (i : I) : col (K := K) (X := X) (0 : XI) i = (0 : X) := by
-  have h := col_add (K := K) (X := X) (0 : XI) 0 i
-  rw [add_zero] at h
-  simpa using h.symm
+attribute [simp] col_zero col_neg col_sub
 
-@[simp] theorem col_neg (a : XI) (i : I) : col (K := K) (X := X) (-a) i = -col (K := K) (X := X) a i := by
-  have h := col_add (K := K) (X := X) a (-a) i
-  rw [add_neg_cancel, col_zero] at h
-  exact (neg_eq_of_add_eq_zero_right h.symm).symm
-
-@[simp] theorem col_sub (a b : XI) (i : I) :
-    col (K := K) (X := X) (a - b) i = col (K := K) (X := X) a i - col (K := K) (X := X) b i := by
-  rw [sub_eq_add_neg, col_add, col_neg, ← sub_eq_add_neg]
+theorem ext [VecTangent K I X XI] [VecTangent.Ext K I X XI] (a b : XI)
+    (h : ∀ i : I, col (K := K) (X := X) a i = col (K := K) (X := X) b i) : a = b :=
+  VecTangent.Ext.ext a b h
 
 /-- Functions `I → X` as a batch (finite `I`): the reference instance, at low priority (a type with
 its own batch, a `Tensor`, uses it). -/
@@ -66,35 +82,44 @@ instance (priority := low) pi [Fintype I] : VecTangent K I X (I → X) where
   col f := f
   ofCols v := v
   col_ofCols _ _ := rfl
+  col_zero _ := rfl
   col_add _ _ _ := rfl
+  col_neg _ _ := rfl
+  col_sub _ _ _ := rfl
   col_smul _ _ _ := rfl
-  ext _ _ h := funext h
 
-variable {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
-  {YI : Type*} [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI]
+instance pi_ext [Fintype I] : VecTangent.Ext K I X (I → X) := ⟨fun _ _ h => funext h⟩
+
+variable [VecTangent K I X XI] {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
+  {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
 
 /-- Pairs, componentwise. -/
 instance prod : VecTangent K I (X × Y) (XI × YI) where
   col a i := (col (K := K) (X := X) a.1 i, col (K := K) (X := Y) a.2 i)
   ofCols v := (ofCols (K := K) fun i => (v i).1, ofCols (K := K) fun i => (v i).2)
   col_ofCols v i := by simp only [col_ofCols]
+  col_zero i := Prod.ext (col_zero (K := K) (X := X) i) (col_zero (K := K) (X := Y) i)
   col_add a b i := Prod.ext (col_add a.1 b.1 i) (col_add a.2 b.2 i)
+  col_neg a i := Prod.ext (col_neg a.1 i) (col_neg a.2 i)
+  col_sub a b i := Prod.ext (col_sub a.1 b.1 i) (col_sub a.2 b.2 i)
   col_smul c a i := Prod.ext (col_smul c a.1 i) (col_smul c a.2 i)
-  ext a b h := Prod.ext (ext a.1 b.1 fun i => congrArg Prod.fst (h i))
-    (ext a.2 b.2 fun i => congrArg Prod.snd (h i))
+
+instance [VecTangent.Ext K I X XI] [VecTangent.Ext K I Y YI] : VecTangent.Ext K I (X × Y) (XI × YI) :=
+  ⟨fun a b h => Prod.ext (ext a.1 b.1 fun i => congrArg Prod.fst (h i))
+    (ext a.2 b.2 fun i => congrArg Prod.snd (h i))⟩
 
 @[simp] theorem col_prod (a : XI × YI) (i : I) :
     col (K := K) (X := X × Y) a i = (col (K := K) (X := X) a.1 i, col (K := K) (X := Y) a.2 i) := rfl
 
 /-- The batch `spread a z` of the tangents `col a i • z` (`a` a batch of scalar tangents, `z` a
 vector): the outer product of the tangent of a scalar factor with the other factor of a product. -/
-class VecSpread (K : Type*) [RCLike K] (I : Type*) (KI : Type*) [NormedAddCommGroup KI]
-    [NormedSpace K KI] [VecTangent K I K KI] (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y]
-    (YI : Type*) [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI] where
+class VecSpread (K : Type*) [RCLike K] (I : Type*) (KI : Type*) [BatchOps KI] [SMul K KI]
+    [VecTangent K I K KI] (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y]
+    (YI : Type*) [BatchOps YI] [SMul K YI] [VecTangent K I Y YI] where
   spread : KI → Y → YI
   col_spread : ∀ a z (i : I), col (K := K) (X := Y) (spread a z) i = col (K := K) (X := K) a i • z
 
-instance {KI : Type*} [NormedAddCommGroup KI] [NormedSpace K KI] [VecTangent K I K KI]
+instance {KI : Type*} [BatchOps KI] [SMul K KI] [VecTangent K I K KI]
     [VecSpread K I KI X XI] [VecSpread K I KI Y YI] : VecSpread K I KI (X × Y) (XI × YI) where
   spread a z := (VecSpread.spread (K := K) (I := I) a z.1, VecSpread.spread (K := K) (I := I) a z.2)
   col_spread a z i := by
@@ -108,9 +133,9 @@ open VecTangent
 variable
   {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
   {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
-  {YI : Type*} [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI]
+  {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
 
 variable (K I) in
 /-- Vectorized forward mode: `f' x dX = (f x, dY)` with `col dY i = fderiv f x (col dX i)` for
@@ -153,7 +178,7 @@ def vecFwdFDeriv (f : X → Y) (x : X) (dX : XI) : Y × YI :=
   if h : ∃ f' : X → XI → Y × YI, HasVecFwdFDeriv K I f f' then h.choose x dX else (f x, 0)
 
 theorem vecFwdFDeriv_from_hasVecFwdFDeriv {f : X → Y} {f' : X → XI → Y × YI}
-    (hf : HasVecFwdFDeriv K I f f') : vecFwdFDeriv K I f = f' := by
+    (hf : HasVecFwdFDeriv K I f f') [VecTangent.Ext K I Y YI] : vecFwdFDeriv K I f = f' := by
   have h : ∃ f' : X → XI → Y × YI, HasVecFwdFDeriv K I f f' := ⟨f', hf⟩
   funext x dX
   rw [vecFwdFDeriv, dite_eq_left_of_eq_true (eq_true h)]

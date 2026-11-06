@@ -87,3 +87,20 @@ sparse batch (each a `map` of the forward rule's tangent over the stored directi
 Expected gain in `ht` (not measured): the bone loop and the skinning compute each tangent for the
 directions that move it (≈5 of 26 per bone) instead of all 26; the overhead is the merge (per
 addition, linear in the stored directions) and one allocation per stored entry.
+
+### Update: option 2 done (branch `ad/vec-ops`)
+
+`VecTangent K I X XI` now asks of the batch only its operations, `[BatchOps XI]` (`+`, `0`, `-`)
+and `[SMul K XI]`, with the laws of `col` as the class's fields (`col_zero`, `col_add`, `col_neg`,
+`col_sub`, `col_smul`, `col_ofCols`); `ext` moved to `VecTangent.Ext`, needed only by
+`vecFwdFDeriv` (the function by choice, behind the notation and `vecFwdFDeriv_simproc`, which
+synthesizes it as a trailing instance). Dense batches get `BatchOps` from their group
+(`BatchOps.ofAddCommGroup`) and are `Ext`. The sparse batch is now the representation itself,
+`SparseRep n X` (the quotient is gone): `+` the merge, `-` and `•` maps, computable over `X`'s
+operations. The engine needed no change (a batch's block in the prefix is its type, `BatchOps`,
+`SMul` and `VecTangent`, synthesized from the last).
+
+Still to do for `ht`: a way to extract a program over a sparse batch (not `vecFwdFDeriv`, which
+needs `Ext`; e.g. `autodiff (rules := vfwd)` generic in the batch instance, the program read off
+the relation), and the Tensor primitives' rules for a sparse batch (each a `map` of the forward
+rule's tangent over the stored directions).

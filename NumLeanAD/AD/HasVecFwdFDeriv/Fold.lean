@@ -20,12 +20,12 @@ open VecTangent
 variable
   {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
 
 @[data_synth]
 theorem Fin.foldl.arg_initf.HasVecFwdFDeriv_rule {n : ℕ}
     {A : Type*} [NormedAddCommGroup A] [NormedSpace K A]
-    {AI : Type*} [NormedAddCommGroup AI] [NormedSpace K AI] [VecTangent K I A AI]
+    {AI : Type*} [BatchOps AI] [SMul K AI] [VecTangent K I A AI]
     (init : X → A) {init' : X → XI → A × AI} (hinit : HasVecFwdFDeriv K I init init')
     (f : X → A → Fin n → A) {f' : Fin n → X × A → XI × AI → A × AI}
     (hf : ∀ i, HasVecFwdFDeriv K I (fun xa : X × A => f xa.1 xa.2 i) (f' i)) :

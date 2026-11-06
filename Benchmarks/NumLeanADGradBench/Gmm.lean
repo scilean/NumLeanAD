@@ -213,7 +213,7 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
     let dz := dz_1.2;
     let dx₂₂₁ := dx₂₂₂₁ + dy;
     let dx₂₂₂₂₂₂ := dx₂₂₂₂₂₂₂ + dz;
-    have dx₂₂₂₁ := dF_1 dx₂₁ 0;
+    let dx₂₂₂₁ := dF_1 dx₂₁ 0;
     have dx₂₂₁ := dF dx₂₂₁ dx₂₂₂₁;
     (dx₂₂₂₁_1, dz_2, dx₂₂₁, dx₂₂₂₂₂₂))
 -/

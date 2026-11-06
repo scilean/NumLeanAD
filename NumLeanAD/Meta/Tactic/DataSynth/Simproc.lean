@@ -47,7 +47,13 @@ def dataSynthSimproc (rel thm : Name) (synth : Expr → Option Discharger → Me
   let r ← try synth pre (some disch) catch ex =>
     logError m!"failed to transform{indentExpr e}\n{ex.toMessageData}"
     return .continue
-  let proof := mkAppN (mkConst thm ls) (args ++ #[r.out, r.proof])
+  let mut proof := mkAppN (mkConst thm ls) (args ++ #[r.out, r.proof])
+  -- trailing instance arguments of the theorem (`VecTangent.Ext` of `vecFwdFDeriv`)
+  let mut ty ← whnfR (← inferType proof)
+  while ty.isForall && ty.bindingInfo!.isInstImplicit do
+    let inst ← synthInstance ty.bindingDomain!
+    proof := mkApp proof inst
+    ty ← whnfR (ty.bindingBody!.instantiate1 inst)
   return .visit { expr := r.out, proof? := some proof }
 
 end NumLeanAD.DataSynth

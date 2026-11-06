@@ -27,9 +27,9 @@ open VecTangent
 variable
   {K : Type*} [RCLike K] {I : Type*}
   {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {XI : Type*} [NormedAddCommGroup XI] [NormedSpace K XI] [VecTangent K I X XI]
+  {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
   {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {YI : Type*} [NormedAddCommGroup YI] [NormedSpace K YI] [VecTangent K I Y YI]
+  {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
 
 variable (K I) in
 /-- The value and the pullback of a batch of cotangents: column `i` of the result the adjoint of

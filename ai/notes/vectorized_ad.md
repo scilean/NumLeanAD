@@ -72,6 +72,15 @@ types and must find their batches); the instance paths of the scalar's `NormedSp
 across rule files (the matcher compares a premise's codomain instances syntactically: VecFwd.lean
 prefers `NormedField.toNormedSpace` locally).
 
+## The batch's operations (2026-11-06, `ad/vec-ops`)
+
+`VecTangent K I X XI` asks `[BatchOps XI] [SMul K XI]` of the batch (operations, no laws) and
+states the laws of `col` as fields; `VecTangent.Ext` (a batch determined by its columns) only for
+`vecFwdFDeriv`. So a sparse representation is a batch (`Data/Sparse/Batch.lean`). Two traps met:
+`BatchOps K XI extends SMul K XI` made the search for `Zero X` try `BatchOps ?K X` and time out
+(the scaling is now a separate argument); a section variable `[VecTangent K I X XI]` answered the
+search for `VecTangent K I X (I → X)` first with its `outParam` and ended it.
+
 ## Reverse
 
 First form, done (`AD/HasVecFwdFDeriv/Rev.lean`): `vecRevFDeriv K I f x = (f x, fun dY => ofCols
