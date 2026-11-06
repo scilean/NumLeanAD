@@ -9,6 +9,9 @@ public import NumLeanAD.Analysis.IsContinuousLinearMap
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasVecFwdFDeriv
 public import NumLeanAD.AD.Monad.Fwd
+public import NumLeanAD.AD.Monad.Rev
+public import NumLeanAD.AD.Monad.Tape
+public import NumLeanAD.AD.Monad.Ref
 public import NumLeanAD.AD.HasRevFDeriv
 public import NumLeanAD.Data.Nat.RecOn
 public import NumLeanAD.Data.Sparse.Vector

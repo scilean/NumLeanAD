@@ -288,6 +288,11 @@ partial def holeify (e : Expr) : HoleM Expr := do
     -- a function argument (`GetElem.getElem`'s `valid := fun _ _ => True`) is a hole, which the
     -- match assigns; a variable of the rule that occurs only inside it stays unseen
     newHole (← inferType e)
+  | .forallE n d b bi =>
+    -- a function type (a store `Fin n → α` in a rule's prefix): the domain and the codomain, when
+    -- the codomain does not depend on the argument; a dependent one is a hole
+    if b.hasLooseBVars then newHole (← inferType e)
+    else return .forallE n (← holeify d) (← holeify b) bi
   | _ => modify ({ · with bad := true }); return e
 
 /-- For a `simple` rule with the conclusion `@R K _ D _ _ C _ _ f out`: the prefix
