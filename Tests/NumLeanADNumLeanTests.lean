@@ -15,6 +15,7 @@ import NumLeanADNumLeanTests.ForAllInTest
 import NumLeanADNumLeanTests.OfFnRuleTest
 import NumLeanADNumLeanTests.DotTest
 import NumLeanADNumLeanTests.VecFwdTest
+import NumLeanADNumLeanTests.SparseTest
 import NumLeanADNumLeanTests.MatVecMulRuleTest
 import NumLeanADNumLeanTests.MatVecMulTest
 import NumLeanADNumLeanTests.FiniteDifference

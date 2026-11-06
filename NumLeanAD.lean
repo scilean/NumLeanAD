@@ -10,6 +10,7 @@ public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasVecFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
 public import NumLeanAD.Data.Nat.RecOn
+public import NumLeanAD.Data.Sparse.Vector
 public import NumLeanAD.AD.Tape.Basic
 public import NumLeanAD.AD.Tape.Stack
 public import NumLeanAD.AD.Tape.Vector
