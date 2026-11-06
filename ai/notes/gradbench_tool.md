@@ -2,12 +2,12 @@
 
 ## The tool
 
-`lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `NumLeanADGradBenchTool.lean`;
+`lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `Benchmarks/NumLeanADGradBenchTool.lean`;
 links `NumLeanADGradBench`, rpath to NumLean's native library so the binary runs directly). It speaks
 GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") like `tools/scilean/Main.lean`: `start` →
 `{id, tool: "numlean"}`; `define` → `{id, success}` for the modules of `NumLeanADGradBench.registry`
 (name, implemented functions, primal); `evaluate` → `NumLeanADGradBench.prepare module function input`
-decodes the input into `Float64` tensors (`NumLeanADGradBench/Json.lean`; every size checked, a mismatch is an
+decodes the input into `Float64` tensors (`Benchmarks/NumLeanADGradBench/Json.lean`; every size checked, a mismatch is an
 error) and the function runs `min_runs` times and until `min_seconds` through the `@[noinline]` `call`, one
 `{"name": "evaluate", "nanoseconds"}` per run, the first output encoded in the eval's shape (ba: the repeated
 `reproj_error`/`w_err` form of `ba.hpp`; ht: flat residuals; ode: the vector; saddle: four numbers; the rest a
@@ -17,7 +17,7 @@ recursion itself, for every `ell ≥ 1` (`Det.lean`). Other messages are acknowl
 
 ## The shim
 
-`scripts/gradbench_run.py <eval> [eval args]` (stdlib only, `python3 -I`) replaces the `gradbench run`
+`Benchmarks/scripts/gradbench_run.py <eval> [eval args]` (stdlib only, `python3 -I`) replaces the `gradbench run`
 intermediary locally: it starts `python/gradbench/gradbench/evals/<eval>/run.py` in the GradBench checkout
 (`GRADBENCH`, default `/home/lecopivo/Documents/gradbench`; the evals validate against `tools/manual/bin/*`,
 built with `make -C tools/manual bin/<eval> MULTITHREADED=no`, or against constants in their `run.py` for
@@ -56,7 +56,7 @@ The evals' default `--min-seconds 1` makes the tool repeat each function for a s
 `reps` calls through the `@[noinline]` `call` (an opaque `IO` boundary, so the compiler neither drops nor shares
 the pure call); median and minimum wall time in µs and the start of the output; header with the load average.
 The `#eval` reference checks interpret the primals (`ba1` takes 3 s there); the driver's compiled code is
-30–100× faster than the interpreter's generic path. The quiet numbers are in `benchmarks/GRADBENCH.md`.
+30–100× faster than the interpreter's generic path. The quiet numbers are in `Benchmarks/GRADBENCH.md`.
 
 ## Decisions
 

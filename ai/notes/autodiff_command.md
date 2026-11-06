@@ -91,21 +91,21 @@ there as it does in the theorems; `(disch := … exact Scalar.ne_zero_of_pos (h 
 conditions a positivity hypothesis implies, `Rules/Domain.lean`), and `simp -zeta only [foo, h,
 ite_true]` in the `conv` selects a value branch under `h`: the hypotheses form of a derivative
 restricted to a domain (gaps note E14, `ai/notes/domain_restricted_ad.md`;
-`NumLeanADGradBench/Ba.lean`, `Ht.lean`). A failure names its step: the program (synthesis or
+`Benchmarks/NumLeanADGradBench/Ba.lean`, `Ht.lean`). A failure names its step: the program (synthesis or
 normalization survivor), a side condition left as `sorry` (its statement), the uncurried theorem
 (the program and the engine's output differ), the rule's compilation.
 
 ## Checked
 
-`NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x` (with its
+`Tests/NumLeanADNumLeanTests/AutodiffTest.lean` (`scale a x = a • x`, `normSq x = x.dot x` (with its
 accumulating program and `simple` rule, applied at `w` in `normSq (scale (normSq w) w)`),
 `axpy3 a x y = a • x + y`, `lin4 a b x y = a • x + b • y`: programs and rules pinned,
 `(scale (w.dot w) w).dot w` and the three- and four-argument analogues differentiate through the
 rules with nothing unfolded, the extracted gradients at `Float64` against the exact gradients and
 finite differences, the rejections (five arguments among them), the options),
-`NumLeanADGradBench/Ode.lean` (`autodiff odeFun in x y`, `autodiff rk4Step in x y`; `gradient` is
+`Benchmarks/NumLeanADGradBench/Ode.lean` (`autodiff odeFun in x y`, `autodiff rk4Step in x y`; `gradient` is
 one `rk4Step.revDeriv` call per fold step, pinned, checked against the references) and
-`NumLeanADGradBench/Gmm.lean` (`autodiff logWishartPrior in sumQs qdiag l`, three arguments, the
+`Benchmarks/NumLeanADGradBench/Gmm.lean` (`autodiff logWishartPrior in sumQs qdiag l`, three arguments, the
 reference check green).
 
 ## Planned, and limits met

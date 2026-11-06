@@ -1,7 +1,7 @@
 # Lean bug report (draft): `Sym.simp` on `have`-telescopes
 
 Found 2026-10-08 while building the final-pass spike of the Phase 3 plan
-(`NumLeanADTests/Spike/FinalPass.lean`). Lean 4.34.1 (`leanprover/lean4:v4.34.1`); the code in question is
+(`Tests/NumLeanADTests/Spike/FinalPass.lean`). Lean 4.34.1 (`leanprover/lean4:v4.34.1`); the code in question is
 unchanged on the `master` checkout in `~/Documents/lean4` at the time of writing. Not yet filed.
 
 Two independent problems, both in `Lean.Meta.Sym`; the first gives a wrong term and a proof the kernel
@@ -124,7 +124,7 @@ document that sharing normalizes the flag and make `simpLet'` (and `mkHaveS`) no
 
 ## Where it bites us
 
-`NumLeanADTests/Spike/FinalPass.lean` converts every `let` of the Phase 2 output into a `have`, runs
+`Tests/NumLeanADTests/Spike/FinalPass.lean` converts every `let` of the Phase 2 output into a `have`, runs
 `Sym.simp` with the `data_synth_simp` set, normalizes again with `normalizeFun` (which hash-conses the
 `let`s) and repeats. Problem 1 made the first round produce a term the kernel rejected on the benchmark
 families (values such as `y₁ * 0 + 2 * y₂` depend on two bindings); the spike carries a copy of

@@ -101,7 +101,7 @@ a reusable projection declaration at dimension 16, provided the second use meets
 
 ### Benchmark contract
 
-Retain the existing four modes and source families in `benchmarks/FwdDeriv/run.py`:
+Retain the existing four modes and source families in `Benchmarks/FwdDeriv/run.py`:
 
 - `full`: sound proof committed and normally kernel checked;
 - `skip-kernel`: diagnostic only, identical generated term to `full`;
@@ -563,8 +563,8 @@ suite, and can be reverted without changing persisted user data.
 
 Changes:
 
-- update `benchmarks/FwdDeriv/run.py` with an in-process warm suite and cold/warm cache columns;
-- update `benchmarks/FwdDeriv/README.md` with warm methodology;
+- update `Benchmarks/FwdDeriv/run.py` with an in-process warm suite and cold/warm cache columns;
+- update `Benchmarks/FwdDeriv/README.md` with warm methodology;
 - update `NumLeanAD/Meta/Tactic/FwdDeriv/Types.lean` with non-overlapping counters;
 - update `NumLeanAD/Meta/Tactic/FwdDeriv/Elab.lean` to report them;
 - update `ai/notes/FwdDerivBenchmarks.md` with baseline warm results.
@@ -662,7 +662,7 @@ Changes:
 - update `NumLeanAD/Meta/Tactic/FwdDeriv/Core.lean` to make symbolic search the default and retain the
   legacy path behind a temporary flag;
 - update all tests under `NumLeanAD/Meta/Tactic/FwdDeriv/*Test.lean` and
-  `benchmarks/FwdDeriv/run.py`.
+  `Benchmarks/FwdDeriv/run.py`.
 
 Go if all soundness tests pass, warm targets are met or projection is at least 5x faster with no
 phase above 500 ms, and the fresh-process suite has no >20% regression outside import noise. Keep
@@ -969,7 +969,7 @@ sideways to the legacy database leaf; no AD, legacy database, legacy umbrella, o
 any `FwdDerivSym` module. Tests comparing tactics import both umbrellas in a test-only
 `NumLeanAD/Meta/Tactic/FwdDerivSym/ComparisonTest.lean`.
 
-Benchmarks live in a new `benchmarks/FwdDerivSym/` directory with their own `run.py`, `README.md`, and
+Benchmarks live in a new `Benchmarks/FwdDerivSym/` directory with their own `run.py`, `README.md`, and
 sources importing only `NumLeanAD.Meta.Tactic.FwdDerivSym`. Do not add `fwd_deriv_sym` cases to the legacy
 runner during S1/S2. A separate comparison script may invoke both runners/processes; this keeps import
 cost and initialization attributable and proves the symbolic module is not reached by legacy imports.

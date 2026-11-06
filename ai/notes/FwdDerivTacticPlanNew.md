@@ -729,10 +729,10 @@ DAG size as well as printed tree size so that accidental duplication is visible.
 
 ## Performance benchmark suite
 
-The existing `benchmarks/FwdDerivSym/run.py` harness is the preferred foundation. It already supports
+The existing `Benchmarks/FwdDerivSym/run.py` harness is the preferred foundation. It already supports
 a fresh process per case, an excluded warmup, repeated equivalent declarations, tactic-owned timing,
 full and checked-command modes, retained raw artifacts, and S1-S5-style phase reporting. The older
-`benchmarks/FwdDeriv/run.py` whole-process harness remains useful for legacy comparison, but import and
+`Benchmarks/FwdDeriv/run.py` whole-process harness remains useful for legacy comparison, but import and
 startup time make it unsuitable as the primary scaling gate.
 
 The current benchmark matrix covers left and balanced multiplication, projections, addition, and
@@ -859,7 +859,7 @@ also show consumed depth and steps, and they should remain comfortably below tho
 Extend the existing tactic-owned benchmark harness under
 
 ```text
-benchmarks/FwdDerivSym
+Benchmarks/FwdDerivSym
 ```
 
 rather than using whole-process wall time as the primary metric. For each case and mode:

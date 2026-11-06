@@ -1,9 +1,9 @@
 # NumLean gaps
 
 Missing or awkward things in NumLean v4.35.0 met by the AD rules (`NumLeanAD/Rules/NumLean/`) and
-by the GradBench primals (`NumLeanADGradBench/`). NumLean is not edited from this repository; each
+by the GradBench primals (`Benchmarks/NumLeanADGradBench/`). NumLean is not edited from this repository; each
 entry says what is missing, where it is hit and a proposed signature. One list, most important
-first; the ids are stable (`benchmarks/GRADBENCH.md` cites G1–G12), so they are not in order. The
+first; the ids are stable (`Benchmarks/GRADBENCH.md` cites G1–G12), so they are not in order. The
 limits of the engine met while writing the rules are in the second section.
 
 ## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
@@ -13,7 +13,7 @@ limits of the engine met while writing the rules are in the second section.
   (`NumLean/Interfaces/Algebra/Group/Lawful.lean:91`), and `Float64` has no `LawfulAddMonoidOps`,
   so no primal that runs at `Float64` can contain `∑`. NumLean has `View.sum` only
   (`Data/Tensor/View.lean:252`).
-- Where hit: every eval. `NumLeanADGradBench.sum n f` (`NumLeanADGradBench/Common.lean`) is now
+- Where hit: every eval. `NumLeanADGradBench.sum n f` (`Benchmarks/NumLeanADGradBench/Common.lean`) is now
   the `for_all_fast` loop `Id.run do let mut s := 0; for_all_fast h : i in 0...n do s := s + f
   (finOfMem i h); return s` (`ForAllIn'.forAllIn'` over `Std.Rco Nat`, the loop NumLean's own
   `Tensor.sumExp` runs), differentiated by the `forAllInAcc` rules
@@ -37,7 +37,7 @@ limits of the engine met while writing the rules are in the second section.
   `i.rev`, `i.castSucc` and `Fin`-indexed helpers need a `Fin n`; NumLean has only
   `Fin.equivZeroRange n : Fin n ≃ {i // i ∈ 0...n}` (`Interfaces/Fold/RcoNative.lean`), an
   `Equiv` to apply at every use.
-- Where hit: every rewritten loop of the primals (`NumLeanADGradBench/Common.lean` `sum`, Horner
+- Where hit: every rewritten loop of the primals (`Benchmarks/NumLeanADGradBench/Common.lean` `sum`, Horner
   in `Llsq.lean`, `KMeans.lean`, `Lstm.lean`, `Ht.lean`, `Det.lean`): `for_all_fast h : i in
   0...n do let i := finOfMem i h; …` with `NumLeanAD.finOfMem i h : Fin n := ⟨i, h.2⟩`
   (`NumLeanAD/Rules/NumLean/ForAllIn.lean`).
@@ -268,7 +268,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `particle` and `saddle` need gradients inside their primal (gradient descent inside
   gradient descent, and the derivative of an Euler loop along a parameter). Until `data_synth`
-  provides nested AD these are hand-written (`NumLeanADGradBench/Particle.lean`, `Saddle.lean`,
+  provides nested AD these are hand-written (`Benchmarks/NumLeanADGradBench/Particle.lean`, `Saddle.lean`,
   section "Hand-written derivatives"). NumLean has no `Dual R` (value, tangent) scalar with
   `ROps`-style operations, so the forward-mode pass through the Euler loop (`eulerD`, `accelD`) is
   written out operation by operation.
@@ -284,7 +284,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `Buffer.ofArray (a : Array K) : Buffer K` exists (`NumLean/Data/Buffer/Basic.lean:124`) but
   there is no `Tensor` constructor from an `Array X` with a size proof, and no `toArray`.
-- Where hit: the decoders (`NumLeanADGradBench/Json.lean`: `vectorOf`, `matrixOf`,
+- Where hit: the decoders (`Benchmarks/NumLeanADGradBench/Json.lean`: `vectorOf`, `matrixOf`,
   `matrixOfFlat`, `tensor3Of` build tensors with `Tensor.ofFn fun i => a[i]'…`, and `toArray`/
   `toArrayMat` read them back with `Array.ofFn fun i => x[i]`).
 - Proposed: `def Tensor.ofArray {X Rs nX I nI} [HasDefaultFlatRepr X Rs] [HasFlatRepr X Rs nX]
@@ -296,7 +296,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `ROps` has `abs`, `max`, `min`, `floor`, … but no `sign : R → R`.
 - Where hit: `llsq` (`s_i = sign t_i`), written as `if 0 < t then 1 else if t < 0 then -1 else 0`
-  (`NumLeanADGradBench/Llsq.lean`).
+  (`Benchmarks/NumLeanADGradBench/Llsq.lean`).
 - Proposed: `ROps.sign : R → R` (the three-valued sign; `Real.sign` for ℝ), with the law
   `toReal (sign x) = Real.sign (toReal x)` under the rounding laws.
 
@@ -304,7 +304,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `ROps` has `exp`, `log`, `pow`, `sqrt`, the trigonometric and hyperbolic functions, but no
   `lgamma` (ADBench's `log_gamma_distrib` calls C's `lgamma`).
-- Where hit: `gmm` (`NumLeanADGradBench/Gmm.lean`), which needs `log Γ` only at half-integers
+- Where hit: `gmm` (`Benchmarks/NumLeanADGradBench/Gmm.lean`), which needs `log Γ` only at half-integers
   `≥ 1` and uses the finite recurrence `logGammaHalf` (`Γ(x + 1) = x Γ(x)`, `Γ(1/2) = √π`,
   `Γ(1) = 1`).
 - Proposed: `ROps.lgamma : R → R` (`Real.log (Real.Gamma x)` for ℝ, C `lgamma` for floats) with
@@ -315,7 +315,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `ROps` has `tanh` but no `sigmoid x = 1 / (1 + exp (−x))`; the reference's `lstm` gates
   use it.
-- Where hit: `lstm` (`NumLeanADGradBench/Lstm.lean`, `sigmoid` as `1 / (1 + ROps.exp (-x))`, which
+- Where hit: `lstm` (`Benchmarks/NumLeanADGradBench/Lstm.lean`, `sigmoid` as `1 / (1 + ROps.exp (-x))`, which
   overflows `exp` for large negative `x` where a library version would be stable).
 - Proposed: `ROps.sigmoid : R → R` (`1 / (1 + exp (−x))`, computed stably), with its rounding
   budget and the law `toReal (sigmoid x) = 1 / (1 + Real.exp (−toReal x))`.
@@ -337,7 +337,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 
 - What: `ROps` gives `LT`/`LE` with `DecidableRel` (`instDecidableLT`) and a `BEq`, but no
   `DecidableEq R`, so the reference's `if (sqtheta != 0)` cannot be written as `if sqtheta ≠ 0`.
-- Where hit: `ba` Rodrigues (`NumLeanADGradBench/Ba.lean`), written `if 0 < sqtheta` (equivalent
+- Where hit: `ba` Rodrigues (`Benchmarks/NumLeanADGradBench/Ba.lean`), written `if 0 < sqtheta` (equivalent
   for a sum of squares of finite values).
 - Proposed: `instance ROps.instDecidableEq {R : Type} [ROps R] : DecidableEq R := fun a b =>
   decidable_of_iff (a == b) …` with a `LawfulBEq R` statement under the rounding laws (IEEE
@@ -346,7 +346,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
 ## G5 (minor): no row/column deletion (`minor`) or `submatrix`
 
 - What: `det` by minors deletes row `0` and column `j`; NumLean has no submatrix/row-drop
-  operation, so the minor is a `Tensor.ofFn` with an index map (`NumLeanADGradBench/Det.lean`).
+  operation, so the minor is a `Tensor.ofFn` with an index map (`Benchmarks/NumLeanADGradBench/Det.lean`).
   `Tensor.ofFn` is the right surface for the engine, so this is only a convenience gap.
 - Proposed: `def Tensor.submatrix {R Rs} [RealModelOps R Rs] {n m n' m' : Nat} (A : R^[n, m])
   (r : Fin n' → Fin n) (c : Fin m' → Fin m) : R^[n', m']` (Mathlib's `Matrix.submatrix`), as
@@ -399,7 +399,7 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   (parents before children) for `relativesToAbsolutes` to be correct; with a bad order it silently
   reads the fold's initial zeros. `LookupMap.mk?` + `Buffer.ofArray` are otherwise the right
   checked lookup (ba, ht, from `Buffer UInt64` tables built by `(·.toUInt64)`).
-- Where hit: `ht` (`NumLeanADGradBench/Ht.lean`, `parents : LookupMap 22 23` with `22` = root).
+- Where hit: `ht` (`Benchmarks/NumLeanADGradBench/Ht.lean`, `parents : LookupMap 22 23` with `22` = root).
 - Proposed: `structure Tensor.ParentMap (b : Nat) extends Tensor.LookupMap b (b + 1) where
   lt : ∀ i : Fin b, (get i).val < i.val ∨ (get i).val = b`, decided by the same `Nat.all` loop as
   `Valid` (`ParentMap.mk? (b : Nat) (table : Buffer UInt64) : Option (ParentMap b)`), so that the
@@ -424,7 +424,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 - Where hit: `NumLeanAD/Rules/NumLean/TensorOps.lean`: `•` and `axpy` with a constant scalar.
   Also a `Fin.foldl` with a scalar state over a tensor variable at a generic `R`
   (`fun x : R^[3] => Fin.foldl 3 (fun acc i => acc + …) 0`): "premise hf (∀ i, …) … failed to
-  synthesize NormedAddCommGroup (R^[3] × R)" (`NumLeanADNumLeanTests/IteRuleTest.lean`, pinned).
+  synthesize NormedAddCommGroup (R^[3] × R)" (`Tests/NumLeanADNumLeanTests/IteRuleTest.lean`, pinned).
 - Workaround: rules with the scalar as a plain (non-function) argument:
   `HSMul.hSMul.arg_a1.*_tensor_rule` (priority 1100, one function argument, tried first) and
   `Axpy.axpy.arg_a1a2.*`.
@@ -482,7 +482,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   target keys carried `inst` (`data_synth.debugMatch`: `Key.slot x (HasRevFDeriv R) (Key.inst
   inst …)`) and no `simple` rule at the scalar matched (`Tensor.replicate c`, `ROps.exp x`, `sin`,
   `cos`, `tanh`); `fn` rules hole their instance entries and were unaffected.
-- Where hit: `NumLeanAD/Rules/NumLean/Replicate.lean`, `NumLeanADNumLeanTests/TrigTest.lean`,
+- Where hit: `NumLeanAD/Rules/NumLean/Replicate.lean`, `Tests/NumLeanADNumLeanTests/TrigTest.lean`,
   `RealFunRuleTest.lean`.
 - Fix: `assuming` parses its term at precedence 2 (`NumLeanAD/Meta/Tactic/Assuming.lean`), so its own
   `rewrite_by` always applies, on the term with the let-bound values inlined; the rules of
@@ -532,7 +532,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `Particle (R^[3])` as an intermediate type the engine's synthesis fails
   ("data_synth: failed to synthesize NormedAddCommGroup (Particle (R^[3]))"); under `assuming`
   the let-bound assumption is a local instance and the same program is extracted.
-- Where hit: `NumLeanADNumLeanTests/ParticleTest.lean` (the error is pinned; `pullbackParticleMk`
+- Where hit: `Tests/NumLeanADNumLeanTests/ParticleTest.lean` (the error is pinned; `pullbackParticleMk`
   is the `assuming` form).
 - Proposed: the same as E1 (`rclikeOfOps R` as a local instance for the engines); or an `R`-free
   `NormedAddCommGroup (Particle X)` (the `L₂` norm of the fields' norms, `WithLp 2`), with
@@ -545,9 +545,9 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `log`/`sqrt` rules (`hx : ∀ x, f x ≠ 0`) have a side condition over a slot's function, which the
   template construction discharged once on placeholders: the discharger saw the engine's skeleton
   variables (`∀ (x : R^[n] × R^[n]), @#15 #1 x ≠ 0`) and could prove nothing.
-- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
+- Where hit: `Benchmarks/NumLeanADGradBench/Ode.lean`, `rk4Step`'s `h * k1[i] / 2` under
   `autodiff rk4Step in x y` (`data_synth (disch := intros; first | assumption | norm_num)`);
-  `NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`. Also `log` and `sqrt` of a non-constant
+  `Tests/NumLeanADNumLeanTests/AutodiffTest.lean`, `half x = x / 2`. Also `log` and `sqrt` of a non-constant
   (`RealFunRuleTest.lean`), where no discharger can prove `x * x ≠ 0`.
 - Fix: a side condition is a placeholder input of the rule's node template (`InstTmpl.sides`,
   `Fwd.lean`); each node discharges it on its own inputs (`applyInst`, `dischargeSide`) with the
@@ -578,17 +578,17 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   entries that accumulates into the context's cotangent, and at a `let` level the engine expected
   that cotangent as a syntactic pair `(dy, dc)` to split between the level and the context. The
   same for a `∑` body (`fun x : ℝ × ℝ => let k := x.1 * x.2; ∑ i, x.1 * k`).
-- Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` under `autodiff rk4Step in x y`: the stages
+- Where hit: `Benchmarks/NumLeanADGradBench/Ode.lean`, `rk4Step` under `autodiff rk4Step in x y`: the stages
   `let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h / 2 * k1[i])`, kept as `let`s on purpose
   (`simp -zeta only [rk4Step]` is the default unfolding of `autodiff`, so that the engine's
   `let_rule` shares the stages).
 - Fix: `forceLevel` takes a cotangent that is not a pair by its projections `Prod.fst`/`Prod.snd`
   of the product type of the level's let (`emitValue`: a computation is bound, `let dy := dx.1;
   let dc := dx.2`, a tuple reduces); the kernel identifies the projections with the pair by one
-  projection reduction. Pinned in `NumLeanADNumLeanTests/OfFnRuleTest.lean` (the let level lifted:
+  projection reduction. Pinned in `Tests/NumLeanADNumLeanTests/OfFnRuleTest.lean` (the let level lifted:
   `RCLike R` as a local instance in the tactic block, E8); `rk4Step`'s entrywise stages are
   differentiated (their theorem meets E12).
-  Also `NumLeanADGradBench/Gmm.lean`, `objective`: `let qdiag := ⊞ ij => exp q[ij]; …; let slse :=
+  Also `Benchmarks/NumLeanADGradBench/Gmm.lean`, `objective`: `let qdiag := ⊞ ij => exp q[ij]; …; let slse :=
   forAllInAcc … (fun acc i h => acc + pointTerm … (qdiag, l) …); …` fails the same way (the
   `forAllInAcc` rules' pullback is a fold into the context's cotangent, like `ofFn`'s): a `let`
   level whose continuation holds a loop reading the variable, even through further `let`s
@@ -611,13 +611,13 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   rewrites under `getElem` with a congruence and transports the proof, `(primal x s)[i]` becomes
   `(Fin.foldl …)[i]` with a cast proof, and the simple rule was refused; `dsimp only` (a
   definitional rewrite, no congruence) kept `True.intro`.
-- Where hit: `NumLeanADGradBench/Ode.lean`, `gradient`: `revFDeriv R (fun x => (primal x s)[last])`
+- Where hit: `Benchmarks/NumLeanADGradBench/Ode.lean`, `gradient`: `revFDeriv R (fun x => (primal x s)[last])`
   unfolded by `simp only [primal]`.
 - Fix: every proof argument of a pattern is a hole (`Rule.lean`, `holeify`: closed ones too; proof
   irrelevance makes the match sound, the kernel identifies the proofs by their types), and the
   engine lets a proof argument of the body (`Rule.proofArgs`, read at compilation) depend on its
   variable (`Fwd.lean`, `tryRule`: the proof side's equations are under `x`). Pinned in
-  `NumLeanADNumLeanTests/GetElemRuleTest.lean` (`simp only [plus]` on `(plus x)[i]`); `Ode.lean`
+  `Tests/NumLeanADNumLeanTests/GetElemRuleTest.lean` (`simp only [plus]` on `(plus x)[i]`); `Ode.lean`
   keeps `dsimp only [primal]` so that `h := 2 / s` stays inlined in the step.
 
 - Workaround: unfold with `dsimp only [primal]` (a definitional rewrite, no congruence, the proof
@@ -654,14 +654,14 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
 - What: `autodiff foo in x y` on a `foo` whose body calls other primitives (`bar.revDeriv` in the
   program through `bar`'s rule) spends its time in the uncurried theorem's `rfl` (the program
   against the engine's output) and in the two reverse rules' `exact fn_rule_of_uncurried₂ …`, and
-  that time doubles with every level of nesting: in `NumLeanADGradBench/Lstm.lean` (profiled with
+  that time doubles with every level of nesting: in `Benchmarks/NumLeanADGradBench/Lstm.lean` (profiled with
   `set_option profiler true`) the `exact`s took 0.2 s at the leaves, 2.7 s at level 3, 4.7 s at
   level 4, 9 s at level 5, 36 s at level 6, 71 s at level 7, and the `rfl` of level 8 hit a
   4 000 000-heartbeat limit (`(deterministic) timeout at whnf`). The defeq checks unfold the
   nested `revDeriv` definitions (`whnf` of `(bar.revDeriv …).1` is `bar.revDeriv`'s body, which
   holds `baz.revDeriv` calls, …), level by level, where comparing the calls by their arguments
   would do.
-- Where hit: `NumLeanADGradBench/Lstm.lean`: the chain `sigmoid`, `cellStep`, `layerStep`,
+- Where hit: `Benchmarks/NumLeanADGradBench/Lstm.lean`: the chain `sigmoid`, `cellStep`, `layerStep`,
   `layerBody`, `runLayers`, `predict`, `stepBody`, `runSteps` (eight levels, never finished).
 - Workaround (then): `attribute [irreducible] bar.revDeriv bar.fwdDeriv` right after
   `autodiff bar …`, before the primitives that call `bar` are declared: the proofs then compare the
@@ -671,7 +671,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   is the objective's own) and generates the reverse rules only (`(rules := rev)`).
 - Fixed: `autodiff` marks `foo.revDeriv`/`foo.fwdDeriv` irreducible itself right after their
   rules are registered (`(reducible := true)` opts out), and the evals' attribute lines are gone.
-- Same cause, `autodiff`'s uncurried theorem on an entrywise `rk4Step`: - What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,   four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)   the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,   `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,   `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,   and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'   bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions. - Where hit: `NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference. - Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are   small (the form in the tree). - Proposed: close the program against the engine's output without `rfl` on the telescopes:   normalize the instances of the engine's output as `assuming` does and compare syntactically, or   state the uncurried theorem on the engine's output and prove the program equal to it binding by   binding.
+- Same cause, `autodiff`'s uncurried theorem on an entrywise `rk4Step`: - What: with the stages as `ofFn`s (`let k2 := odeFun x (Tensor.ofFn fun i => y[i] + h * k1[i] / 2)`,   four stages, the step `Tensor.ofFn fun i => y[i] + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6`)   the programs are synthesized (E9, E10), but the last step of the uncurried theorem's proof,   `simp -zeta only [rk4Step.revDeriv, ops_simp]; try rfl` (the program against the engine's output,   `rfl` closing the instance normalization of `assuming`), exceeds the heartbeat budget (200000,   and 4000000): `isDefEq` zeta-expands the two let telescopes, whose fold bodies hold the stages'   bindings. Three stages pass with `rfl` at 5.8 s; four time out, with or without the divisions. - Where hit: `Benchmarks/NumLeanADGradBench/Ode.lean`, `rk4Step` written entrywise as GradBench's reference. - Workaround: the stages as tensor sums and scalings (`y + (h / 2) • k1`), whose programs are   small (the form in the tree). - Proposed: close the program against the engine's output without `rfl` on the telescopes:   normalize the instances of the engine's output as `assuming` does and compare syntactically, or   state the uncurried theorem on the engine's output and prove the program equal to it binding by   binding.
 
 ## E14: a side condition that holds only on the data (or in a branch) cannot be discharged
 
@@ -686,8 +686,8 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   is on a value, which the `ite` rule (`Rules/Ite.lean`, condition independent of `x`) does not
   take; selecting the branch on the data first (`kmeans`'s `argmin`) does not help, since the
   divisions remain.
-- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
-  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`).
+- Where hit: `Benchmarks/NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`, `project`),
+  `Benchmarks/NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`).
 - Status: the hypotheses form. `autodiff foo in x (assuming := (h : ∀ v : R^[3], v[2] ≠ 0))` puts
   `h` in the `assuming` block of the programs as well as in the theorems (`Autodiff.lean`,
   `Context.addProgram`); the engine's assumption stage discharges a side condition that is `h`
@@ -726,7 +726,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   cotangent tuples each component's pullback allocates and adds (item 4 of
   `tape_reverse_mode.md`, E17).
 
-- Then reversed as the default (quiet numbers in `benchmarks/GRADBENCH.md`): the stored form allocates a closure per entry, which
+- Then reversed as the default (quiet numbers in `Benchmarks/GRADBENCH.md`): the stored form allocates a closure per entry, which
   beats recomputing only for an expensive forward pass. Stored everywhere cost `ode` 5.8×, `lstm` 2.7×, `det` 1.9×, `kmeans` 1.7×,
   `ba` 1.5×. The recompute rules are the default again, the stored ones are `*_stored_rule`, opt-in per file; `gmm` opts in. The choice
   is manual; the tape form's `ofFn` rule would remove it.
@@ -767,8 +767,8 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   replaces the engine's declared functions, not the source's `let` values, so no hypothesis on the
   primitive's arguments (`∀ rot, 0 < rot.dot rot`) can discharge the first, and the second can only
   be matched by a hypothesis quantifying over every vector.
-- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`'s `1 / theta`, `project`'s depth),
-  `NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`'s `aa[i] / norm`).
+- Where hit: `Benchmarks/NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`'s `1 / theta`, `project`'s depth),
+  `Benchmarks/NumLeanADGradBench/Ht.lean` (`angleAxisToRotationMatrix`'s `aa[i] / norm`).
 - Workaround: the divisor is written on the source expression (`1 / ROps.sqrt (rot.dot rot)` next
   to `let theta := ROps.sqrt (rot.dot rot)`), so the condition names `rot`; the engine does not
   share the `let`'s node with the inline one (two `dot`s and two `sqrt`s in
@@ -788,7 +788,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   mode all synthesize. So the forward `forAllInAcc` rule under the `ofFn` binder with a body
   reading two indexed values (one through the loop binder) loses a binder somewhere in the
   emitter.
-- Where hit: `NumLeanADGradBench/Ht.lean` (the first `transforms`/`bonePositions`/
+- Where hit: `Benchmarks/NumLeanADGradBench/Ht.lean` (the first `transforms`/`bonePositions`/
   `skinnedPositions` as `sum`s in `ofFn`).
 - Workaround: the contractions are matrix products (`*ᵥ`) in a `for_all_fast` loop over the bones
   (`skinStep`, `skinnedPositions`), one `nv × 4` by `4 × 3` product per bone.
@@ -801,7 +801,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   abbreviation in the term but the state type still reads `nBones`); the same loop with a state
   `R^[nv, 3]` that does not mention the abbreviation matches, and so does the loop written with
   the literal `22` throughout.
-- Where hit: `NumLeanADGradBench/Ht.lean` (`absolutes`).
+- Where hit: `Benchmarks/NumLeanADGradBench/Ht.lean` (`absolutes`).
 - Workaround: the literal `22` in the primals' types (`nBones` stays for the decoder).
 - Proposed: the rule matcher compares the slot's types up to reducible unfolding (or
   `unfoldReducible` is applied to the types of the engine's variables as it is to the term).
@@ -823,7 +823,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   even different rules, so the stale annotation is not the rule template (the templates are
   distinct) but a cache keyed by the shared (hash-consed) subterm `let dyi := dy[i]; let dx := df'
   dyi dx; dx`, identical in both outputs up to bound variables.
-- Where hit: `NumLeanADGradBench/Ba.lean`, `rodriguesRotatePoint` (`w := ⊞ i => rot[i] * thetaInv`
+- Where hit: `Benchmarks/NumLeanADGradBench/Ba.lean`, `rodriguesRotatePoint` (`w := ⊞ i => rot[i] * thetaInv`
   under the `let`s, the body `⊞ i => pt[i] * costheta + wxp[i] * sintheta + w[i] * tmp`), after
   E15's forward-tape form of the `ofFn` rules; the tape form alone and the ba primitives alone
   built. Reproducer: the `two` program above (`autodiff two in rot pt (rules := rev)`).
@@ -840,7 +840,7 @@ term's instance arguments are metavariables that `Simp` hands the simproc assign
   `shareLets` let-binds the repeated square root, so the condition is `∀ x, x.2.2.1 ≠ 0` over a
   component of the engine's variable: no hypothesis on the primitive's arguments discharges it, and
   the global relation does need it for every context value.
-- Where hit: `NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`), on merging `ad/ba-ht` (no E16) with
+- Where hit: `Benchmarks/NumLeanADGradBench/Ba.lean` (`rodriguesRotatePoint`), on merging `ad/ba-ht` (no E16) with
   `ad/numlean-rules` (E16). `Ht.lean`'s same spelling is unaffected: `shareLets` is reverse mode only.
 - Workaround: the divisor is its own primitive (`Ba.invNorm`), as the depth is
   (`projectiveToEuclidean`). Any reverse-mode primal repeating a side-conditioned divisor hits this.

@@ -64,6 +64,6 @@ no `Tensor.sum`, `det`, `trace`, elementwise `exp`/`log`/`sqrt` (sums are `∑ i
 1. Bump to v4.35.0, add NumLean, `NumLeanAD/NumLean/` modules (rules), `NumLeanAD/Meta/Tactic/Assuming.lean`.
 2. Rule `Tensor.dot.arg_xy.HasRevFDeriv_rule` (and `HasFwdFDeriv`) at generic `R`, proved.
 3. `def gradDot [RealModelOps R Rs] (y x : R^[n]) : R^[n] := assuming … in (revFDeriv R (fun x => x.dot y) x).2 1`,
-   evaluated at `Float64` against finite differences in `NumLeanADTests/NumLean/DotTest.lean`.
+   evaluated at `Float64` against finite differences in `Tests/NumLeanADTests/NumLean/DotTest.lean`.
 4. Then, in this order, as the evals need them: `x[i]`, `ofFn`, `+ - • neg axpy`, `matVecMul`, `vecMatMul`,
    `matMul`, `reshape`, `maxEntry`, `ROps.exp/log/sqrt/pow`, `logSumExp`, `softmax`.

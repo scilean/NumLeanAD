@@ -14,7 +14,7 @@ scalar `R` the engine's default (`intros; first | assumption | norm_num`) proves
 `scalar_ne_zero` reads the scalar through `toReal` (`ne_zero_of_toReal_pos`), pushes `toReal`
 through `+ − * /`, `exp`, `sumExp` and the numerals (`toReal_simp`), and closes `0 < …` with
 Mathlib's `positivity`; so `1 + exp (−x) ≠ 0` and `sumExp y + 2 ≠ 0` are discharged, as in
-`autodiff sigmoid in x (disch := scalar_ne_zero)` (`NumLeanADGradBench/Lstm.lean`).
+`autodiff sigmoid in x (disch := scalar_ne_zero)` (`Benchmarks/NumLeanADGradBench/Lstm.lean`).
 -/
 
 @[expose] public section

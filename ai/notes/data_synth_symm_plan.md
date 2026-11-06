@@ -4,7 +4,7 @@ Workflow-archived: 2026-10-08, replaced by `data_synth_fast_plan.md`; its run (p
 
 Created: 2026-10-02. Status: Phase 1 completed directly at Tomáš's request; Phase 2 is next. Bump commit: `2af0fe7cec443476d0892f8ebead7a5d54967deb` (`Bump to v4.34.1`). This note and the investigation/probes checkpoint the workflow inputs separately; no workflow gate or toolchain tag is claimed.
 
-Workflow-allowed-paths: lean-toolchain, lakefile.lean, lake-manifest.json, NumLeanAD/, NumLeanAD.lean, Tests/, Tests.lean, Main.lean, README.md, .gitignore, .github/, ai/notes/, benchmarks/, scripts/
+Workflow-allowed-paths: lean-toolchain, lakefile.lean, lake-manifest.json, NumLeanAD/, NumLeanAD.lean, Tests/, Tests.lean, Main.lean, README.md, .gitignore, .github/, ai/notes/, Benchmarks/, Benchmarks/scripts/
 
 ## Goal and decisions
 

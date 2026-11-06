@@ -2,7 +2,7 @@
 
 Branch `ad/tape-lane`. The engine's reverse rules emit `(y, fun dy => …)`: the pullback is a
 closure, and a fold allocates one closure per iteration, the remaining 30–50× on `llsq`'s gradient
-(`benchmarks/GRADBENCH.md`). This lane states reverse mode with the closure split into data and
+(`Benchmarks/GRADBENCH.md`). This lane states reverse mode with the closure split into data and
 code, proves the rules, writes the gradients of six evals in that form and measures them against
 the closure form (engine untouched).
 
@@ -40,7 +40,7 @@ taken inside a product's stack in place of the dense instance, the search return
 answer that completes). The instance search does not resolve a product of more than about ten
 tapes: `lstm`'s layer tape is laid out as four slabs `Tensor (R^[b]) (Fin k)`.
 
-## The measurement (`NumLeanADNumLeanTests/Tape*.lean`, `tapebench`)
+## The measurement (`Tests/NumLeanADNumLeanTests/Tape*.lean`, `tapebench`)
 
 Hand-written in the rules' shape and checked at `Float64` against the engine's programs and the
 reference files (`TapeTest.lean`, `TapeEvalsTest.lean`): identical to the last bit everywhere
@@ -169,7 +169,7 @@ State after the E16/E17/tape round on `ad/numlean-rules`:
    projections, and the theorem is the closure theorem by `rfl` (the recombined pair reduces to the
    closure program). Every slot is by reference (a tuple of the values, no stack); a fold or a
    nested primitive inside `foo` contributes its closure-form pullback as one slot of the tape.
-   Checked: `NumLeanADNumLeanTests/AutodiffTest.lean` (`quad`, bit-identical to the closure form).
+   Checked: `Tests/NumLeanADNumLeanTests/AutodiffTest.lean` (`quad`, bit-identical to the closure form).
 3. Left, the engine's tape mode proper, in the order the design needs them:
    - The rule compiler and `@[data_synth]` take exactly one output (`out f' in f`; `addRelDecl`
      rejects more), so `HasRevFDerivTape K f τ fP fB` is not registered; the extension is a

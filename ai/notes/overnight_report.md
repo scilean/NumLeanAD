@@ -15,13 +15,13 @@ In progress. Started 2026-11-03 on the Ryzen 9 9950X3D machine (16 cores, 32 thr
   commits e81e75f…b0ea016), generic over `R`, engine surface (`Fin.foldl` sums, `Tensor.ofFn`), 26/26 reference values from
   GradBench's C++ `tools/manual` match at 1e-4 at `Float64` (`lake build NumLeanADGradBenchTests`). Finding: `Finset.sum` needs
   `AddCommMonoid R`, which `Float64` lacks, so Float64-runnable programs sum with `Fin.foldl` (gap G1). gmm and lstm added (31/31 reference values ok, commits 073db6f…4495015); a timing harness exists
-  (`BENCH_REPS=5 lake lean NumLeanADGradBenchTests/Timing.lean`, run only loaded so far: no numbers recorded). ba and ht added (34/34 reference values ok, commits c402e5f…1b4945f): 10 of 12 evals have primals; particle
+  (`BENCH_REPS=5 lake lean Tests/NumLeanADGradBenchTests/Timing.lean`, run only loaded so far: no numbers recorded). ba and ht added (34/34 reference values ok, commits c402e5f…1b4945f): 10 of 12 evals have primals; particle
   and saddle need nested AD. A GradBench tool `numlean` (`lean_exe gradbench`, commits 24ee862, 4490cdb) speaks the protocol and passes
-  GradBench's own evals for all ten primals (`scripts/gradbench_run.py` shim, no Docker; a scratchpad venv supplies pydantic);
+  GradBench's own evals for all ten primals (`Benchmarks/scripts/gradbench_run.py` shim, no Docker; a scratchpad venv supplies pydantic);
   gradient requests answer `not implemented`. The compiled exe is ~100× faster than the precompiled-generic `#eval` path (ba1
   objective 10 ms vs 1.2 s). particle and saddle primals (hand-written inner gradients as marked stand-ins) complete the twelve (36/36 reference
   values ok); `lean_exe gradbench-time` timed the compiled primals on the quiet machine (CPU 3, load 0.15, 50 reps; in
-  `benchmarks/GRADBENCH.md`): llsq n64·m128 8.5 µs, gmm d10 15 µs, lstm l4-c16 40 µs, ht 0.57 ms, ba1 10.3 ms, particle 5.5 ms. A style review's findings were applied (tests fail the build on a mismatch and pin the 36 `ok` lines,
+  `Benchmarks/GRADBENCH.md`): llsq n64·m128 8.5 µs, gmm d10 15 µs, lstm l4-c16 40 µs, ht 0.57 ms, ba1 10.3 ms, particle 5.5 ms. A style review's findings were applied (tests fail the build on a mismatch and pin the 36 `ok` lines,
   one decoding path shared by tests, tool and timing with every size checked, `dot`/`rnorm`/`matMul`/`sumExp` kernels instead
   of index loops, GRADBENCH.md table-first with the prose in `ai/notes/gradbench_tool.md`); branch at 7b3239a. Gradients wait
   for goal 2's rules.

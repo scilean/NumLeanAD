@@ -105,7 +105,7 @@ Each entry is a choice made during the overnight run, with its reason. All can b
   it restarted the same build from a stale tree.
 - **`ad/rules-linear` merged into `ad/numlean-rules`** (c4af0e7: tensor `•`/axpy/reindex/reshape rules, `AGENTS.md`); full
   build of all libraries and both executables green; pushed.
-- **A C++ comparison is in the GradBench note**: `scripts/gradbench_manual_time.py` runs GradBench's `tools/manual` binaries
+- **A C++ comparison is in the GradBench note**: `Benchmarks/scripts/gradbench_manual_time.py` runs GradBench's `tools/manual` binaries
   on the reference inputs with `min_runs` and reads the protocol's `evaluate` nanoseconds, pinned to the same core as
   `gradbench-time`, so the per-function ratio NumLean / hand-written C++ points at NumLean's run-time hot spots (your
   morning ask: use the primal and derivative runs to find NumLean's performance problems).

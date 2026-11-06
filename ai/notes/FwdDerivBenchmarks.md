@@ -3,7 +3,7 @@
 ## Methodology
 
 Measured 2026-07-11 on an Intel Core i7-1280P (14 cores/20 threads), Linux x86-64, Lean
-4.30.0 release `d024af0`. The benchmark source and runner are in `benchmarks/FwdDeriv/`; they are
+4.30.0 release `d024af0`. The benchmark source and runner are in `Benchmarks/FwdDeriv/`; they are
 not under the `NumLeanAD` library and are not imported by `NumLeanAD.lean`.
 
 The runner creates one readable Lean file for each family/size/mode and invokes a fresh
@@ -89,19 +89,19 @@ Exact reproduction and focused follow-up commands, run from the repository root:
 ```sh
 lake build NumLeanAD
 lake env lean NumLeanAD/Meta/Tactic/FwdDeriv/CorrectnessTest.lean
-python3 benchmarks/FwdDeriv/run.py --suite core --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite representative --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite core --case left-mul --mode full --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite core --case left-mul --mode synthetic --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite representative --case projection-one --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite representative --case projection-sparse --repetitions 3
-python3 benchmarks/FwdDeriv/run.py --suite representative --case unsupported --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite core --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite representative --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite core --case left-mul --mode full --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite core --case left-mul --mode synthetic --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite representative --case projection-one --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite representative --case projection-sparse --repetitions 3
+python3 Benchmarks/FwdDeriv/run.py --suite representative --case unsupported --repetitions 3
 ```
 
 For a single generated source, use the exact command represented by the runner logs, for example:
 
 ```sh
-lake env lean benchmarks/FwdDeriv/results/left-mul-65-full.lean
+lake env lean Benchmarks/FwdDeriv/results/left-mul-65-full.lean
 ```
 
 Step 15 should first profile proof construction/retention for left-associated multiplication rather
@@ -165,10 +165,10 @@ suffix under the runner's gitignored results directories (`*.lean-profiler.log` 
 Commands run from the repository root (one fresh-process repetition each):
 
 ```sh
-python3 benchmarks/FwdDeriv/run.py --suite core --case left-mul --size 65 --mode full --repetitions 1 --lean-profiler --output benchmarks/FwdDeriv/results-step15-profiler
-python3 benchmarks/FwdDeriv/run.py --suite representative --case projection-one --size 16 --mode full --repetitions 1 --lean-profiler --output benchmarks/FwdDeriv/results-step15-profiler
-python3 benchmarks/FwdDeriv/run.py --suite core --case left-mul --size 17 --mode full --repetitions 1 --trace-profiler --trace-threshold 50 --output benchmarks/FwdDeriv/results-step15-trace-profiler
-python3 -m py_compile benchmarks/FwdDeriv/run.py
+python3 Benchmarks/FwdDeriv/run.py --suite core --case left-mul --size 65 --mode full --repetitions 1 --lean-profiler --output Benchmarks/FwdDeriv/results-step15-profiler
+python3 Benchmarks/FwdDeriv/run.py --suite representative --case projection-one --size 16 --mode full --repetitions 1 --lean-profiler --output Benchmarks/FwdDeriv/results-step15-profiler
+python3 Benchmarks/FwdDeriv/run.py --suite core --case left-mul --size 17 --mode full --repetitions 1 --trace-profiler --trace-threshold 50 --output Benchmarks/FwdDeriv/results-step15-trace-profiler
+python3 -m py_compile Benchmarks/FwdDeriv/run.py
 lake build NumLeanAD
 ```
 
@@ -250,7 +250,7 @@ and constrain those out-parameters, so the measured projection cases use structu
 After `lake build NumLeanAD`, the runner started a fresh `lake env lean` process for every repetition.
 Dimensions 8 and 16 use medians of three repetitions; resource-heavy dimension 32 uses one repetition.
 All runs enable tactic profiling counters. Complete generated sources, logs, and CSV data are under
-`benchmarks/FwdDeriv/results-structural-solver/`. No trace-profiler run was needed.
+`Benchmarks/FwdDeriv/results-structural-solver/`. No trace-profiler run was needed.
 
 | Case | Size | Step 15 full | Structural full | Step 15 synthetic | Structural synthetic |
 |---|---:|---:|---:|---:|---:|
@@ -398,10 +398,10 @@ retried; the measured 3.57x and 4.68x warm speedups come from the generic bridge
 
 Raw artifacts:
 
-- fresh matrix: `benchmarks/FwdDeriv/results-product-projection-2026-07-11/`
-- warm distinct declarations: `benchmarks/FwdDeriv/results-product-projection-warm-2026-07-11/`
-- Lean profiler runs: `benchmarks/FwdDeriv/results-product-projection-profiler-2026-07-11/`
-- syntax smoke test: `benchmarks/FwdDeriv/results-product-projection-smoke/`
+- fresh matrix: `Benchmarks/FwdDeriv/results-product-projection-2026-07-11/`
+- warm distinct declarations: `Benchmarks/FwdDeriv/results-product-projection-warm-2026-07-11/`
+- Lean profiler runs: `Benchmarks/FwdDeriv/results-product-projection-profiler-2026-07-11/`
+- syntax smoke test: `Benchmarks/FwdDeriv/results-product-projection-smoke/`
 
 ## 2026-07-11: aggregate phase instrumentation
 
@@ -415,7 +415,7 @@ the call counts and top-level search timer make that containment explicit withou
 After a warm `lake build NumLeanAD.Meta.Tactic.FwdDeriv`, each bounded measurement below used a separate
 fresh `lake env lean` process. These are one-run diagnostic profiles, not stable performance claims.
 Complete generated inputs, logs, and CSV rows are under
-`benchmarks/FwdDeriv/results-phase-profile-2026-07-11-v2/`.
+`Benchmarks/FwdDeriv/results-phase-profile-2026-07-11-v2/`.
 
 | Case | Mode | Wall | Dominant measured phases |
 |---|---|---:|---|

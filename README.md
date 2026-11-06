@@ -75,20 +75,20 @@ maxRecDepth 4096`.
 
 ## Example: GradBench `llsq`
 
-`NumLeanADTests/DataSynth/LLSQTest.lean` differentiates GradBench's least-squares objective: `llsq₄ : ℝ × ℝ × ℝ × ℝ →
+`Tests/NumLeanADTests/DataSynth/LLSQTest.lean` differentiates GradBench's least-squares objective: `llsq₄ : ℝ × ℝ × ℝ × ℝ →
 ℝ`, `∑ i : Fin 1024` of `½ (sign tᵢ − (x₀ + x₁ tᵢ + x₂ tᵢ² + x₃ tᵢ³))²` with the square written `d * d` (no `^`),
 `HasFwdFDeriv` and `HasRevFDeriv` both synthesized by `data_synth` and pinned to their exact outputs, and the simproc
-form. The timed rows are `## example llsq` of `benchmarks/RESULTS.md`, m = 4 … 128, against SciLean's `data_synth` on
-the same function (`benchmarks/scilean/LLSQ.lean`): forward 24 → 1,790 ms at m = 4 → 128 (net exponent 1.40; statement
+form. The timed rows are `## example llsq` of `Benchmarks/RESULTS.md`, m = 4 … 128, against SciLean's `data_synth` on
+the same function (`Benchmarks/scilean/LLSQ.lean`): forward 24 → 1,790 ms at m = 4 → 128 (net exponent 1.40; statement
 check 1,032 ms at 128), reverse 37 → 49,722 ms, of which the normalizer 24,207 ms (exponent 2.93): near-cubic in m on the
 nested-product input, the tuple-valued cotangent accumulation `(0, dz) + (ds, 0)`, a finding for the proof-shape review
 and an argument for tensor-typed inputs.
 
 ## Benchmarks and scripts
 
-`benchmarks/RESULTS.md` has one `## <name>` section per synthesizer or probe; a run replaces the sections it produced
-and keeps the others (`scripts/merge_results.sh <sections-file>`). The driver (`benchmarks/Run.lean`, registry
-`NumLeanADTests/Bench/Synthesizers.lean`) runs thirteen forward families (`NumLeanADTests/Bench/Generators.lean`: `let
+`Benchmarks/RESULTS.md` has one `## <name>` section per synthesizer or probe; a run replaces the sections it produced
+and keeps the others (`Benchmarks/scripts/merge_results.sh <sections-file>`). The driver (`Benchmarks/Run.lean`, registry
+`Tests/NumLeanADTests/Bench/Synthesizers.lean`) runs thirteen forward families (`Tests/NumLeanADTests/Bench/Generators.lean`: `let
 chain`, `left product`, `balanced product`, `diamond`, `repeated squaring`, `wide projections`, `composition chain`, the
 constant variants `let chain const`, `diamond const`, `repeated squaring const`, `balanced product const`, `zero chain`,
 and `sum chain`, `fun x : ℝ => ∑ i : Fin 4, vₙ`) and five reverse ones (`let chain`, `diamond`, `repeated squaring`,
@@ -100,41 +100,41 @@ kernel check of the theorem, median of `BENCH_REPS`; `statement check` (the kern
 `maxRecDepth` 4096 and counts the output's trivial bindings (value zero or an atom), which must be none.
 
 ```bash
-scripts/bench.sh                        # builds, runs `fast` (both modes, all families, n = 64…512), updates `## fast`
-BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward scripts/bench.sh
-BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=probe scripts/bench.sh
+Benchmarks/scripts/bench.sh                        # builds, runs `fast` (both modes, all families, n = 64…512), updates `## fast`
+BENCH_SYNTH="naive" BENCH_SIZES="8 16" BENCH_FAMILIES="let chain,diamond" BENCH_MODES=forward Benchmarks/scripts/bench.sh
+BENCH_DRY=1 BENCH_SIZES="8 16 32" BENCH_DEEP_MAX=16 BENCH_REPS=1 BENCH_SECTION=probe Benchmarks/scripts/bench.sh
 ```
 
-- `scripts/bench.sh`: `BENCH_SYNTH` (`fast`, `fast-raw`, `naive`, the spikes; default `fast`), `BENCH_SIZES` (default
+- `Benchmarks/scripts/bench.sh`: `BENCH_SYNTH` (`fast`, `fast-raw`, `naive`, the spikes; default `fast`), `BENCH_SIZES` (default
   the synthesizer's `defaultSizes`, `fast`: 64 128 256 512), `BENCH_FAMILIES` (comma-separated), `BENCH_MODES`
   (`forward`, `reverse`, default both), `BENCH_HEARTBEATS` (thousands, default 2000000; over it is a `timeout`),
   `BENCH_REPS` (default 3), `BENCH_DEEP_MAX` (default 512: above it the two deep-product families are synthesis-only, `–`
   in `ms`), `BENCH_SECTION` (the section of a one-synthesizer run), `BENCH_TASKSET` (CPU list for `taskset -c`),
   `BENCH_DRY=1` (print, leave `RESULTS.md` alone). The section header records the load average at the start and the end,
   the governor, the pinning, `BENCH_DEEP_MAX` and a `BENCH_REPS` other than 3.
-- `scripts/ab.sh`: A/B of the checkout against a reference commit, interleaved per family, into `## ab-phase4`
+- `Benchmarks/scripts/ab.sh`: A/B of the checkout against a reference commit, interleaved per family, into `## ab-phase4`
   (reference rows, current rows, `### ratio`, current / reference on the gate quantity and the synthesis). `AB_REF`
   (default `30ce847`, Phase 4), `AB_DIR` (the `git archive` export and its build, `.lake/packages` symlinked), `AB_SIZES`
   (default `64 128 256 512`), `AB_WAIT` / `AB_MAX_LOAD` (wait up to 1800 s for the load to fall under 1.5, else abort),
   `BENCH_TASKSET` (default `0-11`), `AB_DRY=1`.
-- `scripts/example_llsq.sh`: runs the driver dry with `BENCH_SECTION="example llsq"` and `scilean_llsq.sh`, composes the
+- `Benchmarks/scripts/example_llsq.sh`: runs the driver dry with `BENCH_SECTION="example llsq"` and `scilean_llsq.sh`, composes the
   `## example llsq` section (both toolchains, loads, pinning, formula, source, `### NumLeanAD` and `### SciLean` tables,
-  one comparison line) and merges it. `scripts/scilean_llsq.sh`: runs `benchmarks/scilean/LLSQ.lean` against the
+  one comparison line) and merges it. `Benchmarks/scripts/scilean_llsq.sh`: runs `Benchmarks/scilean/LLSQ.lean` against the
   read-only SciLean checkout with `lake +leanprover/lean4:v4.28.0-rc1 -d "$SCILEAN_DIR" env lean`, checking `git status
   --porcelain` before and after. Variables: `SCILEAN_DIR`, `BENCH_TASKSET`, `LLSQ_SIZES` (default `4 8 16 32 64 128`),
   `LLSQ_HEARTBEATS` (thousands), `LLSQ_REPS` (default 3), `EX_DRY=1`.
-- `benchmarks/Profile.lean` (`lake env lean benchmarks/Profile.lean`): splits one cell into the synthesis (with the
+- `Benchmarks/Profile.lean` (`lake env lean Benchmarks/Profile.lean`): splits one cell into the synthesis (with the
   engine's counters and the sizes of `f'` and the proof), the kernel check of the proof and the statement check, in ms
   and heartbeats, with the exponents between the last two sizes. `PROF_MODE` (default `reverse`), `PROF_FAMILIES`,
   `PROF_SIZES` (default `512 1024`), `PROF_REPS` (default 3), `PROF_WARN_SORRY` (`0` turns `warn.sorry` off, so `addDecl`'s
   scan for a `sorry` is excluded), `BENCH_HEARTBEATS`.
-- `benchmarks/RevProf.lean`: kernel-only decomposition of the reverse proof, per part a variant that replaces it by
+- `Benchmarks/RevProf.lean`: kernel-only decomposition of the reverse proof, per part a variant that replaces it by
   `sorryOf` and the cost attributed to it. `REV_FAMS`, `REV_SIZES` (default `128 256 512`),
   `REV_VARIANTS` (`;`-separated skip lists), `REV_REPS` (default 3), `BENCH_HEARTBEATS`.
 
 ## Measured scaling
 
-`## fast` in `benchmarks/RESULTS.md`: one run of `scripts/bench.sh`, both modes, the thirteen forward and five reverse
+`## fast` in `Benchmarks/RESULTS.md`: one run of `Benchmarks/scripts/bench.sh`, both modes, the thirteen forward and five reverse
 families, n = 64…1024, median of three, 2026-11-03, 16:57–17:16, on a quiet AMD Ryzen 9 9950X3D (16 cores / 32
 threads, 91 GB RAM), pinned to CPUs 0-7 (one core complex with the 96 MB V-cache, no hyper-thread siblings), governor
 performance, load 0.16 at the start and 1.08 at the end (the run's own core is about 1.0), nothing else running. It is
@@ -176,14 +176,14 @@ The full time of the two deep-product rows is the kernel's check of the statemen
 proof repeats; it is reported in `statement check` and not charged to the synthesizer. `zero chain` collapses to
 `(0, 0)`.
 
-**A/B against Phase 4** (`## ab-phase4`, `scripts/ab.sh`: reverse let chain, diamond, repeated squaring and forward wide
+**A/B against Phase 4** (`## ab-phase4`, `Benchmarks/scripts/ab.sh`: reverse let chain, diamond, repeated squaring and forward wide
 projections, n = 64…512, current / reference on the gate quantity). The A/B of 2026-10-16 found no regression, ratios
 1.00–1.08 at n = 512. The A/B of 2026-11-03 (reference `30ce847` = Phase 4 against `938172a`, CPUs 0-7, load 1.42 → 1.02):
 at n = 512 the current tree is 0.72 / 0.72 / 0.80 of the reference on `net` for reverse let chain, diamond and repeated
 squaring (the s4 `hp₁` proof removed the kernel's sorry scan, which the reference still pays) and 1.03–1.07 on synthesis;
 forward wide projections 1.07 on synthesis. No regression.
 
-**Profile** (`## profile`, `benchmarks/Profile.lean`, the Phase 6 record of the plan note): on the reverse let families
+**Profile** (`## profile`, `Benchmarks/Profile.lean`, the Phase 6 record of the plan note): on the reverse let families
 the kernel check of the proof dominates, 81–82 % of the cell at n = 512 and 91 % at 1024, with heartbeat exponent
 512→1024 1.84–1.88, while the proof's `Expr` objects and the synthesis are linear (exponents 0.7–1.1 in ms, 1.00 in
 nodes, visits and bindings); inside the kernel the time is `infer_let` rebuilding the let telescopes' types under each
@@ -203,9 +203,9 @@ The derivative rules of NumLean's `Tensor` live in `NumLeanAD/Rules/NumLean/` (l
 at a generic lawful real scalar `R` through `rclikeOfRCOps R` and proved; `ai/notes/numlean_ad_rules.md` is the
 design. `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfRCOps R) in e rewrite_by …`
 (`NumLeanAD/Meta/Tactic/Assuming.lean`) runs the engine under the lawful instances and returns an Ops-tier program
-that runs at `Float64`; `NumLeanADNumLeanTests/` pins the outputs and checks them against finite differences.
-The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchTool.lean` and
-`benchmarks/GRADBENCH.md`; the file map of the whole tree and the working rules are in `AGENTS.md`.
+that runs at `Float64`; `Tests/NumLeanADNumLeanTests/` pins the outputs and checks them against finite differences.
+The GradBench primals and tool are `Benchmarks/NumLeanADGradBench/`, `Benchmarks/NumLeanADGradBenchTool.lean` and
+`Benchmarks/GRADBENCH.md`; the file map of the whole tree and the working rules are in `AGENTS.md`.
 
 ## What is still `sorry`
 
@@ -218,8 +218,8 @@ The GradBench primals and tool are `NumLeanADGradBench/`, `NumLeanADGradBenchToo
   runs the caller's discharger (`data_synth (disch := tac)`; the simproc form uses `simp`'s) on the condition stated
   over the source, then instance synthesis for a `Prop` class, and otherwise fails the rule, naming the condition.
   `set_option data_synth.sorrySides true` restores the exploration behaviour: the condition is closed with `sorryAx`
-  and the declaration gets the `declaration uses sorry` warning (`NumLeanADNumLeanTests/RealFunRuleTest.lean`,
-  `RealFunTest.lean` and the division inputs of `NumLeanADTests/DataSynth/FwdTest.lean`, `RevTest.lean` set it).
+  and the declaration gets the `declaration uses sorry` warning (`Tests/NumLeanADNumLeanTests/RealFunRuleTest.lean`,
+  `RealFunTest.lean` and the division inputs of `Tests/NumLeanADTests/DataSynth/FwdTest.lean`, `RevTest.lean` set it).
   The engine's and the closer's source contain no `sorry` term (grep finds only comments).
 - The `hp₁ : IsContinuousLinearMap K p₁` of the reverse `proj` rule, which every lifted `let` level of a reverse proof
   uses: `clmProof` (`Rev.lean`) proves it as a term over `IsContinuousLinearMap.{id_rule, fst_rule, snd_rule, prod_mk_rule}`
