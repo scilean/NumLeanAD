@@ -151,7 +151,7 @@ theorem vecFwdFDeriv_from_hasVecFwdFDeriv {f : X → Y} {f' : X → XI → Y × 
     (hf : HasVecFwdFDeriv K I f f') : vecFwdFDeriv K I f = f' := by
   have h : ∃ f' : X → XI → Y × YI, HasVecFwdFDeriv K I f f' := ⟨f', hf⟩
   funext x dX
-  rw [vecFwdFDeriv, dite_cond_eq_true (eq_true h)]
+  rw [vecFwdFDeriv, dite_eq_left_of_eq_true (eq_true h)]
   obtain ⟨hv₁, df₁, hd₁, hc₁⟩ := h.choose_spec
   obtain ⟨hv₂, df₂, hd₂, hc₂⟩ := hf
   have hdf : df₁ x = df₂ x := (hd₁ x).unique (hd₂ x)

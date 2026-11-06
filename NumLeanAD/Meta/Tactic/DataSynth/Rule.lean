@@ -314,9 +314,9 @@ def argPrefix (rel : RelDecl) (concl : Expr) : HoleM (Option Expr) := do
       if q == iY then continue
       -- another type of the codomain block (the batch `YI` of vectorized forward mode): the type at
       -- the same offset of the domain block
-      if q > iY && !ys'.any (t.containsFVar ·.fvarId!) then
+      if !ys'.any (t.containsFVar ·.fvarId!) then
         let p := q - (iY - iX)
-        if let .sort uq := t then
+        if let (.sort uq, true) := (t, decide (q > iY)) then
           if let (.sort up, true) := (← inferType ys[p]!, decide (p < iY)) then
             if let (.param nq, .param np) := (uq.getLevelOffset, up.getLevelOffset) then
               cod := cod.set! q (some p)
