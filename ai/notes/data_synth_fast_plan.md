@@ -2,6 +2,8 @@
 
 Created: 2026-10-06. Replaces `data_synth_symm_plan.md`, whose run is archived at tag `archive/data-synth-arena-v1` (reviewed 2026-10-06: slow, superlinear, barely used SymM, went down the torsor route).
 
+Workflow-archived: 2026-11-08, obsolete (Tomáš); the library moved on in master. Its worktrees were removed; the branches `agentcall/data-synth-fast-plan-*` keep its work.
+
 Workflow-allowed-paths: NumLeanAD/, NumLeanAD.lean, Tests/NumLeanADTests/, Tests/NumLeanADTests.lean, Tests/, Tests.lean, Main.lean, README.md, Benchmarks/, Benchmarks/scripts/, ai/notes/
 Workflow-allowed-escapes: sorry
 
