@@ -164,3 +164,67 @@ example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) :
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff (pullbackLoopSumProd x4 1) (fdGrad (fun x => loopSumProd x) x4 1e-6) ≤ 1e-6
+
+/-! A tensor passed through the state of a fold (E35): the step's primal reads one entry, and its
+pullback must not build a cotangent of the size of the tensor. The rule seeds the state's cotangent
+with `0 : R^[n] × R`; its projections are zeros (`Emit.zeroProj?`), `ops_simp` removes `0 + dy`, and
+the pullback writes one entry of `dy` per step: no `0.1`, no full-size add in the fold. -/
+
+/-- `Σ_i x_i`, the tensor in the fold's state. -/
+def foldPassThrough {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) : R :=
+  (Fin.foldl n (fun (s : R^[n] × R) i => (s.1, s.2 + s.1[i])) (x, (0 : R))).2
+
+set_option linter.unusedVariables false in
+/-- The pullback of `foldPassThrough` at `x`, applied to `dr`. -/
+def pullbackFoldPassThrough {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun x => foldPassThrough (Rs := Rs) x) x).2 dr
+  rewrite_by
+    simp -zeta only [foldPassThrough]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def pullbackFoldPassThrough : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R → R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} x dr =>
+  (have x :=
+        Fin.foldl n
+          (fun adf i =>
+            have a := adf.1;
+            have df := adf.2;
+            have x₁ := a.1;
+            have x₁_1 := a.2;
+            have x₁_2 := x₁[i];
+            have y₁ := x₁_1 + x₁_2;
+            ((x₁, y₁), fun da dx =>
+              have dy := da.1;
+              have dz := da.2;
+              have dx₂₁ := dy;
+              have dx₂₂ := dz;
+              have dx₂₁ := dx₂₁.set i (dx₂₁[i] + dz);
+              have x := df (dx₂₁, dx₂₂) dx;
+              have da := x.1;
+              have dx := x.2;
+              (da, dx)))
+          ((x, 0), fun da dx => (da, dx));
+      have a := x.1;
+      have df := x.2;
+      have x₁ := a.2;
+      (x₁, fun dy =>
+        have x := df (0, dy) 0;
+        have da := x.1;
+        have dx := x.2;
+        have dy := da.1;
+        have dx := dx + dy;
+        dx)).2
+    dr
+-/
+#guard_msgs in
+#print pullbackFoldPassThrough
+
+/-- info: [1.000000,1.000000,1.000000,1.000000] -/
+#guard_msgs in
+#eval pullbackFoldPassThrough x4 1
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (pullbackFoldPassThrough x4 1) (fdGrad (fun x => foldPassThrough x) x4 1e-6) ≤ 1e-6

@@ -1069,3 +1069,18 @@ the outer tape holding them); Horner's step tapes nothing. Needed: activity anal
 state (a component independent of the variable is a constant of the derivative), and for such a
 cheap inactive component, recomputation in the backward loop instead of a tape. Until then `llsq`
 keeps Horner's scheme and its 1.9× primal gap (2026-11-06, reverted).
+
+## E35: a projection of a zero pair stayed a binding (fixed)
+
+`(dx, 0)` in the fold rules, replayed at a tuple state `A × B`: the tape's `dxa.2.1` was emitted as `let dx' := 0.1` in the fold's lambda, where the tier is off, and `ops_simp` could not
+see the zero behind the `let`, so a tensor passed through the state cost a zero and a full add per step: `m` steps of O(1) primal, O(m·n) gradient (problem (1) of Smeding and Vákár, *Efficient CHAD*, §3). `Emit.zeroProj?`: the projection is the component's numeral,
+in the definitional tier (`Prod.fst_zero` is `rfl`), so `0 + dy` is visible and removed. Pinned by `foldPassThrough` in `ForAllInTest.lean`, the oracle's departure (d). A scaling probe (interpreter, loaded machine: growth only), n = 20000, m = 200: 5486 → about 89 ms.
+
+## E36: the `MProd` state of a `for_all_fast` loop has the same cost, and more
+
+A tensor among two `mut`s (2026-11-08, probed): the fold is over `MProd`, for which the emitter has no virtual pair, so every step builds `⟨dx' + dy, dy'⟩` and projects it again; `x[i]` on an `MProd` component
+is not a projection chain (`restrict_fst`/`restrict_snd` are `Prod`'s), so the read goes through `comp` as `Tensor.set 0 i dz` and a full add; and `0.fst` is rewritten by `MProd.fst_zero` but stays let-bound. A tensor in the state therefore costs O(n) per step. E35's fix does not reach it. Needed: `MProd.mk`/`fst`/`snd` as virtual pairs in `Emit`, the zero projection, and the restriction along `MProd` chains.
+
+## E37: a primitive whose named arguments overlap builds full-size cotangents per call
+
+`two i x x`, a two-argument primitive reading one entry of each, called in a loop: no lens exists for overlapping arguments, so the `fn` rule's pullback runs `Tensor.set 0 i` twice and `dx + da`, `dx + db` per call, against O(1) in the primal (probed: `m·n`). The disjoint `two i x.1 x.2` accumulates in place (E17). Needed: an accumulating pullback per argument, threaded through the same `dx`.

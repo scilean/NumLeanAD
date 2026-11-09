@@ -177,6 +177,23 @@ def projOf? (e : Expr) : Option (Nat × Expr) :=
   | .app (.app (.app (.const ``Prod.snd _) _) _) p => some (1, p)
   | _ => none
 
+/-- The `i`-th component of the numeral `(0 : A × B)`: the numeral `0` of the component's type, which
+is `0.1`/`0.2` by unfolding (`Prod.fst_zero` is `rfl`), so this holds in the definitional tier, in a
+child scope too, where a `(dx, 0)` is replayed in a fold's lambda: the zero stays an atom, never a
+binding that hides it from the `0 + dy` it feeds, and no full-size cotangent is built per step. The
+component's `Zero` is synthesized (the instance cache: once per type); `none` if `e` is no such
+numeral or there is none. -/
+def zeroProj? (i : Nat) (e : Expr) : EmitM (Option Expr) := do
+  let .app (.app (.app (.const ``OfNat.ofNat _) T) (.lit (.natVal 0))) _ := e | return none
+  unless T.isAppOfArity ``Prod 2 do return none
+  let C := T.getArg! i
+  try
+    let u ← getDecLevel C
+    let inst ← Sym.synthInstance (mkApp (mkConst ``Zero [u]) C)
+    return some (mkApp3 (mkConst ``OfNat.ofNat [u]) C (mkRawNatLit 0)
+      (mkApp2 (mkConst ``Zero.toOfNat0 [u]) C inst))
+  catch _ => return none
+
 /-- The value of a template that is a bound variable, a registered free variable or tuple term
 (`pairs`: a context variable standing for the virtual tuple of its components, a tuple the caller
 built, by the pointer of the shared `Expr`) or a projection chain of one over pairs: known without
@@ -369,7 +386,9 @@ partial def projTerm (i : Nat) (p : Expr) (env : Array Value) (rebuild : Expr �
         if let some c := (← replayV `p (.sort .zero) ps b cenv args).proj? i then
           return ← c.toExpr
   let p' ← emitTerm p env
-  if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i) else rebuild p'
+  if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i)
+  if let some z ← zeroProj? i p' then return z
+  rebuild p'
 
 partial def emitArgs (args : Args) : EmitM (Array Expr) :=
   args.mapM fun (a, env) => emitTerm a env

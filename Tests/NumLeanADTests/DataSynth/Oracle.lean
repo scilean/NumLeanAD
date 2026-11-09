@@ -24,6 +24,21 @@ def isAtom (e : Expr) : Bool :=
   | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit _)) _ => true
   | _ => false
 
+/-- The `i`-th component of the numeral `(0 : A × B)`: the numeral `0` of the component's type, with
+the instance `Zero.mk (0 : A × B).i`, well-typed without synthesis (the engine's `zeroProj?`
+synthesizes one; `canon` compares zero numerals up to their instances). -/
+def zeroProj? (i : Nat) (e : Expr) : Option Expr :=
+  match e with
+  | .app (.app (.app (.const ``OfNat.ofNat _) T) (.lit (.natVal 0))) _ =>
+    if T.isAppOfArity ``Prod 2 then
+      let C := T.getArg! i
+      let u := T.getAppFn.constLevels![i]!
+      let inst := mkApp2 (mkConst ``Zero.mk [u]) C (.proj ``Prod i e)
+      some (mkApp3 (mkConst ``OfNat.ofNat [u]) C (mkRawNatLit 0)
+        (mkApp2 (mkConst ``Zero.toOfNat0 [u]) C inst))
+    else none
+  | _ => none
+
 /-- Head beta reduction along the spine. For `(fun y : t => b) u rest…`, `u` is substituted when it
 is an atom, a `Prod.mk` application or a lambda; otherwise `u` is bound by `let y := u` so that it
 is shared (`b` applied to `rest`, lifted by one, is the body). -/
@@ -48,7 +63,7 @@ partial def applyUnder (p : Expr) (args : Array Expr) : Expr :=
 
 /-- Pure `normalizeCore` of SciLean: nested lets in values are hoisted, `let p := (x, y)` is split,
 projections of a pair reduce, lets are hoisted out of projections and strict application
-positions, an unused let is dropped, lambda bodies are normalized in place. Three departures from
+positions, an unused let is dropped, lambda bodies are normalized in place. Four departures from
 SciLean:
 * (a) a let whose value satisfies `isAtom` or is a lambda is inlined (SciLean inlines only
   `.bvar`, `.fvar`, `.lam`);
@@ -56,7 +71,8 @@ SciLean:
   let is hoisted out of them (`α`, `c`, `inst` stay strict; `dite` and matchers need nothing:
   their branches are lambdas);
 * (c) beta reduction goes through `beta` (a non-atomic argument is let-bound, not substituted)
-  instead of `headBeta`.
+  instead of `headBeta`;
+* (d) a projection of the numeral `(0 : A × B)` is the numeral `0` of the component (`zeroProj?`).
 
 One further correction to SciLean, not a departure of the plan: SciLean hoists a let out of an
 application argument only when normalization changed `f` or `x`, so it leaves an already normal
@@ -92,7 +108,9 @@ partial def normalizeCore (e : Expr) : Expr :=
   | .lam n t b bi => .lam n t (normalizeCore b) bi
   | .mdata d e => .mdata d (normalizeCore e)
   | e@(.app f x) =>
-    if e.isAppOfArity ``Prod.fst 3 then projCase 0 x fun k => .app (f.liftLooseBVars 0 k)
+    -- an atom is not entered: a numeral's instance is no program (`zeroProj?`'s mentions the pair)
+    if isAtom e then e
+    else if e.isAppOfArity ``Prod.fst 3 then projCase 0 x fun k => .app (f.liftLooseBVars 0 k)
     else if e.isAppOfArity ``Prod.snd 3 then projCase 1 x fun k => .app (f.liftLooseBVars 0 k)
     else if e.isAppOfArity ``ite 5 then
       let args := e.getAppArgs
@@ -111,15 +129,19 @@ where
   projCase (i : Nat) (xy : Expr) (rebuild : Nat → Expr → Expr) : Expr :=
     let xy' := normalizeCore xy
     if xy'.isAppOfArity ``Prod.mk 4 then xy'.getArg! (2 + i)
+    else if let some z := zeroProj? i xy' then z
     else match xy' with
       | .letE n t v b nd => normalizeCore (.letE n t v (rebuild 1 b) nd)
       | xy' => rebuild 0 xy'
 
 /-- The canonical form for comparison: binder names `_`, binder infos default, `letE` nondep
-false, `mdata` stripped, `Prod.fst X Y p` / `Prod.snd X Y p` as `.proj Prod 0/1 p`. -/
+false, `mdata` stripped, `Prod.fst X Y p` / `Prod.snd X Y p` as `.proj Prod 0/1 p`, a zero numeral without
+its instance and levels. -/
 partial def canon (e : Expr) : Expr :=
   let n := Name.mkSimple "_"
   match e with
+  | .app (.app (.app (.const ``OfNat.ofNat _) T) z@(.lit (.natVal 0))) _ =>
+    mkApp2 (mkConst ``OfNat.ofNat) (canon T) z
   | .lam _ t b _ => .lam n (canon t) (canon b) .default
   | .forallE _ t b _ => .forallE n (canon t) (canon b) .default
   | .letE _ t v b _ => .letE n (canon t) (canon v) (canon b) false
@@ -228,6 +250,15 @@ def check (name : String) (input expected : TSyntax `term) : MetaM Unit := do
   check "numeral"
     (← `(fun x : ℝ => let c : ℝ := 2; x * c + c))
     (← `(fun x : ℝ => x * 2 + 2))
+
+-- departure (d): a projection of a zero pair is the component's zero, an atom
+#eval show MetaM Unit from do
+  check "projection of a zero pair"
+    (← `(fun x : ℝ => let a := (0 : ℝ × ℝ).1; a + x))
+    (← `(fun x : ℝ => (0 : ℝ) + x))
+  check "projection chain of a zero pair"
+    (← `(fun x : ℝ => let a := (0 : ℝ × ℝ × ℝ).2; a.1 + x))
+    (← `(fun x : ℝ => (0 : ℝ) + x))
 
 -- departure (b): the branches of `ite` are scopes, the condition is strict
 #eval show MetaM Unit from do
