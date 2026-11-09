@@ -16,7 +16,7 @@ The node machinery is the forward engine's (`Fwd.lean`), generalized to outputs 
 argument other than `x` goes through the `comp` rule with the `simple` rule of the relation of its
 `f` premise (`HasRevFDeriv`), looked up with that relation's prefix for the slot (`Ctx.fRel?`,
 `fSlot`), unless the argument is a projection chain of `x`, where the Update `simple` rule applies
-at the component through `HasRevFDerivUpdate.restrict_fst`/`restrict_snd` (`Fwd.restrictPieces`:
+at the component through `HasRevFDerivUpdate.restrict.<proj>` (`Fwd.restrictPieces`:
 the context tuples of a let telescope and the packed pair of a fold are such chains); for a
 `HasRevFDeriv` goal the conversion `toHasRevFDeriv` is applied to the root as one
 more declaration (`convNode`, not counted in `Stats.nodes`).
@@ -196,10 +196,12 @@ partial def peelLets (e : Expr) (acc : Array Expr := #[]) : Array Expr × Expr :
 
 /-! ## Sharing: a value used more than once is let-bound (E16) -/
 
-/-- Whether `e` is a projection chain (`Prod.fst`/`Prod.snd`, possibly empty) of one of `vars`. -/
-partial def isVarChain (vars : Array Expr) (e : Expr) : Bool :=
+/-- Whether `e` is a projection chain (of registered structures, possibly empty) of one of `vars`. -/
+partial def isVarChain (st : StructTable) (vars : Array Expr) (e : Expr) : Bool :=
   if e.isFVar then vars.contains e
-  else (e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3) && isVarChain vars e.appArg!
+  else match st.projOf? e with
+    | some (_, p) => isVarChain st vars p
+    | none => false
 
 /-- The state of `countShared`: the candidates with their occurrence count and the ordinal of
 their first occurrence, the next ordinal, and per head constant which of its arguments are proofs
@@ -239,7 +241,7 @@ partial def countShared (vars : Array Expr) (ref : IO.Ref ShareCount) (e : Expr)
     for h : j in [0:args.size] do
       if mask[j]?.getD false then continue
       dep := (← countShared vars ref args[j]) || dep
-    if dep && !e.hasLooseBVars && !isVarChain vars e then
+    if dep && !e.hasLooseBVars && !isVarChain (← getStructTable) vars e then
       ref.modify fun s => match s.counts[e]? with
         | some (c, o) => { s with counts := s.counts.insert e (c + 1, o) }
         | none => { s with counts := s.counts.insert e (1, s.next), next := s.next + 1 }
@@ -366,7 +368,7 @@ def tupleVal (tys : Array Expr) (vs : Array Value) : FwdM Value := do
   let mut v := vs.back!
   for i in [1:vs.size] do
     let j := vs.size - 1 - i
-    v := .pair (← mkProd tys[j]! ts[j+1]!).2 vs[j]! v
+    v := .ctor (← mkProd tys[j]! ts[j+1]!).2 #[vs[j]!, v]
   return v
 
 /-- The projection chains of the entries of `e : T(tys)` (shared open terms; `e` itself when
@@ -668,7 +670,7 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     let s ← get
     let va := s.pairs[(⟨a⟩ : ExprPtr)]?.getD (.atom a)
     let vc := s.pairs[(⟨ck⟩ : ExprPtr)]?.getD (.atom ck)
-    modify fun s => { s with pairs := s.pairs.insert ⟨x⟩ (.pair mkYT va vc) }
+    modify fun s => { s with pairs := s.pairs.insert ⟨x⟩ (.ctor mkYT #[va, vc]) }
   let margs := args'.set! pr.g' (.lam `_ T₁ cur.qv .default)
   let raw := instBeta (outBody t.out 1) (margs ++ #[x])
   -- the output side: the body `F'' x` beta-reduces to (plain instantiation: `p₁ x`, `p₁ dx`
@@ -924,7 +926,7 @@ partial def forceLevel (lvls : Array ChainLevel) (N : Node) (Tn dz : Expr) (k : 
     EmitM (Value × Array LevelRec) := do
   let n := lvls.size
   let clo (p : Expr) : EmitM Value := do
-    let some (.pair _ _ clo _) := (← get).pairs[(⟨p⟩ : ExprPtr)]?
+    let some (.ctor _ #[_, clo] _) := (← get).pairs[(⟨p⟩ : ExprPtr)]?
       | throwError "data_synth: no pullback closure registered for{indentExpr p}"
     return clo
   let run (T : Expr) (clo : Value) (args : Array Value) : EmitM (Value × LevelRec) := do
@@ -937,7 +939,7 @@ partial def forceLevel (lvls : Array ChainLevel) (N : Node) (Tn dz : Expr) (k : 
     return (r, #[lrec])
   let L := lvls[k]!
   let pair0 := L.Dv.bindingBody!.bindingBody!.letValue!.appArg!
-  let arg : Value := .pair pair0.appFn!.appFn! (.atom (pair0.getArg! 2)) dc
+  let arg : Value := .ctor pair0.appFn!.appFn! #[.atom (pair0.getArg! 2), dc]
   let (r₁, recs) ← match L.lift? with
     | some (p₁, _, _, _) => forceLevel lvls N Tn dz (k + 1) (← applyLambda `a L.T₁ p₁ #[arg])
     | none => forceLevel lvls N Tn dz (k + 1) arg
@@ -972,7 +974,7 @@ def forceChain (root N : Node) (lvls : Array ChainLevel) (Tn : Expr) (zero₀? :
     FwdM Tape := do
   let c ← read
   let s ← get
-  let some (.pair _ _ (.closure ps _ env) _) := s.pairs[(⟨root.p⟩ : ExprPtr)]?
+  let some (.ctor _ #[_, .closure ps _ env] _) := s.pairs[(⟨root.p⟩ : ExprPtr)]?
     | unsupported root.p
   let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow

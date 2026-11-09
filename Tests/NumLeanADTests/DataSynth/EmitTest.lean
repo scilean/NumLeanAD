@@ -144,18 +144,18 @@ open Sym Sym.Internal in
     -- `let a := c.1 * c.2; a` with `c ↦ (u, v)`: `let a := u * v; a`
     let fst ← mkAppNS (← mkConstS ``Prod.fst [0, 0]) #[R, R, c]
     let snd ← mkAppNS (← mkConstS ``Prod.snd [0, 0]) #[R, R, c]
-    let (r, n) ← emitReg #[(c, .pair mkRR (.atom u) (.atom v))]
+    let (r, n) ← emitReg #[(c, .ctor mkRR #[.atom u, .atom v])]
       (.letE `a R (mkApp2 mul fst snd) (.bvar 0) false)
     unless n == 1 && r == .letE `a R (mkApp2 mul u v) (.bvar 0) false do
       throwError "registered pair:{indentExpr r}"
     -- `c.2.1` with `c ↦ (u, (v, w))`: `v`, nothing bound
     let c21 ← mkAppNS (← mkConstS ``Prod.fst [0, 0])
       #[R, R, ← mkAppNS (← mkConstS ``Prod.snd [0, 0]) #[R, RR, c]]
-    let (r, n) ← emitReg #[(c, .pair mkRRR (.atom u) (.pair mkRR (.atom v) (.atom w)))] c21
+    let (r, n) ← emitReg #[(c, .ctor mkRRR #[.atom u, .ctor mkRR #[.atom v, .atom w]])] c21
     unless n == 0 && r == v do throwError "nested registration:{indentExpr r}"
     -- a bare `c` under an opaque head: `id (u, v)`
     let idc := mkApp (mkConst ``id [1]) RR
-    let (r, n) ← emitReg #[(c, .pair mkRR (.atom u) (.atom v))] (mkApp idc c)
+    let (r, n) ← emitReg #[(c, .ctor mkRR #[.atom u, .atom v])] (mkApp idc c)
     unless n == 0 && r == mkApp idc (mkApp2 mkRR u v) do throwError "bare use:{indentExpr r}"
 
 -- projections of a computation stay applied to the bound variable; a projection bound as a

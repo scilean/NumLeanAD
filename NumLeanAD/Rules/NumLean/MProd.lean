@@ -1,8 +1,6 @@
 module
 
 public import NumLeanAD.Rules.NumLean.ForAllIn
-public meta import Lean
-public meta import NumLeanAD.Rules.NumLean.SimpAttr
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 /-!
@@ -28,10 +26,8 @@ state, NumLean's `forAllInRcoNativeMProd2Loop_eq_foldRcoNativeLoop`), where the
 `forAllInAcc.arg_initf.*_rule`s apply; the derivative program then runs the base loop on the
 `MProd` state (the tape's state is a pair with a closure in any case).
 
-Before differentiating, `for_all_simp` also states such a loop on the `Prod` state
-(`forAllInAcc_mprod`, E36): the engine's tuples, projection chains and zero projections are `Prod`'s,
-so a tensor among the variables is read and pulled back in place, one entry per step. The `MProd`
-rules stay for a state that reaches the engine as an `MProd` (a `conv` without `for_all_simp`).
+The engine sees through `MProd` as through `Prod` (`Meta/Tactic/DataSynth/Struct.lean`), so a tensor
+among the variables is read and pulled back in place, one entry per step.
 -/
 
 @[expose] public section
@@ -331,6 +327,62 @@ theorem MProd.snd.arg_self.HasRevFDerivUpdate_simple_rule :
     fun _ => HasAdjoint.snd hasAdjoint_toProd,
     fun _ _ dp => congrArg (MProd.mk · _) (add_zero dp.1).symm⟩
 
+/-! ### The engine sees through `MProd` (`Meta/Tactic/DataSynth/Struct.lean`) -/
+
+/-- `MProd Y Z` split into its fields, the first live. -/
+theorem MProd.decomposition_fst :
+    Decomposition K (fun p : MProd Y Z => p.1) (fun p => p.2) (fun a b => ⟨a, b⟩) where
+  mk_proj _ := rfl
+  proj₁_mk _ _ := rfl
+  proj₂_mk _ _ := rfl
+  p₁_clm := IsContinuousLinearMap.of_clm
+    ((ContinuousLinearMap.fst K Y Z).comp (toProdCLE Y Z K).toContinuousLinearMap)
+  p₂_clm := IsContinuousLinearMap.of_clm
+    ((ContinuousLinearMap.snd K Y Z).comp (toProdCLE Y Z K).toContinuousLinearMap)
+  q_clm := IsContinuousLinearMap.of_clm (ofProdCLE Y Z K).toContinuousLinearMap
+  adj₁ := HasAdjoint.fst hasAdjoint_toProd
+
+/-- `MProd Y Z` split into its fields, the second live. -/
+theorem MProd.decomposition_snd :
+    Decomposition K (fun p : MProd Y Z => p.2) (fun p => p.1) (fun a b => ⟨b, a⟩) where
+  mk_proj _ := rfl
+  proj₁_mk _ _ := rfl
+  proj₂_mk _ _ := rfl
+  p₁_clm := IsContinuousLinearMap.of_clm
+    ((ContinuousLinearMap.snd K Y Z).comp (toProdCLE Y Z K).toContinuousLinearMap)
+  p₂_clm := IsContinuousLinearMap.of_clm
+    ((ContinuousLinearMap.fst K Y Z).comp (toProdCLE Y Z K).toContinuousLinearMap)
+  q_clm := IsContinuousLinearMap.of_clm
+    ((ofProdCLE Y Z K).toContinuousLinearMap.comp (ContinuousLinearMap.prod
+      (ContinuousLinearMap.snd K Z Y) (ContinuousLinearMap.fst K Z Y)))
+  adj₁ := HasAdjoint.snd hasAdjoint_toProd
+
+theorem HasRevFDerivUpdate.restrict.MProd.fst
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    (g : Y → W) {g'} (hg : HasRevFDerivUpdate K g g') :
+    HasRevFDerivUpdate K (fun p : MProd Y Z => g p.1)
+      (fun p => let' (w, dg) := g' p.1; (w, fun dw dp => ⟨dg dw dp.1, dp.2⟩)) :=
+  HasRevFDerivUpdate.restrict MProd.decomposition_fst g hg
+
+theorem HasRevFDerivUpdate.restrict.MProd.snd
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    (g : Z → W) {g'} (hg : HasRevFDerivUpdate K g g') :
+    HasRevFDerivUpdate K (fun p : MProd Y Z => g p.2)
+      (fun p => let' (w, dg) := g' p.2; (w, fun dw dp => ⟨dp.1, dg dw dp.2⟩)) :=
+  HasRevFDerivUpdate.restrict MProd.decomposition_snd g hg
+
+theorem Lens.step.MProd.fst
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {g : Y → W} {s : W → Y → Y} (h : Lens K g s) :
+    Lens K (fun p : MProd Y Z => g p.1) (fun a p => ⟨s a p.1, p.2⟩) :=
+  Lens.comp MProd.decomposition_fst h
+
+theorem Lens.step.MProd.snd
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {g : Z → W} {s : W → Z → Z} (h : Lens K g s) :
+    Lens K (fun p : MProd Y Z => g p.2) (fun a p => ⟨p.1, s a p.2⟩) :=
+  Lens.comp MProd.decomposition_snd h
+
 /-! ### A two-variable loop as `forAllInAcc` -/
 
 open NumLean (RcoNativeStep forAllInRcoNativeMProd2Loop foldRcoNativeLoop
@@ -372,58 +424,5 @@ theorem forAllInAcc₂_eq_prod {α : Type u} [LE α] [LT α] [DecidableLT α] [R
   refine List.foldl_hom (init := MProd.toProd init) MProd.ofProd ?_
   intro _ _
   rfl
-
-/-- The base loop on the `MProd` state as the loop on the `Prod` state. -/
-theorem forAllInAcc_mprod_eq_prod {α : Type u} [LE α] [LT α] [DecidableLT α] [RcoNativeStep α]
-    {B C : Type v} (xs : Std.Rco α) (init : MProd B C)
-    (f : MProd B C → (i : α) → i ∈ xs → MProd B C) :
-    forAllInAcc xs init f = MProd.ofProd (forAllInAcc xs (MProd.toProd init)
-      fun acc i h => MProd.toProd (f (MProd.ofProd acc) i h)) := by
-  rw [forAllInAcc_eq_fin_foldl, forAllInAcc_eq_fin_foldl,
-    Fin.foldl_eq_foldl_finRange, Fin.foldl_eq_foldl_finRange]
-  refine List.foldl_hom (init := MProd.toProd init) MProd.ofProd ?_
-  intro _ _
-  rfl
-
-end NumLeanAD
-
-public meta section
-
-namespace NumLeanAD
-
-open Lean Meta
-
-/-- `e : MProd α β` as a pair, the `let`s of `e` kept: a tail `⟨a, b⟩` is `(a, b)`, any other tail
-`t` is `(t.fst, t.snd)`. `α`, `β` have no loose bound variables. -/
-partial def mprodAsPair (u : Level) (α β e : Expr) : Expr :=
-  match e with
-  | .letE n t v b nd => .letE n t v (mprodAsPair u α β b) nd
-  | .mdata m b => .mdata m (mprodAsPair u α β b)
-  | e =>
-    let mk := mkApp2 (mkConst ``Prod.mk [u, u]) α β
-    if e.isAppOfArity ``MProd.mk 4 then mkApp2 mk (e.getArg! 2) (e.getArg! 3)
-    else mkApp2 mk (mkApp3 (mkConst ``MProd.fst [u]) α β e) (mkApp3 (mkConst ``MProd.snd [u]) α β e)
-
-/-- `forAllInAcc xs init f` on an `MProd` state as `⟨l.1, l.2⟩`, `l` the loop on the `Prod` state,
-`acc` as `⟨acc.1, acc.2⟩` in the body, which simp's projections then read. A simproc, not a simp
-lemma: `toProd` must reach the `⟨a, b⟩` under the `let`s of the body, which `simp -zeta` keeps. The
-proof is `forAllInAcc_mprod_eq_prod`, the two forms equal by unfolding `toProd`
-and `ofProd`. -/
-simproc [for_all_simp] forAllInAcc_mprod (forAllInAcc _ _ _) := fun e => do
-  let args := e.getAppArgs
-  let n := args.size
-  let .lam nA tA body bi := args[n - 1]! | return .continue
-  unless tA.isAppOfArity ``MProd 2 do return .continue
-  let (α, β) := (tA.getArg! 0, tA.getArg! 1)
-  let u := tA.getAppFn.constLevels![0]!
-  let f' ← withLocalDecl nA bi (mkApp2 (mkConst ``Prod [u, u]) α β) fun acc => do
-    let a ← mkAppM ``MProd.mk #[← mkAppM ``Prod.fst #[acc], ← mkAppM ``Prod.snd #[acc]]
-    mkLambdaFVars #[acc] (← lambdaBoundedTelescope (body.instantiate1 a) 2 fun ih tail => do
-      mkLambdaFVars ih (mprodAsPair u α β tail))
-  let (xs, init) := (args[n - 3]!, args[n - 2]!)
-  let loop ← mkAppM ``forAllInAcc #[xs, mprodAsPair u α β init, f']
-  let r ← mkAppM ``MProd.mk #[← mkAppM ``Prod.fst #[loop], ← mkAppM ``Prod.snd #[loop]]
-  let h ← mkAppM ``forAllInAcc_mprod_eq_prod #[xs, init, args[n - 1]!]
-  return .visit { expr := r, proof? := some (← mkExpectedTypeHint h (← mkEq e r)) }
 
 end NumLeanAD

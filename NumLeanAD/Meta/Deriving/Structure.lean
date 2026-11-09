@@ -3,6 +3,7 @@ module
 public meta import Lean
 public import NumLeanAD.Meta.Deriving.ProdEquiv
 public import NumLeanAD.Rules.NumLean.SimpAttr
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Struct
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 /-!
@@ -365,6 +366,52 @@ def emitProjRules (i : Info) : CommandElabM Unit := do
     elabCommand (← `(@[data_synth] theorem $(name ``HasRevFDerivUpdate):ident $bs* :
       HasRevFDerivUpdate $R (fun $v : $self => $pv) $updOut := $updPrf))
 
+/-- The engine sees through the structure (`Meta/Tactic/DataSynth/Struct.lean`): the structure
+registered, and per field its lens, transported from the product's along the equivalence, and from it
+the restriction and the lens step the engine finds by name (`HasRevFDerivUpdate.restrict.<proj>`,
+`Lens.step.<proj>`). A read of an entry of a field writes that entry of the field's cotangent. -/
+def emitStructLemmas (i : Info) : CommandElabM Unit := do
+  let self ← i.selfType
+  let R := i.scalarTerm
+  let W := mkIdent `W
+  let bs := (← i.paramBinders) ++ (← i.mathlibBinders) ++ #[← `(bracketedBinder| {$W : Type}),
+    ← `(bracketedBinder| [NormedAddCommGroup $W]), ← `(bracketedBinder| [NormedSpace $R $W]),
+    ← `(bracketedBinder| [AdjointSpace $R $W])]
+  let bs₀ := (← i.paramBinders) ++ (← i.mathlibBinders)
+  let pe ← i.prodEquivApp
+  let (v, a, g, g', hg, h, s₀, dw, dg, dv, w) := (mkIdent `v, mkIdent `a, mkIdent `g, mkIdent `g',
+    mkIdent `hg, mkIdent `h, mkIdent `s, mkIdent `dw, mkIdent `dg, mkIdent `dv, mkIdent `w)
+  let n := i.fields.size
+  for h' : k in [0:n] do
+    let f := i.fields[k]
+    let pv ← i.proj f v
+    -- the structure with the field `k` replaced, the others read off `base`
+    let withField (base : Ident) (val : Term) : CommandElabM Term := do
+      lit (← i.fields.mapIdxM fun j fj => if j == k then pure val else i.proj fj base)
+    -- the product's lens of the entry `k`
+    let mut pl : Term ← `(Lens.self $R _)
+    if k + 1 < n then pl ← `(Lens.fst $pl _)
+    for _ in [0:k] do pl ← `(Lens.snd $pl _)
+    let lensName := i.nm (f.name ++ `lens)
+    let setOut ← withField v a
+    elabCommand (← `(theorem $lensName:ident $bs₀* :
+        Lens $R (fun $v : $self => $pv) (fun $a $v => $setOut) :=
+      ProdEquiv.lens $pe $pl))
+    let proj := i.struct ++ f.name
+    let rname := mkIdent (DataSynth.structLemmaName `_root_.NumLeanAD.HasRevFDerivUpdate.restrict proj)
+    let upd ← withField dv (← `($dg $dw $(← i.proj f dv)))
+    elabCommand (← `(theorem $rname:ident $bs* {F : Type} [NormedAddCommGroup F] [NormedSpace $R F]
+        [AdjointSpace $R F] ($g : _ → F) {$g':ident} ($hg : HasRevFDerivUpdate $R $g $g') :
+        HasRevFDerivUpdate $R (fun $v : $self => $g $pv)
+          (fun $v => let' ($w, $dg) := $g' $pv; ($w, fun $dw $dv => $upd)) :=
+      HasRevFDerivUpdate.restrictLens $lensName $g $hg))
+    let sname := mkIdent (DataSynth.structLemmaName `_root_.NumLeanAD.Lens.step proj)
+    let stepOut ← withField v (← `($s₀ $a $pv))
+    elabCommand (← `(theorem $sname:ident $bs* {$g $s₀ : _} ($h : Lens $R $g $s₀) :
+        Lens $R (fun $v : $self => ($g : _ → $W) $pv) (fun $a $v => $stepOut) :=
+      Lens.compose $lensName $h))
+  elabCommand (← `(attribute [data_synth_struct] $(mkIdent i.struct):ident))
+
 /-- The rules of the constructor. -/
 def emitCtorRules (i : Info) : CommandElabM Unit := do
   let R := i.scalarTerm
@@ -459,6 +506,7 @@ def emitCtorRules (i : Info) : CommandElabM Unit := do
     emitMathlib i
     emitProjRules i
     emitCtorRules i
+    emitStructLemmas i
   | _ => throwUnsupportedSyntax
 
 end NumLeanAD.Derive

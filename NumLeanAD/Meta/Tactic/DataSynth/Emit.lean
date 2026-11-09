@@ -3,6 +3,7 @@ module
 public meta import Lean
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Close
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Simp
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Struct
 
 /-!
 # Normalization on emit
@@ -13,10 +14,12 @@ scope through one smart constructor, `emitValue`, under an environment that give
 variable of the template its *value class* (`Value`):
 
 * an **atom** (a variable, a literal, a numeral) is never bound: a use is the atom itself;
-* a **pair** (`Prod.mk`, nested pairs allowed) is virtual: its components are values of their own,
-  a projection of it is the component, and the tuple is rebuilt from the components' terms only
-  where it escapes into an opaque position (a tuple the caller has built as a term and registered
-  in `EmitState.pairs`, by pointer, is the known pair with its term: a use costs O(1));
+* a **constructor** of a registered structure (`Prod.mk`, `MProd.mk`, `Struct.lean`; nesting
+  allowed) is virtual: its fields are values of their own, a projection of it is the field, and the
+  value is rebuilt from the fields' terms only where it escapes into an opaque position (a tuple the
+  caller has built as a term and registered in `EmitState.pairs`, by pointer, is the known value with
+  its term: a use costs O(1)). A projection of the numeral `0` of such a structure is the numeral `0`
+  of the field (`zeroProj?`);
 * a **closure** (a lambda) is never bound: it is its parameters, its body template and the
   environment it was created under. An application of a closure *replays* it: each argument is
   emitted as a value with the parameter's name and type (an atom, a pair or a closure passes
@@ -78,17 +81,19 @@ too, with the same control flow as the real run.
 
 public meta section
 
+attribute [data_synth_struct] Prod MProd
+
 namespace NumLeanAD.DataSynth
 
 open Lean Meta Sym Sym.Internal
 
-/-- The value class of a bound variable of a template. `mk` is the head `Prod.mk α β` of the pair,
-instantiated, and `term?` the tuple's term if it is already built; a closure's parameters are name,
+/-- The value class of a bound variable of a template. `mk` is the constructor at its parameters
+(`Prod.mk α β`), instantiated, and `term?` the value's term if it is already built; a closure's parameters are name,
 binder info and type (a template under the environment and the previous parameters), its body a
 template under the environment and the parameters. -/
 inductive Value where
   | atom (e : Expr)
-  | pair (mk : Expr) (fst snd : Value) (term? : Option Expr := none)
+  | ctor (mk : Expr) (fields : Array Value) (term? : Option Expr := none)
   | closure (params : Array (Name × BinderInfo × Expr)) (body : Expr) (env : Array Value)
   deriving Inhabited
 
@@ -158,57 +163,61 @@ def isAtom (e : Expr) : Bool :=
 def lookup? (i : Nat) (env : Array Value) : Option Value :=
   if i < env.size then env[env.size - 1 - i]? else none
 
-/-- The `i`-th component of a pair; a component that is a pair inherits its term from the term of
-the whole (a subterm of it), so that registered tuples stay O(1) at every depth. -/
+/-- The field `i` of a constructor value; a field that is a constructor value inherits its term from
+the term of the whole (a subterm of it), so that registered tuples stay O(1) at every depth. -/
 def Value.proj? : Value → Nat → Option Value
-  | .pair _ a b t?, i =>
-    let c := if i == 0 then a else b
-    match c, t? with
-    | .pair mk a' b' none, some t => some (.pair mk a' b' (some (t.getArg! (2 + i))))
-    | c, _ => some c
+  | .ctor mk fs t?, i =>
+    match fs[i]?, t? with
+    | some (.ctor m f none), some t => some (.ctor m f (some (t.getArg! (mk.getAppNumArgs + i))))
+    | c, _ => c
   | _, _ => none
 
-/-- The component and the pair of a projection of a `Prod`: `Prod.fst X Y p`, `Prod.snd X Y p`
-or `.proj Prod i p`. -/
-def projOf? (e : Expr) : Option (Nat × Expr) :=
+/-- The component and the pair of a projection of a `Prod`, the engine's own tuples: `Prod.fst X Y p`,
+`Prod.snd X Y p` or `.proj Prod i p`. -/
+def prodProjOf? (e : Expr) : Option (Nat × Expr) :=
   match e with
   | .proj ``Prod i p => some (i, p)
   | .app (.app (.app (.const ``Prod.fst _) _) _) p => some (0, p)
   | .app (.app (.app (.const ``Prod.snd _) _) _) p => some (1, p)
   | _ => none
 
-/-- The `i`-th component of the numeral `(0 : A × B)`: the numeral `0` of the component's type, which
-is `0.1`/`0.2` by unfolding (`Prod.fst_zero` is `rfl`), so this holds in the definitional tier, in a
-child scope too, where a `(dx, 0)` is replayed in a fold's lambda: the zero stays an atom, never a
-binding that hides it from the `0 + dy` it feeds, and no full-size cotangent is built per step. The
-component's `Zero` is synthesized (the instance cache: once per type); `none` if `e` is no such
-numeral or there is none. -/
-def zeroProj? (i : Nat) (e : Expr) : EmitM (Option Expr) := do
+/-- The field `i` of the numeral `(0 : S ..)` of a registered structure: the numeral `0` of the
+field's type, which is `0.i` by unfolding when `S`'s zero is componentwise (`Prod.fst_zero` is `rfl`),
+so this holds in the definitional tier, in a child scope too, where a `(dx, 0)` is replayed in a
+fold's lambda: the zero stays an atom, never a binding that hides it from the `0 + dy` it feeds, and
+no full-size cotangent is built per step. The field's `Zero` is synthesized (the instance cache: once
+per type); another structure's zero is checked to be componentwise. `none` if `e` is no such numeral,
+the field has no `Zero`, or the zero is not componentwise. -/
+def zeroProj? (st : StructTable) (i : Nat) (e : Expr) : MetaM (Option Expr) := do
   let .app (.app (.app (.const ``OfNat.ofNat _) T) (.lit (.natVal 0))) _ := e | return none
-  unless T.isAppOfArity ``Prod 2 do return none
-  let C := T.getArg! i
+  let .const s ls := T.getAppFn | return none
+  let some info := st.structs.find? s | return none
+  let C := info.fieldType i ls T.getAppArgs
   try
     let u ← getDecLevel C
-    let inst ← Sym.synthInstance (mkApp (mkConst ``Zero [u]) C)
-    return some (mkApp3 (mkConst ``OfNat.ofNat [u]) C (mkRawNatLit 0)
-      (mkApp2 (mkConst ``Zero.toOfNat0 [u]) C inst))
+    let inst ← synthInstance (mkApp (mkConst ``Zero [u]) C)
+    let z := mkApp3 (mkConst ``OfNat.ofNat [u]) C (mkRawNatLit 0)
+      (mkApp2 (mkConst ``Zero.toOfNat0 [u]) C inst)
+    unless s == ``Prod do
+      unless ← withDefault (isDefEq (.proj s i e) z) do return none
+    return some z
   catch _ => return none
 
 /-- The value of a template that is a bound variable, a registered free variable or tuple term
 (`pairs`: a context variable standing for the virtual tuple of its components, a tuple the caller
-built, by the pointer of the shared `Expr`) or a projection chain of one over pairs: known without
-emitting anything. -/
-partial def resolve? (e : Expr) (env : Array Value) (pairs : Std.HashMap ExprPtr Value) :
-    Option Value :=
+built, by the pointer of the shared `Expr`) or a projection chain of one over constructor values:
+known without emitting anything. -/
+partial def resolve? (st : StructTable) (e : Expr) (env : Array Value)
+    (pairs : Std.HashMap ExprPtr Value) : Option Value :=
   match e with
   | .bvar i => lookup? i env
   | .fvar _ => pairs[(⟨e⟩ : ExprPtr)]?
-  | .mdata _ e => resolve? e env pairs
+  | .mdata _ e => resolve? st e env pairs
   | e =>
-    if e.isAppOfArity ``Prod.mk 4 then pairs[(⟨e⟩ : ExprPtr)]?
-    else match projOf? e with
+    if (st.ctorApp? e).isSome then pairs[(⟨e⟩ : ExprPtr)]?
+    else match st.projOf? e with
       | some (i, p) =>
-        (resolve? p env pairs).bind (·.proj? i)
+        (resolve? st p env pairs).bind (·.proj? i)
       | none => none
 
 /-- The leading lambdas of `e` as closure parameters, and the body under them. -/
@@ -221,8 +230,9 @@ def lamTelescope (e : Expr) : Array (Name × BinderInfo × Expr) × Expr := Id.r
     e := b
   return (ps, e)
 
-/-- An application head that `emitTerm` handles itself: a projection of a `Prod` or an `ite`. -/
-def strictHead (h : Expr) : Bool := (projOf? h).isSome || h.isAppOfArity ``ite 5
+/-- An application head that `emitTerm` handles itself: a projection of a registered structure or
+an `ite`. -/
+def strictHead (st : StructTable) (h : Expr) : Bool := (st.projOf? h).isSome || h.isAppOfArity ``ite 5
 
 def countVisit : EmitM Unit := modify fun s => { s with visits := s.visits + 1 }
 
@@ -239,22 +249,28 @@ abbrev Args := Array (Expr × Array Value)
 /-- The application `e` (not itself a strict head) split into a head and its arguments under
 `env`: the head is the longest prefix of the spine that is a strict head (`Prod.snd X Y p` in
 `p.2 dz`), else the function. -/
-def splitApp (e : Expr) (env : Array Value) : Expr × Args := Id.run do
+def splitApp (st : StructTable) (e : Expr) (env : Array Value) : Expr × Args := Id.run do
   let mut h := e
   let mut rargs : Args := #[]
-  while h.isApp && !strictHead h do
+  while h.isApp && !strictHead st h do
     rargs := rargs.push (h.appArg!, env)
     h := h.appFn!
   return (h, rargs.reverse)
 
-/-- The value mirroring the tuple `T` over the projections of `x` (the atom `x` if `T` is none),
-with its term at every level, registered in `pairs`. -/
-partial def shaped (T x : Expr) : EmitM (Value × Expr) := do
-  unless T.isAppOfArity ``Prod.mk 4 do return (.atom x, x)
-  let (a, ta) ← shaped (T.getArg! 2) (.proj ``Prod 0 x)
-  let (b, tb) ← shaped (T.getArg! 3) (.proj ``Prod 1 x)
-  let term := mkApp2 T.appFn!.appFn! ta tb
-  let v := Value.pair T.appFn!.appFn! a b (some term)
+/-- The value mirroring the constructor application `T` over the projections of `x` (the atom `x` if
+`T` is no such application), with its term at every level, registered in `pairs`. -/
+partial def shaped (st : StructTable) (T x : Expr) : EmitM (Value × Expr) := do
+  let some info := st.ctorApp? T | return (.atom x, x)
+  let mk := T.getBoundedAppFn info.numFields
+  let args := T.getAppArgs
+  let mut vs : Array Value := #[]
+  let mut ts : Array Expr := #[]
+  for j in [0:info.numFields] do
+    let (v, t) ← shaped st args[info.numParams + j]! (.proj info.name j x)
+    vs := vs.push v
+    ts := ts.push t
+  let term := mkAppN mk ts
+  let v := Value.ctor mk vs (some term)
   modify fun s => { s with pairs := s.pairs.insert ⟨term⟩ v }
   return (v, term)
 
@@ -266,8 +282,12 @@ def bindTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
   let s ← get
   set { s with
     binders := s.binders.push { fvarId := x.fvarId!, name := n, type := t, value? := some r } }
-  if s.twin then if let some (T, _) := s.results[s.binders.size]? then return (← shaped T x).1
+  if s.twin then if let some (T, _) := s.results[s.binders.size]? then
+    return (← shaped (← getStructTable) T x).1
   return .atom x
+
+/-- The name of the binding of the field `j` of a value named `n`: `n₁`, `n₂`, … -/
+def fieldName (n : Name) (j : Nat) : Name := n.appendAfter (j + 1).toSubscriptString
 
 mutual
 
@@ -275,8 +295,8 @@ mutual
 components' terms (plain constructors), a closure is materialized. -/
 partial def Value.toExpr : Value → EmitM Expr
   | .atom e => pure e
-  | .pair mk a b none => return mkApp2 mk (← a.toExpr) (← b.toExpr)
-  | .pair _ _ _ (some t) => pure t
+  | .ctor mk fs none => return mkAppN mk (← fs.mapM (·.toExpr))
+  | .ctor _ _ (some t) => pure t
   | .closure ps b env => materialize ps b env
 
 /-- `e` with its loose bound variables (those of index at least `d`, under `d` binders of `e`)
@@ -343,7 +363,7 @@ partial def emitIte (e : Expr) (env : Array Value) : EmitM Expr := do
   return mkAppN e.getAppFn (strict ++ branches)
 
 /-- The template `e` normalized as a term in the current scope under `env`: its lets are hoisted
-into `EmitState.binders`, a projection of a pair is the component, a lambda is materialized, an
+into `EmitState.binders`, a projection of a constructor value is the field, a lambda is materialized, an
 application goes through `emitApp`, and a term that is not normalized (a type, a sort, a
 constant, a literal, a variable) is instantiated with the environment. -/
 partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
@@ -363,31 +383,36 @@ partial def emitTerm (e : Expr) (env : Array Value) : EmitM Expr := do
   | .letE n t v b _ => emitTerm b (env.push (← emitValue n t v env))
   | .mdata _ e => emitTerm e env
   | .lam .. => let (ps, b) := lamTelescope e; materialize ps b env
-  | .proj ``Prod i p => projTerm i p env fun p' => pure (.proj ``Prod i p')
-  | .proj s i p => return .proj s i (← emitTerm p env)
+  | .proj s i p =>
+    if (← getStructTable).structs.contains s then
+      projTerm i p env fun p' => pure (.proj s i p')
+    else return .proj s i (← emitTerm p env)
   | .app f _ =>
+    let st ← getStructTable
     if e.isAppOfArity ``ite 5 then emitIte e env
-    else if let some (i, p) := projOf? e then
+    else if let some (i, p) := st.projOf? e then
       projTerm i p env fun p' => return mkApp (← inst f env) p'
-    else let (h, args) := splitApp e env; emitApp h env args
+    else let (h, args) := splitApp st e env; emitApp h env args
   | _ => inst e env
 
-/-- The `i`-th projection of `p` in term position: the component if `p` is a known pair or
-normalizes to a tuple, else `rebuild` applied to the normalized `p`. -/
+/-- The `i`-th projection of `p` in term position: the field if `p` is a known constructor value or
+normalizes to a constructor application, the field's `0` if it is a numeral `0`, else `rebuild`
+applied to the normalized `p`. -/
 partial def projTerm (i : Nat) (p : Expr) (env : Array Value) (rebuild : Expr → EmitM Expr) :
     EmitM Expr := do
-  if let some c := (resolve? p env (← get).pairs).bind (·.proj? i) then return ← c.toExpr
+  let st ← getStructTable
+  if let some c := (resolve? st p env (← get).pairs).bind (·.proj? i) then return ← c.toExpr
   -- a projection of a family's application: the component of the replayed pair (opaque in the
   -- twin run)
   if p.isApp then
-    let (h, args) := splitApp p env
+    let (h, args) := splitApp st p env
     if let some (ps, b, cenv) ← famClosure? h then
       unless (← get).opaqueFams do
         if let some c := (← replayV `p (.sort .zero) ps b cenv args).proj? i then
           return ← c.toExpr
   let p' ← emitTerm p env
-  if p'.isAppOfArity ``Prod.mk 4 then return p'.getArg! (2 + i)
-  if let some z ← zeroProj? i p' then return z
+  if let some info := st.ctorApp? p' then return p'.getArg! (info.numParams + i)
+  if let some z ← zeroProj? st i p' then return z
   rebuild p'
 
 partial def emitArgs (args : Args) : EmitM (Array Expr) :=
@@ -407,12 +432,13 @@ partial def emitApp (h : Expr) (henv : Array Value) (args : Args) : EmitM Expr :
     if let some (ps, b, env) ← famClosure? h then
       if (← get).opaqueFams && (← get).lamDepth > 0 then return mkAppN h (← emitArgs args)
       else return ← replay ps b env args
-    match resolve? h henv (← get).pairs with
+    let st ← getStructTable
+    match resolve? st h henv (← get).pairs with
     | some (.closure ps b env) => replay ps b env args
     | some v => return mkAppN (← v.toExpr) (← emitArgs args)
     | none =>
-      if h.isApp && !strictHead h then
-        let (h', args') := splitApp h henv; emitApp h' henv (args' ++ args)
+      if h.isApp && !strictHead st h then
+        let (h', args') := splitApp st h henv; emitApp h' henv (args' ++ args)
       else
         let h' ← emitTerm h henv
         if h'.isLambda then let (ps, b) := lamTelescope h'; replay ps b #[] args
@@ -431,12 +457,13 @@ partial def emitAppV (n : Name) (t : Expr) (h : Expr) (henv : Array Value) (args
       if (← get).opaqueFams && (← get).lamDepth > 0 then
         return ← ofTerm n t (mkAppN h (← emitArgs args))
       else return ← replayV n t ps b env args
-    match resolve? h henv (← get).pairs with
+    let st ← getStructTable
+    match resolve? st h henv (← get).pairs with
     | some (.closure ps b env) => replayV n t ps b env args
     | some v => ofTerm n t (mkAppN (← v.toExpr) (← emitArgs args))
     | none =>
-      if h.isApp && !strictHead h then
-        let (h', args') := splitApp h henv; emitAppV n t h' henv (args' ++ args)
+      if h.isApp && !strictHead st h then
+        let (h', args') := splitApp st h henv; emitAppV n t h' henv (args' ++ args)
       else
         let h' ← emitTerm h henv
         if h'.isLambda then let (ps, b) := lamTelescope h'; replayV n t ps b #[] args
@@ -482,7 +509,7 @@ partial def replayV (n : Name) (t : Expr) (ps : Array (Name × BinderInfo × Exp
 
 /-- The value class of `let n : t := v` under `env`: an alias is the variable's value, an atom is
 itself, a nested let is emitted first, a lambda is a closure over `env`, a pair's components are
-values of their own (`n₁`, `n₂`), a projection of a known pair is the component, an `ite` and a
+values of their own (`n₁`, `n₂`), a projection of a known value is the field, an `ite` and a
 projection of anything else are computations of their normalized term (`ofTerm`), and any other
 application goes through `emitAppV`. -/
 partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : EmitM Value := do
@@ -505,17 +532,23 @@ partial def emitValue (n : Name) (t : Expr) (v : Expr) (env : Array Value) : Emi
         if (← get).opaqueFams then return .atom v
       return r
     if isAtom v then return .atom (← inst v env)
-    if v.isAppOfArity ``Prod.mk 4 then
+    let st ← getStructTable
+    if let some info := st.ctorApp? v then
       if let some r := (← get).pairs[(⟨v⟩ : ExprPtr)]? then return r
-      return .pair (← inst v.appFn!.appFn! env)
-        (← emitValue (n.appendAfter "₁") (v.getArg! 0) (v.getArg! 2) env)
-        (← emitValue (n.appendAfter "₂") (v.getArg! 1) (v.getArg! 3) env)
+      let args := v.getAppArgs
+      let params := args.extract 0 info.numParams
+      let ls := v.getAppFn.constLevels!
+      let mut fs : Array Value := #[]
+      for j in [0:info.numFields] do
+        fs := fs.push (← emitValue (fieldName n j) (info.fieldType j ls params)
+          args[info.numParams + j]! env)
+      return .ctor (← inst (v.getBoundedAppFn info.numFields) env) fs
     if v.isAppOfArity ``ite 5 then return ← ofTerm n (← inst t env) (← emitIte v env)
-    if let some (i, p) := projOf? v then
-      if let some c := (resolve? p env (← get).pairs).bind (·.proj? i) then return c
+    if let some (i, p) := st.projOf? v then
+      if let some c := (resolve? st p env (← get).pairs).bind (·.proj? i) then return c
       return ← ofTerm n (← inst t env) (← emitTerm v env)
     if v.isApp then
-      let (h, args) := splitApp v env
+      let (h, args) := splitApp st v env
       return ← emitAppV n (← inst t env) h env args
     ofTerm n (← inst t env) (← emitTerm v env)
 
@@ -527,10 +560,16 @@ partial def ofTerm (n : Name) (t : Expr) (r : Expr) : EmitM Value := do
   if r.isFVar then if let some v := (← get).pairs[(⟨r⟩ : ExprPtr)]? then return v
   if isAtom r then return .atom r
   if r.isLambda then let (ps, b) := lamTelescope r; return .closure ps b #[]
-  if r.isAppOfArity ``Prod.mk 4 then
+  let st ← getStructTable
+  if let some info := st.ctorApp? r then
     if let some v := (← get).pairs[(⟨r⟩ : ExprPtr)]? then return v
-    return .pair r.appFn!.appFn! (← ofTerm (n.appendAfter "₁") (r.getArg! 0) (r.getArg! 2))
-      (← ofTerm (n.appendAfter "₂") (r.getArg! 1) (r.getArg! 3))
+    let args := r.getAppArgs
+    let params := args.extract 0 info.numParams
+    let ls := r.getAppFn.constLevels!
+    let mut fs : Array Value := #[]
+    for j in [0:info.numFields] do
+      fs := fs.push (← ofTerm (fieldName n j) (info.fieldType j ls params) args[info.numParams + j]!)
+    return .ctor (r.getBoundedAppFn info.numFields) fs
   let some thms := (← get).simp? | bindTerm n t r
   let lctx := (← get).lctx?.getD (← getLCtx)
   modify fun s => { s with simp? := none }
@@ -624,7 +663,7 @@ def emitPairWithProof (n : Name) (t tA v : Expr) :
     EmitM (Value × Expr × Array Binder × Option NodeEqs) :=
   withTwins (pure tA) do
     let val ← emitValue n t v #[]
-    let .pair _ a _ _ := val | throwError "data_synth: the output is not a pair{indentExpr v}"
+    let .ctor _ #[a, _] _ := val | throwError "data_synth: the output is not a pair{indentExpr v}"
     return (val, ← a.toExpr)
 
 /-- The closure value `clo` replayed on the argument values `args` (each passed as the template

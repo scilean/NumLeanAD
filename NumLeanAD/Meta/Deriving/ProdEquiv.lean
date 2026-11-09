@@ -259,6 +259,31 @@ theorem hasRevFDerivUpdate_invFun :
   exact ⟨fun _ => rfl, fun _ => d.invCLM, d.hasFDerivAt_invFun, fun _ => d.toCLM,
     fun _ => d.hasAdjoint_invFun, fun _ _ _ => rfl⟩
 
+/-- A lens of the product is a lens of the structure, along the equivalence: what a field's lens is
+(`derive_ad_structure`), its statement restated by `rfl`. -/
+theorem lens {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {g : P → W} {s : W → P → P} (h : Lens K g s) :
+    letI := d.normedAddCommGroup; letI := d.normedSpace; letI := d.innerProductSpace
+    Lens K (fun x => g (d.toFun x)) (fun a x => d.invFun (s a (d.toFun x))) := by
+  letI := d.normedAddCommGroup; letI := d.normedSpace; letI := d.innerProductSpace
+  have hc : IsContinuousLinearMap K d.toFun := IsContinuousLinearMap.of_clm d.toCLM
+  have hi : IsContinuousLinearMap K d.invFun := IsContinuousLinearMap.of_clm d.invCLM
+  have hg := h.get_clm
+  have hs := h.set_clm
+  refine ⟨fun x => ?_, IsContinuousLinearMap.comp_rule d.toFun hc g hg, ?_, ?_⟩
+  · simp only [h.set_get]
+    exact d.left_inv x
+  · exact IsContinuousLinearMap.comp_rule (fun ax : W × S => s ax.1 (d.toFun ax.2))
+      (IsContinuousLinearMap.comp_rule (fun ax : W × S => (ax.1, d.toFun ax.2))
+        (IsContinuousLinearMap.prod_mk_rule _ (by fun_prop) _
+          (IsContinuousLinearMap.comp_rule (fun ax : W × S => ax.2) (by fun_prop) d.toFun hc))
+        (fun ax : W × P => s ax.1 ax.2) hs)
+      d.invFun hi
+  · have e : d.toFun 0 = 0 := d.map_zero
+    refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj d.hasAdjoint_toFun) ?_
+    funext a
+    simp only [e]
+
 end Inner
 
 end ProdEquiv

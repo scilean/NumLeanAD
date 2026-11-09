@@ -24,6 +24,13 @@ variable
 -- Decompositions: the hypothesis of the `proj_rule`s ---------------------------------------------
 ----------------------------------------------------------------------------------------------------
 
+/-- A continuous linear map, as the predicate. -/
+theorem IsContinuousLinearMap.of_clm {K : Type*} [Semiring K]
+    {X : Type*} [TopologicalSpace X] [AddCommMonoid X] [Module K X]
+    {Y : Type*} [TopologicalSpace Y] [AddCommMonoid Y] [Module K Y] (f : X →L[K] Y) :
+    IsContinuousLinearMap K (fun x => f x) :=
+  ⟨f.toLinearMap.isLinear, f.continuous⟩
+
 variable (K) in
 /-- A part of `X` with its update: `get x : X₁` reads the part, `set a x` replaces it by `a`. The
 laws the restriction needs (`HasRevFDerivUpdate.restrictLens`): `set (get x) x = x`, `get` and
@@ -220,7 +227,71 @@ theorem consDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → 
     funext a
     simp only [Prod.fst_zero, Prod.snd_zero]
 
+/-- A part of the live part of a decomposition is a part of the whole: the step of a lens along a
+field of a structure (`Lens.step.<proj>`, `Fwd.lensOfChains`). -/
+theorem _root_.NumLeanAD.Lens.comp
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (hD : Decomposition K p₁ p₂ q)
+    {g : X₁ → W} {s : W → X₁ → X₁} (h : Lens K g s) :
+    Lens K (fun x => g (p₁ x)) (fun a x => q (s a (p₁ x)) (p₂ x)) where
+  set_get x := by simp only [h.set_get, hD.mk_proj]
+  get_clm := IsContinuousLinearMap.comp_rule p₁ hD.p₁_clm g h.get_clm
+  set_clm := by
+    have hp₁ := hD.p₁_clm
+    have hp₂ := hD.p₂_clm
+    have hs := h.set_clm
+    have hq := hD.q_clm
+    exact IsContinuousLinearMap.comp_rule
+      (fun ax : W × X => (s ax.1 (p₁ ax.2), p₂ ax.2))
+      (IsContinuousLinearMap.prod_mk_rule _
+        (IsContinuousLinearMap.comp_rule (fun ax : W × X => (ax.1, p₁ ax.2))
+          (IsContinuousLinearMap.prod_mk_rule _ (by fun_prop) _
+            (IsContinuousLinearMap.comp_rule (fun ax : W × X => ax.2) (by fun_prop) p₁ hp₁))
+          (fun ax : W × X₁ => s ax.1 ax.2) hs)
+        _ (IsContinuousLinearMap.comp_rule (fun ax : W × X => ax.2) (by fun_prop) p₂ hp₂))
+      (fun ab : X₁ × X₂ => q ab.1 ab.2) hq
+  adj := by
+    have e₁ : p₁ 0 = 0 := (hD.p₁_clm.linear.mk' p₁).map_zero
+    have e₂ : p₂ 0 = 0 := (hD.p₂_clm.linear.mk' p₂).map_zero
+    refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj hD.adj₁) ?_
+    funext a
+    simp only [e₁, e₂]
+
 end Decomposition
+
+/-- A part of a part is a part: the step of a lens along a field whose own lens is `hO`
+(`Lens.step.<proj>`, what `derive_ad_structure` generates). -/
+theorem Lens.compose
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {G : X → X₁} {S : X₁ → X → X} (hO : Lens K G S)
+    {g : X₁ → W} {s : W → X₁ → X₁} (h : Lens K g s) :
+    Lens K (fun x => g (G x)) (fun a x => S (s a (G x)) x) where
+  set_get x := by simp only [h.set_get, hO.set_get]
+  get_clm := IsContinuousLinearMap.comp_rule G hO.get_clm g h.get_clm
+  set_clm := by
+    have hG := hO.get_clm
+    have hs := h.set_clm
+    have hS := hO.set_clm
+    exact IsContinuousLinearMap.comp_rule
+      (fun ax : W × X => (s ax.1 (G ax.2), ax.2))
+      (IsContinuousLinearMap.prod_mk_rule _
+        (IsContinuousLinearMap.comp_rule (fun ax : W × X => (ax.1, G ax.2))
+          (IsContinuousLinearMap.prod_mk_rule _ (by fun_prop) _
+            (IsContinuousLinearMap.comp_rule (fun ax : W × X => ax.2) (by fun_prop) G hG))
+          (fun ax : W × X₁ => s ax.1 ax.2) hs)
+        _ (by fun_prop))
+      (fun ax : X₁ × X => S ax.1 ax.2) hS
+  adj := by
+    have e : G 0 = 0 := (hO.get_clm.linear.mk' G).map_zero
+    refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj hO.adj) ?_
+    funext a
+    simp only [e]
+
+alias Lens.step.Prod.fst := Lens.fst
+alias Lens.step.Prod.snd := Lens.snd
 
 ----------------------------------------------------------------------------------------------------
 -- Lambda Theorems ---------------------------------------------------------------------------------
@@ -609,8 +680,8 @@ theorem Prod.snd.arg_self.HasRevFDerivUpdate_simple_rule :
 the update lands on that part of the cotangent, the dead part `p₂ dx` passes through, and `q`
 reassembles them. The engine applies a `simple` rule whose argument is a projection chain of its
 variable at the component and wraps it along the chain (`Fwd.restrictPieces`), so that a read of
-one entry of a tensor in a pair writes one entry of its cotangent; `restrict_fst`/`restrict_snd`
-are the two steps of a chain. -/
+one entry of a tensor in a pair writes one entry of its cotangent; `restrict.<proj>` (`restrict.Prod.fst`, …)
+are the steps of a chain. -/
 theorem NumLeanAD.HasRevFDerivUpdate.restrict
     {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
@@ -683,7 +754,7 @@ macro "lens_prove" : tactic => `(tactic| exact
       try ac_rfl⟩ })
 
 /-- `g` on the first component of a pair: `restrict` at `Decomposition.fst`. -/
-theorem NumLeanAD.HasRevFDerivUpdate.restrict_fst (g : X → Z) {g'}
+theorem NumLeanAD.HasRevFDerivUpdate.restrict.Prod.fst (g : X → Z) {g'}
     (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K
       (fun xy : X×Y => g xy.1)
@@ -693,7 +764,7 @@ theorem NumLeanAD.HasRevFDerivUpdate.restrict_fst (g : X → Z) {g'}
   HasRevFDerivUpdate.restrict Decomposition.fst g hg
 
 /-- `g` on the second component of a pair: `restrict` at `Decomposition.snd`. -/
-theorem NumLeanAD.HasRevFDerivUpdate.restrict_snd (g : Y → Z) {g'}
+theorem NumLeanAD.HasRevFDerivUpdate.restrict.Prod.snd (g : Y → Z) {g'}
     (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K
       (fun xy : X×Y => g xy.2)

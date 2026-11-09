@@ -174,10 +174,7 @@ info: fun v =>
   (y₁_4, fun dy =>
     let dy₁ := (starRingEnd R) y₁ • dy;
     let dy₂ := (starRingEnd R) y₁_1 • dy;
-    let dx := { x := Vector3.x 0, y := Vector3.y 0 + dy₁, z := Vector3.z 0 };
-    let dx := { x := dx.x + dy₂, y := dx.y, z := dx.z };
-    let dx := { x := dx.x, y := dx.y, z := dx.z + dy };
-    dx)
+    { x := dy₂, y := dy₁, z := dy })
 -/
 #guard_msgs in
 example : letI := rclikeOfOps R
@@ -238,3 +235,75 @@ def v0 : Vector3 Float64 := ⟨0.5, -1.0, 2.0⟩
 #eval maxAbsDiffV3 (gradV3 v0) (fdGradV3 (fun v => v.x * v.y + v.z) v0 1e-6) ≤ 1e-6
 
 end NumLeanADNumLeanTests
+
+/-! ### The engine sees through the structure (E36) -/
+
+section Loop
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- `n • (v.x * v.z)`, the structure passed through a fold's state, two of its fields read. -/
+def foldVector3 (n : ℕ) (v : Vector3 R) : R :=
+  (Fin.foldl n (fun (s : Vector3 R × R) _ => (s.1, s.2 + s.1.x * s.1.z)) (v, (0 : R))).2
+
+set_option linter.unusedVariables false in
+/-- The pullback of `foldVector3` at `v`, applied to `1`. -/
+def pullbackFoldVector3 (n : ℕ) (v : Vector3 R) : Vector3 R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun v => foldVector3 n v) v).2 1
+  rewrite_by
+    simp -zeta only [foldVector3]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def pullbackFoldVector3 : {R Rs : Type} →
+  [RealModelOps R Rs] → ℕ → NumLeanADNumLeanTests.Vector3 R → NumLeanADNumLeanTests.Vector3 R :=
+fun {R Rs} [RealModelOps R Rs] n v =>
+  (have x :=
+        Fin.foldl n
+          (fun adf i =>
+            have a := adf.1;
+            have df := adf.2;
+            have x₁ := a.1;
+            have x₁_1 := a.2;
+            have x₁_2 := x₁.x;
+            have x₁_3 := x₁.z;
+            have y₁ := x₁_2 * x₁_3;
+            have y₁ := x₁_1 + y₁;
+            ((x₁, y₁), fun da dx =>
+              have dy := da.1;
+              have dz := da.2;
+              have dx₂₁ := dy;
+              have dx₂₂ := dz;
+              have dy₁ := x₁_2 * dz;
+              have dy₂ := x₁_3 * dz;
+              have dx₂₁₁ := dx₂₁.x;
+              have dx₂₁₂ := dx₂₁.y;
+              have dx₂₁₃ := dx₂₁.z + dy₁;
+              have dx₂₁₁ := dx₂₁₁ + dy₂;
+              have x := df ({ x := dx₂₁₁, y := dx₂₁₂, z := dx₂₁₃ }, dx₂₂) dx;
+              have da := x.1;
+              have dx := x.2;
+              (da, dx)))
+          ((v, 0), fun da dx => (da, dx));
+      have a := x.1;
+      have df := x.2;
+      have x₁ := a.2;
+      (x₁, fun dy =>
+        have x := df (0, dy) 0;
+        have da := x.1;
+        have dx := x.2;
+        have dy := da.1;
+        have dx := dx + dy;
+        dx)).2
+    1
+-/
+#guard_msgs in
+#print pullbackFoldVector3
+
+end Loop
+
+-- `∂/∂x = n z`, `∂/∂z = n x`; `v0 = ⟨0.5, -1, 2⟩`.
+/-- info: { x := 6.000000, y := 0.000000, z := 1.500000 } -/
+#guard_msgs in
+#eval pullbackFoldVector3 (R := Float64) 3 v0

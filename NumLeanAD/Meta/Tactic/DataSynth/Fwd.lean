@@ -30,8 +30,8 @@ application appends O(1) declarations to four telescopes, each closed once at th
 smart constructor too (a non-atomic constant is bound once, `0` is an atom). A `simple` rule on an
 argument other than `x` is the `comp` rule with the `simple` rule for its outer function, unless
 the argument is a projection chain of `x` (`Node.chain`: `x.1`, `x.2.1`, …, the nodes of the
-`Prod.fst`/`Prod.snd` rules of the engine's relation on such a node) and the relation has the
-restriction lemmas `restrict_fst`/`restrict_snd` (`HasRevFDerivUpdate`): then the rule applies at
+projection rules of a registered structure, of the engine's relation, on such a node) and the relation has the
+restriction lemmas `restrict.<proj>` (`HasRevFDerivUpdate`, `Struct.lean`): then the rule applies at
 the component and is wrapped along the chain (`restrictPieces`), so that its pullback updates that
 component of the cotangent instead of adding a one-hot into the whole (the `getElem` of a tensor in
 a fold's packed pair writes one entry). The proof ends in `fwdTransport R h A B`. The kernel
@@ -268,11 +268,11 @@ structure Node where
   scope : Nat := 0
   /-- Reverse mode: the kernel-only pullback `D` of `qv = (a, D)`, bound in `B`. -/
   D : Expr := default
-  /-- The projection chain of the engine's variable the node is, from the variable outward (`0` a
-  `Prod.fst`, `1` a `Prod.snd`): `#[]` for the variable itself, `#[1, 0]` for `x.2.1`; `none` for
-  any other node. A `simple` rule of the engine's relation on such a node applies at the
+  /-- The projection chain of the engine's variable the node is, from the variable outward, the
+  projection functions of registered structures (`Struct.lean`): `#[]` for the variable itself,
+  `#[Prod.snd, Prod.fst]` for `x.2.1`; `none` for any other node. A `simple` rule of the engine's relation on such a node applies at the
   component (`tryRule`, `restrictPieces`). -/
-  chain : Option (Array Nat) := none
+  chain : Option (Array Name) := none
   /-- A packed slot of a rule with a split: `τ`, `fP`, `fB` and the proof of the split
   (`splitSlot`; the storage and its instance depend on the rule's match). -/
   split? : Option (Expr × Expr × Expr × Expr) := none
@@ -288,10 +288,10 @@ that component (`restrictPieces`). -/
 inductive InstMode where
   | direct
   | comp
-  | restrict (chain : Array Nat)
+  | restrict (chain : Array Name)
   /-- A `simple` rule over a tuple, at the disjoint projection chains `chains` of `x` (in the
   tuple's order) through the lens they form (`lensPieces`, `HasRevFDerivUpdate.restrictLens`). -/
-  | lens (chains : Array (Array Nat))
+  | lens (chains : Array (Array Name))
   deriving Inhabited
 
 /-- The name of the instance templates of `r` under the mode (`State.instTmpls`, `State.insts`). -/
@@ -300,10 +300,10 @@ def InstMode.name (m : InstMode) (r : Rule) : Name :=
   | .direct => r.thmName
   | .comp => r.thmName ++ `comp
   | .restrict chain =>
-    chain.foldl (fun n i => n.str (if i == 0 then "fst" else "snd")) (r.thmName ++ `restrict)
+    chain.foldl (· ++ ·) (r.thmName ++ `restrict)
   | .lens chains =>
     chains.foldl (init := r.thmName ++ `lens) fun n ch =>
-      (ch.foldl (fun n i => n.str (if i == 0 then "fst" else "snd")) n).str "next"
+      (ch.foldl (· ++ ·) n).str "next"
 
 /-- A rule (after a `simple` rule: the `comp` rule) at given universe levels, as templates over
 the values of its pattern variables (`numVars` loose bvars, in the order of
@@ -476,14 +476,14 @@ structure ProjRule where
   hdec? : Option Nat
   pg : Expr
 
-/-- A restriction lemma of a relation (`HasRevFDerivUpdate.restrict_fst`: `R K g g' →
+/-- A restriction lemma of a relation (`HasRevFDerivUpdate.restrict.Prod.fst`: `R K g g' →
 R K (fun xy : X × Y => g xy.1) out`), read once: the rule, the positions of `K`, its instance, `g`,
-`g'`, `hg` and of the type `other` of the component `g` does not read (`Y` for `restrict_fst`), and
-the premise's prefix over the arguments as loose bvars. -/
+`g'`, `hg`, and over the arguments as loose bvars the premise's prefix and the structure's type (its
+parameters are read off the type of the chain's prefix). -/
 structure RestrictRule where
   rule : Rule
-  (K instK g g' hg other : Nat)
-  pg : Expr
+  (K instK g g' hg : Nat)
+  (pg dom : Expr)
   deriving Inhabited
 
 /-- A compiled emission: `fun leaves => let b₁ := …; …; pack p (praw proof)?` with `nb` bindings
@@ -528,10 +528,10 @@ structure State where
   comp? : Option CompRule := none
   letR? : Option LetRule := none
   proj? : Option ProjRule := none
-  /-- The relation's restriction lemmas `restrict_fst`, `restrict_snd` (`RestrictRule`), read once;
+  /-- The relation's restriction lemmas `restrict.<proj>` (`RestrictRule`) by projection, read once;
   `none` inside for a relation without the lemma (then a `simple` rule on a projection chain goes
   through `comp`). -/
-  restricts? : Option (Array (Option RestrictRule)) := none
+  restricts : NameMap (Option RestrictRule) := {}
   /-- The rule instances by theorem and the values of its pattern variables (shared, so equal
   values are the same pointer), followed by the domain's prefix (`Ctx.goalPre`). -/
   insts : Std.HashMap (Name × Array Expr) RuleInst := {}
@@ -754,8 +754,8 @@ def emitOut (P v : Expr) (name : Name := `y) : FwdM (Expr × Array Binder × Opt
   let t0 ← IO.monoNanosNow
   let (r, es) ← (show EmitM (Expr × Array Binder × Option NodeEqs) from do
       let (val, r, bs, eqs?) ← emitWithProof name P v
-      if let .pair mk a b none := val then
-        modify fun s => { s with pairs := s.pairs.insert ⟨r⟩ (.pair mk a b (some r)) }
+      if let .ctor mk fs none := val then
+        modify fun s => { s with pairs := s.pairs.insert ⟨r⟩ (.ctor mk fs (some r)) }
       return (r, bs, eqs?)).run {
         varBase := c.varBase, nextVar := s.nextVar, pairs, simp? := c.simp?
         lctx? := c.simp?.map fun _ => s.lctx }
@@ -767,10 +767,11 @@ def emitOut (P v : Expr) (name : Name := `y) : FwdM (Expr × Array Binder × Opt
     stats.rewrites := s.stats.rewrites + es.rewrites }
   return r
 
-/-- The leaves of a tuple of atoms (a leaf is an atom, a node a `Prod.mk`, at most 32 nodes): the
-distinct variables in `fvs` in order of first occurrence, the shape in preorder (`1` a pair, `2`
-another atom, which is in `others`, `3 + k` the variable `fvs[k]`). -/
-partial def tupleLeaves (p : Expr) (acc : Array Expr × Array Nat × Array Expr) :
+/-- The leaves of a tuple of atoms (a leaf is an atom, a node a constructor of a registered
+structure, at most 32 nodes): the distinct variables in `fvs` in order of first occurrence, the shape
+in preorder (`1` a node, `2` another atom, which is in `others`, as a node's constructor other than
+`Prod.mk` is, `3 + k` the variable `fvs[k]`). -/
+partial def tupleLeaves (st : StructTable) (p : Expr) (acc : Array Expr × Array Nat × Array Expr) :
     Option (Array Expr × Array Nat × Array Expr) :=
   let (fvs, shape, others) := acc
   if 32 < shape.size then none
@@ -779,20 +780,27 @@ partial def tupleLeaves (p : Expr) (acc : Array Expr × Array Nat × Array Expr)
     | some k => some (fvs, shape.push (3 + k), others)
     | none => some (fvs.push p, shape.push (3 + fvs.size), others)
   else if isAtom p then some (fvs, shape.push 2, others.push p)
-  else if p.isAppOfArity ``Prod.mk 4 then
-    (tupleLeaves (p.getArg! 2) (fvs, shape.push 1, others)).bind (tupleLeaves (p.getArg! 3))
+  else if let some info := st.ctorApp? p then
+    let others := if info.name == ``Prod then others
+      else others.push (p.getBoundedAppFn info.numFields)
+    (p.getAppArgs.extract info.numParams).foldl (init := some (fvs, shape.push 1, others))
+      fun acc f => acc.bind (tupleLeaves st f)
   else none
 
 /-- Whether `p` is a tuple of atoms. -/
-partial def isAtomTuple (p : Expr) : Bool :=
-  isAtom p || (p.isAppOfArity ``Prod.mk 4 && isAtomTuple (p.getArg! 2) && isAtomTuple (p.getArg! 3))
+partial def isAtomTuple (st : StructTable) (p : Expr) : Bool :=
+  isAtom p || match st.ctorApp? p with
+    | some info => (p.getAppArgs.extract info.numParams).all (isAtomTuple st)
+    | none => false
 
-/-- The value of a tuple of atoms; the top pair knows its term. -/
-partial def tupleValue (p : Expr) (top := true) : Value :=
-  if p.isAppOfArity ``Prod.mk 4 then
-    .pair p.appFn!.appFn! (tupleValue (p.getArg! 2) false) (tupleValue (p.getArg! 3) false)
+/-- The value of a tuple of atoms; the top value knows its term. -/
+partial def tupleValue (st : StructTable) (p : Expr) (top := true) : Value :=
+  match st.ctorApp? p with
+  | some info =>
+    .ctor (p.getBoundedAppFn info.numFields)
+      ((p.getAppArgs.extract info.numParams).map (tupleValue st · false))
       (if top then some p else none)
-  else .atom p
+  | none => .atom p
 
 /-- The output of a node of the rule instance `i` with the slots `ns`, for the raw body `v : P`
 (see `emitOut`). The emission of a body depends only on the instance and on the shape of the
@@ -804,10 +812,11 @@ variables, one fresh variable per binder. Any other node is emitted. -/
 def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
     FwdM (Expr × Array Binder × Option NodeEqs) := do
   unless (← read).normalize do return ← emitOut P v
+  let st ← getStructTable
   -- a binder slot's output is the closure of its scope's program, not a shape: emitted
   if i.tmpl.hasFam then return ← emitOut P v `s
   let some (fvs, shape, others) :=
-      ns.foldl (init := some (#[], #[], #[])) fun acc n => acc.bind (tupleLeaves n.p)
+      ns.foldl (init := some (#[], #[], #[])) fun acc n => acc.bind (tupleLeaves st n.p)
     | emitOut P v
   let key := (i.key, shape, others)
   if let some c := (← get).compiled[key]? then
@@ -834,7 +843,7 @@ def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
     -- the emitter's contract: its atoms are declared while the tier is on
     let declare := (← read).simp?.isSome
     modify fun s => { s with
-      pairs := if p.isAppOfArity ``Prod.mk 4 then s.pairs.insert ⟨p⟩ (tupleValue p) else s.pairs
+      pairs := if (st.ctorApp? p).isSome then s.pairs.insert ⟨p⟩ (tupleValue st p) else s.pairs
       lctx := if declare then bs.foldl (fun l b => l.mkLocalDecl b.fvarId b.name b.type) s.lctx
         else s.lctx
       stats.emitNanos := s.stats.emitNanos + (t1 - t0)
@@ -843,7 +852,7 @@ def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
     return (p, bs, eqs?)
   let rewrites := (← get).stats.rewrites
   let (p, bs, eqs?) ← emitOut P v
-  if isAtomTuple p then
+  if isAtomTuple st p then
     let lams := fvs.map fun f =>
       ({ fvarId := f.fvarId!, name := Name.mkSimple "_", type := mkSort Level.zero } : Binder)
     let (es, pack) := match eqs? with
@@ -860,18 +869,22 @@ def emitNode (i : RuleInst) (ns : Array Node) (P v : Expr) :
 rule's output projects: `y`, `dy` and their components) replaced, by pointer, by the slot's `qv`
 and its projections; the rest is the rule's own tuple, so the term has the size of the rule's
 output. -/
-partial def nameOut (p : Expr) (ns : Array Node) : Expr :=
+partial def nameOut (st : StructTable) (p : Expr) (ns : Array Node) : Expr :=
   let rec names (t q : Expr) (d : Nat) (acc : Array (Expr × Expr)) : Array (Expr × Expr) :=
-    if t.isAppOfArity ``Prod.mk 4 && d > 0 then
-      names (t.getArg! 3) (.proj ``Prod 1 q) (d - 1)
-        (names (t.getArg! 2) (.proj ``Prod 0 q) (d - 1) (acc.push (t, q)))
-    else acc
+    match st.ctorApp? t with
+    | some info =>
+      if d == 0 then acc else
+      (t.getAppArgs.extract info.numParams).zipIdx.foldl (init := acc.push (t, q))
+        fun acc (f, j) => names f (.proj info.name j q) (d - 1) acc
+    | none => acc
   let nm := ns.foldl (init := #[]) fun acc n => if n.qv.isFVar then names n.p n.qv 3 acc else acc
   let rec go (t : Expr) : Expr :=
     if let some (_, q) := nm.find? fun (s, _) => (⟨s⟩ : ExprPtr) == ⟨t⟩ then q
-    else if t.isAppOfArity ``Prod.mk 4 then
-      mkApp2 t.appFn!.appFn! (go (t.getArg! 2)) (go (t.getArg! 3))
-    else t
+    else match st.ctorApp? t with
+      | some info =>
+        mkAppN (t.getBoundedAppFn info.numFields)
+          ((t.getAppArgs.extract info.numParams).map go)
+      | none => t
   go p
 
 /-- `e' : F' x dx = rhs` from `base : F' x dx = mid`: `base` itself, or through the emission's
@@ -923,11 +936,11 @@ def emitOutRev (pre : Pre) (v : Expr) : FwdM (Expr × Expr × Array Binder × Op
     stats.emitNanos := s.stats.emitNanos + (t1 - t0)
     stats.emitVisits := s.stats.emitVisits + es.visits
     stats.rewrites := s.stats.rewrites + es.rewrites }
-  let .pair mk av b _ := val | unsupported v
+  let .ctor mk #[av, b] _ := val | unsupported v
   -- the primal's value knows its term, so the next node's `nameOut` finds it by pointer
-  let av := match av with | .pair m f s none => .pair m f s (some a) | av => av
+  let av := match av with | .ctor m fs none => .ctor m fs (some a) | av => av
   let p := mkApp2 mk a (← newVar)
-  modify fun s => { s with pairs := s.pairs.insert ⟨p⟩ (.pair mk av b none) }
+  modify fun s => { s with pairs := s.pairs.insert ⟨p⟩ (.ctor mk #[av, b] none) }
   return (p, a, bs, eqs?)
 
 /-- The reverse output side of a node with the raw output `raw : P` over the slots' `qv`, whose
@@ -942,7 +955,7 @@ def bindOut (pre : Pre) (raw a : Expr) (ns : Array Node) (bs : Array Binder)
   let some (mk, _, Dv) := zetaPair raw | unsupported raw
   let (q, D) := (← newVar, ← newVar)
   let dD := bind D `D (pre.P.getArg! 1) (Dv?.getD Dv)
-  let dq := bind q `q pre.P (mkApp2 mk (nameOut a ns) D)
+  let dq := bind q `q pre.P (mkApp2 mk (nameOut (← getStructTable) a ns) D)
   return (q, D, mk, bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) ++ #[dD, dq])
 
 /-- `bindOut` with the proof `e' : F' x = qv`: `eB` itself, or through the primal's rewrite proof
@@ -1760,9 +1773,9 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   return (sf ++ spl ++ sides.map (·.1) ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv, pd],
     sides.map (·.2))
 
-/-- The restriction lemma `rel.restrict_fst`/`restrict_snd` (`RestrictRule`): `g`, `g'`, `hg` from
-the premise `hg : R K g g'`, `K` and its instance from the premise's prefix, `Y` from the domain
-`X × Y` of the conclusion's function. -/
+/-- The restriction lemma `rel.restrict.<proj>` (`RestrictRule`): `g`, `g'`, `hg` from the premise
+`hg : R K g g'`, `K` and its instance from the premise's prefix, the structure's type from the domain
+of the conclusion's function. -/
 def restrictRuleOf (rel : RelDecl) (name : Name) : FwdM RestrictRule := do
   let r ← compileRule rel name
   let n := r.numArgs
@@ -1776,25 +1789,21 @@ def restrictRuleOf (rel : RelDecl) (name : Name) : FwdM RestrictRule := do
       return some (h, ty.appFn!.appFn!)
     | unsupported (mkConst name)
   let ty := types[hg]!
-  let .lam _ XY (.app _ proj) _ := r.fn | unsupported r.fn
-  unless XY.isAppOfArity ``Prod 2 do unsupported r.fn
-  let other ← if proj.isAppOf ``Prod.fst then pos XY.appArg!
-    else if proj.isAppOf ``Prod.snd then pos XY.appFn!.appArg! else unsupported r.fn
+  let .lam _ dom _ _ := r.fn | unsupported r.fn
   let (K, instK) := (← pos (pg.getArg! 0), ← pos (pg.getArg! 1))
   let (g, g') := (← pos (ty.getArg! rel.fnArg), ← pos (ty.getArg! rel.outArg))
-  return { rule := r, K, instK, g, g', hg, other, pg }
+  return { rule := r, K, instK, g, g', hg, pg, dom }
 
-/-- The restriction lemma of the engine's relation for a `Prod.fst` (`i = 0`) or `Prod.snd`
-(`i = 1`), read once per run; `none` when the relation has no such lemma. -/
-def restrictRule (i : Nat) : FwdM (Option RestrictRule) := do
-  if let some rs := (← get).restricts? then return rs[i]!
+/-- The restriction lemma of the engine's relation for the projection `proj`, read once per run;
+`none` when the relation has no such lemma. -/
+def restrictRule (proj : Name) : FwdM (Option RestrictRule) := do
+  if let some r := (← get).restricts.find? proj then return r
   let c ← read
-  let rs ← #[`restrict_fst, `restrict_snd].mapM fun n => do
-    let name := c.rel.name ++ n
-    unless (← getEnv).contains name do return none
-    some <$> restrictRuleOf c.rel name
-  modify fun s => { s with restricts? := some rs }
-  return rs[i]!
+  let r ← match ← findStructLemma? (c.rel.name ++ `restrict) proj with
+    | some name => some <$> restrictRuleOf c.rel name
+    | none => pure none
+  modify fun s => { s with restricts := s.restricts.insert proj r }
+  return r
 
 /-- The prefix of the engine's relation from the engine's domain (`Ctx.goalPre`: its domain block
 and universe level) to the domain of `pre` (a `simple` rule's conclusion at the rule's domain: the
@@ -1820,11 +1829,10 @@ def atDomain (pre : Expr) : FwdM Expr := do
   shareCommon (mkAppN (.const c.rel.name ls) args)
 
 /-- Whether `e` is the projection chain `chain` of the engine's variable `x` (`Node.chain`), as a
-term: `x` under `chain.size` applications of `Prod.fst`/`Prod.snd`, the outermost last. -/
-partial def isChainTerm (x e : Expr) (chain : Array Nat) : Bool :=
+term: `x` under `chain.size` applications of the projections, the outermost last. -/
+partial def isChainTerm (x e : Expr) (chain : Array Name) : Bool :=
   if chain.isEmpty then e == x
-  else e.isAppOfArity (if chain.back! == 0 then ``Prod.fst else ``Prod.snd) 3
-    && isChainTerm x e.appArg! chain.pop
+  else e.isApp && e.getAppFn.isConstOf chain.back! && isChainTerm x e.appArg! chain.pop
 
 /-- Reads the arguments of a rule off a template `t` (over the arguments as loose bvars) and a
 value `v` of the same shape: a bare bvar is assigned (the first value stays) and applications with
@@ -1843,11 +1851,11 @@ partial def readArgs (n : Nat) (t v : Expr) (args : Array (Option Expr)) : Array
     else args
   | _ => args
 
-/-- The same for the `simple` rule `r` on the projection chain `chain` of `x` (`Node.chain`,
-`0` a `Prod.fst`, `1` a `Prod.snd`, from the variable outward): the rule at the component, wrapped
-along the chain from the component outward with the relation's restriction lemmas (`restrictRule`;
-`fun xy => g xy.1` with `g` the wrap before). The instances of the other component of each level
-are read off the engine's domain prefix by the lemmas' conclusions (`readArgs`, descending the
+/-- The same for the `simple` rule `r` on the projection chain `chain` of `x` (`Node.chain`, from the
+variable outward): the rule at the component, wrapped along the chain from the component outward
+with the relation's restriction lemmas (`restrictRule`; `fun xy => g xy.1` with `g` the wrap before).
+The structure's parameters at each level are read off the type of the chain's prefix, and the
+instances of the other fields off the engine's domain prefix by the lemmas' conclusions (`readArgs`, descending the
 chain by the premises' prefixes), else synthesized at the engine's `K` (the rule's may be a
 placeholder). The result is a one-slot rule over three synthetic arguments (the chain node's
 function, output and proof): its theorem is the wrapped proof under a lambda that ignores them,
@@ -1855,7 +1863,7 @@ its function the outermost lemma's, and its output the lemmas' outputs beta-redu
 chain's term replaced by the primal of the slot's output (so that the emitter reads the chain
 node's atom and binds no second projection, and the proof side names it `qv.1`); the slot's prefix
 is the rule's at the engine's domain (`atDomain`). -/
-def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Array Nat) :
+def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Array Name) :
     FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Sides × Array Slot) := do
   let c ← read
   let ts ← getTmpl r us
@@ -1864,13 +1872,16 @@ def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Arr
   let (fs, f's, hs) := (ts.fn.instantiateRev sargs, ts.out.instantiateRev sargs,
     ← mkAppNS ts.thm sargs)
   let pre₀ ← instantiateRevS ts.pre sargs
-  let rules ← chain.mapM fun i => do
-    let some rr ← restrictRule i | unsupported (mkConst r.thmName)
+  let rules ← chain.mapM fun proj => do
+    let some rr ← restrictRule proj | unsupported (mkConst r.thmName)
     pure rr
+  let st ← getStructTable
   -- the types along the chain (`tys[k]` the type of the chain's prefix of length `k`) and the
   -- lemmas' arguments read at each level off the prefix at that type, the engine's at the root
   let mut tys := #[c.X]
-  for i in chain do tys := tys.push (tys.back!.getArg! i)
+  for proj in chain do
+    let some C := st.fieldTypeOf? proj tys.back! | unsupported tys.back!
+    tys := tys.push C
   let mut reads : Array (Array (Option Expr)) := #[]
   let mut P := c.goalPre
   for j in [0:chain.size] do
@@ -1884,10 +1895,10 @@ def restrictPieces (r : Rule) (us : List Level) (vars : Array Expr) (chain : Arr
   let mut (f, f', f'h, h, pre) := (fs, gv, f's, hs, pre₀)
   for k in [0:chain.size] do
     let j := chain.size - 1 - k
-    let (i, rr) := (chain[j]!, rules[j]!)
+    let rr := rules[j]!
     let (args, ls) := bare rr.rule.numArgs #[(rr.pg, pre)]
     let mut args := args.set! rr.g (some f) |>.set! rr.g' (some f') |>.set! rr.hg (some h)
-      |>.set! rr.other (some (tys[j]!.getArg! (1 - i)))
+    args := readArgs rr.rule.numArgs rr.dom tys[j]! args
     let types ← argTypes rr.rule
     let us ← levelsFromArgs rr.rule ls types args
     let t ← getTmpl rr.rule us
@@ -1928,23 +1939,38 @@ def instForall (e : Expr) (args : Array Expr) : Expr := Id.run do
   return b.instantiateRev args
 
 /-- The lens of the disjoint projection chains `chains` (each from the variable outward) of a
-variable of type `X` (`HasRevFDerivUpdate.Lens`), as a proof term built from `Lens.self`, `fst`,
-`snd` and `pair` (the disjointness of `pair` by `rfl`: the projections of the constructors
-reduce), with its `get` and `set` read off its type: `get x` the chains' terms as a right-nested
-tuple in the order of `chains`. `K`, `instK` the scalar and its instance. -/
-def lensOfChains (K instK X : Expr) (chains : Array (Array Nat)) : MetaM (Expr × Expr × Expr) := do
-  let rec ofChain (X : Expr) : List Nat → MetaM Expr
+variable of type `X` (`HasRevFDerivUpdate.Lens`), as a proof term built from `Lens.self`, the steps
+`Lens.step.<proj>` and `pair` (the disjointness of `pair` by `rfl`: the projections of the
+constructors reduce), with its `get` and `set` read off its type: `get x` the chains' terms as a
+right-nested tuple in the order of `chains`. `K`, `instK` the scalar and its instance. -/
+def lensOfChains (K instK X : Expr) (chains : Array (Array Name)) : MetaM (Expr × Expr × Expr) := do
+  let st ← getStructTable
+  let rec ofChain (X : Expr) : List Name → MetaM Expr
     | [] => mkAppOptM `NumLeanAD.Lens.self #[K, instK, X, none, none, none]
-    | i :: rest => do
+    | proj :: rest => do
       let X ← whnfR X
-      unless X.isAppOfArity ``Prod 2 do throwError "data_synth: a lens through{indentExpr X}"
-      let (A, B) := (X.getArg! 0, X.getArg! 1)
-      -- `Lens.fst`/`snd`: `K _ X _ _ _ X₁ _ _ _ g s h Y _ _ _`
-      let wrap (n : Name) (h Y : Expr) : MetaM Expr :=
-        mkAppOptM n ((Array.replicate 12 none).push (some h) |>.push (some Y)
-          |>.push none |>.push none |>.push none)
-      if i == 0 then wrap `NumLeanAD.Lens.fst (← ofChain A rest) B
-      else wrap `NumLeanAD.Lens.snd (← ofChain B rest) A
+      let some C := st.fieldTypeOf? proj X
+        | throwError "data_synth: a lens through{indentExpr X}"
+      let inner ← ofChain C rest
+      -- the step at `inner`, at the structure's type `X`: `Lens K (fun s : X => g s.f) (…)`
+      let some lem ← findStructLemma? `NumLeanAD.Lens.step proj
+        | throwError "data_synth: no lens step of {proj}"
+      let c ← mkConstWithFreshMVarLevels lem
+      let (mvs, bis, concl) ← forallMetaTelescope (← inferType c)
+      let innerTy ← inferType inner
+      let some h ← mvs.findM? fun m => do
+          let t ← inferType m
+          return t.isAppOf `NumLeanAD.Lens
+        | throwError "data_synth: the lens step of {proj} takes no lens"
+      unless ← isDefEq (← inferType h) innerTy do
+        throwError "data_synth: the lens step of {proj} at{indentExpr innerTy}"
+      h.mvarId!.assign inner
+      unless ← isDefEq (concl.getArg! 2) X do
+        throwError "data_synth: the lens step of {proj} at{indentExpr X}"
+      for m in mvs, bi in bis do
+        if bi.isInstImplicit && !(← m.mvarId!.isAssigned) then
+          m.mvarId!.assign (← synthInstance (← inferType m))
+      instantiateMVars (mkAppN c mvs)
   let parts (h : Expr) : MetaM (Expr × Expr) := do
     let ty ← whnfR (← inferType h)
     let args := ty.getAppArgs
@@ -1984,7 +2010,7 @@ p`) applied at the disjoint projection chains `chains` of `x` through their lens
 `HasRevFDerivUpdate.restrictLens`, the output's `get x` the primal of the slot's output (the tuple's
 node), as `restrictPieces` does for one chain. The lemma is applied by `mkAppN` (the template is
 over placeholders: the kernel checks the instance), the lens's laws at the engine's domain. -/
-def lensPieces (r : Rule) (us : List Level) (vars : Array Expr) (chains : Array (Array Nat)) :
+def lensPieces (r : Rule) (us : List Level) (vars : Array Expr) (chains : Array (Array Name)) :
     FwdM (Tmpl × Array Expr × Array (Nat × Nat × Nat) × Sides × Array Slot) := do
   let c ← read
   let ts ← getTmpl r us
@@ -2112,7 +2138,7 @@ def ruleInst (r : Rule) (res : MatchUnifyResult) (mode : InstMode := .direct) : 
 
 /-- A new node for the open term `v` in atom form: the instance `i` with the slots `ns`; `S` is `v`
 as a function of the atoms of the slots; `chain` is the node's projection chain (`Node.chain`). -/
-def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Array Nat) := none)
+def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Array Name) := none)
     (splitVals : Array Expr := #[]) : FwdM Node := do
   let pre := i.pre
   -- the heads and, inside a scope, their applications to the parameters (the node's fields)
@@ -2141,8 +2167,9 @@ def applyInst (i : RuleInst) (ns : Array Node) (v S : Expr) (chain : Option (Arr
   let (p, qv, bs, bsB, e'v, D) ← if c.xs.size == 2 || !c.normalize then
       let (p, bs, eqs?) ← emitNode i ns pre.P body
       let qv ← if c.normalize then newVar else pure p
+      let st ← getStructTable
       let bsB := if c.normalize then
-          bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P (nameOut p ns))
+          bs ++ (eqs?.elim #[] fun e => e.twins ++ e.eqs) |>.push (bind qv `q pre.P (nameOut st p ns))
         else bs
       pure (p, qv, bs, bsB, eqOut pre F'xdx raw qv eB eqs?, default)
     else
@@ -2281,7 +2308,7 @@ def forceFam (child : Node) : FwdM FamTape := do
   let c ← read
   let s ← get
   let cp := child.pre
-  let some (.pair _ _ clo@(.closure ps _ env) _) := s.pairs[(⟨child.p⟩ : ExprPtr)]?
+  let some (.ctor _ #[_, clo@(.closure ps _ env)] _) := s.pairs[(⟨child.p⟩ : ExprPtr)]?
     | unsupported child.p
   let pairs ← modifyGet fun s => (s.pairs, { s with pairs := {} })
   let t0 ← IO.monoNanosNow
@@ -2507,8 +2534,9 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
   let X := c.X
   let xp ← newVar
   modify fun s => { s with lctx := s.lctx.mkLocalDecl xp.fvarId! `x X }
+  let st ← getStructTable
   let isRoot (e : Expr) : Bool :=
-    if packed then projOf? e == some (0, xa) else e == xa
+    if packed then prodProjOf? e == some (0, xa) else e == xa
   -- the bindings that are chains of `x`, as terms over `xp`
   let mut chains : Std.HashMap FVarId Expr := {}
   for b in childOuts do
@@ -2517,7 +2545,7 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
       if isRoot e then some xp
       else if let some f := e.fvarId? then chains[f]?
       else match e with
-        | .app h a => if (projOf? e).isSome then (chainOf a).map (.app h) else none
+        | .app h a => if (st.projOf? e).isSome then (chainOf a).map (.app h) else none
         | .proj n i a => (chainOf a).map (.proj n i)
         | .mdata _ a => chainOf a
         | _ => none
@@ -2531,7 +2559,7 @@ def splitChild (sc : Scope) (child : Node) (childOuts : Array Binder) (ft : FamT
       let A := XA.getArg! 1
       modify fun s => { s with lctx := s.lctx.mkLocalDecl a'.fvarId! `a A }
       let sndXa ← mkProj X A xa 1
-      let lam := lam.replace fun e => if projOf? e == some (1, xa) then some a' else none
+      let lam := lam.replace fun e => if prodProjOf? e == some (1, xa) then some a' else none
       let (_, mk) ← mkProd X A
       pure (some (sndXa, A), lam.replaceFVar xa (mkApp2 mk xp a'))
     else pure (none, lam)
@@ -2652,16 +2680,25 @@ def isDiscrete (T : Expr) : FwdM Bool := do
   let some u := (← inCtx (Sym.getLevel T)).dec | return false
   inCtx (return (← Sym.synthInstance? (mkApp (mkConst `NormedAddCommGroup [u]) T)).isNone)
 
-/-- The pairs of `e` that rebuild a term from its projections, `(c.1, c.2)`, as `c` (structure eta,
-which the kernel identifies): a fold's step at `(x, acc)` calling a primitive of one tuple argument
-is the primitive at the engine's variable. Only along the spine of `Prod.mk`s. -/
-partial def etaPair (e : Expr) : Expr :=
-  if e.isAppOfArity ``Prod.mk 4 then
-    let (a, b) := (etaPair (e.getArg! 2), etaPair (e.getArg! 3))
-    if a.isAppOfArity ``Prod.fst 3 && b.isAppOfArity ``Prod.snd 3 && a.appArg! == b.appArg! then a.appArg!
-    else if a == e.getArg! 2 && b == e.getArg! 3 then e
-    else mkApp2 e.appFn!.appFn! a b
-  else e
+/-- The constructor applications of `e` that rebuild a term from its projections, `(c.1, c.2)`, as
+`c` (structure eta, which the kernel identifies): a fold's step at `(x, acc)` calling a primitive of
+one tuple argument is the primitive at the engine's variable. Only along the spine of constructors. -/
+partial def etaCtor (st : StructTable) (e : Expr) : Expr :=
+  match st.ctorApp? e with
+  | none => e
+  | some info =>
+    let fs := e.getAppArgs.extract info.numParams
+    let fs' := fs.map (etaCtor st)
+    let isField (j : Nat) (f : Expr) : Option Expr :=
+      match st.projOf? f with
+      | some (i, c) => if i == j && !f.isProj then some c else none
+      | none => none
+    let cs := fs'.zipIdx.map fun (f, j) => isField j f
+    match cs[0]?.join with
+    | some c =>
+      if cs.all (· == some c) then c else mkAppN (e.getBoundedAppFn info.numFields) fs'
+    | none =>
+      if fs' == fs then e else mkAppN (e.getBoundedAppFn info.numFields) fs'
 
 /-- `let n : T := v; b` under the environment `env` as `letIn v (fun n => b)`, the application
 `letIn`'s rules match: a `let` under a binder in reverse mode, where the node has no let levels. -/
@@ -2814,7 +2851,7 @@ partial def piNode (v : Expr) : FwdM Node := do
 /-- The node of the open term `v`, memoized by its pointer: an atom, a constant (`const` rule), a
 lambda (`pi` rule), or an application of a constant, by the first rule of its head that applies. -/
 partial def visitOpen (v : Expr) : FwdM Node := do
-  let v' := etaPair v
+  let v' := etaCtor (← getStructTable) v
   if v' != v then return ← visitOpen (← shareCommon v')
   let s ← get
   let X := (← read).X
@@ -3035,7 +3072,7 @@ partial def tryLens (body : Typed) : FwdM (Option Node) := do
   let some (ysv, positions) := parsed? | return none
   if positions.size < 2 then return none
   -- the named arguments' nodes: disjoint, non-empty projection chains of `x`
-  let mut chains : Array (Array Nat) := #[]
+  let mut chains : Array (Array Name) := #[]
   for j in positions do
     let n ← visit vargs[j]! #[]
     let some ch := n.chain | return none
@@ -3063,7 +3100,7 @@ partial def tryLens (body : Typed) : FwdM (Option Node) := do
 constant one is a constant node; at a binder slot, `binderSlot`, at a packed one, `packedSlot`),
 the others must not depend on `x`; then the application with the atoms of these nodes is
 matched. -/
-partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Nat)) := none) :
+partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Name)) := none) :
     FwdM (Option Node) := do
   let args := body.e.getAppArgs
   if (← getOptions).getBool `data_synth.debugMatch then
@@ -3115,7 +3152,7 @@ partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Nat)
   -- at the component when the relation has the restriction lemmas for the chain
   let chain? ← match r.kind == .simple && own && !atX && lens?.isNone, es[0]!.chain with
     | true, some ch =>
-      if !ch.isEmpty && (← ch.allM fun i => return (← restrictRule i).isSome) then pure (some ch)
+      if !ch.isEmpty && (← ch.allM fun p => return (← restrictRule p).isSome) then pure (some ch)
       else pure none
     | _, _ => pure none
   if let some ch := chain? then
@@ -3174,10 +3211,10 @@ partial def tryRule (r : Rule) (body : Typed) (lens? : Option (Array (Array Nat)
     else
       let ns := (Array.range r.numSlots).map fun s => es[(r.entries.idxOf? s).getD 0]!
       pure (← ruleInst r res, ns, r.entries)
-  -- a `Prod.fst`/`Prod.snd` of the engine's relation on a chain is a chain
+  -- a projection of a registered structure, of the engine's relation, on a chain is a chain
   let chain := if r.kind == .simple && own && (atX || chain?.isSome)
-      && (r.head == ``Prod.fst || r.head == ``Prod.snd) then
-      es[0]!.chain.map (·.push (if r.head == ``Prod.fst then 0 else 1))
+      && ((← getStructTable).projs.contains r.head) then
+      es[0]!.chain.map (·.push r.head)
     else none
   -- `v` as a function of the atoms of the slots: `v` without its last arguments if these are the
   -- slots, in order

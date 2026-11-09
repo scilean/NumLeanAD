@@ -112,9 +112,7 @@ info: fun p =>
   (y₁_2, fun dy =>
     let dz := dy • y₁;
     let dy := dy • y₁_1;
-    let dx := { pos := Particle.pos 0, vel := Particle.vel 0 + dz };
-    let dx := { pos := dx.pos + dy, vel := dx.vel };
-    dx)
+    { pos := dy, vel := dz })
 -/
 #guard_msgs in
 example : letI := rclikeOfOps R

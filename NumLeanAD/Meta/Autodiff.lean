@@ -57,7 +57,7 @@ every other binder is fixed; three and four arguments take the right-nested pair
    `foo.arg_x.HasRevFDerivUpdate_simple_rule : HasRevFDerivUpdate R (fun x => foo … x …)
    (fun x => foo.revDerivUpdate … x …)`, registered at priority 1100: the engine applies a `simple`
    rule of its accumulating relation when the argument is its variable or a projection chain of it
-   (`restrict_fst`/`restrict_snd`, at the component), so `sqDist points C i j` inside a loop over the
+   (`restrict.Prod.fst`/`restrict.Prod.snd`, at the component), so `sqDist points C i j` inside a loop over the
    points updates the centroids' cotangent in place instead of building a zero `R^[k+1, d]`, writing
    into it and adding it; elsewhere the `fn` rule of 3 applies. Several named arguments keep the
    `fn` rules (the accumulator of several projection chains is not routed yet).

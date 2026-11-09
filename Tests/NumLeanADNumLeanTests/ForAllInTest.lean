@@ -101,8 +101,7 @@ def pullbackLoopSumProd {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) 
     simp only [loopSumProd, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
-/-! The extracted program: the state `(s, p)` a virtual pair (`for_all_simp`'s `forAllInAcc_mprod`,
-E36), each iteration writing two entries of `dx` in place. The loop's result is used as `a.1 + a.2`,
+/-! The extracted program: the state `⟨s, p⟩` a virtual value (E36: the engine sees through `MProd`), each iteration writing two entries of `dx` in place. The loop's result is used as `a.1 + a.2`,
 so the engine let-binds it (E16) and the pullback seeds the loop once with `(dr, dr)`.
 -/
 
@@ -110,34 +109,34 @@ so the engine let-binds it (E16) and the pullback seeds the loop once with `(dr,
 info: private def pullbackLoopSumProd : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R → R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {n} x dr =>
   (have x :=
-        forAllInAcc (0...n) ((0, 1), fun da dx => (da, dx)) fun adf i h =>
+        forAllInAcc (0...n) (⟨0, 1⟩, fun da dx => (da, dx)) fun adf i h =>
           have a := adf.1;
           have df := adf.2;
-          have x₁ := a.1;
+          have x₁ := a.fst;
           have x₁_1 := x[⟨i, ⋯⟩];
           have y₁ := x₁ + x₁_1;
-          have x₁ := a.2;
+          have x₁ := a.snd;
           have y₁_1 := x₁ * x₁_1;
-          ((y₁, y₁_1), fun da dx =>
-            have dy := da.1;
-            have dz := da.2;
+          (⟨y₁, y₁_1⟩, fun da dx =>
+            have dy := da.fst;
+            have dz := da.snd;
             have dx₂₁ := dy;
             have dx₁ := dx.set ⟨i, ⋯⟩ (dx[⟨i, ⋯⟩] + dy);
             have dy₁ := x₁ * dz;
             have dy₂ := x₁_1 * dz;
             have dx₁ := dx₁.set ⟨i, ⋯⟩ (dx₁[⟨i, ⋯⟩] + dy₁);
             have dx₂₂ := dy₂;
-            have x := df (dx₂₁, dx₂₂) dx₁;
+            have x := df ⟨dx₂₁, dx₂₂⟩ dx₁;
             have da := x.1;
             have dx := x.2;
             (da, dx));
       have a := x.1;
       have df := x.2;
-      have y₁ := a.1;
-      have y₁_1 := a.2;
+      have y₁ := a.fst;
+      have y₁_1 := a.snd;
       have y₁ := y₁ + y₁_1;
       (y₁, fun dy =>
-        have x := df (dy, dy) 0;
+        have x := df ⟨dy, dy⟩ 0;
         have dx := x.2;
         dx)).2
     dr

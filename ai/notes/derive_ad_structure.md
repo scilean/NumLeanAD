@@ -57,6 +57,15 @@ rules, by `simp only [add_def, add_zero]`). The engine applies the projections a
 exactly like `Prod.fst`; `ops_simp` gets `<field>_zero : (0 : S).field = 0` (the seed `0` of an
 accumulator, as `getElem_zero` for `Tensor`).
 
+## The engine sees through it (E36)
+
+The command also registers the structure (`@[data_synth_struct]`, `Meta/Tactic/DataSynth/Struct.lean`)
+and generates per field `S.<field>.lens : Lens R (·.field) (fun a v => ⟨…a…⟩)`, transported from the
+product's lens by `ProdEquiv.lens`, and from it `HasRevFDerivUpdate.restrict.S.<field>` and
+`Lens.step.S.<field>`. A constructor is then a virtual value in the emitter and a field a step of a
+projection chain, so a read of an entry of a field writes that entry of the field's cotangent, in
+place, and `{ x := dy₂, y := dy₁, z := dy }` is built once.
+
 ## The command (`NumLeanAD/Meta/Deriving/Structure.lean`)
 
 `derive_ad_structure S (scalar := R)`, a `command` elaborator building the declarations as
