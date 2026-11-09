@@ -188,9 +188,20 @@ proves is closed with `sorry` instead of failing, so the programs are still gene
 theorems then use `sorry` and Lean warns about it. -/
 syntax autodiffUnsafe := atomic(" (" "unsafe" " := ") ident ")"
 
+/-- `(subsets := true)`: also generate the derivatives in every proper subset of the named arguments.
+
+`autodiff foo in a b` always gives a correct derivative at `foo c x` with `c` constant, but through
+the rule in both arguments, so the pullback builds the cotangent of `c` too. With this option
+`foo` is also differentiated in `a` alone and in `b` alone, each synthesized with the other argument
+fixed, and the engine picks the program of the arguments that depend on its variable at each call:
+nothing is computed for a constant argument, in a nested call or a loop of `foo`'s body too. The
+programs are named `foo.arg_b.revDeriv`, … A choice per primitive, since it is `2ⁿ − 2` more
+syntheses and compilations for `n` named arguments. Not for recursive functions. -/
+syntax autodiffSubsets := atomic(" (" &"subsets" " := ") ident ")"
+
 /-- An option of `autodiff` and `@[autodiff]`; options may be given in any order. -/
 syntax autodiffOpt := autodiffConv <|> autodiffDisch <|> autodiffAssuming <|> autodiffRules <|>
-  autodiffReducible <|> autodiffUnsafe
+  autodiffReducible <|> autodiffUnsafe <|> autodiffSubsets
 
 /-- `autodiff foo in x y`: make the function `foo` a differentiable primitive in the arguments `x y`.
 
@@ -224,6 +235,10 @@ structure Request where
   svfwd : Bool := false
   /-- `(reducible := true)`: the programs are not made irreducible. -/
   reducible : Bool
+  /-- `(subsets := true)`: also the derivatives in the proper subsets of `named`. -/
+  subsets : Bool := false
+  /-- This run is for a proper subset of the named arguments: its programs are `foo.arg_b.*`. -/
+  isSubset : Bool := false
 
 /-- `n` without its private prefix, for the messages (the generated names are not constants yet
 when a step fails). -/
@@ -406,6 +421,11 @@ structure Context where
   /-- The variable of the structural recursion of `foo`, if it is recursive. -/
   recVar? : Option Expr := none
   ids : Idents := {}
+
+/-- The name of the program `s`: `foo.s`, or `foo.arg_b.s` for a proper subset of the arguments
+(`(subsets := true)`), which `Fwd.tryLens` finds by the arguments active at a call. -/
+def Context.prog (c : Context) (s : Name) : Name :=
+  (if c.req.isSubset then c.req.foo ++ c.argSuffix else c.req.foo) ++ s
 
 /-- The uncurried domain `X₁ × (X₂ × (… × Xₙ))`. -/
 def Context.domain (c : Context) : TermElabM Term := do
@@ -708,7 +728,7 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
   let R := c.R
   let names := c.req.named.toList
   -- the accumulating form has its own programs: its pullback is another term, with another live set
-  let tag (s : String) : Name := foo ++ (if update then (`revDerivUpdate).appendAfter s
+  let tag (s : String) : Name := c.prog (if update then (`revDerivUpdate).appendAfter s
     else (`revDeriv).appendAfter s)
   withLets value #[] fun lets body => do
     let body := body.consumeMData
@@ -750,7 +770,7 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
         t ← mkAppM ``Prod.mk #[live[j]!, t]
       pure (τ, t)
     -- `foo.Tape`, reducible, over the binders the tape type depends on
-    let tapeName := foo ++ (if update then `UpdateTape else `Tape)
+    let tapeName := c.prog (if update then `UpdateTape else `Tape)
     let tapeXs ← usedBinders c.xs τ
     addDefinition tapeName tapeXs τ (inline := false)
       s!"The tape of `{foo}` in `{names}` (`autodiff`): the values its backward pass \
@@ -956,7 +976,7 @@ def Context.generateRevUpdate (c : Context) (ys : Array Expr) : TermElabM Unit :
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let updProg := foo ++ `revDerivUpdate
+  let updProg := c.prog `revDerivUpdate
   let updValue ← c.addProgram updProg ``NumLeanAD.revFDerivUpdate
     s!"The accumulating reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
       pullback adding into the cotangent of the named argument in place, a program over the \
@@ -1004,7 +1024,7 @@ def Context.generateRevUpdateTuple (c : Context) (ys : Array Expr) : TermElabM U
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let updProg := foo ++ `revDerivUpdate
+  let updProg := c.prog `revDerivUpdate
   let updValue ← c.addProgram updProg ``NumLeanAD.revFDerivUpdate
     s!"The accumulating reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
       pullback adding into the cotangents of the named arguments (a tuple) in place, a program \
@@ -1018,7 +1038,7 @@ def Context.generateRevUpdateTuple (c : Context) (ys : Array Expr) : TermElabM U
     s!"`{updProg}` is the accumulating reverse derivative of `{foo}` uncurried over `{names}` \
       (`autodiff`)."
   -- `foo.uncurried`: `foo` over the tuple of its named arguments
-  let tupleName := foo ++ `uncurried
+  let tupleName := c.prog `uncurried
   let Fu ← Core.betaReduce (← elabClosedTerm c.Fu none)
   addDefinition tupleName c.others Fu
     s!"`{foo}` over the tuple of its named arguments `{names}` (`autodiff`): the function of the \
@@ -1067,7 +1087,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let revName := foo ++ `revDeriv
+  let revName := c.prog `revDeriv
   let doc := s!"The reverse derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
     pullback of `{foo}` at the named arguments, a program over the operations classes."
   -- the program and the uncurried theorem
@@ -1118,7 +1138,7 @@ def Context.generateVecFwd (c : Context) (ys : Array Expr) (sparse := false) : T
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let name := foo ++ (if sparse then `sparseVecFwdDeriv else `vecFwdDeriv)
+  let name := c.prog (if sparse then `sparseVecFwdDeriv else `vecFwdDeriv)
   -- the batch index: `M` (`IndexType M nM`, a dense batch), or `SparseDir nS` (a sparse one)
   let withIndex {α} (k : Array Expr → Expr → TermElabM α) : TermElabM α :=
     if sparse then
@@ -1199,7 +1219,7 @@ def Context.generateFwd (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let foo := c.req.foo
   let R := c.R
   let names := c.req.named.toList
-  let fwdName := foo ++ `fwdDeriv
+  let fwdName := c.prog `fwdDeriv
   let doc := s!"The forward derivative of `{foo}` in `{names}` (`autodiff`): the value and the \
     directional derivative of `{foo}` at the named arguments, a program over the operations classes."
   let uncName := foo ++ c.argSuffix ++ `HasFwdFDeriv_uncurried
@@ -1245,7 +1265,7 @@ def recursionVariable (foo : Name) (xs : Array Expr) : TermElabM Expr := do
   fail
 
 /-- Checks the request against `foo` and generates everything. -/
-def elabAutodiff (req : Request) : TermElabM Unit := do
+def elabAutodiffOne (req : Request) : TermElabM Unit := do
   let foo := req.foo
   let info ← getConstInfo foo
   let some info := (match info with | .defnInfo d => some d | _ => none)
@@ -1320,6 +1340,22 @@ def elabAutodiff (req : Request) : TermElabM Unit := do
       if req.vfwd then c.generateVecFwd ys
       if req.svfwd then c.generateVecFwd ys (sparse := true)
 
+/-- The proper non-empty subsets of `xs`, smallest first, each in the order of `xs`. -/
+def properSubsets (xs : Array Name) : Array (Array Name) := Id.run do
+  let mut subs : Array (Array Name) := #[]
+  for mask in [1:(2 ^ xs.size) - 1] do
+    subs := subs.push (xs.zipIdx.filterMap fun (x, j) => if (mask >>> j) % 2 == 1 then some x else none)
+  return subs.qsort (·.size < ·.size)
+
+/-- The derivatives of `req`, and with `(subsets := true)` those in its proper subsets. -/
+def elabAutodiff (req : Request) : TermElabM Unit := do
+  elabAutodiffOne req
+  if req.subsets then
+    if ← isRecursiveDefinition req.foo then
+      throwError "autodiff: `(subsets := true)` is not supported for a recursive function"
+    for named in properSubsets req.named do
+      elabAutodiffOne { req with named, subsets := false, isSubset := true }
+
 /-- The boolean of `(key := true)`. -/
 def parseBool (key : String) (b : Ident) : CoreM Bool :=
   match b.getId with
@@ -1351,6 +1387,7 @@ def parseRequest (foo : Name) (args : Array Ident) (opts : Array Syntax) : CoreM
                         fwd := rs.any (·.getId == `fwd) }
     | `(autodiffReducible| (reducible := $b)) => req := { req with reducible := ← parseBool "reducible" b }
     | `(autodiffUnsafe| (unsafe := $b)) => sorrySides ← parseBool "unsafe" b
+    | `(autodiffSubsets| (subsets := $b)) => req := { req with subsets := ← parseBool "subsets" b }
     | _ => throwUnsupportedSyntax
   -- a denominator that is positive whatever the variable, by `scalar_ne_zero`, after the user's tactic
   let disch? ← match req.disch? with
@@ -1397,7 +1434,8 @@ fixed (data, sizes, indices). A function defined by structural recursion on a na
 Options, in any order: `(conv := …)` how to unfold `foo`, `(disch := …)` a tactic for side
 conditions, `(assuming := …)` hypotheses for them, `(rules := rev fwd tape)` which modes,
 `(reducible := true)` keep the programs unfoldable, `(unsafe := true)` allow `sorry` side
-conditions. Each option has its own documentation.
+conditions, `(subsets := true)` also the derivatives in the subsets of the named arguments. Each
+option has its own documentation.
 
 Errors name the step that failed: synthesizing the program (with the engine's message: which rule
 did not apply to which subterm), a side condition, the correctness theorem, or the rule. -/

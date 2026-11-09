@@ -75,6 +75,10 @@ For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
    (`restrict_fst`/`restrict_snd`, the rule at the component), and skips it elsewhere, where the `fn`
    rule of 3 applies through `comp`. Several named arguments have the `fn` rules only.
 
+5. With `(subsets := true)` (E37), all of the above again for every proper subset of the named arguments,
+   the programs under `foo.arg_b.*`. The engine picks the program of the arguments that depend on its
+   variable at a call; a nested primitive needs the option itself.
+
 The lawful tier is in its component form in the theorems because the rule compiler reads a bare
 `[LawfulROps R]` inside `rclikeOfOps R …` but not a bundled `[LawfulRealModelOps R]`, which occurs
 only under a projection (the pattern then has a free variable; gaps note E5). The use site's

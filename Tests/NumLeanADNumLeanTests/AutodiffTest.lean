@@ -793,3 +793,185 @@ def everyOther {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
   | 0, x => x
   | 1, x => x
   | n + 2, x => x * everyOther n x
+
+
+/-! ### `(subsets := true)`
+
+`foo` differentiated in every proper subset of its named arguments too, each synthesized with the
+others fixed, and the program of the arguments active at a call chosen by the engine. The body has a
+nested primitive and a read, so no pass over the emitted program could separate its arguments. The
+programs at the calls are pinned: without the option the first falls to the `fn` rule. The option does
+not reach into a nested primitive: `subOuter.arg_b` is clean because `subTwo` has it too. -/
+
+section Subsets
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- A read of one entry of each argument. -/
+def subTwo {n : ℕ} (i : Fin n) (a b : R^[n]) : R := a[i] * b[i]
+
+autodiff subTwo in a b (subsets := true)
+
+/-- A nested primitive and a read of the first argument. -/
+def subOuter {n : ℕ} (i : Fin n) (a b : R^[n]) : R := subTwo (Rs := Rs) i a b + a[i]
+
+autodiff subOuter in a b (subsets := true)
+
+/--
+info: @[irreducible] private def subOuter.arg_b.revDerivUpdate : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → Fin n → R^[n] → R^[n] → R × (R → R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} i a b =>
+  let x := subTwo.arg_b.revDerivUpdate i a b;
+  let w := x.1;
+  let dF := x.2;
+  let y₁ := a[i];
+  let y₁ := w + y₁;
+  (y₁, fun dy dx =>
+    have dx := dF dy dx;
+    dx)
+-/
+#guard_msgs in
+#print subOuter.arg_b.revDerivUpdate
+
+/-- A constant first argument: `subOuter.arg_b`. -/
+def gradSubConst {n : ℕ} (i : Fin n) (e x : R^[n]) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun x => subOuter (Rs := Rs) i e x) x).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def gradSubConst : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → Fin n → R^[n] → R^[n] → R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} i e x =>
+  (have x := subOuter.arg_b.revDerivUpdate i e x;
+      have w := x.1;
+      have dF := x.2;
+      (w, fun dy =>
+        have dx := dF dy 0;
+        dx)).2
+    1
+-/
+#guard_msgs in
+#print gradSubConst
+
+/-- Both arguments, disjoint chains: the full program, through the lens. -/
+def gradSubBoth {n : ℕ} (i : Fin n) (x y : R^[n]) : R^[n] × R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun p : R^[n] × R^[n] => subOuter (Rs := Rs) i p.1 p.2) (x, y)).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def gradSubBoth : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → Fin n → R^[n] → R^[n] → R^[n] × R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} i x y =>
+  (have x := subOuter.revDerivUpdate i x y;
+      have w := x.1;
+      have dF := x.2;
+      (w, fun dy =>
+        have dx := dF dy 0;
+        dx)).2
+    1
+-/
+#guard_msgs in
+#print gradSubBoth
+
+/-- Three arguments, for a tuple among them. -/
+@[autodiff a b e (subsets := true)]
+def subThreeA {n : ℕ} (i : Fin n) (a b e : R^[n]) : R := subOuter (Rs := Rs) i a b * e[i]
+
+/-- The first constant, the other two disjoint chains: `subThreeA.arg_be`. -/
+def gradSubPair {n : ℕ} (i : Fin n) (e x y : R^[n]) : R^[n] × R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun p : R^[n] × R^[n] => subThreeA (Rs := Rs) i e p.1 p.2) (x, y)).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def gradSubPair : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → Fin n → R^[n] → R^[n] → R^[n] → R^[n] × R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} i e x y =>
+  (have x := subThreeA.arg_be.revDerivUpdate i e x y;
+      have w := x.1;
+      have dF := x.2;
+      (w, fun dy =>
+        have dx := dF dy 0;
+        dx)).2
+    1
+-/
+#guard_msgs in
+#print gradSubPair
+
+/-- A forward derivative with a constant. -/
+def fwdSubConst {n : ℕ} (i : Fin n) (e x dx : R^[n]) : R × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    fwdFDeriv R (fun x => subOuter (Rs := Rs) i e x) x dx
+  rewrite_by simp -zeta only [fwdFDeriv_simproc, ops_simp]
+
+/--
+info: private def fwdSubConst : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → Fin n → R^[n] → R^[n] → R^[n] → R × R :=
+fun {R Rs} [RealModelOps R Rs] {n} i e x dx =>
+  have y := subOuter.arg_b.fwdDeriv i e x dx;
+  y
+-/
+#guard_msgs in
+#print fwdSubConst
+
+/-- In a loop with a constant: one entry written per step, `subTwo.arg_b` updating in place. -/
+def gradSubLoop {n : ℕ} (m : ℕ) (i : Fin n) (e x : R^[n]) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun x => Fin.foldl m (fun (s : R) _ => s + subTwo (Rs := Rs) i e x) 0) x).2 1
+  rewrite_by simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/--
+info: private def gradSubLoop : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → ℕ → Fin n → R^[n] → R^[n] → R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} m i e x =>
+  (have x :=
+        Fin.foldl m
+          (fun adf i_1 =>
+            have a := adf.1;
+            have df := adf.2;
+            have x := subTwo.arg_b.revDerivUpdate i e x;
+            have w := x.1;
+            have dF := x.2;
+            have y₁ := a + w;
+            (y₁, fun da dx =>
+              have dx₂ := da;
+              have dx₁ := dF da dx;
+              have x := df dx₂ dx₁;
+              have da := x.1;
+              have dx := x.2;
+              (da, dx)))
+          (0, fun da dx => (da, dx));
+      have a := x.1;
+      have df := x.2;
+      (a, fun dy =>
+        have x := df dy 0;
+        have dx := x.2;
+        dx)).2
+    1
+-/
+#guard_msgs in
+#print gradSubLoop
+
+end Subsets
+
+/-- error: autodiff: `(subsets := true)` is not supported for a recursive function -/
+#guard_msgs (error, drop all) in
+@[autodiff x (subsets := true)]
+def subRec {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
+  | 0, x => x
+  | n + 1, x => x * subRec n x
+
+def subI : Fin 3 := ⟨1, by decide⟩
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (gradSubConst subI ones3 w3) (fdGrad (fun x => subOuter subI ones3 x) w3 1e-6) ≤ 1e-6
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (gradSubBoth subI w3 ones3).1 (fdGrad (fun x => subOuter subI x ones3) w3 1e-6) ≤ 1e-6
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (gradSubPair subI ones3 w3 ones3).1
+  (fdGrad (fun x => subThreeA subI ones3 x ones3) w3 1e-6) ≤ 1e-6

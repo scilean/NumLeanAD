@@ -3031,9 +3031,17 @@ partial def tryLens (body : Typed) : FwdM (Option Node) := do
   let c ← read
   let v := body.e
   let .const foo ls := v.getAppFn | return none
-  let uncName := foo ++ `uncurried
   let env ← getEnv
-  unless env.contains uncName && env.contains (c.rel.name ++ `restrictLens) do return none
+  unless env.contains (c.rel.name ++ `restrictLens) do return none
+  -- the tuple of the arguments active at this call, if `foo` has one (`(subsets := true)`:
+  -- `foo.arg_bc.uncurried`), else of all its named arguments
+  let binders := (← getConstInfo foo).type.getForallBinderNames
+  let mut active := "arg_"
+  for a in v.getAppArgs, n in binders do
+    unless ← isConst a do active := active ++ n.toString
+  let subsetName := foo ++ Name.mkSimple active ++ `uncurried
+  let uncName := if env.contains subsetName then subsetName else foo ++ `uncurried
+  unless env.contains uncName do return none
   let rs ← getRules c.rel.name uncName
   if rs.isEmpty then return none
   let some info := env.find? uncName | return none
