@@ -1076,10 +1076,9 @@ keeps Horner's scheme and its 1.9× primal gap (2026-11-06, reverted).
 see the zero behind the `let`, so a tensor passed through the state cost a zero and a full add per step: `m` steps of O(1) primal, O(m·n) gradient (problem (1) of Smeding and Vákár, *Efficient CHAD*, §3). `Emit.zeroProj?`: the projection is the component's numeral,
 in the definitional tier (`Prod.fst_zero` is `rfl`), so `0 + dy` is visible and removed. Pinned by `foldPassThrough` in `ForAllInTest.lean`, the oracle's departure (d). A scaling probe (interpreter, loaded machine: growth only), n = 20000, m = 200: 5486 → about 89 ms.
 
-## E36: the `MProd` state of a `for_all_fast` loop has the same cost, and more
+## E36: the `MProd` state of a `for_all_fast` loop had the same cost, and more (fixed)
 
-A tensor among two `mut`s (2026-11-08, probed): the fold is over `MProd`, for which the emitter has no virtual pair, so every step builds `⟨dx' + dy, dy'⟩` and projects it again; `x[i]` on an `MProd` component
-is not a projection chain (`restrict_fst`/`restrict_snd` are `Prod`'s), so the read goes through `comp` as `Tensor.set 0 i dz` and a full add; and `0.fst` is rewritten by `MProd.fst_zero` but stays let-bound. A tensor in the state therefore costs O(n) per step. E35's fix does not reach it. Needed: `MProd.mk`/`fst`/`snd` as virtual pairs in `Emit`, the zero projection, and the restriction along `MProd` chains.
+A tensor among two `mut`s: the emitter has no virtual pair for `MProd`, so every step built `⟨dx' + dy, dy'⟩` and projected it again, `x[i]` on an `MProd` component was not a projection chain, so the read went through `comp` as `Tensor.set 0 i dz` and a full add, and `0.fst` stayed let-bound: O(n) per step. Fixed before the engine: `for_all_simp` states the two-variable loop on the `Prod` state (the simproc `forAllInAcc_mprod`, `Rules/NumLean/MProd.lean`; a simproc, since `toProd` must reach the `⟨a, b⟩` under the `let`s `simp -zeta` keeps), so the engine sees its own tuples, and E35 and `restrict_fst`/`restrict_snd` apply. The compiled base loop allocated the `MProd` per step before and allocates the pair now. Teaching the engine a second pair type was rejected: about twenty sites read `Prod` and its lemmas. Pinned in `ForAllInRuleTest.lean` (the `MProd` rules stay pinned with `-forAllInAcc_mprod`). Left: three or more variables have no rule at all (`for_all_simp` has only `instForAllIn'RcoNativeMProd2`), with or without this.
 
 ## E37: a primitive whose named arguments overlap builds full-size cotangents per call
 

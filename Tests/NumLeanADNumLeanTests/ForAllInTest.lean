@@ -101,56 +101,49 @@ def pullbackLoopSumProd {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) 
     simp only [loopSumProd, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
-/-- The extracted program: the `MProd` state `⟨s, p⟩`, each iteration's closure pulling `⟨ds, dp⟩`
-back through the constructor, the reads and the projections (the seed's `(0 : MProd R R)`
-projections read by `ops_simp`); the loop's result is used as `a.fst + a.snd`, so the engine
-let-binds it (E16) and the pullback seeds the loop once with `⟨dr, dr⟩`, assembled by the two
-projections' updates. -/
-example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) :
-    pullbackLoopSumProd x dr =
-      (let y₁ : MProd R R := ⟨0, 1⟩
-      let r := forAllInAcc (0...n) (y₁, fun (da : MProd R R) (dx : R^[n]) => (da, dx))
-        fun adf i h =>
-          let a := adf.1
-          let df := adf.2
-          let x₁ := a.fst
-          let x₁_1 := x[(⟨i, h.2⟩ : Fin n)]
-          let y₁ := x₁ + x₁_1
-          let x₁ := a.snd
-          let y₁_1 := x₁ * x₁_1
-          let y₁ : MProd R R := ⟨y₁, y₁_1⟩
-          (y₁, fun da dx =>
-            let dy := da.fst
-            let dz := da.snd
-            let dx' : R := 0
-            let dy' : R := 0
-            let dx₂ : MProd R R := ⟨dx' + dy, dy'⟩
-            let dx₁ := dx.set (⟨i, h.2⟩ : Fin n) (dx[(⟨i, h.2⟩ : Fin n)] + dy)
-            let dy₁ := x₁ * dz
-            let dy₂ := x₁_1 * dz
-            let dx₁ := dx₁.set (⟨i, h.2⟩ : Fin n) (dx₁[(⟨i, h.2⟩ : Fin n)] + dy₁)
-            let dx' := dx₂.fst
-            let dy' := dx₂.snd
-            let dx₂ : MProd R R := ⟨dx', dy' + dy₂⟩
-            let r := df dx₂ dx₁
-            let da := r.1
-            let dx := r.2
-            (da, dx))
-      let a := r.1
-      let df := r.2
-      let y₁ := a.fst
-      let y₁_1 := a.snd
-      let y₁ := y₁ + y₁_1
+/-! The extracted program: the state `(s, p)` a virtual pair (`for_all_simp`'s `forAllInAcc_mprod`,
+E36), each iteration writing two entries of `dx` in place. The loop's result is used as `a.1 + a.2`,
+so the engine let-binds it (E16) and the pullback seeds the loop once with `(dr, dr)`.
+-/
+
+/--
+info: private def pullbackLoopSumProd : {R Rs : Type} → [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R → R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} x dr =>
+  (have x :=
+        forAllInAcc (0...n) ((0, 1), fun da dx => (da, dx)) fun adf i h =>
+          have a := adf.1;
+          have df := adf.2;
+          have x₁ := a.1;
+          have x₁_1 := x[⟨i, ⋯⟩];
+          have y₁ := x₁ + x₁_1;
+          have x₁ := a.2;
+          have y₁_1 := x₁ * x₁_1;
+          ((y₁, y₁_1), fun da dx =>
+            have dy := da.1;
+            have dz := da.2;
+            have dx₂₁ := dy;
+            have dx₁ := dx.set ⟨i, ⋯⟩ (dx[⟨i, ⋯⟩] + dy);
+            have dy₁ := x₁ * dz;
+            have dy₂ := x₁_1 * dz;
+            have dx₁ := dx₁.set ⟨i, ⋯⟩ (dx₁[⟨i, ⋯⟩] + dy₁);
+            have dx₂₂ := dy₂;
+            have x := df (dx₂₁, dx₂₂) dx₁;
+            have da := x.1;
+            have dx := x.2;
+            (da, dx));
+      have a := x.1;
+      have df := x.2;
+      have y₁ := a.1;
+      have y₁_1 := a.2;
+      have y₁ := y₁ + y₁_1;
       (y₁, fun dy =>
-        let dx' : R := 0
-        let dy' : R := 0
-        let dx : MProd R R := ⟨dx' + dy, dy'⟩
-        let dx' := dx.fst
-        let dy' := dx.snd
-        let dx : MProd R R := ⟨dx', dy' + dy⟩
-        let r := df dx 0
-        let dx := r.2
-        dx)).2 dr := rfl
+        have x := df (dy, dy) 0;
+        have dx := x.2;
+        dx)).2
+    dr
+-/
+#guard_msgs in
+#print pullbackLoopSumProd
 
 /-- info: 0.875000 -/
 #guard_msgs in
@@ -228,3 +221,31 @@ fun {R Rs} [RealModelOps R Rs] {n} x dr =>
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff (pullbackFoldPassThrough x4 1) (fdGrad (fun x => foldPassThrough x) x4 1e-6) ≤ 1e-6
+
+/-! A tensor among two mutable variables (E36): one entry written per step, as for a `Prod` state. -/
+
+/-- `Σ_i x_i`, the tensor passed through the loop's `MProd` state. -/
+def loopPassThrough {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) : R := Id.run do
+  let mut y := x
+  let mut s : R := 0
+  for_all_fast i in 0...n do
+    s := s + y[i]
+    y := y
+  return s
+
+set_option linter.unusedVariables false in
+/-- The pullback of `loopPassThrough` at `x`, applied to `dr`. -/
+def pullbackLoopPassThrough {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) : R^[n] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
+    (revFDeriv R (fun x => loopPassThrough (Rs := Rs) x) x).2 dr
+  rewrite_by
+    simp only [loopPassThrough, for_all_simp]
+    simp -zeta only [revFDeriv_simproc, ops_simp]
+
+/-- info: [1.000000,1.000000,1.000000,1.000000] -/
+#guard_msgs in
+#eval pullbackLoopPassThrough x4 1
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (pullbackLoopPassThrough x4 1) (fdGrad (fun x => loopPassThrough x) x4 1e-6) ≤ 1e-6
