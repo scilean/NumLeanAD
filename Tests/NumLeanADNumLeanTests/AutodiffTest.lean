@@ -39,12 +39,12 @@ autodiff scale in a x
 info: @[irreducible] private def scale.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R^[n] × (R^[n] → R × R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} a x =>
-  let y₁ := a;
-  let y₁_1 := x;
-  let y₁_2 := y₁ • y₁_1;
+  have y₁ := a;
+  have y₁_1 := x;
+  have y₁_2 := y₁ • y₁_1;
   (y₁_2, fun dy =>
-    let ds := y₁_1.dot dy;
-    let dy := y₁ • dy;
+    have ds := y₁_1.dot dy;
+    have dy := y₁ • dy;
     (ds, dy))
 -/
 #guard_msgs in
@@ -55,12 +55,12 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
 info: @[irreducible] private def scale.fwdDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R × R^[n] → R^[n] × R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {n} a x p' =>
-  let y₁ := a;
-  let y₂ := p'.1;
-  let y₁_1 := x;
-  let y₂_1 := p'.2;
-  let y₁_2 := y₁ • y₁_1;
-  let y₂ := y₁ • y₂_1 + y₂ • y₁_1;
+  have y₁ := a;
+  have y₂ := p'.1;
+  have y₁_1 := x;
+  have y₂_1 := p'.2;
+  have y₁_2 := y₁ • y₁_1;
+  have y₂ := y₁ • y₂_1 + y₂ • y₁_1;
   (y₁_2, y₂)
 -/
 #guard_msgs in
@@ -183,8 +183,8 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
   let x₁_1 := y₁_1.2;
   let y₁_3 := y₁_2 + x₁_1;
   (y₁_3, fun dy =>
-    let ds := x₁.dot dy;
-    let dz := y₁ • dy;
+    have ds := x₁.dot dy;
+    have dz := y₁ • dy;
     (ds, dz, dy))
 -/
 #guard_msgs in
@@ -248,10 +248,10 @@ fun {R Rs} [RealModelOps R Rs] {n} a b x y =>
   let y₁_3 := x₁_2 • x₁;
   let y₁_4 := y₁_2 + y₁_3;
   (y₁_4, fun dy =>
-    let ds := x₁_1.dot dy;
-    let dz := y₁ • dy;
-    let ds_1 := x₁.dot dy;
-    let dz_1 := x₁_2 • dy;
+    have ds := x₁_1.dot dy;
+    have dz := y₁ • dy;
+    have ds_1 := x₁.dot dy;
+    have dz_1 := x₁_2 • dy;
     (ds, ds_1, dz, dz_1))
 -/
 #guard_msgs in
@@ -736,11 +736,9 @@ def ones3 : Float64^[3] := ⊞[1.0, 1.0, 1.0]
 /-- A division whose denominator is not known to be nonzero. -/
 def invDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R := a / x.dot x
 
+-- (one warning per derivation, `HasRevFDeriv` and `HasRevFDerivUpdate`: the program and its
+-- theorem hold the one auxiliary theorem of the derivation, `DataSynth.withMemo`)
 /--
-warning: declaration uses `sorry`
----
-warning: declaration uses `sorry`
----
 warning: declaration uses `sorry`
 ---
 warning: declaration uses `sorry`

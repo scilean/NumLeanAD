@@ -91,6 +91,27 @@ limits of the engine met while writing the rules are in the second section.
   increasing indices, values; kernels merge-add, scale, dense·sparse `dot`, sparse `axpy` into a
   dense tensor, dense × sparse-rows `matMul`).
 
+## G34: with an `RCLike R` in scope, `Star R` is found through Mathlib, slowly
+
+- What. `Star K` has two instances at a scalar with `[RCOps R K]` and an `RCLike K` in scope (the
+  lawful tier, `letI := rclikeOfOps R`): NumLean's parent projection `RCOps.toStar` and Mathlib's
+  `InvolutiveStar.toStar`. Resolution tries Mathlib's first, and `InvolutiveStar R` goes through
+  `StarAddMonoid R`, `StarRing R` and from there the order and category hierarchies at `R`
+  (`CompleteLattice R`, `Fintype R`, `CategoryTheory.GrpObj`, …) before `RCLike.toStarRing`
+  answers: about 2.5 million heartbeats (150 ms idle) per problem. `[Star K]` is a premise of
+  `Tensor.instAddCommGroup`/`instAddMonoid`, so every `AddZeroClass`, `AddCommMonoid`,
+  `AddCommGroup` of a tensor, or of a product with one, pays it: `AddZeroClass (R^[b])` costs 2642
+  thousand heartbeats with the instance in scope and 175 without.
+- Where hit. Elaboration of the GradBench primals (`ai/notes/engine_review.md`): the engine's simp
+  tier asks for `AddZeroClass`/`AddCommMonoid` of the tensor types, each `autodiff` statement for
+  the algebra of its domain.
+- Worked around in `Rules/NumLean/Basic.lean`: `instance (priority := high) starOfRCOps
+  [FieldOps R] [RCOps R K] : Star K := RCOps.toStar` (5 thousand heartbeats; `AddZeroClass (R^[b])`
+  92 thousand).
+- Proposed. In NumLean, the parent projection at a priority above Mathlib's path
+  (`attribute [instance high] RCOps.toStar`), or `Star` not a premise of the additive structure of
+  `Tensor` (it is not used by it).
+
 ## G1: no Ops-tier sum (`∑` needs `AddCommMonoid`)
 
 - What: Mathlib's `∑ i, f i` (`Finset.sum`) needs `AddCommMonoid R`. NumLean gives it only through

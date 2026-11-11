@@ -4,6 +4,7 @@ public meta import Lean
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Discharge
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Memo
 import NumLeanAD.AD.HasFwdFDeriv
 import NumLeanAD.AD.HasVecFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
@@ -44,7 +45,7 @@ def dataSynthSimproc (rel thm : Name) (synth : Expr → Option Discharger → Me
   let simpDisch : Discharger := .ofMeta fun t =>
     return (← (methods.discharge? t |>.run ctx {} methods)).1
   let disch ← defaultDischarger (some simpDisch)
-  let r ← try synth pre (some disch) catch ex =>
+  let r ← try memoized pre (synth pre (some disch)) catch ex =>
     logError m!"failed to transform{indentExpr e}\n{ex.toMessageData}"
     return .continue
   let mut proof := mkAppN (mkConst thm ls) (args ++ #[r.out, r.proof])

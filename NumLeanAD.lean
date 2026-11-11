@@ -25,6 +25,7 @@ public import NumLeanAD.Meta.Tactic.DataSynth.Close
 public import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public import NumLeanAD.Meta.Tactic.DataSynth.Emit
+public import NumLeanAD.Meta.Tactic.DataSynth.Memo
 public import NumLeanAD.Meta.Tactic.DataSynth.Elab
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
 public import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr

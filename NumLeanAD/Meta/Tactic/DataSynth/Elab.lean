@@ -4,6 +4,7 @@ public meta import Lean
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Discharge
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Memo
 import NumLeanAD.AD.HasFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
 
@@ -76,7 +77,7 @@ def synthOf (pre : Expr) (discharge? : Option Discharger) : MetaM Result :=
   -- (`letI` in the tactic block leaves the goal under `mdata`)
   let goal := (← instantiateMVars (← g.getType)).consumeMData
   let pre := goal.appFn!
-  let r ← synthOf pre discharge?
+  let r ← memoized pre (synthOf pre discharge?)
   let f' ← instantiateMVars goal.appArg!
   if f'.isMVar then
     f'.mvarId!.assign r.out

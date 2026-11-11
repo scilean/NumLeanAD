@@ -203,6 +203,41 @@ where
         withNewLocalInstances #[x] 0 do go ls vs (acc.push (x, v))
     | _, _, acc => k acc
 
+/-- `e` free of the assumptions `assumed` and of the `values` of the let-bound ones: the instance
+normalization, then the check (module doc). -/
+def freeOfAssumptions (assumed : Array FVarId) (values : Array Expr) (e : Expr) :
+    TermElabM Expr := do
+  let (r, failures) ← (normalizeInstances assumed values e).run #[]
+  trace[NumLeanAD.assuming] "normalized{indentExpr r}"
+  if r.hasAnyFVar (assumed.contains ·) then
+    let mut msg := m!"assuming: the result depends on the assumptions{indentExpr r}"
+    if let some f := failures[0]? then
+      msg := msg ++ m!"\nthe instance subterm{indentExpr f.term}\nof type{indentExpr f.type}"
+        ++ m!"\ncould not be normalized: {f.reason}"
+    else if let some x := r.find? fun s => s.isFVar && assumed.contains s.fvarId! then
+      msg := msg ++ m!"\nthe assumption {x} : {← inferType x} is left"
+    if NumLeanAD.assuming.check.get (← getOptions) then throwError msg else logError msg
+  return r
+
+/-- `assuming` over a context that is already open: `assumed` are local variables (hypotheses and
+local instances), `lets` the let-bound local instances of the context with their values. `t` is
+elaborated here, the let-bound instances inlined (as the `letI` of `elabAssumingCore`), rewritten
+by `cs?` and freed of all of them. For a caller that elaborates several terms and statements under
+the same assumptions (`autodiff`): the instances are synthesized once for all of them, and the
+engine's derivations can be shared (`DataSynth.withMemo`). -/
+def elabInContext (assumed : Array Expr) (lets : Array (Expr × Expr)) (t : Term)
+    (cs? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)) : TermElabM Expr := do
+  let inline (e : Expr) := lets.foldl (init := e) fun e (x, v) => e.replaceFVar x v
+  let e ← elabTerm t none
+  synthesizeSyntheticMVarsNoPostponing
+  let e := inline (← instantiateMVars e)
+  trace[NumLeanAD.assuming] "elaborated{indentExpr e}"
+  let e ← match cs? with
+    | some cs => pure (inline (← rewriteBy e cs))
+    | none => pure e
+  trace[NumLeanAD.assuming] "rewritten{indentExpr e}"
+  freeOfAssumptions ((assumed ++ lets.map (·.1)).map (·.fvarId!)) (lets.map (·.2)) e
+
 /-- Elaborates `t` under the assumptions, rewrites it and frees the result of them. -/
 def elabAssumingCore (bs : Array Syntax) (t : Syntax)
     (cs? : Option (TSyntax ``Lean.Parser.Tactic.Conv.convSeq)) (expectedType? : Option Expr) :
@@ -230,18 +265,7 @@ def elabAssumingCore (bs : Array Syntax) (t : Syntax)
         pure (insts.foldl (init := r) fun r (x, v) => r.replaceFVar x v)
       | none => pure e
     trace[NumLeanAD.assuming] "rewritten{indentExpr e}"
-    let assumed := xs.map (·.fvarId!)
-    let (r, failures) ← (normalizeInstances assumed values e).run #[]
-    trace[NumLeanAD.assuming] "normalized{indentExpr r}"
-    if r.hasAnyFVar (assumed.contains ·) then
-      let mut msg := m!"assuming: the result depends on the assumptions{indentExpr r}"
-      if let some f := failures[0]? then
-        msg := msg ++ m!"\nthe instance subterm{indentExpr f.term}\nof type{indentExpr f.type}"
-          ++ m!"\ncould not be normalized: {f.reason}"
-      else if let some x := r.find? fun s => s.isFVar && assumed.contains s.fvarId! then
-        msg := msg ++ m!"\nthe assumption {x} : {← inferType x} is left"
-      if NumLeanAD.assuming.check.get (← getOptions) then throwError msg else logError msg
-    return r
+    freeOfAssumptions (xs.map (·.fvarId!)) values e
 
 @[term_elab assumingRewriteBy] def elabAssuming : TermElab := fun stx expectedType? => do
   match stx with

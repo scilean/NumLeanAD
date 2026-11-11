@@ -37,6 +37,18 @@ at `ℝ` see through it. Every rule, test and `assuming` binder is stated with
 noncomputable def rclikeOfOps (R : Type) [ROps R] [ToReal R] [LawfulROps R] : RCLike R :=
   rclikeOfRCOps R
 
+/-- `Star K` of a scalar from its operations, ahead of Mathlib's `InvolutiveStar.toStar`. With
+`letI := rclikeOfOps R` in scope both paths exist and instance resolution takes Mathlib's first:
+`Star R` then goes through `StarRing R` and wanders the order and category hierarchies at `R`, 2.5
+million heartbeats where this instance takes 5 thousand. `Star R` is a premise of NumLean's
+`Tensor.instAddCommGroup`, so of every `AddZeroClass`, `AddCommMonoid` and `AddCommGroup` of a
+tensor and of a product with one (`AddZeroClass (R^[b])`: 2642 thousand heartbeats to 92), which
+the engine's simp tier and every generated statement of `autodiff` ask for (2026-11-11,
+`ai/notes/engine_review.md`; NumLean: G34). The instance found is the operations' `star`, the one a
+term elaborated without the laws has, so `assuming` has one instance fewer to normalize. -/
+instance (priority := high) starOfRCOps.{u, v} {R : Type u} {K : Type v} [NumLean.FieldOps R]
+    [NumLean.RCOps R K] : Star K := NumLean.RCOps.toStar
+
 section Generic
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}

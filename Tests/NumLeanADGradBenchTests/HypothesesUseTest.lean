@@ -32,7 +32,10 @@ meta def isDataHyp (t : Expr) : MetaM Bool := do
   let dom := t.bindingDomain!
   return dom.isFVar || dom.getAppFn.isConstOf ``NumLean.Tensor
 
+/-- In the three namespaces, an auxiliary theorem private to its module included (the engine's
+derivations under `autodiff`, `DataSynth.withMemo`). -/
 meta def inEvals (n : Name) : Bool :=
+  let n := (privateToUserName? n).getD n
   (`NumLeanADGradBench.Ba).isPrefixOf n || (`NumLeanADGradBench.Ht).isPrefixOf n ||
     (`NumLeanADGradBench.Particle).isPrefixOf n
 
