@@ -60,18 +60,19 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `Meta/Tactic/DataSynth/Rule.lean` — rule compilation: kinds, the `Sym` pattern over the body, the key; slots with binders (`∀ i`), packed (the folds) and binders-first (`dite`).
 - `Meta/Tactic/DataSynth/Fwd.lean` — the forward engine (`synthFwd`), the node machinery both engines share (rule instances, `comp` and the restriction to a component of a projection chain), `data_synth.debugMatch`.
 - `Meta/Tactic/DataSynth/Rev.lean` — the reverse engine (`synthRev`), everything in `HasRevFDerivUpdate`; `shareLets`, the values used more than once let-bound before the telescope (E16).
-- `Meta/Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass.
+- `Meta/Tactic/DataSynth/Close.lean` — closing a mixed lambda/let telescope in one pass; a proof telescope split (`split := true`): the data its last equation's statement mentions first, the rest in an inner block `@id T …`, so that the kernel removes no dead let from a large type.
 - `Meta/Tactic/DataSynth/Struct.lean` — `@[data_synth_struct]`: the structures the engine sees through as it does `Prod` (a virtual constructor value, a projection chain, the lemmas `<rel>.restrict.<proj>` and `Lens.step.<proj>` found by name); `Prod` and `MProd` are registered, `derive_ad_structure` registers its structure.
 - `Meta/Tactic/DataSynth/Emit.lean` — the smart constructor: sharing, dead bindings, tuple splitting.
 - `Meta/Tactic/DataSynth/SimpAttr.lean`, `Meta/Tactic/DataSynth/Simp.lean` — the attributes `@[data_synth_simp]` and `@[data_synth_disch]`; the propositional tier applied on emit.
 - `Meta/Tactic/DataSynth/Discharge.lean` — the side conditions: `Discharger := Expr → SymM (Option Expr)`, `defaultDischarger` (a hypothesis of the context, then `Sym.simp` with the `@[data_synth_disch]` set of numeral facts, then the user's tactic through `Discharger.ofTactic`), `trace.data_synth.discharge`.
+- `Meta/Tactic/DataSynth/Memo.lean` — `withMemo`/`memoized`: inside a scope (`autodiff`, one per primitive) a derivation is kept by its goal with its proof as an auxiliary theorem, so that the program's simproc and the theorem's `data_synth` share one synthesis and one kernel check; `trace.data_synth.memo`.
 - `Meta/Tactic/DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`, `revFDerivUpdate_simproc` (the default discharger, `simp`'s own as its last stage).
 - `Meta/Tactic/DataSynth/Elab.lean` — the `data_synth` tactic (`(disch := tac)` added to the default discharger), `data_synth.check`; the term `data_synth% (R … f)`, the synthesized output (the program of a sparse batch, where `vecFwdFDeriv` does not apply).
-- `Meta/Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them.
+- `Meta/Tactic/Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed instances (the term at precedence 2, above NumLean's trailing `rewrite_by`), then check and normalize the result free of them; `elabInContext`, the same over a context that is already open (`autodiff`).
 
 ## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor`
 
-- `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`.
+- `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`; pins of the instances at `R` and at `ℝ`; `starOfRCOps`, `Star K` from the operations ahead of Mathlib's path (G34).
 - `Dot.lean` — `dot`: the pattern of every Tensor rule (component classes, `letI := rclikeOfOps R`, `fn` form, bilinear proof); `dot_zero_left/right` `@[data_synth_simp]` (the zero laws of the products, here and in the three files below, belong in NumLean: G30).
 - `MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
 - `VecMatMul.lean` — `x *ᵥ A`.
@@ -105,7 +106,9 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `Autodiff.lean` — `@[autodiff x y]` and the command `autodiff foo in x y`: a user function as an AD
   primitive (the programs `foo.revDeriv`, `foo.fwdDeriv` with `foo`'s binders, the uncurried
   theorems by `data_synth`, the `@[data_synth]` `fn` rules with one premise per named argument, the
-  programs `@[inline]` for the compiler and made irreducible once their rules are registered; `(conv := …)`, `(disch := …)`,
+  programs `@[inline]` for the compiler and made irreducible once their rules are registered; one
+  context per primitive, with the scalar's `RCLike` one let-bound local instance, for every program,
+  statement and proof, under `DataSynth.withMemo`; `(conv := …)`, `(disch := …)`,
   `(assuming := …)`, `(rules := rev fwd tape vfwd svfwd)`, `(reducible := true)`, `(unsafe := true)`; `tape`:
   `foo.Tape`, `foo.revDerivPrimal`, `foo.revDerivPullback`; for one named argument also
   `foo.revDerivUpdate` and its `simple` rule, E17; structural recursion on `Nat` by induction).
@@ -134,6 +137,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `DataSynth/RuleTest.lean` — rule compilation: kinds, patterns, sample matches.
 - `DataSynth/FwdTest.lean`, `DataSynth/RevTest.lean` — the two engines on first-order bodies, let telescopes, the proof's shape, scaling.
 - `DataSynth/CloseTest.lean`, `DataSynth/EmitTest.lean`, `DataSynth/Oracle.lean` — telescope closing, normalization on emit, the pure reference for let normalization.
+- `DataSynth/KernelScalingTest.lean` — the kernel's cost of the engine's proofs grows linearly: the heartbeats of the check at 128 nodes against 64, and of every equation of a proof on its own at depth 96 against 24 (deterministic, load-independent).
 - `DataSynth/SimpTest.lean`, `DataSynth/SimpFixturesTest.lean` — the propositional tier and its user-level fixtures.
 - `DataSynth/SimprocTest.lean` — the simproc form.
 - `DataSynth/ElabTest.lean` — the `data_synth` tactic.
@@ -173,6 +177,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 - `numlean_gaps.md` — NumLean gaps met by the rules and the primals (what, where, proposed signature) and the engine limits met by the rules.
 - `vectorized_ad.md`, `sparse.md`, `monadic_ad.md` — the explorations of 2026-11-06: vectorized
   forward and reverse mode, sparse tangents, monadic differentiation (status, design, next steps).
+- `engine_review.md` — the review of 2026-11-10: why the kernel's check of a reverse proof was quadratic and where the elaboration of the primals went, the remedies taken (measured before and after) and those left.
 - `performance.md` — where the time of the primals and derivatives goes against GradBench's C++ (the generated C, the programs, the causes ranked, the plan).
 - `derive_ad_structure.md` — the AD support of a structure: the two tiers, the product equivalence, the generated rules, the command's syntax, limits.
 - `tape_reverse_mode.md` — reverse mode with an explicit tape (`HasRevFDerivTape`): the relation, the rules' tapes, `TapeStack`, the measurement against the closure form (`tapebench`), what the engine would need, the recommendation.
