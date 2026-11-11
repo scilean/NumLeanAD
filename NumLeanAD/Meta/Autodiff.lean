@@ -1347,14 +1347,16 @@ def properSubsets (xs : Array Name) : Array (Array Name) := Id.run do
     subs := subs.push (xs.zipIdx.filterMap fun (x, j) => if (mask >>> j) % 2 == 1 then some x else none)
   return subs.qsort (·.size < ·.size)
 
-/-- The derivatives of `req`, and with `(subsets := true)` those in its proper subsets. -/
+/-- The derivatives of `req`, and with `(subsets := true)` those in its proper subsets. `maxHeartbeats`
+is per command and the attribute is one command, so each subset gets its own budget, as a separate
+`autodiff` would. -/
 def elabAutodiff (req : Request) : TermElabM Unit := do
   elabAutodiffOne req
   if req.subsets then
     if ← isRecursiveDefinition req.foo then
       throwError "autodiff: `(subsets := true)` is not supported for a recursive function"
     for named in properSubsets req.named do
-      elabAutodiffOne { req with named, subsets := false, isSubset := true }
+      withCurrHeartbeats <| elabAutodiffOne { req with named, subsets := false, isSubset := true }
 
 /-- The boolean of `(key := true)`. -/
 def parseBool (key : String) (b : Ident) : CoreM Bool :=
