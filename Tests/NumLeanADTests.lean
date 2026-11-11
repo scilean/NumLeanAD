@@ -18,6 +18,7 @@ import NumLeanADTests.DataSynth.LLSQTest
 import NumLeanADTests.DataSynth.FwdTest
 import NumLeanADTests.DataSynth.RevTest
 import NumLeanADTests.DataSynth.RevFixturesTest
+import NumLeanADTests.DataSynth.KernelScalingTest
 import NumLeanADTests.DataSynth.Oracle
 import NumLeanADTests.DataSynth.EmitTest
 import NumLeanADTests.DataSynth.SimpTest

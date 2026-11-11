@@ -280,23 +280,29 @@ def oracleCheck (f : Expr) (rel : Name) : MetaM Unit := do
       for n in [2, 4, 8] do
         oracleCheck (← fam.gen n) rel
 
-/-- Walks the spine of a reverse proof: lets and haves, and the opaque binders
-`(fun F dF => b) v (Eq.refl v)`; returns their number and the head constant of the root. -/
-def spine (proof : Expr) : Nat × Option Name := Id.run do
+/-- Walks the spine of a reverse proof, one flat telescope of lets and haves; returns the number
+of opaque aliases `let F := (sealed v).1` (the continuations), whether each is followed by its
+equation `dF := (sealed v).2` at the same `sealed v`, and the head constant of the root. -/
+def spine (proof : Expr) : Nat × Bool × Option Name := Id.run do
   let mut body := proof
   let mut opaques := 0
+  let mut paired := true
   repeat
     if body.isLet then
+      let v := body.letValue!
+      if v.isAppOfArity ``Subtype.val 3 && v.appArg!.isAppOfArity ``NumLeanAD.DataSynth.sealed 2 then
+        opaques := opaques + 1
+        -- under `F`, the equation's `sealed v` is the alias's lifted over no loose variable of it
+        let next := body.letBody!
+        unless next.isLet && next.letValue!.isAppOfArity ``Subtype.property 3
+            && next.letValue!.appArg! == v.appArg!.liftLooseBVars 0 1 do
+          paired := false
       body := body.letBody!
     else if body.isMData then
       body := body.mdataExpr!
-    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
-        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
-      opaques := opaques + 1
-      body := body.appFn!.appFn!.bindingBody!.bindingBody!
     else
       break
-  return (opaques, body.getAppFn.constName?)
+  return (opaques, paired, body.getAppFn.constName?)
 
 /-- The head of the value of the root's output equation `e'₀` (s5.4): `B` is the last argument of
 the `revTransport` application at the end of the spine, `fun x => <telescope>; e_root` with
@@ -307,13 +313,11 @@ def rootOutEqHead (proof : Expr) : Option Name := Id.run do
   repeat
     if body.isLet then body := body.letBody!
     else if body.isMData then body := body.mdataExpr!
-    else if body.isApp && body.appFn!.isApp && body.appFn!.appFn!.isLambda
-        && body.appFn!.appFn!.bindingBody!.isLambda && body.appArg!.isAppOfArity ``Eq.refl 2 then
-      body := body.appFn!.appFn!.bindingBody!.bindingBody!
     else break
   unless body.isAppOfArity ``NumLeanAD.DataSynth.revTransport 11 do return none
   let .lam _ _ tele _ := body.appArg! | return none
-  -- the binders' values in order; a `bvar i` inside binder `j` refers to binder `j - 1 - i`
+  -- the binders' values in order, through the inner block `@id T …` of the split telescope; a
+  -- `bvar i` inside binder `j` refers to binder `j - 1 - i`
   let mut vals : Array Expr := #[]
   let mut t := tele
   repeat
@@ -321,6 +325,7 @@ def rootOutEqHead (proof : Expr) : Option Name := Id.run do
       vals := vals.push t.letValue!
       t := t.letBody!
     else if t.isMData then t := t.mdataExpr!
+    else if t.isAppOfArity ``id 2 then t := t.appArg!
     else break
   let .bvar i := t | return none
   let resolve (j : Nat) (e : Expr) : Option (Nat × Expr) :=
@@ -337,18 +342,19 @@ def rootOutEqHead (proof : Expr) : Option Name := Id.run do
     else pure v
   return v.getAppFn.constName?
 
--- the proof's spine (s5.3): exactly `n` opaque continuation binders before the `revTransport`
--- root on the three families at n ∈ {2, 4, 8, 16} for both relations, kernel-checked; the root's
--- output equation `e'₀` is the congruence chain (s5.4: an `Eq.trans`, no longer `Eq.refl`)
+-- the proof's spine: one flat telescope with exactly `n` opaque continuation aliases, each with
+-- its equation, before the `revTransport` root on the three families at n ∈ {2, 4, 8, 16} for both
+-- relations, kernel-checked; the root's output equation `e'₀` is the congruence chain (s5.4: an
+-- `Eq.trans`, no longer `Eq.refl`)
 #eval show MetaM Unit from do
   for name in ["let chain", "diamond", "repeated squaring"] do
     let some fam := Bench.families.find? (·.name == name) | throwError "no family"
     for n in [2, 4, 8, 16] do
       for rel in rels do
         let r ← revCheck (← fam.gen n) rel
-        let (opaques, root) := spine r.proof
-        unless opaques == n && root == some ``NumLeanAD.DataSynth.revTransport do
-          throwError "{name} {n} {rel}: {opaques} opaque binders, root {root}"
+        let (opaques, paired, root) := spine r.proof
+        unless opaques == n && paired && root == some ``NumLeanAD.DataSynth.revTransport do
+          throwError "{name} {n} {rel}: {opaques} opaque aliases (paired: {paired}), root {root}"
         unless rootOutEqHead r.proof == some ``Eq.trans do
           throwError "{name} {n} {rel}: the root's output equation is {rootOutEqHead r.proof}"
 

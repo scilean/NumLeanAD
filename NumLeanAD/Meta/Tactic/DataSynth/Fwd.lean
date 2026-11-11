@@ -184,6 +184,12 @@ theorem congrSlots₈.{u₁, u₂, u₃, u₄, u₅, u₆, u₇, u₈, v₀} {α
     f a₁ a₂ a₃ a₄ a₅ a₆ a₇ a₈ = f a₁' a₂' a₃' a₄' a₅' a₆' a₇' a₈' :=
   h₁ ▸ h₂ ▸ h₃ ▸ h₄ ▸ h₅ ▸ h₆ ▸ h₇ ▸ h₈ ▸ rfl
 
+/-- `a` behind a constant the kernel never unfolds, with the equation that recovers it: a
+continuation of the reverse let chain is `F := (sealed v).1` with `dF : F = v := (sealed v).2`. A
+let-bound `F := v` is unfolded by the kernel wherever `F c` is compared with a term that is not
+structurally equal to it, and the value of a continuation is the rest of the chain. -/
+opaque «sealed» {α : Sort u} (a : α) : { x : α // x = a } := ⟨a, rfl⟩
+
 /-- `h : R F F'` along the pointwise equalities `F = f` and `F' = f'`. -/
 theorem fwdTransport {α : Sort u} {β : Sort v} {γ : Sort w} {δ : Sort u'}
     (R : (α → β) → (α → δ → γ) → Prop)
@@ -1030,8 +1036,8 @@ partial def unfoldWith (vals : Std.HashMap FVarId Expr) (e : Expr) : Expr :=
 def unfoldDecls (e : Expr) : FwdM Expr := do
   unless e.hasFVar do return e
   let vals : Std.HashMap FVarId Expr := (← get).decls.foldl (init := {}) fun m b =>
-    match b.value?, b.opaqueLvl with
-    | some v, none => m.insert b.fvarId v
+    match b.value?, b.sealed with
+    | some v, false => m.insert b.fvarId v
     | _, _ => m
   return unfoldWith vals e
 
@@ -1403,9 +1409,20 @@ def sidesOf (r : Rule) (us : List Level) : FwdM (Array (Nat × Expr)) := do
 
 /-- The pieces of the instance of `tmpl` at `args` whose slots (positions of function, output and
 proof) have the prefixes `spres`: the prefix of the conclusion, the body of the output at `x`,
-`dx` with the slots' outputs as loose bvars, and the congruence heads `congA`, `congB`. -/
+`dx` with the slots' outputs as loose bvars, once for the proof side and once for the emitter, and
+the congruence heads `congA`, `congB`.
+
+The two bodies differ in the arguments of the rule that are lambdas and no slot (the `simple`
+rule's output in `comp` mode): the emitter's has them beta-reduced where the output applies them;
+the proof side's keeps them applied, as the kernel's instance of the rule's conclusion has them
+(the kernel instantiates without beta, and `F'` is bound to that instance). `congB`'s context `G`,
+the raw output over the slots' `qv` and `D` are the proof side's, so that `G (F'ₛ x)` and `F' x`
+have the same weak head normal form, syntactically: a difference inside an argument of
+`Prod.snd (F'ₛ x) …` is not compared argument by argument (`Prod.snd` is an abbreviation: the
+kernel unfolds it first), it makes the kernel unfold `F'ₛ`, and so the whole chain below, at every
+node (the quadratic kernel time of a chain of compositions, 2026-11-10). -/
 def mkInstCore (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
-    (infos : Array Slot) : FwdM (Pre × Expr × Expr × Expr) := do
+    (infos : Array Slot) : FwdM (Pre × Expr × Expr × Expr × Expr) := do
   let c ← read
   -- markers for the slots: the output of slot `i` is `fun _ _ => aᵢ`, of a binder slot
   -- `fun is _ _ => aᵢ is` (so that `f' is x dx` is `aᵢ is` in the body); the function and the
@@ -1433,9 +1450,21 @@ def mkInstCore (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
       mkLambdaS `x .default c.X fm
     margs := margs.set! f fm |>.set! o m |>.set! h bad
   let pre ← getPre (← instantiateRevS tmpl.pre margs)
-  let body := instBeta (outBody tmpl.out c.xs.size) (margs ++ c.xs)
-  if body.containsFVar bad.fvarId! then unsupported tmpl.out
-  if infos.isEmpty then return (pre, body, body, body)
+  let bodyE := instBeta (outBody tmpl.out c.xs.size) (margs ++ c.xs)
+  if bodyE.containsFVar bad.fvarId! then unsupported tmpl.out
+  -- the proof side's: the lambdas that are no markers behind placeholders while the markers are
+  -- beta-reduced, then put back, applied
+  let isMarker (j : Nat) := slots.any fun (f, o, _) => f == j || o == j
+  let mut (pargs, phs, lams) := (margs, #[], #[])
+  for j in [0:margs.size] do
+    if margs[j]!.isLambda && !isMarker j then
+      let ph ← newVar
+      pargs := pargs.set! j ph
+      phs := phs.push ph
+      lams := lams.push margs[j]!
+  let body := if phs.isEmpty then bodyE else
+    (instBeta (outBody tmpl.out c.xs.size) (pargs ++ c.xs)).replaceFVars phs lams
+  if infos.isEmpty then return (pre, body, bodyE, body, body)
   -- not hash-consed (see `instBeta`): `shareCommon` conflates two lets that differ in their type
   -- only, and the pullbacks' `let dx : X := dg dy dx` have local values and bodies
   let G ← closeTelescope
@@ -1444,7 +1473,11 @@ def mkInstCore (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   let congA ← congrSlots (infos.toList.map (·.uY) ++ [pre.uY]) (infos.map (·.Y) |>.push pre.Y)
   let congB ← mkAppS (← congrSlots (infos.toList.map (·.uP) ++ [pre.uP])
     (infos.map (·.P) |>.push pre.P)) G
-  return (pre, G.getLambdaBody, congA, congB)
+  -- the emitter's body over the same loose bvars
+  let GE ← if phs.isEmpty then pure G else
+    closeTelescope (as.mapIdx fun i a => { fvarId := a.fvarId!, name := `a, type := infos[i]!.P })
+      bodyE (share := false)
+  return (pre, G.getLambdaBody, GE.getLambdaBody, congA, congB)
 
 /-- Placeholders for the pattern variables of `r` at the levels `us`: fresh variables declared
 with their types in the engine's context (the context is restored by the caller). Returns the
@@ -1687,7 +1720,7 @@ def compPieces (r : Rule) (us : List Level) (vars : Array Expr) :
 /-- The terms of one node over placeholder inputs (see `InstTmpl.nodePack`): the inputs and the
 pieces. -/
 def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × Nat))
-    (infos : Array Slot) (sides : Sides) (pre : Pre) (outBody congA congB : Expr)
+    (infos : Array Slot) (sides : Sides) (pre : Pre) (outBody outBodyE congA congB : Expr)
     (spl : Array Expr := #[]) :
     FwdM (Array Expr × Array Expr × Array Expr) := do
   let c ← read
@@ -1769,7 +1802,7 @@ def nodePieces (tmpl : Tmpl) (args : Array Expr) (slots : Array (Nat × Nat × N
   -- the raw output body over the slots' `qv` (the proof side) and over their `p` (the emitter's
   -- input: the registered tuples are met by pointer)
   let pv := outBody.instantiateRev (field 7)
-  let pd := outBody.instantiateRev (field 9)
+  let pd := outBodyE.instantiateRev (field 9)
   return (sf ++ spl ++ sides.map (·.1) ++ nv, #[Fv, F'v, hv, Fx, F'xdx, eA, eB, pv, pd],
     sides.map (·.2))
 
@@ -2081,7 +2114,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
         args := args.set! j sv
         vs := vs.push sv
     pure (args, { sides with pos }, vs, ps)
-  let (pre, outBody, congA, congB) ← mkInstCore tmpl args slots infos
+  let (pre, outBody, outBodyE, congA, congB) ← mkInstCore tmpl args slots infos
   -- likewise the side conditions a mode has placed already (`comp`, `restrict`) that the prefix reads
   let (sides, vars, preSides) := Id.run do
     let mut (done, vs, ps) := (#[], vars, preSides)
@@ -2092,7 +2125,7 @@ def mkInstTmpl (r : Rule) (us : List Level) (mode : InstMode) : FwdM InstTmpl :=
       else done := done.push (sv, ty)
     return ({ sides with done }, vs, ps)
   let (inputs, pieces, sideTypes) ←
-    nodePieces tmpl args slots infos sides pre outBody congA congB (splitPlaceholders r phs)
+    nodePieces tmpl args slots infos sides pre outBody outBodyE congA congB (splitPlaceholders r phs)
   modify fun s => { s with lctx }
   -- plain terms (kernel-only and the emitter's input): not hash-consed, see `instBeta`
   let pack (es : Array Expr) (xs : Array Expr) : Expr := (mkAppN (.sort .zero) es).abstract xs
@@ -3303,8 +3336,8 @@ def synthFwd (goal : Expr) (normalize := true) (simp := true)
     -- `A`, `B` and the head of the proof under the declarations, then the declarations
     let N := s.decls.size
     -- the proof is consumed by the kernel only: its telescopes are not hash-consed
-    let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) n.e N (share := false)
-    let B ← closeTelescope (s.decls ++ #[bx, bdx] ++ s.eqB) n.e' N (share := false)
+    let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) n.e N (share := false) (split := true)
+    let B ← closeTelescope (s.decls ++ #[bx, bdx] ++ s.eqB) n.e' N (share := false) (split := true)
     let head ← mkAppNS (← mkConstS ``fwdTransport [← Sym.getLevel X, g.uY, g.uP,
         ← Sym.getLevel dX])
       #[X, g.Y, g.P, dX, goalPre, n.F, f, n.F', f', n.h]

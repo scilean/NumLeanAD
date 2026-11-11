@@ -117,39 +117,55 @@ partial def kinds : Expr → List String
       (.letE `y N (add (.bvar 0) (.bvar 1)) (add (.bvar 0) foreign) false) .default) false
     unless r == expected do throwError "serial names:{indentExpr r}\nis not{indentExpr expected}"
 
--- (v) an opaque binder with its hypothesis closes to `(fun F dF => rest) v (Eq.refl v)`, passes
--- `Meta.check`, and survives `dropUnused` with the variables of its value
+-- (v) a proof telescope is split: the lets the statement of its body depends on come first, the
+-- others (the proofs, the data the statement does not mention) in an inner block `@id T …`; the
+-- type is the one of the telescope in its order, and a body that is no let-bound proof of the
+-- telescope splits nothing
 #eval show MetaM Unit from do
   let N := mkConst ``Nat
   let add := fun a b => mkApp2 (mkConst ``Nat.add) a b
+  let eq := fun a b => mkApp3 (mkConst ``Eq [1]) N a b
+  let rfl := fun a => mkApp2 (mkConst ``Eq.refl [1]) N a
   withLocalDeclD `x N fun x => do
-  let NN ← mkArrow N N
-  let fv := Expr.lam `w N (add (.bvar 0) x) .default
-  withLocalDeclD `F NN fun F => do
-  withLocalDeclD `dF (← mkEq F fv) fun dF => do
-  withLetDecl `z N (mkApp F x) fun z => do
+  withLetDecl `y N (add x x) fun y => do
+  withLetDecl `e (eq y (add x x)) (rfl y) fun e => do
+  withLetDecl `d N (add y x) fun d => do
+  withLetDecl `z N (add y y) fun z => do
+  withLetDecl `e' (eq z (add y y)) (rfl z) fun e' => do
     let bs : Array Binder := #[
       { fvarId := x.fvarId!, name := `x, type := N },
-      { fvarId := F.fvarId!, name := `F, type := NN, value? := some fv, opaqueLvl := some 1 },
-      { fvarId := dF.fvarId!, name := `dF, type := ← mkEq F fv },
-      { fvarId := z.fvarId!, name := `z, type := N, value? := some (mkApp F x) }]
-    let r ← Sym.SymM.run (closeTelescope bs z)
+      { fvarId := y.fvarId!, name := `y, type := N, value? := some (add x x) },
+      { fvarId := e.fvarId!, name := `e, type := eq y (add x x), value? := some (rfl y) },
+      { fvarId := d.fvarId!, name := `d, type := N, value? := some (add y x) },
+      { fvarId := z.fvarId!, name := `z, type := N, value? := some (add y y) },
+      { fvarId := e'.fvarId!, name := `e', type := eq z (add y y), value? := some (rfl z) }]
+    let plain ← Sym.SymM.run (closeTelescope bs e' (share := false))
+    let r ← Sym.SymM.run (closeTelescope bs e' (share := false) (split := true))
     Meta.check r
-    let v := Expr.lam `w N (add (.bvar 0) (.bvar 1)) .default
-    let expected := Expr.lam `x N (mkApp2
-      (.lam `F NN (.lam `dF (mkApp3 (mkConst ``Eq [1]) NN (.bvar 0) (v.liftLooseBVars 0 1))
-        (.letE `z N (mkApp (.bvar 1) (.bvar 2)) (.bvar 0) false) .default) .default)
-      v (mkApp2 (mkConst ``Eq.refl [1]) NN v)) .default
-    unless r == expected do throwError "opaque:{indentExpr r}\nis not{indentExpr expected}"
-    unless (← Sym.SymM.run (closeTelescope bs z (dropUnused := true))) == r do
-      throwError "opaque, dropUnused: {← Sym.SymM.run (closeTelescope bs z (dropUnused := true))}"
-    -- a body that uses neither `z` nor `F`: the let goes, the opaque binder stays
-    let r ← Sym.SymM.run (closeTelescope bs x (dropUnused := true))
-    Meta.check r
-    unless r == Expr.lam `x N (mkApp2
-        (.lam `F NN (.lam `dF (mkApp3 (mkConst ``Eq [1]) NN (.bvar 0) (v.liftLooseBVars 0 1))
-          (.bvar 2) .default) .default) v (mkApp2 (mkConst ``Eq.refl [1]) NN v)) .default do
-      throwError "opaque, dead let:{indentExpr r}"
+    -- under `x y z`: `x = #2`, `y = #1`, `z = #0`
+    let inner :=
+      Expr.letE `e (eq (.bvar 1) (add (.bvar 2) (.bvar 2))) (rfl (.bvar 1))
+        (.letE `d N (add (.bvar 2) (.bvar 3))
+          (.letE `e' (eq (.bvar 2) (add (.bvar 3) (.bvar 3))) (rfl (.bvar 2)) (.bvar 0) false)
+          false) false
+    let expected := Expr.lam `x N
+      (.letE `y N (add (.bvar 0) (.bvar 0))
+        (.letE `z N (add (.bvar 0) (.bvar 0))
+          (mkApp2 (mkConst ``id [0]) (eq (.bvar 0) (add (.bvar 1) (.bvar 1))) inner) false)
+        false) .default
+    unless r == expected do throwError "split:{indentExpr r}\nis not{indentExpr expected}"
+    unless ← isDefEq (← inferType r) (← inferType plain) do throwError "split: another type"
+    -- nothing dead in the statement, a body that is data, a lambda binder after a let
+    unless (← Sym.SymM.run (closeTelescope (bs.extract 0 2) y (share := false) (split := true)))
+        == (← Sym.SymM.run (closeTelescope (bs.extract 0 2) y (share := false))) do
+      throwError "split: a telescope of data"
+    unless (← Sym.SymM.run (closeTelescope bs (add z z) (share := false) (split := true)))
+        == (← Sym.SymM.run (closeTelescope bs (add z z) (share := false))) do
+      throwError "split: a body that is no variable"
+    let bs' := bs.set! 3 { fvarId := d.fvarId!, name := `d, type := N }
+    unless (← Sym.SymM.run (closeTelescope bs' e' (share := false) (split := true)))
+        == (← Sym.SymM.run (closeTelescope bs' e' (share := false))) do
+      throwError "split: a lambda binder after a let"
 
 -- (iv) a chain of lets, each value using the previous two, closes in linear time; with
 -- `dropUnused` the same if all are live, and if the body is the first variable (one let survives)

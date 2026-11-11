@@ -30,8 +30,8 @@ every proof term is O(1) per node (`outputRev`).
 
 The root is finished in two parts behind one interface, the `Tape`, so that the proof shape can
 be replaced without touching the emitter and tape code (the owner's guidance of 2026-10-14: the
-shape below, opaque continuation binders, `hf'`, the `v` equalities, is provisional and is
-revisited before Phase 5):
+shape below, opaque continuations, `hf'`, the `v` equalities, is provisional; revisited on
+2026-11-10, the review in `ai/notes/engine_review.md`):
 
 * the data side (`forceLevel`, `forceChain`, `closeOut`): the chain is forced level by level
   under fresh binders `dz` (and `dx` for an Update goal), with the tier on and the primal atoms
@@ -52,7 +52,9 @@ revisited before Phase 5):
   y_root)` of `funext (fun dy … => C)`, `C` the cotangent telescope ending in `t_root` (`t₀`, or
   stated at `D₀ dz dc₀` for an Update root), identified with `D_root dy … = tape dy …` by beta
   of the conversion's `D` and zeta, and the proof ends in `revTransport R h A B`, `A` as in
-  forward and `B` ending in `e''`.
+  forward and `B` ending in `e''`. `A`, `B` and `C` are split telescopes (`closeTelescope`'s
+  `split`): the data their last equation's statement mentions first, the proofs and the kernel-only
+  data in an inner block, so that the kernel removes no dead let from a type that mentions the tape.
 
 Before the telescope is built, a value that depends on the variables and is used more than once is
 let-bound (`shareLets`, E16): the reverse rules compose the pullbacks along the rule tree, so a
@@ -71,9 +73,12 @@ the root is forced), the continuation lifted from its live context to `Y × T(L_
 virtual tuples, `hp₁ : IsContinuousLinearMap K p₁` proved over the projection chains, `clmProof`,
 and `hdec : Decomposition K p₁ p₂ q` by the `Decomposition` lemmas along the tuple, `decompProof`).
 Proof side of the chain (the
-plan's `### Spike` choice): each continuation `F_k` is an opaque binder `(fun F dF => …) value
-(Eq.refl value)` (`Binder.opaqueLvl`; a let-bound one is beta-reduced by the kernel through the whole
-chain), `h_k` the let rule's instance at `value` transported by `Eq.mpr (congrArg _ dF_k)`, and
+plan's `### Spike` choice): each continuation `F_k` is an opaque alias `let F := (sealed value).1`
+with `let dF : F = value := (sealed value).2` (`sealed` an `opaque` constant, `Binder.sealed`; a
+continuation let-bound to its value is beta-reduced by the kernel through the whole chain, and the
+nest `(fun F dF => …) value (Eq.refl value)` of the first design made the kernel instantiate the
+rest of the proof once per level), `h_k` the let rule's instance at `value` transported by
+`Eq.mpr (congrArg _ dF_k)`, and
 `A` holds per level `e_k : F_k c_k = y_p := Eq.trans (congrFun dF_k c_k) (Eq.trans (congrArg (fun
 y => Fc (y, c_k)) G_k.e) e_{k+1})`, whose junctions the kernel closes by βζ and projection
 reduction without unfolding any `F` (`Fc` the lifted continuation `Fp_{k+1}`, let-bound, or
@@ -99,8 +104,10 @@ kernel ms at n = 128 / 256 / 512, load 1–2, medians of three averaged over the
 repeated squaring 783 / 2245 / 7269 against 661 / 1994 / 5646; synthesis within noise. The chain
 costs ×1.3–1.9 at 512 and both shapes are superlinear (kernel exponents about 1.7 and 2.0): the
 root `Eq.refl` is one linear def-eq of the output chain, and the telescope's body type refers to
-its lets (the s3.1.2 diagnosis), which the chain's extra binders make worse. For the owner's review
-of the proof shape.
+its lets (the s3.1.2 diagnosis), which the chain's extra binders make worse. The superlinear part
+of the chain was the kernel's and is gone since 2026-11-10 (the split telescopes and the flat
+aliases: kernel heartbeats of the let chain at 64 / 128 / 256 / 512 from 1544 / 4022 / 11988 /
+40011 thousand to 1066 / 2068 / 4100 / 8307, `ai/notes/engine_review.md`).
 
 Premises under binders (Phase 5, s5): a `fn` rule's binder slot (the sum) and the `pi` rule use
 the forward engine's scopes and families (`Fwd.lean`: `binderSlot`, `famNode`, `piNode`) with the
@@ -714,8 +721,8 @@ node machinery under `withDomain` (the node `G_k`), the body the same way over `
 live emitted primals, and registered with the emitter as the virtual tuple of their values (the
 value itself when one variable is live). Then the chain of Update `let_rule` instances is built
 from `N` outward, the continuation lifted by `liftCont` whenever `L_{k+1}` is not `y_{k+1} :: L_k`:
-`F_k` an opaque binder (`Binder.opaqueLvl`) with the value `fun c => let y := F^G_k c; Fp_{k+1}
-(y, c)` and the hypothesis `dF_k : F_k = value_k`, `F'_k` the rule's output (let-bound), `h_k :
+`F_k` an opaque alias (`sealed`, `Binder.sealed`) of the value `fun c => let y := F^G_k c; Fp_{k+1}
+(y, c)` with the equation `dF_k : F_k = value_k`, `F'_k` the rule's output (let-bound), `h_k :
 R F_k F'_k` the rule's instance at `value_k` transported by `Eq.mpr (congrArg (fun F => R F F'_k)
 dF_k)` (the kernel identifies the premise with the let-bound `Fp_{k+1}`), `e_k : F_k c_k = y_p`
 in `A` from `congrFun dF_k c_k`, `G_k.e` and `e_{k+1}` (module doc), and the level's output is the
@@ -823,14 +830,18 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     let args := (args.map (·.getD default)).set! lr.g G.F |>.set! lr.f fArg |>.set! lr.g' G.F'
       |>.set! lr.f' cur.F' |>.set! lr.hg G.h |>.set! lr.hf cur.h
     let pre ← getPre (← instantiateRevS t.pre args)
-    -- `F` opaque with `dF : F = value`; `h : pre F F'` by `Eq.mpr` along `dF` of the let rule's
-    -- instance, which is stated at `value`
+    -- `F` an opaque alias of `value` with `dF : F = value` (`sealed`); `h : pre F F'` by `Eq.mpr`
+    -- along `dF` of the let rule's instance, which is stated at `value`
     let value := instBeta t.fn args
     let uF ← Sym.getLevel pre.fT
+    let isV := Expr.lam `F pre.fT (mkApp3 (mkConst ``Eq [uF]) pre.fT (.bvar 0) value) .default
+    let sv := mkApp2 (mkConst ``NumLeanAD.DataSynth.sealed [uF]) pre.fT value
     let bF : Binder :=
-      { fvarId := F.fvarId!, name := `F, type := pre.fT, value? := some value, opaqueLvl := some uF }
+      { fvarId := F.fvarId!, name := `F, type := pre.fT, sealed := true
+        value? := some (mkApp3 (mkConst ``Subtype.val [uF]) pre.fT isV sv) }
     let bdF : Binder :=
-      { fvarId := dF.fvarId!, name := `dF, type := mkApp3 (mkConst ``Eq [uF]) pre.fT F value }
+      { fvarId := dF.fvarId!, name := `dF, type := mkApp3 (mkConst ``Eq [uF]) pre.fT F value
+        value? := some (mkApp3 (mkConst ``Subtype.property [uF]) pre.fT isV sv), nondep := true }
     let dF' := bind F' `F' pre.f'T (t.out.instantiateRev args)
     let hT ← mkAppS₂ pre.pre F F'
     let hv := mkApp4 (mkConst ``Eq.mpr [0]) hT (mkApp2 pre.pre value F')
@@ -1127,7 +1138,7 @@ def rootEq (gPre : Pre) (X : Expr) (root : Node) (tape : Tape) (o : Expr) (bs : 
   -- `D_root`, the second component of `qv_root`'s value in `B`
   let D := (← valueOf root.qv).getArg! 3
   let (mk, a, lam) := (o.appFn!.appFn!, o.getArg! 2, o.getArg! 3)
-  let C ← closeTelescope (tape.lams ++ bs) tRoot (share := false)
+  let C ← closeTelescope (tape.lams ++ bs) tRoot (share := false) (split := true)
   let PbT := gPre.P.getArg! 1
   let hFun ← match tape.lams.size with
     | 1 => pure (fe gPre.uY uX gPre.Y (.lam `_ gPre.Y X .default) D lam C)
@@ -1150,8 +1161,8 @@ def revProof (bx : Binder) (goalPre f f' : Expr) (gPre : Pre) (root : Node) (ext
   let s ← get
   let X := bx.type
   let N := s.decls.size
-  let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) root.e N (share := false)
-  let B ← closeTelescope (s.decls ++ #[bx] ++ s.eqB ++ extra) eB N (share := false)
+  let A ← closeTelescope (s.decls ++ #[bx] ++ s.eqA) root.e N (share := false) (split := true)
+  let B ← closeTelescope (s.decls ++ #[bx] ++ s.eqB ++ extra) eB N (share := false) (split := true)
   let head ← mkAppNS (← mkConstS ``revTransport [← Sym.getLevel X, gPre.uY, gPre.uP])
     #[X, gPre.Y, gPre.P, goalPre, root.F, f, root.F', f', root.h]
   closeTelescope s.decls (mkApp2 (← closeTelescope s.decls head N (share := false)) A B)

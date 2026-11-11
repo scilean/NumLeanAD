@@ -19,11 +19,29 @@ variables. With `dropUnused`, one backward pass over the binders first computes 
 variables of the body are marked; a let binder at or after `start` that is not marked is dead, any
 other binder is live and marks the variables of its type and value), keeping each binder's
 collected variables for the forward pass, so that every term is still traversed once; the bound
-variables of the kept binders are numbered by rank among the kept ones. An opaque binder
-(`Binder.opaqueLvl`, the reverse engine's continuations) is closed in the same pass together with
-the lambda-bound hypothesis that follows it, as `(fun F dF => rest) v (Eq.refl v)`: its type and
-value are abstracted at its position like a let's, the hypothesis as the lambda it is. The telescope is built with the plain constructors and hash-consed once at the end
-(`shareCommonWithoutChecks`, one pass over the new nodes), so the result is maximally shared.
+variables of the kept binders are numbered by rank among the kept ones. The telescope is built with
+the plain constructors and hash-consed once at the end (`shareCommonWithoutChecks`, one pass over
+the new nodes), so the result is maximally shared.
+
+## A proof telescope is split (`split := true`)
+
+The kernel infers the type of `let x₁ := v₁; …; let xₙ := vₙ; b` as the type `T` of `b` under the
+lets `T` depends on, and it removes a let that `T` does not depend on by lowering the loose bound
+variables of the whole type built so far (`local_ctx::mk_binding`, `lower_loose_bvars`): a traversal
+of every subterm that mentions an earlier binding, once per dead let. A proof telescope
+interleaves the data its statement mentions with proofs and kernel-only data, all dead in the type,
+and the statement of the engine's last equation `F' x = (y, fun dy dx => tape)` mentions the data
+everywhere: the check was quadratic in the number of bindings (2026-11-10: about `69·n²`
+heartbeats of the `114·n²` of a reverse let chain).
+
+With `split`, for a body that is one of the telescope's own let-bound variables (the last
+equation, of type `T`), the let binders `T` depends on (through the kept ones' types and values)
+come first, in their order, and all the others follow inside `@id T (let …; body)`: the inner
+telescope's type has no loose bound variable (its binders are dead and the outer ones are free
+variables of the kernel's inner pass), so removing a dead let costs nothing, and the outer
+telescope has no dead let. The type of the whole is the one it had (`∀ x, let <the live data>; T`).
+The reordering is sound: a live binder depends on live binders only, and the others keep their
+order after all the live ones.
 -/
 
 public section
@@ -33,10 +51,9 @@ namespace NumLeanAD.DataSynth
 open Lean Meta Sym Sym.Internal
 
 /-- A declaration to close over: lambda-bound if `value? = none`, else let-bound (`have` if
-`nondep`), or, with `opaqueLvl := some u` (`u` the universe level of `type`), an *opaque* binder: it is
-closed together with the next binder `dF` (lambda-bound, its type the equality `F = value`) as
-`(fun F dF => rest) value (Eq.refl value)`, so that the kernel never unfolds `F` and compares it
-syntactically (the reverse engine's continuations). -/
+`nondep`). `sealed` marks a let whose value is an opaque alias (`(sealed v).1`, the reverse engine's
+continuations): its value is not the term the variable stands for and is never put in its place
+(`Fwd.unfoldDecls`). -/
 structure Binder where
   fvarId : FVarId
   name : Name
@@ -44,17 +61,21 @@ structure Binder where
   value? : Option Expr := none
   nondep : Bool := false
   bi : BinderInfo := .default
-  opaqueLvl : Option Level := none
+  sealed : Bool := false
   deriving Inhabited
 
 /-- The `fun`/`let` telescope of `body` over `bs[start:]`, in order; the binders before `start`
 are only abstracted (the result is a term under them). One traversal of every binder and the
 body, one hash-consing pass at the end unless `share` is off (a term that only the kernel
 consumes). With `dropUnused`, the let binders at or after `start` that `body` does not reach
-through the values and types of the kept binders are omitted; an opaque binder and its hypothesis
-are kept and mark the variables of the value live. -/
+through the values and types of the kept binders are omitted. With `split` (a proof telescope,
+module doc), for a `body` that is a let-bound variable of `bs[start:]`, of type `T`, the let binders
+`T` does not depend on are closed in an inner block `@id T …` after the others (the body's own
+binder among them); nothing is split if `body` is no such variable, `T` is no equation (the engine's
+proofs are; the block is `id` at a proposition), or a lambda binder follows a let (it could not be
+moved in front of it). -/
 def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share := true)
-    (dropUnused := false) : SymM Expr := do
+    (dropUnused := false) (split := false) : SymM Expr := do
   let n := bs.size
   -- the position of a binder by its variable: an array indexed by the serial if the variables
   -- are all named `base.k` with dense `k` (the engine's), else a hash map; `n` means not a binder
@@ -75,51 +96,81 @@ def closeTelescope (bs : Array Binder) (body : Expr) (start : Nat := 0) (share :
   let fvarsOf (e : Expr) : Array FVarId := if e.hasFVar then (collectFVars {} e).fvarIds else #[]
   -- a binder's type and value as one term
   let termOf (b : Binder) : Expr := match b.value? with | none => b.type | some v => .app b.type v
-  let terms := if dropUnused then bs.map termOf else #[]
-  let fvs := if dropUnused then terms.map fvarsOf else #[]
+  -- the statement of a split telescope
+  let T? : Option Expr := Id.run do
+    unless split && !dropUnused do return none
+    let .fvar x := body | return none
+    let ib := posOf x
+    unless start ≤ ib && ib < n && bs[ib]!.value?.isSome && bs[ib]!.type.isAppOf ``Eq do
+      return none
+    let mut seenLet := false
+    for i in [start:n] do
+      if bs[i]!.value?.isSome then seenLet := true
+      else if seenLet then return none
+    return some bs[ib]!.type
+  -- liveness, from the body (`dropUnused`) or from the statement (`split`): the binders are
+  -- reordered or dropped
+  let analyze := dropUnused || T?.isSome
+  let terms := if analyze then bs.map termOf else #[]
+  let fvs := if analyze then terms.map fvarsOf else #[]
   let bodyFvs := fvarsOf body
-  let live : Array Bool := if !dropUnused then #[] else Id.run do
+  let TFvs := match T? with | some T => fvarsOf T | none => #[]
+  let live : Array Bool := if !analyze then #[] else Id.run do
     let mut marked := Array.replicate n false
-    for x in bodyFvs do
+    for x in (if dropUnused then bodyFvs else TFvs) do
       if posOf x < n then marked := marked.set! (posOf x) true
     let mut live := Array.replicate n true
     for k in [0:n] do
       let i := n - 1 - k
-      if i < start || bs[i]!.value?.isNone || bs[i]!.opaqueLvl.isSome || marked[i]! then
+      if i < start || bs[i]!.value?.isNone || marked[i]! then
         for x in fvs[i]! do
           if posOf x < i then marked := marked.set! (posOf x) true
       else live := live.set! i false
     return live
-  -- the number of kept binders before position `j`
-  let rank : Array Nat :=
-    live.foldl (init := #[0]) fun a l => a.push (a.back! + if l then 1 else 0)
-  let rk (j : Nat) : Nat := if dropUnused then rank[j]! else j
-  -- `e`, with the variables `fvs`, as it appears under the first `i` binders
-  let close (e : Expr) (fvs : Array FVarId) (i : Nat) : Expr := Id.run do
+  -- the binders of the result from `start`, in its order (indices into `bs`): the live ones, then
+  -- in a split telescope the others, from `boundary`
+  let (kept, boundary) : Array Nat × Nat := if !analyze then (#[], n - start) else Id.run do
+    let mut kept := #[]
+    for i in [start:n] do
+      if live[i]! then kept := kept.push i
+    let boundary := kept.size
+    if T?.isSome then
+      for i in [start:n] do
+        unless live[i]! do kept := kept.push i
+    return (kept, boundary)
+  let m := if analyze then kept.size else n - start
+  -- the position of a binder in the result (a dropped one is in no kept term)
+  let np : Array Nat := if !analyze then #[] else
+    kept.zipIdx.foldl (init := Array.range n) fun a (i, q) => a.set! i (start + q)
+  -- `e`, with the variables `fvs`, as it appears under the first `p` binders of the result
+  let close (e : Expr) (fvs : Array FVarId) (p : Nat) : Expr := Id.run do
     let mut xs := #[]
     let mut vs := #[]
     for x in fvs do
       let j := posOf x
-      if j < i then
-        xs := xs.push (.fvar x)
-        vs := vs.push (.bvar (rk i - 1 - rk j))
+      if j < n then
+        let q := if analyze then np[j]! else j
+        if q < p then
+          xs := xs.push (.fvar x)
+          vs := vs.push (.bvar (p - 1 - q))
     if xs.isEmpty then return e
     (e.abstract xs).instantiateRev vs
-  let mut r := close body bodyFvs n
-  for k in [0:n - start] do
-    let i := n - 1 - k
-    if dropUnused && !live[i]! then continue
+  let mut r := close body bodyFvs (start + m)
+  for k in [0:m] do
+    let q := m - 1 - k
+    let i := if analyze then kept[q]! else start + q
     let b := bs[i]!
-    let t := if dropUnused then terms[i]! else termOf b
-    let c := close t (if dropUnused then fvs[i]! else fvarsOf t) i
+    let t := if analyze then terms[i]! else termOf b
+    let c := close t (if analyze then fvs[i]! else fvarsOf t) (start + q)
     r := match b.value?, c with
       | none, _ => .lam b.name c r b.bi
-      -- the type and the value in one traversal; `r` is already `fun dF => …` for an opaque binder
-      | some _, .app type v =>
-        match b.opaqueLvl with
-        | some u => mkApp2 (.lam b.name type r b.bi) v (mkApp2 (mkConst ``Eq.refl [u]) type v)
-        | none => .letE b.name type v r b.nondep
+      -- the type and the value in one traversal
+      | some _, .app type v => .letE b.name type v r b.nondep
       | some _, _ => unreachable!
+    -- the inner block of a split telescope starts at this binder
+    if let some T := T? then
+      if q == boundary then
+        r := mkApp2 (mkConst ``id [Level.zero]) (close T TFvs (start + boundary)) r
   if share then shareCommonWithoutChecks r else return r
 
 end NumLeanAD.DataSynth
