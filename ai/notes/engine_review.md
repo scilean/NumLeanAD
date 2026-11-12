@@ -1,6 +1,7 @@
 # Engine review of 2026-11-10: findings, remedies, progress
 
-Branch `perf/engine-review` (from `a4744e9`, `ad/autodiff-subsets`), **nothing committed**.
+Items 1 to 6 are on `master` since 2026-11-12: the commits of items 1 to 5 on top of `a4744e9`
+(`ad/autodiff-subsets`, merged with them), then the balanced context of item 6.
 
 ## Findings (measured on `a4744e9`; kernel heartbeats are deterministic)
 
@@ -34,7 +35,7 @@ kernel check of the proof, plus one design-level cost:
 | 3 | `autodiff`: instances synthesized once per primitive, shortcut instance | done (`Star` shortcut, one context per primitive); the tensor shortcuts withdrawn |
 | 4 | `autodiff`: one synthesis and one kernel check per program/theorem pair | done (`DataSynth/Memo.lean`) |
 | 5 | `precompileModules` for the engine | tried: builds, no measurable gain, not adopted |
-| 6 | context representation: balanced tuples against one fixed frame per telescope, compared | compared on measured components; the engine prototype is the next step |
+| 6 | context representation: balanced tuples against one fixed frame per telescope, compared | the balanced live tuple is in the engine (`Rev.Layout`), tests pass; the frame rejected on the measured components |
 
 ### 1, done (`Fwd.lean`, `mkInstCore`, `nodePieces`)
 
@@ -109,6 +110,30 @@ Elaboration of the primals, `lake lean` per file, wall seconds, base `a4744e9` a
 | `Saddle` | 12.7 | 10.1 |
 | total | 324.7 | 219.4 |
 
+These seconds were taken under load and are an indication only. A second attempt on 2026-11-12
+(three trees interleaved, two rounds) was spoiled by another project's run: the same file in the
+same tree differed by up to a factor 2 between the rounds, and those numbers are discarded. The
+count that does not depend on the load is the heartbeats of the whole file (a driver that
+elaborates it command by command on one thread, `Elab.async false`, and sums
+`IO.getNumHeartbeats`; two runs of one file agree to 0.02%). Thousand heartbeats, base `a4744e9`,
+with 1 to 4 (`c36088a`), and with the balanced context of 6 below:
+
+| file | base | with 1 to 4 | balanced context |
+|---|---|---|---|
+| `Ht` | 1203294 | 404352 | 404332 |
+| `Lstm` | 759164 | 551565 | 545182 |
+| `Gmm` | 747708 | 598345 | 593431 |
+| `Ba` | 472391 | 315476 | 305351 |
+| `Particle` | 279917 | 209137 | 198383 |
+| `Ode` | 116104 | 96964 | 98433 |
+| `KMeans` | 60617 | 53099 | 53084 |
+| `Saddle` | 50044 | 38123 | 38134 |
+| total | 3689239 | 2267061 | 2236330 |
+
+1 to 4 take 38.5% of the heartbeats away; the balanced context changes the primals by −5.1%
+(`Particle`) to +1.5% (`Ode`), −1.4% in total: their contexts are narrow, and the largest single
+changes are one `autodiff` of `Gmm` at −26% and one at +6%.
+
 Side effects seen by the tests: a program binder that sat above an instance `assuming` used to
 replace is no longer rebuilt as a `let` and shows the engine's `have` (four pins of
 `AutodiffTest.lean`); `(unsafe := true)` reports one `sorry` per derivation, not per declaration;
@@ -180,14 +205,80 @@ lazily. What the prototype needs in the engine: the layout functions (`tupleTy`,
 tree instead of along a right-nested spine (new `Decomposition` lemmas: a leaf inserted at a
 position of a balanced tree), since a level is then never literally `Y × T(L_k)`.
 
+### 6, the balanced live tuple in the engine (2026-11-12)
+
+The context of a let level is a tree over its live entries (`Rev.Layout`). Up to three entries it
+is the right-nested tuple it was, newest first, so every program of at most three live variables
+has the proof it had. From the fourth on:
+
+* the new entry is pushed from the front of `(y, c)` down into the smaller component, one level at
+  a time (`Layout.push`; `Reassoc.pushL`/`pushR`, `mapL`/`mapR`, `comp` in `AD/HasRevFDeriv/
+  Lambda.lean`): logarithmically many steps, and the tree stays balanced without rotations;
+* an entry that dies leaves along its path (`Layout.split`; `Decomposition.fst`, `snd`,
+  `consLive`, `consDead`, `snocLive`, `snocDead`, `prod`); the depth never grows by a death;
+* both in one `proj_rule` lift per level as before (`Decomposition.mapLive`; with nothing dead the
+  dead part is `PUnit`, `Decomposition.id`), so `liftCont`, the tape and the cotangent telescope
+  are untouched;
+* a subtree that does not change is the same node in the layouts of both levels: one projection
+  chain in `p₁`, `p₂`, `q`, one tuple term in `A` and `B`, and its instances are built from its
+  components' through a template found once by instance resolution on type variables
+  (`Fwd.blockInstsOf`, `prodTemplates`), not searched for per level.
+
+The all-live program, thousand heartbeats, synthesis / kernel (base: `a4744e9`; before: with 1 to
+5):
+
+| `n` | base | before | balanced context |
+|---|---|---|---|
+| 8 | 1929 / 759 | 1970 / 734 | 1291 / 656 |
+| 16 | 8307 / 4209 | 8413 / 4038 | 3326 / 1800 |
+| 32 | 68035 / 36310 | 68362 / 34941 | 8923 / 5324 |
+| 64 | over the default heartbeats | the same | 23325 / 16913 |
+| 128 | | | 63294 / 57261 |
+
+The narrow families are unchanged (let chain at 512: 24348 / 8312 against 24244 / 8307;
+composition chain identical). Seen by the tests: the names of the cotangent variables of one
+printed program follow the entries' paths (`Gmm.lean`, ten lines), and a level that drops several
+entries at once projects them as one part (four emitter visits fewer on two families).
+`KernelScalingTest.lean` bounds the all-live cost at 32 against 16 by 3.5 (2.8 now, 8.3 before).
+
+Checked on 2026-11-12, before merging:
+
+* The instances a pair gets from the template are the ones instance resolution finds for it: a
+  scratch copy of the tree compared the two terms at every use (`blockInstsOf`, the product case)
+  through the engine's tests, the Tensor tests, the primals and their reference tests: 2388
+  comparisons, the same term every time.
+* The primals do not get slower (the heartbeat table above).
+* `starOfRCOps` (of 3) also wins `Star ℝ` and `Star ℂ` in a file that imports the library, since
+  NumLean has `RCOps` there. The instance it gives is Mathlib's up to instance unfolding
+  (`with_reducible_and_instances rfl` at both), Mathlib's lemmas about `star` apply to terms
+  elaborated with it (`star_trivial`, `star_mul`, `star_star`, `Complex.star_def`,
+  `conjTranspose`, by term and by `simp`), and a `Star` search at a type without `RCOps` costs
+  what it did (15 heartbeats against 17).
+
+Left: the kernel's share grows faster than the synthesis (64 → 128: 3.4 against 2.7), not yet
+located. Per level the engine still walks the whole context a few times (`Layout.split`, the
+projection chains of `chainsFrom`, the value tree), cheaply, so a wide telescope is `n · w` small
+steps and not `n · log w`; these passes can become incremental without changing the proof.
+
+Limits of the design to keep in mind:
+
+* `blockInstsOf` reads the domain block off the relation's signature and takes every argument
+  between the domain and the codomain for an instance of the domain. That holds for
+  `HasRevFDerivUpdate`, and only `Layout.mkNode` calls it; used for `idPreOf` in general it broke
+  vectorized forward mode (the batch type is such an argument).
+* The memo of 4 is keyed by the goal alone: right for `autodiff`, where the consumers of a scope
+  share the local context and the discharger. A caller with a different context under the same
+  goal would be handed a proof over variables it does not have (an error, not a wrong result).
+* The proof shapes of 1 and 2 (`@id T …`, `sealed`) answer what the kernel of Lean 4.35 does with
+  a dead `let` and a let-bound function. They stay valid under another kernel; whether they are
+  still needed, or still enough, is what `KernelScalingTest.lean` says after a toolchain change.
+* The names of the cotangent variables in a printed program follow the layout, so a change of
+  the layout policy changes pins such as `Gmm.lean`'s.
+
 ## Next steps, in order
 
-1. The balanced live tuple of item 6 in the engine, against the all-live program and the thirteen
-   families (no family may regress: `KernelScalingTest.lean`, `Benchmarks/scripts/bench.sh`).
+1. Locate the kernel's remaining growth on wide contexts; make the per-level passes over the
+   context incremental. Wall-clock times of the primals on a quiet machine are still to be taken.
 2. The instance forms of the tensor shortcuts (why the rules' bodies stop matching), then the
    shortcuts: the largest part left of the primals' elaboration.
 3. The residual `14·n²` of a body under a binder.
-
-Unrelated, still open: `withCurrHeartbeats` per subset in `NumLeanAD/Meta/Autodiff.lean`
-(uncommitted, wanted by `(subsets := true)` on large primitives); `ad/autodiff-subsets` is not
-merged.
