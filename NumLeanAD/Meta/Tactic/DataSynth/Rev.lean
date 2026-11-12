@@ -71,7 +71,15 @@ tuples, so the primal bindings are emitted over the atoms and the pullback chain
 the root is forced), the continuation lifted from its live context to `Y × T(L_k)` by the
 `proj_rule` where they differ (`liftCont`: `p₁`, `p₂`, `q` closed lambdas the emitter replays on
 virtual tuples, `hp₁ : IsContinuousLinearMap K p₁` proved over the projection chains, `clmProof`,
-and `hdec : Decomposition K p₁ p₂ q` by the `Decomposition` lemmas along the tuple, `decompProof`).
+and `hdec : Decomposition K p₁ p₂ q` by the `Decomposition` lemmas, `nextLayout`). The context
+tuple `T(L_k)` is bracketed as a tree (`Layout`): the right-nested tuple, newest entry first, up to
+three entries, and from the fourth on the new entry is pushed from the front down into the smaller
+component (`Layout.push`, a `Reassoc`), a dead entry leaves along its path (`Layout.split`), and a
+subtree that does not change is one node in both levels' layouts: one projection chain in `p₁`,
+`p₂`, `q`, one tuple term, one set of instances (`blockInstsOf`). The depth of an entry is the
+logarithm of the width, and a level costs that much, not the width (all bindings live, 32 of
+them: synthesis 68.4 → 8.9 million heartbeats, kernel 34.9 → 5.3; 2026-11-12,
+`ai/notes/engine_review.md`).
 Proof side of the chain (the
 plan's `### Spike` choice): each continuation `F_k` is an opaque alias `let F := (sealed value).1`
 with `let dF : F = value := (sealed value).2` (`sealed` an `opaque` constant, `Binder.sealed`; a
@@ -346,48 +354,100 @@ partial def inlineDiscrete (e : Expr) : FwdM Expr := do
   | .mdata _ e => inlineDiscrete e
   | e => return e
 
-/-- The right-nested tuple types of the suffixes of `tys`: `tails[i] = T(tys[i:])`
-(`tails[m-1] = tys[m-1]`, `tails[i] = tys[i] × tails[i+1]`). -/
-def tails (tys : Array Expr) : FwdM (Array Expr) := do
-  let m := tys.size
-  let mut ts := Array.replicate m tys.back!
-  for i in [1:m] do
-    let j := m - 1 - i
-    ts := ts.set! j (← mkProd tys[j]! ts[j+1]!).1
-  return ts
+/-! ## The bracketing of the context tuple -/
 
-/-- `T(tys)`: the right-nested tuple type of `tys`, `tys[0]` when there is one. -/
-def tupleTy (tys : Array Expr) : FwdM Expr := return (← tails tys)[0]!
+/-- The bracketing of the context tuple of a let level: a tree over the positions of its entries
+(`0` is `x`, `j` the `j`-th `let`), a node with its type and, for a pair, `Prod.mk` at its
+components' types. `id` identifies a node: a leaf's is its position, a pair's is fresh
+(`Layout.mkNode`), and the layouts of consecutive levels share the subtrees they have in common, so
+that an unchanged part of the context is one projection chain, one term and one identity whatever
+its size. Up to three entries the tree is the right-nested tuple, newest entry first; a fourth and
+later one is pushed from the front down into the smaller component (`Layout.push`), so the depth of
+an entry is logarithmic in the largest width the telescope has had
+(`ai/notes/engine_review.md`: a right-nested context made an access as deep as the tuple). -/
+inductive Layout where
+  | leaf (j : Nat) (ty : Expr)
+  | node (id : Nat) (l r : Layout) (ty mk : Expr) (size : Nat)
+  deriving Inhabited
 
-/-- The right-nested tuple of `es : tys` (plain `Prod.mk` applications; `es[0]` when there is
-one). -/
-def tupleTerm (tys es : Array Expr) : FwdM Expr := do
-  let ts ← tails tys
-  let mut t := es.back!
-  for i in [1:es.size] do
-    let j := es.size - 1 - i
-    t := mkApp2 (← mkProd tys[j]! ts[j+1]!).2 es[j]! t
-  return t
+namespace Layout
 
-/-- The value of the right-nested tuple of `vs : tys` (`vs[0]` when there is one). -/
-def tupleVal (tys : Array Expr) (vs : Array Value) : FwdM Value := do
-  let ts ← tails tys
-  let mut v := vs.back!
-  for i in [1:vs.size] do
-    let j := vs.size - 1 - i
-    v := .ctor (← mkProd tys[j]! ts[j+1]!).2 #[vs[j]!, v]
-  return v
+def id : Layout → Nat
+  | leaf j _ => j
+  | node i .. => i
 
-/-- The projection chains of the entries of `e : T(tys)` (shared open terms; `e` itself when
-there is one entry). -/
-def chains (tys : Array Expr) (e : Expr) : FwdM (Array Expr) := do
-  let ts ← tails tys
-  let mut res := #[]
-  let mut t := e
-  for j in [0:tys.size - 1] do
-    res := res.push (← mkProj tys[j]! ts[j+1]! t 0)
-    t ← mkProj tys[j]! ts[j+1]! t 1
-  return res.push t
+def ty : Layout → Expr
+  | leaf _ t => t
+  | node _ _ _ t _ _ => t
+
+def size : Layout → Nat
+  | leaf .. => 1
+  | node _ _ _ _ _ n => n
+
+/-- The pair of `l` and `r`, with a fresh identity (the state: the next one). -/
+def mkNode (l r : Layout) : StateT Nat FwdM Layout := do
+  let (ty, mk) ← mkProd l.ty r.ty
+  -- the pair's instances from its components' (`blockInstsOf`), before a lemma asks for them
+  discard <| blockInstsOf ty
+  let i ← modifyGet fun i => (i, i + 1)
+  return .node i l r ty mk (l.size + r.size)
+
+/-- `Prod.fst`/`Prod.snd` (`i = 0`/`1`) of `e : n.ty` for a pair `n` (a plain term). -/
+def proj (n : Layout) (i : Nat) (e : Expr) : Expr :=
+  match n with
+  | node _ l r _ mk _ =>
+    mkApp3 (mkConst (if i == 0 then ``Prod.fst else ``Prod.snd) mk.getAppFn.constLevels!) l.ty r.ty e
+  | leaf .. => e
+
+/-- The projection chains of all the subtrees of `L` from `e : L.ty`, by identity (shared open
+terms). -/
+partial def chainsFrom (L : Layout) (e : Expr) (acc : Std.HashMap Nat Expr := {}) :
+    FwdM (Std.HashMap Nat Expr) := do
+  let acc := acc.insert L.id e
+  match L with
+  | leaf .. => return acc
+  | node _ l r _ _ _ =>
+    let acc ← l.chainsFrom (← mkProj l.ty r.ty e 0) acc
+    r.chainsFrom (← mkProj l.ty r.ty e 1) acc
+
+/-- The tuple of `L` with the subtrees `src` has taken whole (by identity) and the others paired
+(plain `Prod.mk` applications): the reassembly of a context from the parts of others. -/
+partial def termFrom (L : Layout) (src : Nat → Option Expr) : FwdM Expr := do
+  if let some e := src L.id then return e
+  match L with
+  | leaf j _ => throwError "data_synth: the context entry {j} has no source"
+  | node _ l r _ mk _ => return mkApp2 mk (← l.termFrom src) (← r.termFrom src)
+
+/-- The tuples of `L` over the entries' `leaf j` (in `A` the atoms, in `B` the emitted primals),
+cached by node: a level's tuple shares the unchanged subtrees' with the level before. -/
+partial def tuples (L : Layout) (leaf : Nat → Expr × Expr)
+    (cache : Std.HashMap Nat (Expr × Expr)) : (Expr × Expr) × Std.HashMap Nat (Expr × Expr) :=
+  match L with
+  | .leaf j _ => (leaf j, cache)
+  | .node i l r _ mk _ =>
+    match cache[i]? with
+    | some v => (v, cache)
+    | none =>
+      let ((la, lb), cache) := l.tuples leaf cache
+      let ((ra, rb), cache) := r.tuples leaf cache
+      let v := (mkApp2 mk la ra, mkApp2 mk lb rb)
+      (v, cache.insert i v)
+
+/-- The value of the tuple of `L` over the entries' values, cached by node. -/
+partial def value (L : Layout) (leaf : Nat → Value) (cache : Std.HashMap Nat Value) :
+    Value × Std.HashMap Nat Value :=
+  match L with
+  | .leaf j _ => (leaf j, cache)
+  | .node i l r _ mk _ =>
+    match cache[i]? with
+    | some v => (v, cache)
+    | none =>
+      let (lv, cache) := l.value leaf cache
+      let (rv, cache) := r.value leaf cache
+      let v := Value.ctor mk #[lv, rv]
+      (v, cache.insert i v)
+
+end Layout
 
 /-- The positions (`d - i` for the loose bound variable `i`: `0` is `x`, `j` the `j`-th `let`) of
 the source variables that `e`, under `x` and `d` lets, uses. -/
@@ -506,8 +566,8 @@ partial def clmInsts (K semK T : Expr) : FwdM (Expr × Expr × Expr) := do
   modify fun s => { s with clmInsts := s.clmInsts.insert ⟨T⟩ r }
   return r
 
-/-- `IsContinuousLinearMap K (fun yc : X => b)` for the body `b` of a lift's `p₁` (`chains` and
-`tupleTerm`: `Prod.fst`/`Prod.snd` chains from the bound variable, assembled by `Prod.mk`): a
+/-- `IsContinuousLinearMap K (fun yc : X => b)` for the body `b` of a lift's `p₁`
+(`Layout.termFrom`: `Prod.fst`/`Prod.snd` chains from the bound variable, assembled by `Prod.mk`): a
 term over `IsContinuousLinearMap.{id_rule, fst_rule, snd_rule, prod_mk_rule}` with the instances of
 `clmInsts`; `none` for a body of another shape. -/
 partial def clmBody (K semK X : Expr) (b : Expr) : FwdM (Option Expr) := do
@@ -581,67 +641,211 @@ def instLemma (c : Name) (assign : Name → Option Expr) (known : Array Expr) : 
     rest := rest.bindingBody!.instantiate1 v
   return mkAppN (mkConst c us) args
 
-/-- The maps of a lift (`liftCont`) over the right-nested tuple of the positions `full`, of which
-`live` are live (both in decreasing order, `Ys` the types by position): `p₁` selects the live
-entries by projection chains, `p₂` the dead ones, `q` reassembles them; then the types of the live
-and of the dead tuple. -/
-def liftMaps (full live : Array Nat) (Ys : Array Expr) :
-    FwdM (Expr × Expr × Expr × Expr × Expr) := do
-  let dead := full.filter (!live.contains ·)
-  let (tysF, tys₁, tysD) := (full.map (Ys[·]!), live.map (Ys[·]!), dead.map (Ys[·]!))
-  let (TYT, T₁, TD) := (← tupleTy tysF, ← tupleTy tys₁, ← tupleTy tysD)
-  let chF ← chains tysF (.bvar 0)
-  let at_ (j : Nat) := chF[(full.idxOf? j).getD 0]!
-  let p₁ ← shareCommon (.lam `yc TYT (← tupleTerm tys₁ (live.map at_)) .default)
-  let p₂ ← shareCommon (.lam `yc TYT (← tupleTerm tysD (dead.map at_)) .default)
-  let (ch₁, chD) := (← chains tys₁ (.bvar 1), ← chains tysD (.bvar 0))
-  let q ← shareCommon (.lam `a T₁ (.lam `b TD (← tupleTerm tysF (full.map fun j =>
-    match live.idxOf? j with
-    | some i => ch₁[i]!
-    | none => chD[(dead.idxOf? j).getD 0]!)) .default) .default)
-  return (p₁, p₂, q, T₁, TD)
+/-- A layout split into its live and its dead entries (`Layout.split`): the two parts (`none` if
+there is none), and for a layout with both the maps `p₁`, `p₂`, `q` in the form the lemmas of
+`Decomposition` state them (the parts' maps applied, not reduced: the form the kernel infers) with
+the proof of `Decomposition K p₁ p₂ q`. -/
+structure Split where
+  live? : Option Layout
+  dead? : Option Layout
+  dec? : Option (Expr × Expr × Expr × Expr) := none
 
-/-- The proof of the lift's `hdec : Decomposition K p₁ p₂ q` (`liftCont`) for the maps of
-`liftMaps full live Ys` (`full` has live and dead positions): `Decomposition.fst` or `snd` at the
-first position after which only the other kind is left, `consLive` or `consDead` at each position
-before it on the decomposition of the rest (whose maps are `liftMaps` of the rest: the lemmas'
-maps beta-reduce to them, which the kernel checks); `known` holds the instance of `K`. -/
-partial def decompProof (K : Expr) (known : Array Expr) (full live : Array Nat) (Ys : Array Expr) :
-    FwdM Expr := do
-  let j := full[0]!
-  let rest := full.extract 1 full.size
-  let restLive := rest.filter live.contains
-  let Y := Ys[j]!
-  let X ← tupleTy (rest.map (Ys[·]!))
-  let assign (m : List (Name × Expr)) : Name → Option Expr := fun n => m.lookup n
-  if restLive.isEmpty then
-    instLemma `NumLeanAD.Decomposition.fst (assign [(`K, K), (`X, Y), (`Y, X)]) known
-  else if restLive.size == rest.size then
-    instLemma `NumLeanAD.Decomposition.snd (assign [(`K, K), (`X, Y), (`Y, X)]) known
-  else
-    let h ← decompProof K known rest restLive Ys
-    let (p₁, p₂, q, X₁, X₂) ← liftMaps rest restLive Ys
-    let c := if live.contains j then `NumLeanAD.Decomposition.consLive
-      else `NumLeanAD.Decomposition.consDead
-    instLemma c (assign [(`K, K), (`Y, Y), (`X, X), (`X₁, X₁), (`X₂, X₂), (`p₁, p₁), (`p₂, p₂),
-      (`q, q), (`h, h)]) known
+/-- `d` split by `live` (module doc): a subtree all live or all dead goes whole to its side, and a
+pair with both is the lemma of its case on its components' splits: `Decomposition.fst`/`snd` (one
+component live, the other dead), `consLive`/`consDead`/`snocLive`/`snocDead` (one component whole,
+the other split), `prod` (both split). The parts are new nodes only along the paths to the entries
+that changed sides. `known` holds the instance of `K`. -/
+partial def Layout.split (K : Expr) (known : Array Expr) (live : Nat → Bool) (d : Layout) :
+    StateT Nat FwdM Split := do
+  match d with
+  | .leaf j _ => return if live j then { live? := some d, dead? := none }
+      else { live? := none, dead? := some d }
+  | .node _ l r _ mk _ =>
+    let sl ← l.split K known live
+    let sr ← r.split K known live
+    let asg (m : List (Name × Expr)) : Name → Option Expr := fun n => (((`K, K) :: m).lookup n)
+    let lam (n : Name) (T body : Expr) : Expr := .lam n T body .default
+    let lam₂ (A B body : Expr) : Expr := .lam `a A (.lam `b B body .default) .default
+    let (x, a, b) : Expr × Expr × Expr := (.bvar 0, .bvar 1, .bvar 0)
+    let (x₁, x₂) := (d.proj 0 x, d.proj 1 x)
+    match sl.live?, sl.dead?, sr.live?, sr.dead? with
+    | some _, none, some _, none => return { live? := some d, dead? := none }
+    | none, some _, none, some _ => return { live? := none, dead? := some d }
+    | some _, none, none, some _ =>
+      let h ← instLemma `NumLeanAD.Decomposition.fst (asg [(`X, l.ty), (`Y, r.ty)]) known
+      return { live? := some l, dead? := some r
+               dec? := some (lam `xy d.ty x₁, lam `xy d.ty x₂, lam₂ l.ty r.ty (mkApp2 mk a b), h) }
+    | none, some _, some _, none =>
+      let h ← instLemma `NumLeanAD.Decomposition.snd (asg [(`X, l.ty), (`Y, r.ty)]) known
+      return { live? := some r, dead? := some l
+               dec? := some (lam `xy d.ty x₂, lam `xy d.ty x₁, lam₂ r.ty l.ty (mkApp2 mk b a), h) }
+    | some _, none, some rl, some rd =>
+      let some (p₁, p₂, q, h) := sr.dec? | unsupported d.ty
+      let lv ← Layout.mkNode l rl
+      let pf ← instLemma `NumLeanAD.Decomposition.consLive (asg [(`Y, l.ty), (`X, r.ty),
+        (`X₁, rl.ty), (`X₂, rd.ty), (`p₁, p₁), (`p₂, p₂), (`q, q), (`h, h)]) known
+      let .node _ _ _ _ mkL _ := lv | unsupported d.ty
+      return { live? := some lv, dead? := some rd
+               dec? := some (lam `yx d.ty (mkApp2 mkL x₁ (mkApp p₁ x₂)), lam `yx d.ty (mkApp p₂ x₂),
+                 lam₂ lv.ty rd.ty (mkApp2 mk (lv.proj 0 a) (mkApp2 q (lv.proj 1 a) b)), pf) }
+    | none, some _, some rl, some rd =>
+      let some (p₁, p₂, q, h) := sr.dec? | unsupported d.ty
+      let dd ← Layout.mkNode l rd
+      let pf ← instLemma `NumLeanAD.Decomposition.consDead (asg [(`Y, l.ty), (`X, r.ty),
+        (`X₁, rl.ty), (`X₂, rd.ty), (`p₁, p₁), (`p₂, p₂), (`q, q), (`h, h)]) known
+      let .node _ _ _ _ mkD _ := dd | unsupported d.ty
+      return { live? := some rl, dead? := some dd
+               dec? := some (lam `yx d.ty (mkApp p₁ x₂), lam `yx d.ty (mkApp2 mkD x₁ (mkApp p₂ x₂)),
+                 lam₂ rl.ty dd.ty (mkApp2 mk (dd.proj 0 b) (mkApp2 q a (dd.proj 1 b))), pf) }
+    | some ll, some ld, some _, none =>
+      let some (p₁, p₂, q, h) := sl.dec? | unsupported d.ty
+      let lv ← Layout.mkNode ll r
+      let pf ← instLemma `NumLeanAD.Decomposition.snocLive (asg [(`X, l.ty), (`Y, r.ty),
+        (`X₁, ll.ty), (`X₂, ld.ty), (`p₁, p₁), (`p₂, p₂), (`q, q), (`h, h)]) known
+      let .node _ _ _ _ mkL _ := lv | unsupported d.ty
+      return { live? := some lv, dead? := some ld
+               dec? := some (lam `xy d.ty (mkApp2 mkL (mkApp p₁ x₁) x₂), lam `xy d.ty (mkApp p₂ x₁),
+                 lam₂ lv.ty ld.ty (mkApp2 mk (mkApp2 q (lv.proj 0 a) b) (lv.proj 1 a)), pf) }
+    | some ll, some ld, none, some _ =>
+      let some (p₁, p₂, q, h) := sl.dec? | unsupported d.ty
+      let dd ← Layout.mkNode ld r
+      let pf ← instLemma `NumLeanAD.Decomposition.snocDead (asg [(`X, l.ty), (`Y, r.ty),
+        (`X₁, ll.ty), (`X₂, ld.ty), (`p₁, p₁), (`p₂, p₂), (`q, q), (`h, h)]) known
+      let .node _ _ _ _ mkD _ := dd | unsupported d.ty
+      return { live? := some ll, dead? := some dd
+               dec? := some (lam `xy d.ty (mkApp p₁ x₁), lam `xy d.ty (mkApp2 mkD (mkApp p₂ x₁) x₂),
+                 lam₂ ll.ty dd.ty (mkApp2 mk (mkApp2 q a (dd.proj 0 b)) (dd.proj 1 b)), pf) }
+    | some ll, some ld, some rl, some rd =>
+      let some (p₁, p₂, q, h) := sl.dec? | unsupported d.ty
+      let some (r₁, r₂, t, h') := sr.dec? | unsupported d.ty
+      let lv ← Layout.mkNode ll rl
+      let dd ← Layout.mkNode ld rd
+      let pf ← instLemma `NumLeanAD.Decomposition.prod (asg [(`X, l.ty), (`Y, r.ty),
+        (`X₁, ll.ty), (`X₂, ld.ty), (`Y₁, rl.ty), (`Y₂, rd.ty), (`p₁, p₁), (`p₂, p₂), (`q, q),
+        (`h, h), (`r₁, r₁), (`r₂, r₂), (`s, t), (Name.mkSimple "h'", h')]) known
+      let (.node _ _ _ _ mkL _, .node _ _ _ _ mkD _) := (lv, dd) | unsupported d.ty
+      return { live? := some lv, dead? := some dd
+               dec? := some (lam `xy d.ty (mkApp2 mkL (mkApp p₁ x₁) (mkApp r₁ x₂)),
+                 lam `xy d.ty (mkApp2 mkD (mkApp p₂ x₁) (mkApp r₂ x₂)),
+                 lam₂ lv.ty dd.ty (mkApp2 mk (mkApp2 q (lv.proj 0 a) (dd.proj 0 b))
+                   (mkApp2 t (lv.proj 1 a) (dd.proj 1 b))), pf) }
+    | _, _, _, _ => unsupported d.ty
+
+/-- The entry `y` in front of the tuple `s` (`src = (y, s)`) pushed down into it (`Layout`): the
+new layout, and unless it is `src` the maps `r`, `r'` between the two with the proof of
+`Reassoc K r r'` (`Reassoc.pushL`/`pushR` one level, `mapL`/`mapR` the rest of the way inside the
+component, `comp`), in the lemmas' form. A tuple of up to two entries takes the new one in front. -/
+partial def Layout.push (K : Expr) (known : Array Expr) (src y s : Layout) :
+    StateT Nat FwdM (Layout × Option (Expr × Expr × Expr)) := do
+  let .node _ a b _ _ _ := s | return (src, none)
+  if s.size ≤ 2 then return (src, none)
+  let asg (m : List (Name × Expr)) : Name → Option Expr := fun n => (((`K, K) :: m).lookup n)
+  let lam (T body : Expr) : Expr := .lam `p T body .default
+  let p : Expr := .bvar 0
+  let mkOf (n : Layout) : Expr := match n with | .node _ _ _ _ mk _ => mk | .leaf .. => default
+  let left := a.size ≤ b.size
+  -- one level: `(y, (a, b)) ↦ ((y, a), b)` or `(a, (y, b))`
+  let inner ← if left then Layout.mkNode y a else Layout.mkNode y b
+  let mid ← if left then Layout.mkNode inner b else Layout.mkNode a inner
+  let (py, ps) := (src.proj 0 p, src.proj 1 p)
+  let (r₀, r₀') := if left then
+      (lam src.ty (mkApp2 (mkOf mid) (mkApp2 (mkOf inner) py (s.proj 0 ps)) (s.proj 1 ps)),
+        lam mid.ty (mkApp2 (mkOf src) (inner.proj 0 (mid.proj 0 p))
+          (mkApp2 (mkOf s) (inner.proj 1 (mid.proj 0 p)) (mid.proj 1 p))))
+    else
+      (lam src.ty (mkApp2 (mkOf mid) (s.proj 0 ps) (mkApp2 (mkOf inner) py (s.proj 1 ps))),
+        lam mid.ty (mkApp2 (mkOf src) (inner.proj 0 (mid.proj 1 p))
+          (mkApp2 (mkOf s) (mid.proj 0 p) (inner.proj 1 (mid.proj 1 p)))))
+  let h₀ ← instLemma (if left then `NumLeanAD.Reassoc.pushL else `NumLeanAD.Reassoc.pushR)
+    (asg [(`Y, y.ty), (`A, a.ty), (`B, b.ty)]) known
+  -- the rest of the way, inside the component
+  let (inner', sub?) ← Layout.push K known inner y (if left then a else b)
+  let some (ri, ri', hi) := sub? | return (mid, some (r₀, r₀', h₀))
+  let res ← if left then Layout.mkNode inner' b else Layout.mkNode a inner'
+  let (m, m') := if left then
+      (lam mid.ty (mkApp2 (mkOf res) (mkApp ri (mid.proj 0 p)) (mid.proj 1 p)),
+        lam res.ty (mkApp2 (mkOf mid) (mkApp ri' (res.proj 0 p)) (res.proj 1 p)))
+    else
+      (lam mid.ty (mkApp2 (mkOf res) (mid.proj 0 p) (mkApp ri (mid.proj 1 p))),
+        lam res.ty (mkApp2 (mkOf mid) (res.proj 0 p) (mkApp ri' (res.proj 1 p))))
+  let hm ← if left then
+      instLemma `NumLeanAD.Reassoc.mapL (asg [(`A, inner.ty), (`B, b.ty),
+        (Name.mkSimple "A'", inner'.ty), (`r, ri), (Name.mkSimple "r'", ri'), (`h, hi)]) known
+    else
+      instLemma `NumLeanAD.Reassoc.mapR (asg [(`A, a.ty), (`B, inner.ty),
+        (Name.mkSimple "B'", inner'.ty), (`r, ri), (Name.mkSimple "r'", ri'), (`h, hi)]) known
+  let hc ← instLemma `NumLeanAD.Reassoc.comp (asg [(`A, src.ty), (Name.mkSimple "A'", mid.ty),
+    (`B, res.ty), (`r, r₀), (Name.mkSimple "r'", r₀'), (`h, h₀), (`t, m),
+    (Name.mkSimple "t'", m'), (Name.mkSimple "h'", hm)]) known
+  return (res, some (lam src.ty (mkApp m (mkApp r₀ p)), lam res.ty (mkApp r₀' (mkApp m' p)), hc))
+
+/-- What `liftCont` needs of a level whose context is not the pair `(y, c)` of the `let` rule: the
+maps `p₁ : Y × T(L_k) → T(L_{k+1})`, `p₂` onto the dead entries (`PUnit` if there is none) and
+`q` back, as projection chains and pairs (the form the emitter replays on virtual tuples and
+`clmProof` reads), the two types, and the proof of `Decomposition K p₁ p₂ q`, whose statement has
+the maps in the lemmas' form: the kernel identifies the two by beta and projection reduction. -/
+structure LiftData where
+  (p₁ p₂ q T₁ TD hdec : Expr)
+  deriving Inhabited
+
+/-- The context of level `k + 1` from that of level `k` (`lay`) and the new entry `y`, with the
+live entries `live`: `d = (y, lay)` is split (`Layout.split`), and the new entry, if it is live and
+not alone, is pushed down into the live part (`Layout.push`). Returns the new layout and the
+lift's data unless the layout is `d` itself (nothing dead, nothing pushed: the `let` rule's pair). -/
+def nextLayout (K : Expr) (known : Array Expr) (y lay : Layout) (live : Nat → Bool) :
+    StateT Nat FwdM (Layout × Option LiftData) := do
+  let d ← Layout.mkNode y lay
+  let sp ← d.split K known live
+  let some lv := sp.live? | unsupported d.ty
+  -- the push of the new entry
+  let (T₁, re?) ← match lv with
+    | .node _ l s _ _ _ => if l.id == y.id then Layout.push K known lv l s else pure (lv, none)
+    | .leaf .. => pure (lv, none)
+  if T₁.id == d.id then return (d, none)
+  -- the dead part and the decomposition onto the split
+  let unitT ← mkConstS ``PUnit [Level.one]
+  let (TD, h₀, P₁, P₂, Q) ← match sp.dead?, sp.dec? with
+    | some dd, some (p₁, p₂, q, h) => pure (dd.ty, h, p₁, p₂, q)
+    | _, _ =>
+      let h ← instLemma `NumLeanAD.Decomposition.id
+        (fun n => [(`K, K), (`X, d.ty)].lookup n) known
+      pure (unitT, h, Expr.lam `x d.ty (.bvar 0) .default,
+        Expr.lam `x d.ty (mkConst ``PUnit.unit [Level.one]) .default,
+        Expr.lam `a d.ty (.lam `b unitT (.bvar 1) .default) .default)
+  let hdec ← match re? with
+    | none => pure h₀
+    | some (r, r', hr) =>
+      instLemma `NumLeanAD.Decomposition.mapLive (fun n => [(`K, K), (`X, d.ty), (`X₁, lv.ty),
+        (`X₂, TD), (Name.mkSimple "X₁'", T₁.ty), (`p₁, P₁), (`p₂, P₂), (`q, Q), (`h, h₀),
+        (`r, r), (Name.mkSimple "r'", r'), (`hr, hr)].lookup n) known
+  -- the maps as projection chains and pairs
+  let chD ← d.chainsFrom (.bvar 0)
+  let p₁ ← shareCommon (.lam `yc d.ty (← T₁.termFrom (chD[·]?)) .default)
+  let p₂ ← match sp.dead? with
+    | some dd => shareCommon (.lam `yc d.ty (← dd.termFrom (chD[·]?)) .default)
+    | none => shareCommon (.lam `yc d.ty (mkConst ``PUnit.unit [Level.one]) .default)
+  let ch₁ ← T₁.chainsFrom (.bvar 1)
+  let chB ← match sp.dead? with
+    | some dd => dd.chainsFrom (.bvar 0)
+    | none => pure {}
+  let q ← shareCommon (.lam `a T₁.ty (.lam `b TD
+    (← d.termFrom fun i => (ch₁[i]?).orElse fun _ => chB[i]?) .default) .default)
+  return (T₁, some { p₁, p₂, q, T₁ := T₁.ty, TD, hdec })
 
 /-- The continuation `cur` over `T(L_{k+1})` lifted to `Y_{k+1} × T(L_k)` by the `proj` rule
 (module doc): `p₁`, `p₂` select the live and the dead entries by projection chains, `q`
-reassembles them (`liftMaps`); `Fp := fun yc => F (p₁ yc)`, `F''` the rule's output at `g' := F'`,
-`h''` its instance (`hf := Eq.refl Fp`, `hp₁` by `clmProof`, `hdec` by `decompProof`, the
-instances of `X₂ := T(dead)` synthesized);
+reassembles them (`ld`, the level's `LiftData` from `nextLayout`); `Fp := fun yc => F (p₁ yc)`,
+`F''` the rule's output at `g' := F'`, `h''` its instance (`hf := Eq.refl Fp`, `hp₁` by
+`clmProof`, `hdec` from `ld`, the instances of `X₂ := T(dead)` synthesized);
 the output is the rule's output body at `x := (a, c_k)` (registered as a pair) over the
 continuation's pair, and `e'' : F'' (a, c_k) = qv''` is `Eq.trans (congrArg Cp (congrArg F' (Eq.refl
 c_{k+1}))) (congrArg Cp e')` with `Cp` the rule's body after `let x₁ := p₁ x` as a function of
-`F' x₁` and `D''` stated as `Cp qv` reduces to it. `Ys[j]` is the type of position `j`, `preXX`
-the prefix at `(Y_{k+1} × T(L_k), Y_p)`. Returns the lifted node and `(p₁, p₂, q, D''v)`. -/
-def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
-    (a ck TYT mkYT preXX : Expr) : FwdM (Node × (Expr × Expr × Expr × Expr)) := do
+`F' x₁` and `D''` stated as `Cp qv` reduces to it. `preXX` is the prefix at
+`(Y_{k+1} × T(L_k), Y_p)`. Returns the lifted node and `(p₁, p₂, q, D''v)`. -/
+def liftCont (cur : Node) (ld : LiftData) (a ck TYT mkYT preXX : Expr) :
+    FwdM (Node × (Expr × Expr × Expr × Expr)) := do
   let pr ← projRule
-  let (Lk, L₁) := (Ls[k]!, Ls[k+1]!)
-  let full := #[k + 1] ++ Lk
-  let (p₁, p₂, q, T₁, TD) ← liftMaps full L₁ Ys
+  let (p₁, p₂, q, T₁, TD) := (ld.p₁, ld.p₂, ld.q, ld.T₁, ld.TD)
   -- the rule's arguments: the blocks of `X`, `Y` from `preXX`, of `X₁` from the continuation's
   -- prefix, then `f g p₁ p₂ q g' hg X₂`, and in binder order the rest: `hf`, `hp₁`, the instances
   let (args₀, ls) := bare pr.rule.numArgs #[(pr.rule.pre, preXX), (pr.pg, cur.pre.pre)]
@@ -658,9 +862,7 @@ def liftCont (cur : Node) (k : Nat) (Ls : Array (Array Nat)) (Ys : Array Expr)
     let v ← if h == pr.hf then
         pure (mkApp2 (mkConst ``Eq.refl [← Sym.getLevel (ty.getArg! 0)]) (ty.getArg! 0) Fp)
       else if h == pr.hp₁ then clmProof (← shareCommon ty)
-      else if pr.hdec? == some h then
-        let c ← read
-        decompProof (c.goalPre.getArg! 0) #[c.goalPre.getArg! 1] full L₁ Ys
+      else if pr.hdec? == some h then pure ld.hdec
       else synthInst (← shareCommon ty)
     args := args.set! h v
   let args' := args.map (·.getD default)
@@ -720,7 +922,8 @@ node machinery under `withDomain` (the node `G_k`), the body the same way over `
 `N`); `c_{k+1}` is let-bound in `A` to the tuple of the live atoms, in `B` to the tuple of the
 live emitted primals, and registered with the emitter as the virtual tuple of their values (the
 value itself when one variable is live). Then the chain of Update `let_rule` instances is built
-from `N` outward, the continuation lifted by `liftCont` whenever `L_{k+1}` is not `y_{k+1} :: L_k`:
+from `N` outward, the continuation lifted by `liftCont` whenever the layout of `c_{k+1}` is not
+the pair `(y_{k+1}, c_k)` (`nextLayout`: an entry died, or the new one was pushed down):
 `F_k` an opaque alias (`sealed`, `Binder.sealed`) of the value `fun c => let y := F^G_k c; Fp_{k+1}
 (y, c)` with the equation `dF_k : F_k = value_k`, `F'_k` the rule's output (let-bound), `h_k :
 R F_k F'_k` the rule's instance at `value_k` transported by `Eq.mpr (congrArg (fun F => R F F'_k)
@@ -739,42 +942,47 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
   let some idR ← getLambdaRule? c.rel.name .id
     | throwError "data_synth: {c.rel.name} has no rule of the kind id"
   let Ls := liveSets vals body
+  let (K, known) := (c.goalPre.getArg! 0, #[c.goalPre.getArg! 1])
   let mut cs := #[x]
   let mut Ts := #[X]
   let mut Ys : Array Expr := #[X]
   let mut pres := #[c.goalPre]
   let mut Gs : Array Node := #[]
   let mut env := #[x]
+  -- the context's layout (`Layout`), the identity of its next node, the lifts by level, and by
+  -- position the entry in `A` (the atom), in `B` (the emitted primal) and its value
+  let mut lay : Layout := .leaf 0 X
+  let mut nextId := n + 1
+  let mut lifts : Array (Option LiftData) := #[]
+  let mut leaves : Array (Expr × Expr) := #[(x, x)]
+  let mut tupleCache : Std.HashMap Nat (Expr × Expr) := {}
   for k in [0:n] do
     let G ← withDomain #[cs[k]!] Ts[k]! pres[k]! (visit vals[k]! env)
     Gs := Gs.push G
     Ys := Ys.push G.pre.Y
     let L' := Ls[k+1]!
-    let tys' := L'.map (Ys[·]!)
-    let T' ← tupleTy tys'
+    -- the new entry: the atom, the emitted primal (in raw mode the projection of the bound raw
+    -- pair) and the value
+    leaves := leaves.push (G.atom, ← primalOf G)
+    let ((lay', lift?), nextId') ←
+      (nextLayout K known (.leaf (k + 1) G.pre.Y) lay L'.contains).run nextId
+    nextId := nextId'
+    lifts := lifts.push lift?
+    lay := lay'
+    let T' := lay'.ty
     let c' ← newVar
-    let s ← get
-    -- the live entries' values, atoms (`A`) and emitted primals (`B`)
-    let mut vs : Array Value := #[]
-    let mut as : Array Expr := #[]
-    let mut ps : Array Expr := #[]
-    for j in L' do
-      if j == 0 then
-        vs := vs.push (.atom x)
-        as := as.push x
-        ps := ps.push x
-      else
-        let G' := Gs[j-1]!
-        if c.normalize then
-          let some v := (s.pairs[(⟨G'.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported G'.p
-          vs := vs.push v
-        as := as.push G'.atom
-        -- the emitted primal, or in raw mode the projection of the bound raw pair
-        ps := ps.push (← primalOf G')
-    let (lA, lB) := (← tupleTerm tys' as, ← tupleTerm tys' ps)
+    let ((lA, lB), tc) := lay'.tuples (leaves[·]!) tupleCache
+    tupleCache := tc
     let dcB := bind c' `c T' lB
     if c.normalize then
-      let valC ← tupleVal tys' vs
+      -- the live entries' values as they are registered now (a tree of values, no term)
+      let s ← get
+      let mut vals : Array Value := Array.replicate (k + 2) (.atom x)
+      for j in L' do
+        if j > 0 then
+          let some v := (s.pairs[(⟨Gs[j-1]!.p⟩ : ExprPtr)]?).bind (·.proj? 0) | unsupported Gs[j-1]!.p
+          vals := vals.set! j v
+      let (valC, _) := lay'.value (vals[·]!) {}
       modify fun s => { s with pairs := s.pairs.insert ⟨c'⟩ valC }
     else
       -- raw mode: the context tuple is a binding of `f'` as well
@@ -785,7 +993,9 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     -- the next level's `id` prefix: when the continuation is lifted, `T'` with synthesized
     -- instances; else `T' = Y × T(L_k)` with the instances the let rule states for `Y × X`, read
     -- off the rule's `hf` premise prefix at the arguments of `hg`
-    let pre' ← if L' != #[k + 1] ++ Ls[k]! then idPreOf T' else do
+    -- (a lifted level's instances: the tuple's from its components', `blockInstsOf`, which
+    -- `Layout.mkNode` has registered)
+    let pre' ← if lift?.isSome then idPreOf T' else do
       let (args, ls) := bare lr.rule.numArgs #[(lr.pg, G.pre.pre)]
       let lps := lr.rule.levelParams.map fun v => (ls.lookup (.param v)).getD (.param v)
       let pfInst := (lr.pf.instantiateLevelParams lr.rule.levelParams lps).instantiateRev
@@ -798,9 +1008,11 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     cs := cs.push c'
     Ts := Ts.push T'
     -- the chains of the live variables over `c'`; a dead position is never substituted
-    let chs ← chains tys' c'
+    let chs ← lay'.chainsFrom c'
     env := Array.replicate (k + 2) x
-    for i in [0:L'.size] do env := env.set! L'[i]! chs[i]!
+    for j in L' do
+      let some ch := chs[j]? | unsupported c'
+      env := env.set! j ch
   let N ← withDomain #[cs[n]!] Ts[n]! pres[n]! (visit body env)
   if n == 0 then return (N, N, #[])
   let mut lvls : Array ChainLevel := #[]
@@ -820,8 +1032,8 @@ def letChain (x X body : Expr) (vals : Array Expr) : FwdM (Node × Node × Array
     let preXX ← instantiateRevS (lr.pf.instantiateLevelParams lr.rule.levelParams us)
       (args.map (·.getD default))
     let mut lift? := none
-    if Ls[k+1]! != #[k + 1] ++ Ls[k]! then
-      let (cur', l) ← liftCont cur k Ls Ys (← primalOf G) ck TYT mkYT preXX
+    if let some ld := lifts[k]! then
+      let (cur', l) ← liftCont cur ld (← primalOf G) ck TYT mkYT preXX
       cur := cur'
       lift? := some l
     let (F, dF, F', h) := (← newVar, ← newVar, ← newVar, ← newVar)

@@ -24,6 +24,12 @@ do not depend on the load.
 
 Left superlinear, with a looser bound: a body under a binder (`sum chain`), whose root equation
 has a term of about `14·n²` in the size of the body.
+
+The last test is about the width of the context, not the depth of the proof: a telescope whose
+bindings all stay live has a context of `k + 1` entries at level `k`, and an entry is reached
+through the context's bracketing (`Rev.Layout`). Synthesis and check together at 32 bindings are
+under 3.5 times those at 16 (2.8 when written; the right-nested context of 2026-11-10 gave 8.3,
+and 64 bindings did not fit the default heartbeats).
 -/
 
 open Lean Meta NumLeanADTests NumLeanADTests.Bench
@@ -113,3 +119,36 @@ set_option maxRecDepth 8192 in
     unless 100 * c₂ ≤ 105 * c₁ do
       throwError "{name}, {rel}: the dearest binding costs {c₁} heartbeats at depth 24, {c₂} \
         (`{b}`) at depth 96"
+
+/-- `fun x => let y₁ := x * x; let yᵢ := yᵢ₋₁ * x; …; y₁ + (y₂ + … + yₙ)`: every binding is live
+to the end. -/
+def allLive (n : Nat) : MetaM Expr := do
+  let r := mkConst ``Real
+  let mul ← mkAppOptM ``HMul.hMul #[r, r, r, none]
+  let add ← mkAppOptM ``HAdd.hAdd #[r, r, r, none]
+  -- under `x` and `k` lets: `x = #k`, `y_k = #0`
+  let vals := (Array.range n).map fun k =>
+    if k == 0 then mkApp2 mul (.bvar 0) (.bvar 0) else mkApp2 mul (.bvar 0) (.bvar k)
+  let mut e : Expr := .bvar 0
+  for i in [1:n] do
+    e := mkApp2 add (.bvar i) e
+  for k in [0:n] do
+    let i := n - 1 - k
+    e := .letE (Name.mkSimple s!"y{i + 1}") r vals[i]! e false
+  return .lam `x r e .default
+
+-- a wide context: the cost of a level grows with the logarithm of the live variables
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 8192 in
+#eval show MetaM Unit from do
+  let cost (n : Nat) : MetaM Nat := do
+    let goal ← mkPre ``NumLeanAD.HasRevFDeriv (mkConst ``Real) (← allLive n)
+    let h0 ← IO.getNumHeartbeats
+    let r ← NumLeanAD.DataSynth.synthRev goal
+    match Kernel.check (← getEnv) {} r.proof with
+    | .ok _ => pure ()
+    | .error _ => throwError "kernel check failed"
+    return (← IO.getNumHeartbeats) - h0
+  let (c₁, c₂) := (← cost 16, ← cost 32)
+  unless 10 * c₂ ≤ 35 * c₁ do
+    throwError "all live: synthesis and check cost {c₁} heartbeats at 16 bindings, {c₂} at 32"

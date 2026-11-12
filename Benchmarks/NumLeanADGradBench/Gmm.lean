@@ -199,23 +199,23 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
     let dy₁ := y₁_2 * dy_1;
     let dz := dy₁ • x₁.softmax;
     let da := dF_3 dy (0, 0, 0);
-    let dx₂₂₁ := da.1;
-    let dx₂₂₂₁ := da.2.1;
-    let dx₂₂₂₂₂₂₂ := da.2.2;
+    let dx₁₂₂ := da.1;
+    let dx₂₁ := da.2.1;
+    let dx₂₂₂₂₂ := da.2.2;
     let da := dF_2 dy;
     let dy := da.1;
     let dz_1 := da.2;
     let dy_2 := dy.1;
     let dz_2 := dy.2;
-    let dx₂₂₂₁_1 := dz + dy_2;
-    let dx₂₁ := dx₂₂₁ + dy_2;
+    let dx₂₂₁ := dz + dy_2;
+    let dx₁₂ := dx₁₂₂ + dy_2;
     let dy := dz_1.1;
     let dz := dz_1.2;
-    let dx₂₂₁ := dx₂₂₂₁ + dy;
-    let dx₂₂₂₂₂₂ := dx₂₂₂₂₂₂₂ + dz;
-    let dx₂₂₂₁ := dF_1 dx₂₁ 0;
-    have dx₂₂₁ := dF dx₂₂₁ dx₂₂₂₁;
-    (dx₂₂₂₁_1, dz_2, dx₂₂₁, dx₂₂₂₂₂₂))
+    let dx₂₁ := dx₂₁ + dy;
+    let dx₂₂₂₂₂ := dx₂₂₂₂₂ + dz;
+    let dx₂₂₂₁ := dF_1 dx₁₂ 0;
+    have dx₂₂₁_1 := dF dx₂₁ dx₂₂₂₁;
+    (dx₂₂₁, dz_2, dx₂₂₁_1, dx₂₂₂₂₂))
 -/
 #guard_msgs in
 set_option pp.deepTerms true in

@@ -382,10 +382,12 @@ def revTime (name : String) (n : Nat) : MetaM Float := do
 
 -- the emitter's visits (s5.5): synthesis only, at n = 64 and 512 on the three let families, at
 -- most 9× apart (every pullback closure is replayed once, the cotangents passed as values)
+-- (the last level of the first two drops two entries at once, a whole part of the context: one
+-- projection, not one per entry)
 /--
-info: let chain: emitter visits 45527 at n = 64, 367639 at n = 512
+info: let chain: emitter visits 45523 at n = 64, 367635 at n = 512
 ---
-info: diamond: emitter visits 45527 at n = 64, 367639 at n = 512
+info: diamond: emitter visits 45523 at n = 64, 367635 at n = 512
 ---
 info: repeated squaring: emitter visits 70930 at n = 64, 566866 at n = 512
 -/

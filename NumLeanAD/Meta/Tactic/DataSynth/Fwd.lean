@@ -574,6 +574,11 @@ structure State where
   clmInsts : Std.HashMap ExprPtr (Expr × Expr × Expr) := {}
   clmProofs : Std.HashMap ExprPtr Expr := {}
   typeLevels : NameMap (Array Nat) := {}
+  /-- The instances of the relation's domain block at a type, by its pointer (`blockInstsOf`), and
+  for a product of types at given universe levels the instances as functions of the components and
+  their instances (`prodTemplates`). -/
+  blockInsts : Std.HashMap ExprPtr (Array Expr) := {}
+  prodTmpls : Std.HashMap (Level × Level) (Array Expr) := {}
 
 abbrev FwdM := ReaderT Ctx <| StateRefT State SymM
 
@@ -1202,6 +1207,95 @@ def preOf (Y : Expr) : FwdM Pre := do
   let c ← read
   if let some p := (← get).types[((⟨c.X⟩ : ExprPtr), (⟨Y⟩ : ExprPtr))]? then return p
   canon (← getPre (← mkPre none Y))
+
+/-- The instances of the domain block of the engine's relation at the type `T` (for
+`HasRevFDerivUpdate`: `NormedAddCommGroup T`, `NormedSpace K T`, `AdjointSpace K T`), in the
+signature's order: `inst k d` gives the `k`-th from its goal `d`, the binder's type at the
+arguments before it (shared), which is the goal `mkPre` and a lemma's binder ask `synthInst` for. -/
+def domainInsts (T : Expr) (inst : Nat → Expr → FwdM Expr) : FwdM (Array Expr) := do
+  let c ← read
+  let sig ← getConstInfo c.rel.name
+  let tys := binderTypes sig.type c.rel.nargs
+  let .forallE _ (.bvar bX) (.bvar bY) _ := tys[c.rel.fnArg]! | unsupported T
+  let (iX, iY) := (c.rel.fnArg - 1 - bX, c.rel.fnArg - bY)
+  let .const _ ls := c.goalPre.getAppFn | unsupported T
+  let .sort u := tys[iX]! | unsupported T
+  let .param nm := u.getLevelOffset | unsupported T
+  let mut v ← inCtx (Sym.getLevel T)
+  for _ in [0:u.getOffset] do
+    let some v' := v.dec | unsupported T
+    v := v'
+  let ls := ls.set (sig.levelParams.idxOf nm) v
+  let mut ty := sig.type.instantiateLevelParams sig.levelParams ls
+  let mut res := #[]
+  for j in [0:iY] do
+    let .forallE _ d b _ := ty | unsupported T
+    let a ← if j < iX then pure (c.goalPre.getArg! j) else if j == iX then pure T else do
+      let a ← inst res.size (← shareCommon d)
+      res := res.push a
+      pure a
+    ty := b.instantiate1 a
+  return res
+
+/-- The instances of the domain block at a product `A × B` with `A`, `B` at the levels `u`, `v`,
+as functions of `A`, `B` and their block instances (loose bound variables, `instantiateRev`): what
+instance resolution finds for the product of two type variables with those instances as
+hypotheses, found once per run. They are the terms the statements of the lemmas about a pair
+have (`Decomposition`, `Reassoc`), so a lemma applied at the engine's instances has the engine's
+instance of its product, syntactically. -/
+def prodTemplates (u v : Level) : FwdM (Array Expr) := do
+  if let some t := (← get).prodTmpls[(u, v)]? then return t
+  let lctx₀ := (← get).lctx
+  -- a type variable with its block instances as hypotheses, local instances of the search
+  let hyps (n : Name) (lvl : Level) : FwdM (Expr × Array Expr × Array LocalInstance) := do
+    let A ← newVar
+    modify fun s => { s with lctx := s.lctx.mkLocalDecl A.fvarId! n (.sort (.succ lvl)) }
+    let li ← IO.mkRef (#[] : Array LocalInstance)
+    let hs ← domainInsts A fun _ d => do
+      let h ← newVar
+      modify fun s => { s with lctx := s.lctx.mkLocalDecl h.fvarId! `inst d .instImplicit }
+      if let .const cls _ := d.getAppFn then li.modify (·.push { className := cls, fvar := h })
+      pure h
+    return (A, hs, ← li.get)
+  let (A, hA, liA) ← hyps `A u
+  let (B, hB, liB) ← hyps `B v
+  let (P, _) ← inCtx (do
+    let (some u', some v') := ((← Sym.getLevel A).dec, (← Sym.getLevel B).dec)
+      | throwError "data_synth: a context entry of a type that is not in `Type _`"
+    return (mkApp2 (mkConst ``Prod [u', v']) A B, ()))
+  let P ← shareCommon P
+  let lctx := (← get).lctx
+  let insts ← domainInsts P fun _ d => do
+    let i ← withLCtx lctx ((← getLocalInstances) ++ liA ++ liB) do
+      instantiateMVars (← Meta.synthInstance d)
+    shareCommon i
+  let t := insts.map (·.abstract (#[A, B] ++ hA ++ hB))
+  modify fun s => { s with lctx := lctx₀, prodTmpls := s.prodTmpls.insert (u, v) t }
+  return t
+
+/-- The instances of the relation's domain block at `T`, by the pointer of `T`: synthesized for a
+type that is no product, and for a product those of `prodTemplates` at its components' (so a
+tuple's instances cost one step per pair that is new, not a search of the whole tuple, which is
+what `synthInst` does per class). They are registered as the answers of `synthInst` for the
+block's goals at `T`, unless it has answered already. -/
+partial def blockInstsOf (T : Expr) : FwdM (Array Expr) := do
+  if let some r := (← get).blockInsts[(⟨T⟩ : ExprPtr)]? then return r
+  let r ← if T.isAppOfArity ``Prod 2 then do
+      let (A, B) := (T.appFn!.appArg!, T.appArg!)
+      let iA ← blockInstsOf A
+      let iB ← blockInstsOf B
+      let [u, v] := T.getAppFn.constLevels! | unsupported T
+      let tm ← prodTemplates u v
+      let xs := #[A, B] ++ iA ++ iB
+      domainInsts T fun k d => do
+        if let some i := (← get).instCache[(⟨d⟩ : ExprPtr)]? then return i
+        let some t := tm[k]? | unsupported T
+        let i ← shareCommon (t.instantiateRev xs)
+        modify fun s => { s with instCache := s.instCache.insert ⟨d⟩ i }
+        pure i
+    else domainInsts T fun _ d => synthInst d
+  modify fun s => { s with blockInsts := s.blockInsts.insert ⟨T⟩ r }
+  return r
 
 /-- The relation's `id` conclusion prefix at `T` (`@R K _ T _ _ T _ _`, `T`'s instances
 synthesized): the prefix of a let telescope level over the context `T` (`withDomain`). -/

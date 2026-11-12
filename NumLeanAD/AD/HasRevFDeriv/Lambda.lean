@@ -143,8 +143,10 @@ the three laws of the pairing, the three maps continuous linear, and `fun a => q
 of `p₁`, so that the adjoint of `g ∘ p₁` is `dy ↦ q (g† dy) 0` (the pullback the `proj_rule`s
 state; the laws alone do not give it: `p₁ x = x.1`, `p₂ x = x.2 - x.1`, `q a b = (a, a + b)` on
 `ℝ × ℝ` satisfy them with `q dy 0 = (dy, dy) ≠ (dy, 0)`). The engine's instances are the
-projection chains of a right-nested tuple and their reassembly (`Rev.liftCont`), built from
-`Decomposition.fst`, `snd`, `consLive` and `consDead`. -/
+projection chains of a tuple bracketed as a tree and their reassembly (`Rev.nextLayout`): a pair
+with one component live and one dead (`fst`, `snd`), with one component whole and the other
+decomposed (`consLive`, `consDead`, `snocLive`, `snocDead`), with both decomposed (`prod`), the
+live part re-bracketed (`mapLive`), and nothing dead (`id`, the dead part `PUnit`). -/
 structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
     {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
     (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) : Prop where
@@ -226,6 +228,179 @@ theorem consDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → 
     refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj₁ (HasAdjoint.snd hasAdjoint_id)) ?_
     funext a
     simp only [Prod.fst_zero, Prod.snd_zero]
+
+/-- One more entry behind a decomposed tuple, live: it joins the live part. -/
+theorem snocLive {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q) :
+    Decomposition K (fun xy : X × Y => (p₁ xy.1, xy.2)) (fun xy => p₂ xy.1)
+      (fun a b => (q a.1 b, a.2)) where
+  mk_proj xy := Prod.ext (h.mk_proj xy.1) rfl
+  proj₁_mk a b := Prod.ext (h.proj₁_mk a.1 b) rfl
+  proj₂_mk a b := h.proj₂_mk a.1 b
+  p₁_clm := by have := h.p₁_clm; fun_prop
+  p₂_clm := by have := h.p₂_clm; fun_prop
+  q_clm :=
+    IsContinuousLinearMap.prod_mk_rule (fun ab : (X₁ × Y) × X₂ => q ab.1.1 ab.2)
+      (IsContinuousLinearMap.comp_rule (fun ab : (X₁ × Y) × X₂ => (ab.1.1, ab.2)) (by fun_prop)
+        (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm)
+      (fun ab : (X₁ × Y) × X₂ => ab.1.2) (by fun_prop)
+  adj₁ := by
+    refine HasAdjoint.congr_adj _ _ _
+      (HasAdjoint.prodMk (HasAdjoint.comp h.adj₁ (HasAdjoint.fst hasAdjoint_id))
+        (HasAdjoint.snd hasAdjoint_id)) ?_
+    funext a
+    exact Prod.ext (add_zero (q a.1 0)) (zero_add a.2)
+
+/-- One more entry behind a decomposed tuple, dead: it joins the dead part. -/
+theorem snocDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q) :
+    Decomposition K (fun xy : X × Y => p₁ xy.1) (fun xy => (p₂ xy.1, xy.2))
+      (fun a b => (q a b.1, b.2)) where
+  mk_proj xy := Prod.ext (h.mk_proj xy.1) rfl
+  proj₁_mk a b := h.proj₁_mk a b.1
+  proj₂_mk a b := Prod.ext (h.proj₂_mk a b.1) rfl
+  p₁_clm := by have := h.p₁_clm; fun_prop
+  p₂_clm := by have := h.p₂_clm; fun_prop
+  q_clm :=
+    IsContinuousLinearMap.prod_mk_rule (fun ab : X₁ × (X₂ × Y) => q ab.1 ab.2.1)
+      (IsContinuousLinearMap.comp_rule (fun ab : X₁ × (X₂ × Y) => (ab.1, ab.2.1)) (by fun_prop)
+        (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm)
+      (fun ab : X₁ × (X₂ × Y) => ab.2.2) (by fun_prop)
+  adj₁ := by
+    refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.comp h.adj₁ (HasAdjoint.fst hasAdjoint_id)) ?_
+    funext a
+    simp only [Prod.fst_zero, Prod.snd_zero]
+
+/-- A pair of decomposed tuples: the live parts pair up, and the dead parts. -/
+theorem prod
+    {Y₁ : Type*} [NormedAddCommGroup Y₁] [NormedSpace K Y₁] [AdjointSpace K Y₁]
+    {Y₂ : Type*} [NormedAddCommGroup Y₂] [NormedSpace K Y₂] [AdjointSpace K Y₂]
+    {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
+    {r₁ : Y → Y₁} {r₂ : Y → Y₂} {s : Y₁ → Y₂ → Y} (h' : Decomposition K r₁ r₂ s) :
+    Decomposition K (fun xy : X × Y => (p₁ xy.1, r₁ xy.2)) (fun xy => (p₂ xy.1, r₂ xy.2))
+      (fun a b => (q a.1 b.1, s a.2 b.2)) where
+  mk_proj xy := Prod.ext (h.mk_proj xy.1) (h'.mk_proj xy.2)
+  proj₁_mk a b := Prod.ext (h.proj₁_mk a.1 b.1) (h'.proj₁_mk a.2 b.2)
+  proj₂_mk a b := Prod.ext (h.proj₂_mk a.1 b.1) (h'.proj₂_mk a.2 b.2)
+  p₁_clm := by have := h.p₁_clm; have := h'.p₁_clm; fun_prop
+  p₂_clm := by have := h.p₂_clm; have := h'.p₂_clm; fun_prop
+  q_clm :=
+    IsContinuousLinearMap.prod_mk_rule (fun ab : (X₁ × Y₁) × (X₂ × Y₂) => q ab.1.1 ab.2.1)
+      (IsContinuousLinearMap.comp_rule (fun ab : (X₁ × Y₁) × (X₂ × Y₂) => (ab.1.1, ab.2.1))
+        (by fun_prop) (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm)
+      (fun ab : (X₁ × Y₁) × (X₂ × Y₂) => s ab.1.2 ab.2.2)
+      (IsContinuousLinearMap.comp_rule (fun ab : (X₁ × Y₁) × (X₂ × Y₂) => (ab.1.2, ab.2.2))
+        (by fun_prop) (fun ab : Y₁ × Y₂ => s ab.1 ab.2) h'.q_clm)
+  adj₁ := by
+    refine HasAdjoint.congr_adj _ _ _
+      (HasAdjoint.prodMk (HasAdjoint.comp h.adj₁ (HasAdjoint.fst hasAdjoint_id))
+        (HasAdjoint.comp h'.adj₁ (HasAdjoint.snd hasAdjoint_id))) ?_
+    funext a
+    exact Prod.ext (add_zero (q a.1 0)) (zero_add (s a.2 0))
+
+/-- Nothing dead: the dead part is `PUnit`. The hypothesis of the `proj_rule`s for a context that
+is only re-bracketed (`mapLive`). -/
+theorem id : Decomposition K (fun x : X => x) (fun _ : X => PUnit.unit.{1}) (fun a _ => a) where
+  mk_proj _ := rfl
+  proj₁_mk _ _ := rfl
+  proj₂_mk _ _ := rfl
+  p₁_clm := by fun_prop
+  p₂_clm := IsContinuousLinearMap.of_clm (0 : X →L[K] PUnit.{1})
+  q_clm := by fun_prop
+  adj₁ := hasAdjoint_id
+
+end Decomposition
+
+variable (K) in
+/-- `r` re-brackets a tuple and `r'` puts the brackets back: inverse to each other, continuous
+linear, and adjoint to each other (the inner product of a tuple is the sum over its entries, in
+any bracketing). The context of a let level is kept balanced by pushing a new entry from the front
+of the tuple down to a leaf (`Rev.letChain`): `pushL`/`pushR` one level, `mapL`/`mapR` inside a
+component, `comp` in sequence; `Decomposition.mapLive` re-brackets the live part of a
+decomposition. -/
+structure Reassoc {X' : Type*} [NormedAddCommGroup X'] [NormedSpace K X'] [AdjointSpace K X']
+    (r : X → X') (r' : X' → X) : Prop where
+  left_inv : ∀ x, r' (r x) = x
+  right_inv : ∀ a, r (r' a) = a
+  clm : IsContinuousLinearMap K r
+  clm' : IsContinuousLinearMap K r'
+  adj : HasAdjoint K r r'
+
+namespace Reassoc
+
+variable
+  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+  {B : Type*} [NormedAddCommGroup B] [NormedSpace K B] [AdjointSpace K B]
+  {A' : Type*} [NormedAddCommGroup A'] [NormedSpace K A'] [AdjointSpace K A']
+  {B' : Type*} [NormedAddCommGroup B'] [NormedSpace K B'] [AdjointSpace K B']
+
+/-- The entry in front joins the first component: `(y, (a, b)) ↦ ((y, a), b)`. -/
+theorem pushL : Reassoc K (fun yab : Y × (A × B) => ((yab.1, yab.2.1), yab.2.2))
+    (fun yab : (Y × A) × B => (yab.1.1, (yab.1.2, yab.2))) where
+  left_inv _ := rfl
+  right_inv _ := rfl
+  clm := by fun_prop
+  clm' := by fun_prop
+  adj := ⟨fun x z => (add_assoc (inner K z.1.1 x.1) (inner K z.1.2 x.2.1) (inner K z.2 x.2.2)).symm⟩
+
+/-- The entry in front joins the second component: `(y, (a, b)) ↦ (a, (y, b))`. -/
+theorem pushR : Reassoc K (fun yab : Y × (A × B) => (yab.2.1, (yab.1, yab.2.2)))
+    (fun ayb : A × (Y × B) => (ayb.2.1, (ayb.1, ayb.2.2))) where
+  left_inv _ := rfl
+  right_inv _ := rfl
+  clm := by fun_prop
+  clm' := by fun_prop
+  adj := ⟨fun x z =>
+    add_left_comm (inner K z.2.1 x.1) (inner K z.1 x.2.1) (inner K z.2.2 x.2.2)⟩
+
+/-- Inside the first component. -/
+theorem mapL {r : A → A'} {r' : A' → A} (h : Reassoc K r r') :
+    Reassoc K (fun ab : A × B => (r ab.1, ab.2)) (fun ab : A' × B => (r' ab.1, ab.2)) where
+  left_inv ab := Prod.ext (h.left_inv ab.1) rfl
+  right_inv ab := Prod.ext (h.right_inv ab.1) rfl
+  clm := by have := h.clm; fun_prop
+  clm' := by have := h.clm'; fun_prop
+  adj := ⟨fun x z => congrArg (· + inner K z.2 x.2) (h.adj.adjoint_inner_left x.1 z.1)⟩
+
+/-- Inside the second component. -/
+theorem mapR {r : B → B'} {r' : B' → B} (h : Reassoc K r r') :
+    Reassoc K (fun ab : A × B => (ab.1, r ab.2)) (fun ab : A × B' => (ab.1, r' ab.2)) where
+  left_inv ab := Prod.ext rfl (h.left_inv ab.2)
+  right_inv ab := Prod.ext rfl (h.right_inv ab.2)
+  clm := by have := h.clm; fun_prop
+  clm' := by have := h.clm'; fun_prop
+  adj := ⟨fun x z => congrArg (inner K z.1 x.1 + ·) (h.adj.adjoint_inner_left x.2 z.2)⟩
+
+/-- In sequence. -/
+theorem comp {r : A → A'} {r' : A' → A} (h : Reassoc K r r') {t : A' → B} {t' : B → A'}
+    (h' : Reassoc K t t') : Reassoc K (fun x => t (r x)) (fun z => r' (t' z)) where
+  left_inv x := by rw [h'.left_inv, h.left_inv]
+  right_inv z := by rw [h.right_inv, h'.right_inv]
+  clm := IsContinuousLinearMap.comp_rule r h.clm t h'.clm
+  clm' := IsContinuousLinearMap.comp_rule t' h'.clm' r' h.clm'
+  adj := HasAdjoint.comp h'.adj h.adj
+
+end Reassoc
+
+namespace Decomposition
+
+variable
+  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+
+/-- The live part of a decomposition re-bracketed. -/
+theorem mapLive {X₁' : Type*} [NormedAddCommGroup X₁'] [NormedSpace K X₁'] [AdjointSpace K X₁']
+    {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
+    {r : X₁ → X₁'} {r' : X₁' → X₁} (hr : Reassoc K r r') :
+    Decomposition K (fun x => r (p₁ x)) p₂ (fun a b => q (r' a) b) where
+  mk_proj x := by rw [hr.left_inv, h.mk_proj]
+  proj₁_mk a b := by rw [h.proj₁_mk, hr.right_inv]
+  proj₂_mk a b := h.proj₂_mk (r' a) b
+  p₁_clm := IsContinuousLinearMap.comp_rule p₁ h.p₁_clm r hr.clm
+  p₂_clm := h.p₂_clm
+  q_clm := by
+    have := hr.clm'
+    exact IsContinuousLinearMap.comp_rule (fun ab : X₁' × X₂ => (r' ab.1, ab.2)) (by fun_prop)
+      (fun ab : X₁ × X₂ => q ab.1 ab.2) h.q_clm
+  adj₁ := HasAdjoint.comp hr.adj h.adj₁
 
 /-- A part of the live part of a decomposition is a part of the whole: the step of a lens along a
 field of a structure (`Lens.step.<proj>`, `Fwd.lensOfChains`). -/
