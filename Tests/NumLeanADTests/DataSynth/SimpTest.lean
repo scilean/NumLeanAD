@@ -53,7 +53,7 @@ def expectRewrite (xs : Array Expr) (e rhs : Expr) : MetaM Unit := do
     let ms := thms.getMatch (← getMCtx) e
     -- (NumLean's `LawfulAddMonoidOps.zero_add` has the same keys: the instances are not keys)
     unless ms.map (·.expr) == #[mkConst ``zero_add,
-        mkConst ``NumLean.Interfaces.Algebra.LawfulAddMonoidOps.zero_add] do
+        mkConst ``NumLean.LawfulAddMonoidOps.zero_add] do
       throwError "matches {ms.map (·.expr)}"
 
 -- the six rewrites

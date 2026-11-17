@@ -1,7 +1,7 @@
 module
 
 public import NumLeanAD.Rules.NumLean.MatVecMul
-public import NumLean.Data.Tensor.Reshape
+public import NumLean
 meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 /-!

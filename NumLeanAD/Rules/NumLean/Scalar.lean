@@ -45,8 +45,8 @@ attribute [ops_simp] NumLean.LawfulModuleOps.one_smul
 
 -- `0 + a`, `a + 0` at NumLean's own `+` and `0` (a zero from a NumLean-tier lemma such as
 -- `Tensor.dot_zero_right`, which Mathlib's `zero_add` does not match under instance transparency)
-attribute [data_synth_simp, ops_simp] NumLean.Interfaces.Algebra.LawfulAddMonoidOps.zero_add
-  NumLean.Interfaces.Algebra.LawfulAddMonoidOps.add_zero
+attribute [data_synth_simp, ops_simp] NumLean.LawfulAddMonoidOps.zero_add
+  NumLean.LawfulAddMonoidOps.add_zero
 
 -- the double reversal of an index in a reversed loop's body (the tape rule of `for_all_fast`)
 attribute [ops_simp] Fin.rev_rev

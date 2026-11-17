@@ -41,7 +41,7 @@ For `foo … (x : X) (y : Y) … : W`, with `F := fun x y => foo … x y …`:
    uncurried body `F p.1 p.2.1 p.2.2`.
 2. `foo.arg_xy.HasRevFDeriv_uncurried : HasRevFDeriv R (fun p => F p.1 p.2)
    (fun p => foo.revDeriv … p.1 p.2 …)` (and `HasFwdFDeriv_uncurried`) over `foo`'s remaining
-   binders plus `[ToReal R] [LawfulROps R] [LawfulTensorRingOps Rs R]` plus the `assuming` extras,
+   binders plus `[ToReal R] [LawfulROps R] [LawfulTensorRingOps Rs R] [LawfulTensorKernelOps Rs R]` plus the `assuming` extras,
    with `letI := rclikeOfOps R`. Proof: `cs` on the goal step by step under `try` (it unfolds `foo`
    as it did in the program), then `hasRevFDeriv_from_hasRevFDeriv (by data_synth (disch := tac))
    (by funext p; simp -zeta only [foo.revDeriv, ops_simp]; try rfl)`: the engine, and the program

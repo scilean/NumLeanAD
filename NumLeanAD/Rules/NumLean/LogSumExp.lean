@@ -38,7 +38,7 @@ set_option linter.style.haveILetI false
 namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps IndexType)
+  LawfulTensorRingOps TensorKernelOps LawfulTensorKernelOps IndexType)
 open NumLean.ToReal (toReal)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
@@ -147,12 +147,6 @@ theorem sumExp_eq_sum (x : R^[n]) :
   letI := rclikeOfOps R
   exact Fin.foldl_add_eq_sum n fun i => ROps.exp x[i]
 
-omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
-theorem sumExpSub_eq_sum (x : R^[n + 1]) (m : R) :
-    letI := rclikeOfOps R; x.sumExpSub m = ∑ i : Fin (n + 1), ROps.exp (x[i] - m) := by
-  letI := rclikeOfOps R
-  exact Fin.foldl_add_eq_sum (n + 1) fun i => ROps.exp (x[i] - m)
-
 omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 theorem toReal_sum {ι : Type*} (s : Finset ι) (g : ι → R) :
     letI := rclikeOfOps R; toReal (∑ i ∈ s, g i) = ∑ i ∈ s, toReal (g i) := by
@@ -206,6 +200,16 @@ theorem hasFDerivAt_sumExp (x : R^[n]) :
 
 /-! ### `logSumExp` and `softmax` -/
 
+variable [TensorKernelOps Rs R] [LawfulTensorKernelOps Rs R]
+
+omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
+/-- The shifted sum `sumExpSub` (one `mapSum`) is the sum. -/
+theorem sumExpSub_eq_sum (x : R^[n + 1]) (m : R) :
+    letI := rclikeOfOps R; x.sumExpSub m = ∑ i : Fin (n + 1), ROps.exp (x[i] - m) := by
+  letI := rclikeOfOps R
+  rw [NumLean.Tensor.sumExpSub_eq_foldl]
+  exact Fin.foldl_add_eq_sum (n + 1) fun i => ROps.exp (x[i] - m)
+
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The max shift cancels: `logSumExp x = log (sumExp x)`. -/
 theorem logSumExp_eq_log_sumExp (x : R^[n + 1]) : x.logSumExp = ROps.log x.sumExp := by
@@ -227,7 +231,7 @@ theorem softmax_eq (x : R^[n + 1]) :
     x.softmax = Tensor.ofFn fun i => ROps.exp x[i] / x.sumExp := by
   letI := rclikeOfOps R
   ext i
-  simp only [NumLean.Tensor.softmax, NumLean.Tensor.getElem_ofFn]
+  rw [NumLean.Tensor.getElem_softmax, NumLean.Tensor.getElem_ofFn]
   apply LawfulROps.toReal_injective
   rw [LawfulROps.toReal_div, LawfulROps.toReal_div, Scalar.toReal_exp, Scalar.toReal_exp,
     sumExpSub_eq_sum, toReal_sum, toReal_sumExp, LawfulROps.toReal_sub]
@@ -298,6 +302,8 @@ theorem Tensor.sumExp.arg_x.HasRevFDerivUpdate_rule :
         let' (x, df) := f' w
         (x.sumExp, fun dr dw => df (dr • Tensor.ofFn fun i => ROps.exp x[i]) dw)) :=
   Tensor.hasRevFDerivUpdate_comp_grad (R := R) (Rs := Rs) Tensor.hasFDerivAt_sumExp
+
+variable [TensorKernelOps Rs R] [LawfulTensorKernelOps Rs R]
 
 set_option linter.unusedVariables false in
 @[data_synth]

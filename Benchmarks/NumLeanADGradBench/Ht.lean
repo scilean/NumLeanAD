@@ -103,10 +103,10 @@ def angleAxisToRotationMatrix (aa : R^[3]) : R^[3, 3] :=
 -- The rule takes the two hypotheses; the program `angleAxisToRotationMatrix.fwdDeriv` does not.
 /--
 info: @angleAxisToRotationMatrix.arg_aa.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] [inst_1 : ToReal R]
-  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R],
+  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R] [LawfulTensorKernelOps Rs R],
   (∀ (aa : R^[3]), ¬ROps.sqrt (aa.dot aa) < 1e-4) →
     (∀ (aa : R^[3]), 0 < aa.dot aa) →
-      ∀ {V : Type} [inst_4 : NormedAddCommGroup V] [inst_5 : NormedSpace R V] (f : V → R^[3])
+      ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] (f : V → R^[3])
         {f' : V → V → R^[3] × R^[3]},
         HasFwdFDeriv R f f' →
           HasFwdFDeriv R (fun v => angleAxisToRotationMatrix (f v)) fun v dv =>

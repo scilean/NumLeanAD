@@ -106,9 +106,9 @@ def projectiveToEuclidean (Xcam : R^[3]) : R^[2] :=
 -- The rule takes the hypothesis; the program `projectiveToEuclidean.revDeriv` does not.
 /--
 info: @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] [inst_1 : ToReal R]
-  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R],
+  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R] [LawfulTensorKernelOps Rs R],
   (∀ (X : R^[3]), X[2] ≠ 0) →
-    ∀ {V : Type} [inst_4 : NormedAddCommGroup V] [inst_5 : NormedSpace R V] [inst_6 : _root_.AdjointSpace R V]
+    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
       (f : V → R^[3]) {f' : V → R^[3] × (R^[3] → V)},
       HasRevFDeriv R f f' →
         HasRevFDeriv R (fun v => projectiveToEuclidean (f v)) fun v =>
