@@ -15,7 +15,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
 | `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
 | `NumLeanADGradBenchTests` | `lean_lib` | `Tests/NumLeanADGradBenchTests.lean` | the primals at `Float64` against `Benchmarks/gradbench/reference` |
-| `gradbench` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTool.lean` | the GradBench tool `numlean` (JSON lines on stdin/stdout) |
+| `gradbench` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTool.lean` | the GradBench tool `scilean` (JSON lines on stdin/stdout) |
 | `gradbench-time` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs, computation and JSON encoding apart |
 | `microbench` | `lean_exe` | `Benchmarks/NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`Tests/NumLeanADNumLeanTests/Tape*.lean`) against the closure form on the `llsq`, `ode`, `kmeans`, `lse`, `gmm` and `lstm` reference inputs, the by-reference tapes as a variant column |

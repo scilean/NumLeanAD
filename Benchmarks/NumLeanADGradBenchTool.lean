@@ -2,7 +2,7 @@ import NumLeanADGradBench
 import NumLeanADGradBench.Json
 
 /-!
-# The GradBench tool `numlean`
+# The GradBench tool `scilean`
 
 Speaks GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") on stdin/stdout, as
 `tools/scilean/Main.lean` does: `start` → `{id, tool}`, `define` → `{id, success}` for the modules of
@@ -45,7 +45,7 @@ def str (j : Json) (field : String) : String := (j.getObjVal? field >>= Json.get
 def respond (msg : Json) : IO Json := do
   let id := (msg.getObjVal? "id").toOption.getD Json.null
   match str msg "kind" with
-  | "start" => return Json.mkObj [("id", id), ("tool", "numlean")]
+  | "start" => return Json.mkObj [("id", id), ("tool", "scilean")]
   | "define" =>
     let module := str msg "module"
     return Json.mkObj [("id", id), ("success", toJson (isModule module))]

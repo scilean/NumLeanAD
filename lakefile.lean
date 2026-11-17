@@ -42,7 +42,7 @@ lean_lib «NumLeanADGradBenchTests» where
   roots := #[`NumLeanADGradBenchTests]
   globs := #[Glob.one `NumLeanADGradBenchTests]
 
-/-- The GradBench tool `numlean` (JSON-lines protocol on stdin/stdout); see
+/-- The GradBench tool `scilean` (JSON-lines protocol on stdin/stdout); see
 `Benchmarks/NumLeanADGradBenchTool.lean` and `Benchmarks/scripts/gradbench_run.py`. -/
 lean_exe «gradbench» where
   srcDir := "Benchmarks"

@@ -1,11 +1,11 @@
-# The GradBench tool `numlean`, its shim and the decisions behind the primals
+# The GradBench tool `scilean`, its shim and the decisions behind the primals
 
 ## The tool
 
 `lake build gradbench` → `.lake/build/bin/gradbench` (`lean_exe gradbench`, root `Benchmarks/NumLeanADGradBenchTool.lean`;
 links `NumLeanADGradBench`, rpath to NumLean's native library so the binary runs directly). It speaks
 GradBench's JSON-lines protocol (`CONTRIBUTING.md`, "Protocol") like `tools/scilean/Main.lean`: `start` →
-`{id, tool: "numlean"}`; `define` → `{id, success}` for the modules of `NumLeanADGradBench.registry`
+`{id, tool: "scilean"}`; `define` → `{id, success}` for the modules of `NumLeanADGradBench.registry`
 (name, implemented functions, primal); `evaluate` → `NumLeanADGradBench.prepare module function input`
 decodes the input into `Float64` tensors (`Benchmarks/NumLeanADGradBench/Json.lean`; every size checked, a mismatch is an
 error) and the function runs `min_runs` times and until `min_seconds` through the `@[noinline]` `call`, one
