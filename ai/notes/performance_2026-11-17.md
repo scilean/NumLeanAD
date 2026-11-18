@@ -297,3 +297,23 @@ Against the C++: the objective from 2.3–3.6× to about 1.7–1.8× (and no lon
 Jacobian was already faster. The new `writeLayer.revDeriv` is a closure-form loop (a closure per
 entry) that ends with a zero-seeded full-state add (`df dy (0, 0)`, then `dx' + da`): still `O(l b)`
 per call in the pullback; the accumulating form through the caller's rule would remove it.
+
+### E11. gmm: `qTimesX` column by column with `set` loops (reverted: objective 1.2–1.6×, Jacobian 0.16–0.66×)
+
+`qTimesX` in the C++'s order: `res := q ⊙ x`, then per column `i` a primitive `colUpdate` writing
+`res_j += l_{start + (j − i − 1)} · x_i` for `j > i` with `set`, the column's start computed once
+(`i (2d − i − 1) / 2`, its bound an argument, discharged at the call from the loop's membership), so
+no `triIdx` (a `Nat` product and quotient) per entry. Reference check passes. A/B against master:
+objective 1.22× (10_25), 1.48× (32_25), 1.61× (64_10), 0.97× (2_5); Jacobian 0.16–0.66×: the reverse
+pass of the per-entry `set` loop tapes (the file's stack rule) and replays per entry. Two engine
+limits met on the way: a `let` whose value a later proof's type needs was emitted as a `have`
+(`start`, then the bound proof ill-typed in the kernel; E39), and a `have` of a proof inside a loop
+body is "not supported yet".
+
+The right granularity is the view (Tomas, 2026-11-18): column `i` is one axpy from a contiguous slice
+of `lrow` into a contiguous slice of `res`, `res[i+1 : d]& += x_i • lrow[start : start + d−i−1]&`,
+whose pullback is whole-slice kernels (`dres` unchanged, `dlrow[slice'] += x_i • dres[slice]`,
+`dx_i += dres[slice] · lrow[slice']`). Needed in NumLean (G22): `InjectiveView.axpy a src` (the
+kernel `tensorAxpy a` exists; the API has only `+`, i.e. `a = 1`) and the entry-wise specification of
+`+=`/axpy into a view (inside and outside the slice); then in NumLeanAD the rules of a slice update,
+stated over the tensors (views never the differentiated variable, G22's design).

@@ -1129,3 +1129,14 @@ Mathlib's `fun_prop` is the model for the structure: a theorem records its `main
   (`ai/notes/performance_2026-11-17.md`, E4).
 - Proposed. Allow data binders whose type depends on the recursion variable: they are not
   differentiated, so the induction of the uncurried theorem carries them as parameters of the motive.
+
+## E39: a `let` whose value a later type needs is emitted as a `have`
+
+- What. In a primitive's body, `let start := i * (2 * d - i - 1) / 2` followed by a read
+  `lrow[⟨start + (j - i - 1), hp⟩]` whose bound proof `hp` was elaborated against `start`'s value:
+  the engine's output binds `start` with a non-dependent `have`, and the kernel rejects the program
+  (`application type mismatch`, the proof's type unfolded, the binder's not). Met in gmm, E11 of
+  `ai/notes/performance_2026-11-17.md`; avoided there by passing the value and its bound as arguments.
+- Also: a `have` of a proof inside a loop body (`have hij : i < j := …`) is rejected by the engine
+  ("not supported yet"); the proofs must be inlined in the terms that use them.
+- Proposed. Keep a `let` (dependent) when a later binder's type or a proof mentions the variable.
