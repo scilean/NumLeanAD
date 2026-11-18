@@ -56,6 +56,8 @@ straight-line code at `Float64`, `ai/notes/performance_2026-11-17.md`, E5/E6); t
 variable {R Rs : Type} [RealModelOps R Rs] {Rs' : {r : Rank} → Shape r → Type}
   [SmallTensorOps R Rs']
 
+set_default_scalar R
+
 /-- `1 / ‖rot‖`, its own primitive so that the division's side condition `‖rot‖ ≠ 0` is stated on
 `rot` (E18, E16, E22, `ai/notes/numlean_gaps.md`). -/
 @[autodiff rot
@@ -176,10 +178,14 @@ def blockEntry (g : SmallTensor R h(11) × (SmallTensor R h(3) × R)) (c : Fin 1
   else g.2.2
 
 /-- The `2 × 15` Jacobian block of one observation (rows the two error components, columns camera
-11, point 3, weight 1): the pullback of `reprojErrObs` at the two unit cotangents. -/
+11, point 3, weight 1): the pullback of `reprojErrObs` in `(cam, X, w)` (`<∂!`, under the hypotheses
+of its rules) at the two unit cotangents. -/
 def reprojErrJacObs (cam : SmallTensor R h(11)) (X : SmallTensor R h(3)) (w : R)
     (feat : SmallTensor R h(2)) : R^[2, 15] :=
-  let r := reprojErrObs.revDeriv cam X w feat
+  let r := <∂!
+    (assuming := (hrot : ∀ rot : SmallTensor R h(3), 0 < rot.dot rot)
+                 (hdepth : ∀ X : SmallTensor R h(3), X[(2 : Fin 3)] ≠ 0))
+    (cam' := cam) (X' := X) (w' := w), reprojErrObs cam' X' w' feat
   let g0 := r.2 (⊞ (i : Fin 2) => if i.val = 0 then 1 else 0)
   let g1 := r.2 (⊞ (i : Fin 2) => if i.val = 1 then 1 else 0)
   Tensor.ofFn fun rc => if rc.1.val = 0 then blockEntry g0 rc.2 else blockEntry g1 rc.2
@@ -195,7 +201,7 @@ def jacobian {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats 
       let cx := gather (Rs' := Rs') cams X obs i
       let feat : SmallTensor R h(2) := ⊞ (k : Fin 2) => feats[i, k]
       reprojErrJacObs cx.1 cx.2 w[i] feat).uncurry,
-   Tensor.ofFn fun i => (wErrObs.revDeriv w[i]).2 1)
+   Tensor.ofFn fun i => ∇! (w' := w[i]), wErrObs w')
 
 /-- The hypotheses of the Jacobian's rules on the data: for every observation, the camera's
 rotation vector satisfies `0 < rot.dot rot` and the point's depth `Xcam₂` in that camera is nonzero

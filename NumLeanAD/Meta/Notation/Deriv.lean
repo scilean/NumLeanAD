@@ -3,6 +3,7 @@ module
 public meta import Lean
 public import NumLeanAD.AD.HasFwdFDeriv
 public import NumLeanAD.AD.HasRevFDeriv
+public import NumLeanAD.AD.HasVecFwdFDeriv
 public import NumLeanAD.Meta.Notation.LetPrime
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
 public import NumLeanAD.Rules.NumLean.SimpAttr
@@ -155,6 +156,30 @@ syntax (name := gradNotation) "∇ " term:66 : term
 @[inherit_doc gradNotation] syntax "∇! " diffBinder ", " term:66 : term
 @[inherit_doc gradNotation] syntax "∇! " ("(" diffBinder ")")+ ", " term:66 : term
 
+/-- `(assuming := (h : P) …)`: hypotheses of the derivative's rules (the `(assuming := …)` facts of
+`autodiff` primitives), supplied to the computation, which must not depend on them (`assuming`). -/
+syntax adAssuming := atomic(" (" "assuming" " := ") bracketedBinder+ ")"
+
+@[inherit_doc gradNotation] syntax "∇! " adAssuming ("(" diffBinder ")")+ ", " term:66 : term
+@[inherit_doc revDerivNotation] syntax "<∂! " adAssuming ("(" diffBinder ")")+ ", " term:66 : term
+@[inherit_doc fwdDerivNotation] syntax "∂>! " adAssuming ("(" diffBinder ")")+ ", " term:66 : term
+
+/-- `∇!! …`, `<∂!! …`, `∂>!! …`, `jacobian!!% …`: the unsafe forms, the `!` forms with the side
+conditions that nothing proves closed by `sorry` (`data_synth.sorrySides`, as `autodiff`'s
+`(unsafe := true)`): the program is computed as by the `!` form, but its equation with the
+derivative has a `sorry` (reported by Lean as such). -/
+syntax (name := unsafeNotation) "∇!! " (adAssuming)? ("(" diffBinder ")")+ ", " term:66 : term
+@[inherit_doc unsafeNotation] syntax "<∂!! " (adAssuming)? ("(" diffBinder ")")+ ", " term:66 : term
+@[inherit_doc unsafeNotation] syntax "∂>!! " (adAssuming)? ("(" diffBinder ")")+ ", " term:66 : term
+
+/-- `jacobian!% (x := a), f x`: the Jacobian of `f` at `a : K^[n]`, computed, as the tensor
+`J : K^[…, n]` (the output's index, then the input's: `J[j, c] = ∂ f_j / ∂ x_c`): vectorized forward
+mode (`vecFwdFDeriv`) at the identity batch, the value once and the `n` tangents together. With
+`(assuming := (h : P) …)` the hypotheses of the rules. `jacobian!!% …` is the unsafe form. -/
+syntax (name := jacobianNotation) "jacobian!% " (adAssuming)? "(" diffBinder ")" ", " term:66 : term
+@[inherit_doc jacobianNotation]
+syntax "jacobian!!% " (adAssuming)? "(" diffBinder ")" ", " term:66 : term
+
 /-- `(let x := v; b).1`, `(let x := v; b).2`, with the arguments of the projection when it is a
 function: the projection (and its arguments) moved inside the `let`s, definitionally, so that it
 meets the pair at the end of the telescope. The step after the AD engine that brings
@@ -202,7 +227,8 @@ macro_rules
   | `(conv| autodiff) => `(conv| (
       (try simp -zeta only [for_all_simp, ad_inline])
       simp -zeta (disch := scalar_ne_zero) only [NumLeanAD.revFDeriv_simproc,
-        NumLeanAD.fwdFDeriv_simproc, NumLeanAD.revFDerivUpdate_simproc, ops_simp]
+        NumLeanAD.fwdFDeriv_simproc, NumLeanAD.revFDerivUpdate_simproc,
+        NumLeanAD.vecFwdFDeriv_simproc, ops_simp]
       (try simp -zeta only [NumLeanAD.Notation.letProj, NumLeanAD.Notation.letProjFst,
         NumLeanAD.Notation.letApp, ops_simp])))
 
@@ -330,12 +356,50 @@ open Elab Term Meta in
 /-- Elaborates the `!` form of the derivative term `s`: `s rewrite_by autodiff`, and at a scalar
 with only its operations inside `assuming lawful K in …`, so that the computed program is free of
 the lawful assumptions (checked by `assuming`). -/
-def elabComputing (s : Term) : TermElabM Expr := do
+def elabComputing (s : Term) (hyps : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[])
+    (allowSorry : Bool := false) : TermElabM Expr := do
   let sK ← `(defaultScalar%)
   let K ← elabTerm sK none
-  match ← scalarView K with
-  | .ops => elabTerm (← `(assuming lawful $sK in ($s) rewrite_by autodiff)) none
-  | _ => elabTerm (← `(($s) rewrite_by autodiff)) none
+  let t ← match ← scalarView K with
+    | .ops =>
+      `(assuming [NumLean.ToReal $sK] [NumLean.LawfulRealModelOps $sK] $hyps*
+          (_ : RCLike $sK := NumLeanAD.rclikeOfOps $sK) in ($s) rewrite_by autodiff)
+    | _ =>
+      if hyps.isEmpty then `(($s) rewrite_by autodiff)
+      else `(assuming $hyps* in ($s) rewrite_by autodiff)
+  if allowSorry then
+    withOptions (fun o => o.set `data_synth.sorrySides true) <| elabTerm t none
+  else elabTerm t none
+
+/-- The hypotheses of an `(assuming := …)` clause. -/
+def adAssumingBinders (a? : Option (TSyntax ``adAssuming)) :
+    Array (TSyntax ``Lean.Parser.Term.bracketedBinder) :=
+  match a? with
+  | some a => (a.raw[3].getArgs.map (⟨·⟩))
+  | none => #[]
+
+open Elab Term Meta in
+/-- `jacobian!% (x := a), b`: `(vecFwdFDeriv K (Fin n) (fun x => b) a eyeₙ).2` for `a : K^[n]`,
+computed (`elabComputing`). -/
+def elabJacobian (x : TSyntax ``diffBinder) (b : Term)
+    (hyps : Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) (allowSorry : Bool) :
+    TermElabM Expr := do
+  let v ← liftMacroM <| DiffVar.ofSyntax x
+  let some a := v.val? | throwError "jacobian!%: give the point, `jacobian!% (x := a), f x`"
+  let (f, _, _) ← liftMacroM <| lambdaOf #[{ v with val? := none, dir? := none }] b
+  -- the input's length `n` from the point's type `K^[n]`
+  let ae ← withoutPostponing <| elabTerm a none
+  let A ← whnfR (← instantiateMVars (← inferType ae))
+  let some I := (if A.isAppOf ``NumLean.Tensor then A.getAppArgs[1]? else none)
+    | throwError "jacobian!%: the variable must be a vector `K^[n]`, not{indentExpr A}"
+  let I ← whnfR I
+  let some n := (if I.isAppOfArity ``Fin 1 then some I.appArg! else none)
+    | throwError "jacobian!%: the variable must be indexed by `Fin n`, not{indentExpr I}"
+  let sn ← exprToSyntax n
+  let s ← `((NumLeanAD.vecFwdFDeriv defaultScalar% (Fin $sn) $f $a
+      (NumLean.Tensor.ofFn fun ij : Fin $sn × Fin $sn =>
+        if ij.1 = ij.2 then (1 : defaultScalar%) else 0)).2)
+  elabComputing s hyps allowSorry
 
 open Elab Term Meta in
 /-- `∂! vars, b`: the tangent of `∂> vars, b`, in the direction `1` when none is given (a scalar
@@ -392,5 +456,24 @@ elab_rules : term
   | `(∇! $x:diffBinder, $b) => do elabComputing (← `(∇ $x:diffBinder, $b))
   | `(∇! $[($xs)]*, $b) => do elabComputing (← `(∇ $[($xs)]*, $b))
   | `(∇! $f) => do elabComputing (← `(∇ $f))
+  -- with hypotheses
+  | `(∇! $a:adAssuming $[($xs)]*, $b) => do
+    elabComputing (← `(∇ $[($xs)]*, $b)) (adAssumingBinders a)
+  | `(<∂! $a:adAssuming $[($xs)]*, $b) => do
+    elabComputing (← `(<∂ $[($xs)]*, $b)) (adAssumingBinders a)
+  | `(∂>! $a:adAssuming $[($xs)]*, $b) => do
+    elabComputing (← `(∂> $[($xs)]*, $b)) (adAssumingBinders a)
+  -- unsafe
+  | `(∇!! $[$a:adAssuming]? $[($xs)]*, $b) => do
+    elabComputing (← `(∇ $[($xs)]*, $b)) (adAssumingBinders a) (allowSorry := true)
+  | `(<∂!! $[$a:adAssuming]? $[($xs)]*, $b) => do
+    elabComputing (← `(<∂ $[($xs)]*, $b)) (adAssumingBinders a) (allowSorry := true)
+  | `(∂>!! $[$a:adAssuming]? $[($xs)]*, $b) => do
+    elabComputing (← `(∂> $[($xs)]*, $b)) (adAssumingBinders a) (allowSorry := true)
+  -- the Jacobian
+  | `(jacobian!% $[$a:adAssuming]? ($x:diffBinder), $b) => do
+    elabJacobian x b (adAssumingBinders a) false
+  | `(jacobian!!% $[$a:adAssuming]? ($x:diffBinder), $b) => do
+    elabJacobian x b (adAssumingBinders a) true
 
 end NumLeanAD.Notation

@@ -20,8 +20,9 @@ over the node's inputs with its functions unfolded to the source (`∀ x, 2 ≠ 
 `defaultDischarger` is what `data_synth`, the simproc forms and `autodiff` install:
 
 1. `assumption?`: a hypothesis of the context whose type is the condition, or its body under the
-   condition's binders (`intros; assumption`); the `(assuming := …)` facts of `autodiff` are
-   binders of the theorem it proves, so they are found here.
+   condition's binders (`intros; assumption`), or an instance of a universally quantified
+   hypothesis (`exact h _ … _`, its arguments found by unification); the `(assuming := …)` facts
+   of `autodiff` are binders of the theorem it proves, so they are found here.
 2. `simpDischarge`: `Sym.simp` with the `@[data_synth_disch]` set, the condition closed when it
    rewrites to `True`. The set evaluates the numeral facts of the division and `log`/`sqrt`
    rules: `a = 0` is `False` for an `a` with `NeZero a` (a numeral at a `CharZero` ring, a
@@ -77,7 +78,8 @@ def Discharger.ofTactic (tac : TSyntax `tactic) : Discharger :=
   .ofMeta (Mathlib.Meta.FunProp.tacticToDischarge tac)
 
 /-- A hypothesis of the local context whose type is `e`, or, under the binders of `e`, its body
-(`intros; assumption`): the proof, or `none`. -/
+(`intros; assumption`), or an instance of a universally quantified hypothesis (`exact h _ … _`):
+the proof, or `none`. -/
 def assumption? (e : Expr) : Sym.SymM (Option Expr) := do
   if let some p ← ofContext e then return some p
   unless e.isForall do return none
@@ -89,6 +91,16 @@ where
     for d in (← getLCtx) do
       if d.isImplementationDetail then continue
       if ← isDefEq d.type t then return some d.toExpr
+    -- a hypothesis `h : ∀ ys, P ys` instantiated to the condition, `h _ … _` (an `(assuming := …)`
+    -- fact quantified over the data the condition is about: `∀ C i, IsUniqueArgmin k (… C i …)`)
+    for d in (← getLCtx) do
+      if d.isImplementationDetail || !d.type.isForall then continue
+      unless ← isProp d.type do continue
+      let s ← saveState
+      let (ms, _, b) ← forallMetaTelescopeReducing d.type
+      if (← isDefEq b t) && (← ms.allM fun m => return !(← instantiateMVars m).hasExprMVar) then
+        return some (← instantiateMVars (mkAppN d.toExpr ms))
+      s.restore
     return none
 
 /-- `Sym.simp` of `e` (its reducible constants unfolded, shared) with `thms` (`post`, its

@@ -58,6 +58,7 @@ public import NumLeanAD.Rules.NumLean.Replicate
 public import NumLeanAD.Rules.NumLean.DivConst
 public import NumLeanAD.Rules.NumLean.Positivity
 public import NumLeanAD.Rules.NumLean.Domain
+public import NumLeanAD.Rules.NumLean.Min
 public import NumLeanAD.Rules.NumLean.Tape.Stack
 public import NumLeanAD.Rules.NumLean.Tape.Rules
 public import NumLeanAD.Rules.NumLean.Tape.OfFn

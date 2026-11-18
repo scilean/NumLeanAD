@@ -69,6 +69,8 @@ structure Model (R Rs : Type) [RealModelOps R Rs] (nv nt : Nat) where
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
+set_default_scalar R
+
 /-- The `3 × 3` identity. -/
 def identity3 : R^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 
@@ -269,37 +271,33 @@ def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
 
 /-! ### The Jacobian -/
 
-/-- The unit direction `e_c` of `R^[26]`. -/
-def unit26 (c : Fin 26) : R^[26] := Tensor.ofFn fun k => if k = c then 1 else 0
-
-/-- GradBench `ht/jacobian`, simple variant: column `c` is the directional derivative of
-`objectiveSimple` along `e_c`, as `R^[26, np, 3]` (`J[c, i, j] = ∂ err_{i,j} / ∂ θ_c`). -/
-def jacobianSimpleCols {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
-    (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[26, np, 3] :=
-  (Tensor.ofFn fun c : Fin 26 =>
-    (objectiveSimple.fwdDeriv theta model corr points (unit26 c)).2).uncurry
-
-/-- The 26 directions of `theta` as one batch: the identity, column `c` the basis vector `c`. -/
-def eye26 : R^[26, 26] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
-
-/-- GradBench `ht/jacobian`, simple variant, in one vectorized pass (`vecFwdDeriv` at the batch
-`eye26`: the primal once, the 26 tangents together), read into `R^[26, np, 3]`.
-`jacobianSimpleCols` is the forward pass per direction. -/
+/-- GradBench `ht/jacobian`, simple variant: the Jacobian of `objectiveSimple` in `theta`
+(`jacobian!%`: one vectorized forward pass, the primal once and the 26 tangents together), under
+the hypotheses of `angleAxisToRotationMatrix`'s rules (the tool asserts them on its input,
+`domainCheck`), read into GradBench's layout `R^[26, np, 3]`. -/
 def jacobianSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
     (corr : Tensor.LookupMap np nv) (points : R^[np, 3]) : R^[26, np, 3] :=
-  let J := (objectiveSimple.vecFwdDeriv theta model corr points (Fin 26) 26 eye26).2
+  let J := jacobian!%
+    (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+                 (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+    (θ := theta), objectiveSimple θ model corr points
   Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)]
 
-/-- GradBench `ht/jacobian`, complicated variant: the `theta` columns as `R^[26, np, 3]` and the
-two barycentric columns of every point as `R^[np, 3, 2]` (`Ju[i, j, k] = ∂ err_{i,j} / ∂ us_{i,k}`,
-the derivative of `baryResidual` in `u` at the point's own triangle; the other points' coordinates
-do not enter row `i`). -/
+/-- GradBench `ht/jacobian`, complicated variant: the `theta` columns, the Jacobian of
+`objectiveComplicated` in `theta` (`jacobian!%`) as `R^[26, np, 3]`, and the two barycentric columns
+of every point as `R^[np, 3, 2]` (`Ju[i, j, k] = ∂ err_{i,j} / ∂ us_{i,k}`, the derivative of
+`baryResidual` in `u` at the point's own triangle; the other points' coordinates do not enter row
+`i`). The `us` block is block diagonal, assembled point by point until NumLean's sparse tensors can
+hold the Jacobian of `objectiveComplicated` in `us` itself. -/
 def jacobianComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (model : Model R Rs nv nt) (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) :
     R^[26, np, 3] × R^[np, 3, 2] :=
+  let J := jacobian!%
+    (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+                 (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+    (θ := theta), objectiveComplicated θ us model corr points
   let pos := skinnedVertexPositions model (toPoseParams theta)
-  ((Tensor.ofFn fun c : Fin 26 =>
-      (objectiveComplicated.fwdDeriv theta us model corr points (unit26 c)).2).uncurry,
+  (Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)],
    (Tensor.ofFn fun i : Fin np =>
       let u : R^[2] := Tensor.ofFn fun k => us[i, k]
       let P := triangleRows model pos (corr.get i)
