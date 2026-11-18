@@ -17,6 +17,18 @@ limits of the engine met while writing the rules are in the second section.
   `Nat` versions as the spec), products decoded by `USize` div/mod (or by nested loops in `ofFn`,
   no division at all); `for_all_fast` over `0...n` with a `USize` counter and the `Nat` index
   materialized only where it is used.
+- Status (2026-11-18, NumLean `6ed62af`). Still open; the measurement is
+  `Benchmarks/FinIndexBench.lean` (imports `NumLean` only, `lake build finindexbench`), the brief for
+  the fix `ai/notes/numlean_index_offset_brief.md`. Per element against a raw `USize` loop: a 1D read
+  at `Idx64` 1.00× (already fine), at `Fin`/`Nat` 1.5×; a **2D read `A[i, j]` 6× with `Fin` or `Idx64`
+  loops alike** (kmeans' distance 5.7–7×); `ofFn` over a product 2.2×; `setElem` at a pair 2.1–2.4×.
+  The cost is the product offset, not the counter type: `IndexType.instProd`'s `toFin (a, b) =
+  toFin b + nJ * toFin a` and `Tensor.offset i = (toFin i).1 * nX` in boxed `Nat` (`lean_nat_mul`,
+  `lean_nat_add` per read, the row length itself boxed), whatever the type of `i` and `j`. Every
+  index type reaches storage through `toFin : I → Fin n`. Proposed now: a machine-word offset path
+  (e.g. an `IndexType` method `toUSize` with `toFin` as its specification below `USize.size`, used
+  by `Tensor.get`/`set`/`ofFn`; `ofFn` over a product by nested loops). It is the main remaining gap
+  of kmeans (14× the C++), det (8.5×), gmm, llsq and ode (`ai/notes/performance_2026-11-17.md`).
 
 ## G28: small fixed-size tensors are heap arrays with generic strided kernels
 
@@ -65,6 +77,10 @@ limits of the engine met while writing the rules are in the second section.
   `l : R^[k + 1, TriLower d]` and the read is `l[ik, ⟨i, j, h⟩]`; ideally iteration over it in
   packing order (`for_all_fast p : TriLower d`), the running position of the C++
   (`Lparamsidx++`) with no division at all.
+- Status (2026-11-18). The per-entry `triIdx` is now the largest part of gmm's objective at large `d`
+  (75–85% in `qTimesX`'s inner loop at d = 64). Computing it once per column (E11 of
+  `ai/notes/performance_2026-11-17.md`) makes the objective 1.2–1.6× faster, but as a per-entry
+  `set` loop the Jacobian becomes 1.5–6× slower; the column is one axpy of a slice (G22).
 
 ## G32: no squared-distance kernel (`dist2`)
 
@@ -530,6 +546,24 @@ tensor states), `Finset.sum`, `+ − * /` are the engine's generic rules. Withou
   elementwise term of the primal by this count (not profiled). `readLayer` copies two rows, the
   input and target rows of `seq` are copied, and the pullbacks of `readLayer`/`writeLayer` build
   full-state cotangents where a slice `+=` and a slice zeroing would do.
+- Status (2026-11-18, NumLean `6ed62af`, `NumLean/Tensor/View.lean`, `ViewLemmas.lean`). Present:
+  slices as views (`mkView`, `A[i, :]&`), `InjectiveView + View`/`- View`/`+ Tensor` in place (the
+  `tensorAxpy` kernel with coefficient `±1`), `SMul R (InjectiveView …)` (scales the destination),
+  `extract`, `set`, `fill`, `dot`, `sum`; lemmas `getElem_extract`, `getElem_set`, `getElem_set_ne`,
+  `add_toView`, `sub_toView`, `data_toView`, `data_mkView`. Still missing for the primals and the AD
+  rules: (1) **`InjectiveView.axpy a src`**, `dst += a • src` in place (the kernel `tensorAxpy a`
+  exists, the API exposes only `a = 1`, so `a • src` needs a temporary); (2) the **entry-wise
+  specification of `+=`/axpy into a view** (what `(dst.axpy a src).data[k]` is inside and outside
+  the slice), without which no AD rule can be proved; (3) the mixed `Tensor`/`View` `dot` and `sum`
+  noted above. With (1)–(2), NumLeanAD's rules of a slice update over the tensors (this entry's
+  design: `fun (res, src, a) => res with res[slice] += a • src[slice']`, pullback `dres` through,
+  `dsrc[slice'] += a • dres[slice]`, `da += dres[slice] · src[slice']`: whole-slice kernels).
+- First user (2026-11-18): gmm's `qTimesX` as the C++ computes it, column `i` of the packed strict
+  lower triangle one slice axpy, `res[i+1 : d]& += x_i • lrow[start_i : start_i + d − i − 1]&`
+  (`start_i` once per column, no `triIdx` per entry, G31). The per-entry `set`-loop version (E11) is
+  1.2–1.6× faster on the objective and 1.5–6× slower on the Jacobian: the slice is the granularity
+  the derivative needs. Next users: det's minors, lstm's `readLayer`/`writeLayer` (a row read and a
+  row write), the gathers of ba and kmeans.
 
 ## G9: `Tensor.LookupMap` has no ordering invariant (parent-before-child)
 
