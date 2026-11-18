@@ -263,3 +263,18 @@ elementwise `ofFn`s run over three-level indices (`R^[nv, 3, 26]`), whose `Nat` 
 offset problem of `FinIndexBench` (42% in `ofFn` loops, 31% in small `gemm`s). Decision (Tomas,
 2026-11-18): ht waits for NumLean's sparse tensors (in progress elsewhere), with which it will be
 rewritten as a sparse computation; re-measure `perf/ht` then.
+
+### E9. gmm: `qTimesX` as `q ⊙ x + L *ᵥ x` with `L` unpacked (reverted: 0.44–0.70×)
+
+`qTimesX`'s tape form wastes work twice (printed programs on master `843d34c`): the forward pass
+builds, per row, a `TapeStack` of the `(l, x)` pairs of the inner sum (reads of the inputs) that
+`qTimesX.Tape = Unit` then drops, and the pullback re-runs each row's inner sum to rebuild it. The
+cause is the file-wide `forAllInAcc` stack rule (`Gmm.lean`'s local attribute), a storage policy of
+the program (memory: the policy is the program's, not the engine's). Tried: the strict lower triangle
+unpacked into `L : R^[d, d]` (`ofFn` with a `dite` on the index and `triIdx`) and `Qx = q ⊙ x +
+L *ᵥ x`, whose derivative is kernels only. Reference check passes; A/B against master: Jacobian
+0.54–0.70×, objective 0.44–0.45×. Building `L` per (point, component) entry by entry costs more
+than it saves (the index arithmetic of `FinIndexBench`). Better candidates: the C++ order (columns
+of `L` outer, `res[j] += l[p] · x[i]` with a running position `p`) with in-place `set`s and their
+rule (step 3: `Tensor.set` rules), or keeping the loop but without the stack rule for this one
+loop, once the closure form of the loop rule is measured on it.
