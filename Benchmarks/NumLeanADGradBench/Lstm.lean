@@ -76,11 +76,18 @@ def hiddenStep {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (input cell : R^[b])
 def readLayer {l b : Nat} (st : R^[l, 2, b]) (i : Fin l) : R^[b] × R^[b] :=
   (Tensor.ofFn fun j => st[i, hiddenIx, j], Tensor.ofFn fun j => st[i, cellIx, j])
 
-/-- The state with layer `i` replaced by `hc` (a branch on the index only). -/
+/-- The state with layer `i` replaced by `hc`: its `2 b` entries written in place (`Tensor.set`,
+the state unshared in the loop), not the whole state rebuilt (`l · 2 b` entries per layer and step);
+the pullback reads and clears the same entries of the cotangent (`Rules/NumLean/Set.lean`). -/
 @[autodiff st hc (rules := rev)]
 def writeLayer {l b : Nat} (st : R^[l, 2, b]) (hc : R^[b] × R^[b]) (i : Fin l) : R^[l, 2, b] :=
-  Tensor.ofFn fun idx =>
-    if idx.1 = i then (if idx.2.1 = hiddenIx then hc.1[idx.2.2] else hc.2[idx.2.2]) else st[idx]
+  Id.run do
+    let mut s := st
+    for_all_fast h : j in 0...b do
+      let j := finOfMem j h
+      s := s.set (i, hiddenIx, j) hc.1[j]
+      s := s.set (i, cellIx, j) hc.2[j]
+    return s
 
 /-- One layer of `lstm_predict` (`lstm_model`) on the loop state `(input, state)`: the gate
 equations of layer `i` on `((hidden, cell), input)`, the state row rewritten, the new hidden state

@@ -40,6 +40,7 @@ public import NumLeanAD.Rules.NumLean.SmallTensor.Basic
 public import NumLeanAD.Rules.NumLean.SmallTensor.Rules
 public import NumLeanAD.Rules.NumLean.Dot
 public import NumLeanAD.Rules.NumLean.GetElem
+public import NumLeanAD.Rules.NumLean.Set
 public import NumLeanAD.Rules.NumLean.RealFun
 public import NumLeanAD.Rules.NumLean.Trig
 public import NumLeanAD.Rules.NumLean.Ite

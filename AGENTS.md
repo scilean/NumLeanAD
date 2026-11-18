@@ -85,6 +85,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
   `for_all_fast` loop; `col`/`ofCols`/`spread` as `ops_simp`.
 - `TensorOps.lean` — `•` at a real scalar (`HSMul.hSMul.arg_*.<Relation>_tensor_rule`, priority 1100), `Axpy.axpy`, `reindex`, `reshape`; which generic rules apply as they are.
 - `GetElem.lean` — `x[i]` at any index type (one-hot adjoint, `set` update).
+- `Set.lean` — `x.set i v` (`fn` form, premises on `x` and `v`): forward `dx.set i dv`, pullback `(dz.set i 0, dz[i])` (the entry goes to the value and is cleared, in place when the cotangent is unshared); `setLM`/`setL`, `hasAdjoint_set`. A loop of `set`s writes a slice in place (lstm's `writeLayer`).
 - `OfFn.lean` — `Tensor.ofFn` in the `pi_rule`'s shape; the reverse rules store the entries' `(value, pullback)` pairs once in a `Vector` (`ydf`), read by the value tensor and the pullback's fold, so an entry's forward pass is not recomputed in the backward pass; `ofFnCLM` (`ofFn` as a continuous linear map) and `hasAdjoint_ofFn` (adjoint `dy ↦ (dy[i])ᵢ`).
 - `Replicate.lean` — `Tensor.replicate` (the constant tensor) as `simple` rules; `replicateCLM`, `hasAdjoint_replicate` (the sum of the entries as `dy.dot (replicate 1)`).
 - `RealFun.lean` — `ROps.exp`, `ROps.log`, `ROps.sqrt`.
@@ -124,10 +125,11 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
-  `Ite`, `Scalar`, `OfFn`, `Replicate`, `ForAllIn` (a `for_all_fast` sum and a two-variable
+  `Ite`, `Scalar`, `OfFn`, `Replicate`, `Set`, `ForAllIn` (a `for_all_fast` sum and a two-variable
   `MProd` loop, `for_all_simp` first).
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
-  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `ForAllIn` (a
+  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `Set` (a write of a
+  value depending on the tensor, then a contraction), `ForAllIn` (a
   `for_all_fast` sum of squares and a two-variable sum-plus-product, the closure-form tapes pinned
   by `rfl`).
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure` on `Vector3 (R : Type)` (the scalar a parameter) and `Particle (X : Type)` (a fresh scalar, `X := R^[3]` at the test): pins of the generated names, the two tiers' coincidence by `rfl`, the engine's output, the `assuming`-extracted program at `Float64`.

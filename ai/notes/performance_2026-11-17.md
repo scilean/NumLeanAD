@@ -278,3 +278,22 @@ than it saves (the index arithmetic of `FinIndexBench`). Better candidates: the 
 of `L` outer, `res[j] += l[p] · x[i]` with a running position `p`) with in-place `set`s and their
 rule (step 3: `Tensor.set` rules), or keeping the loop but without the stack rule for this one
 loop, once the closure form of the loop rule is measured on it.
+
+### E10. `Tensor.set` rules, and lstm's `writeLayer` as a loop of `set`s: objective 1.3–2.1×
+
+New: `NumLeanAD/Rules/NumLean/Set.lean`, the rules of `(x, v) ↦ x.set i v` (forward, closure,
+accumulating; the adjoint `dz ↦ (dz.set i 0, dz[i])`), with `SetRuleTest` and `SetTest` (`Float64`
+against the exact gradient and central differences). `writeLayer` writes the layer's `2 b` entries
+with `set` in a `for_all_fast` loop instead of rebuilding the whole state `R^[l, 2, b]` with `ofFn`
+(`l · 2 b` entries per layer and step: the primal's `O(l² b)` per step). Reference check passes;
+A/B against master `21e069e`, quiet machine:
+
+| lstm | l = 2 | l = 4 | l = 6 |
+|---|---:|---:|---:|
+| objective | 1.28–1.30× | 1.68–1.70× | 2.08–2.09× |
+| Jacobian | 1.02–1.08× | 1.24–1.25× | 1.36–1.58× |
+
+Against the C++: the objective from 2.3–3.6× to about 1.7–1.8× (and no longer growing with `l`); the
+Jacobian was already faster. The new `writeLayer.revDeriv` is a closure-form loop (a closure per
+entry) that ends with a zero-seeded full-state add (`df dy (0, 0)`, then `dx' + da`): still `O(l b)`
+per call in the pullback; the accumulating form through the caller's rule would remove it.
