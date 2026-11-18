@@ -39,34 +39,33 @@ every observed point has nonzero depth in its camera (the ba1 reference input sa
 namespace NumLeanADGradBench.Ba
 
 open NumLean NumLeanAD
+open NumLean.Tensor (Rank Shape)
 
 /-- The observations: camera and point of each. -/
 structure Obs (n m p : Nat) where
   cam : Tensor.LookupMap p n
   pt : Tensor.LookupMap p m
 
-variable {R Rs : Type} [RealModelOps R Rs]
-
-/-- The next index modulo 3. -/
+/-- The next index modulo 3 (used by `Ht`). -/
 def rot3 (i : Fin 3) (k : Nat) : Fin 3 := ⟨(i.val + k) % 3, Nat.mod_lt _ (by decide)⟩
 
-/-- `a × b` as `ofFn`: `(a × b)_i = a_{i+1} b_{i+2} − a_{i+2} b_{i+1}` (indices mod 3). -/
-@[autodiff a b (rules := rev)]
-def cross (a b : R^[3]) : R^[3] :=
-  Tensor.ofFn fun i => a[rot3 i 1] * b[rot3 i 2] - a[rot3 i 2] * b[rot3 i 1]
+/-! The vectors of one observation are NumLean's small tensors (`SmallTensor R h(3)`, unrolled
+straight-line code at `Float64`, `ai/notes/performance_2026-11-17.md`, E5/E6); the data stays in
+`Tensor`s and each observation gathers its camera and point into small tensors. -/
+
+variable {R Rs : Type} [RealModelOps R Rs] {Rs' : {r : Rank} → Shape r → Type}
+  [SmallTensorOps R Rs']
 
 /-- `1 / ‖rot‖`, its own primitive so that the division's side condition `‖rot‖ ≠ 0` is stated on
-`rot`: on a `let` of the caller it would be over the `let` variable (E18), and written inline next
-to `theta` the engine let-binds the repeated square root (E16) with the same result (E22,
-`ai/notes/numlean_gaps.md`). -/
+`rot` (E18, E16, E22, `ai/notes/numlean_gaps.md`). -/
 @[autodiff rot
   (disch := intros
             first
             | exact Scalar.ne_zero_of_pos (hrot _)
             | exact Scalar.sqrt_ne_zero_of_pos (hrot _))
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot))
+  (assuming := (hrot : ∀ rot : SmallTensor R h(3), 0 < rot.dot rot))
   (rules := rev)]
-def invNorm (rot : R^[3]) : R := 1 / ROps.sqrt (rot.dot rot)
+def invNorm (rot : SmallTensor R h(3)) : R := 1 / ROps.sqrt (rot.dot rot)
 
 /-- `rodrigues_rotate_point`. The branch is on the value `0 < rot.dot rot` (the reference's
 `sqtheta != 0`); the divisor is the primitive `invNorm`. -/
@@ -77,81 +76,59 @@ def invNorm (rot : R^[3]) : R := 1 / ROps.sqrt (rot.dot rot)
             first
             | exact Scalar.ne_zero_of_pos (hrot _)
             | exact Scalar.sqrt_ne_zero_of_pos (hrot _))
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot))
+  (assuming := (hrot : ∀ rot : SmallTensor R h(3), 0 < rot.dot rot))
   (rules := rev)]
-def rodriguesRotatePoint (rot pt : R^[3]) : R^[3] :=
+def rodriguesRotatePoint (rot pt : SmallTensor R h(3)) : SmallTensor R h(3) :=
   if 0 < rot.dot rot then
     let theta := ROps.sqrt (rot.dot rot)
     let costheta := ROps.cos theta
     let sintheta := ROps.sin theta
     let thetaInv := invNorm rot
-    let w : R^[3] := thetaInv • rot
-    let wxp := cross w pt
+    let w : SmallTensor R h(3) := thetaInv • rot
+    let wxp := SmallTensor.cross₃ w pt
     let tmp := w.dot pt * (1 - costheta)
     costheta • pt + sintheta • wxp + tmp • w
   else
-    let rxp := cross rot pt
+    let rxp := SmallTensor.cross₃ rot pt
     pt + rxp
 
--- Under `hrot` the branch is the smooth one (`simp` rewrites the condition to `True`); the side
--- conditions `‖rot‖² ≠ 0` (`sqrt`) and `‖rot‖ ≠ 0` (the division) follow from it (the engine's
--- own assumption stage runs before `tac`).
 /-- `projective2euclidean`: `(X₀ / X₂, X₁ / X₂)`; the depth `X₂ ≠ 0` is the hypothesis of its
 rules. -/
 @[autodiff Xcam
-  (assuming := (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0)) (rules := rev)]
-def projectiveToEuclidean (Xcam : R^[3]) : R^[2] :=
-  Tensor.ofFn fun i => Xcam[i.castSucc] / Xcam[(2 : Fin 3)]
-
--- The rule takes the hypothesis; the program `projectiveToEuclidean.revDeriv` does not.
-/--
-info: @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] [inst_1 : ToReal R]
-  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R] [LawfulTensorKernelOps Rs R],
-  (∀ (X : R^[3]), X[2] ≠ 0) →
-    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
-      (f : V → R^[3]) {f' : V → R^[3] × (R^[3] → V)},
-      HasRevFDeriv R f f' →
-        HasRevFDeriv R (fun v => projectiveToEuclidean (f v)) fun v =>
-          let x := f' v;
-          let a := x.1;
-          let df := x.2;
-          let x := projectiveToEuclidean.revDeriv a;
-          let w := x.1;
-          let dF := x.2;
-          (w, fun dw =>
-            let da := dF dw;
-            let dv := df da;
-            dv)
--/
-#guard_msgs in
-#check @projectiveToEuclidean.arg_Xcam.HasRevFDeriv_rule
+  (assuming := (hdepth : ∀ X : SmallTensor R h(3), X[(2 : Fin 3)] ≠ 0)) (rules := rev)]
+def projectiveToEuclidean (Xcam : SmallTensor R h(3)) : SmallTensor R h(2) :=
+  ⊞ (i : Fin 2) => Xcam[i.castSucc] / Xcam[(2 : Fin 3)]
 
 /-- `radial_distort`: `proj (1 + k₁ r² + k₂ r⁴)`. -/
 @[autodiff rad proj (rules := rev)]
-def radialDistort (rad proj : R^[2]) : R^[2] :=
+def radialDistort (rad proj : SmallTensor R h(2)) : SmallTensor R h(2) :=
   let rsq := proj.dot proj
   let L := 1 + rad[(0 : Fin 2)] * rsq + rad[(1 : Fin 2)] * rsq * rsq
   L • proj
 
 /-- `project`: the pixel position of `X` in camera `cam`. -/
 @[autodiff cam X
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
+  (assuming := (hrot : ∀ rot : SmallTensor R h(3), 0 < rot.dot rot)
+    (hdepth : ∀ X : SmallTensor R h(3), X[(2 : Fin 3)] ≠ 0))
   (rules := rev)]
-def project (cam : R^[11]) (X : R^[3]) : R^[2] :=
-  let camC : R^[3] := Tensor.ofFn fun i => cam[(⟨3 + i.val, by omega⟩ : Fin 11)]
-  let Xo : R^[3] := X - camC
-  let Xcam := rodriguesRotatePoint (Tensor.ofFn fun i : Fin 3 => cam[(⟨i.val, by omega⟩ : Fin 11)]) Xo
+def project (cam : SmallTensor R h(11)) (X : SmallTensor R h(3)) : SmallTensor R h(2) :=
+  let camC : SmallTensor R h(3) := ⊞ (i : Fin 3) => cam[(⟨3 + i.val, by omega⟩ : Fin 11)]
+  let Xo := X - camC
+  let rot : SmallTensor R h(3) := ⊞ (i : Fin 3) => cam[(⟨i.val, by omega⟩ : Fin 11)]
+  let Xcam := rodriguesRotatePoint rot Xo
   let proj := projectiveToEuclidean Xcam
-  let distorted := radialDistort (Tensor.ofFn fun i : Fin 2 => cam[(⟨9 + i.val, by omega⟩ : Fin 11)]) proj
-  let center : R^[2] := Tensor.ofFn fun i => cam[(⟨7 + i.val, by omega⟩ : Fin 11)]
+  let rad : SmallTensor R h(2) := ⊞ (i : Fin 2) => cam[(⟨9 + i.val, by omega⟩ : Fin 11)]
+  let distorted := radialDistort rad proj
+  let center : SmallTensor R h(2) := ⊞ (i : Fin 2) => cam[(⟨7 + i.val, by omega⟩ : Fin 11)]
   cam[(6 : Fin 11)] • distorted + center
 
--- The hypotheses of the nested primitives' rules are closed side conditions, found by assumption.
 /-- `computeReprojError` of one observation: `w (proj(cam, X) − feat)`; `feat` is data. -/
 @[autodiff cam X w
-  (assuming := (hrot : ∀ rot : R^[3], 0 < rot.dot rot) (hdepth : ∀ X : R^[3], X[(2 : Fin 3)] ≠ 0))
+  (assuming := (hrot : ∀ rot : SmallTensor R h(3), 0 < rot.dot rot)
+    (hdepth : ∀ X : SmallTensor R h(3), X[(2 : Fin 3)] ≠ 0))
   (rules := rev)]
-def reprojErrObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2] :=
+def reprojErrObs (cam : SmallTensor R h(11)) (X : SmallTensor R h(3)) (w : R)
+    (feat : SmallTensor R h(2)) : SmallTensor R h(2) :=
   let proj := project cam X
   w • (proj - feat)
 
@@ -159,15 +136,25 @@ def reprojErrObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2] :=
 @[autodiff w (rules := rev)]
 def wErrObs (w : R) : R := 1 - w * w
 
+-- the primal helpers inlined into their callers: a small tensor returned by an out-of-line call is a
+-- heap object, inlined it is straight-line scalar code (`SmallTensor/Basic.lean`'s advice)
+attribute [inline] invNorm rodriguesRotatePoint projectiveToEuclidean radialDistort project
+  reprojErrObs wErrObs
+
+/-- The camera and point of observation `i`, gathered into small tensors. -/
+@[inline] def gather {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (obs : Obs n m p) (i : Fin p) :
+    SmallTensor R h(11) × SmallTensor R h(3) :=
+  (⊞ (k : Fin 11) => cams[obs.cam.get i, k], ⊞ (k : Fin 3) => X[obs.pt.get i, k])
+
 /-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`: one
 projection per observation. -/
 def reprojErr {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] :=
   (Tensor.ofFn fun i : Fin p =>
-    let cam : R^[11] := Tensor.ofFn fun k => cams[obs.cam.get i, k]
-    let x : R^[3] := Tensor.ofFn fun k => X[obs.pt.get i, k]
-    let feat : R^[2] := Tensor.ofFn fun k => feats[i, k]
-    reprojErrObs cam x w[i] feat).uncurry
+    let cx := gather (Rs' := Rs') cams X obs i
+    let feat : SmallTensor R h(2) := ⊞ (k : Fin 2) => feats[i, k]
+    let e := reprojErrObs cx.1 cx.2 w[i] feat
+    (Tensor.ofFn fun k : Fin 2 => e[k] : R^[2])).uncurry
 
 /-- The weight errors `1 − w_i²`. -/
 def wErr {p : Nat} (w : R^[p]) : R^[p] :=
@@ -177,23 +164,24 @@ def wErr {p : Nat} (w : R^[p]) : R^[p] :=
 `w`; `feats` and `obs` are data. -/
 def objective {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] × R^[p] :=
-  (reprojErr cams X w feats obs, wErr w)
+  (reprojErr (Rs' := Rs') cams X w feats obs, wErr w)
 
 /-! ### The Jacobian -/
 
 /-- Entry `c` of the cotangent `g = (dcam, (dX, dw))` of `reprojErrObs` in the reference's column
 order: camera `0 … 10`, point `11 … 13`, weight `14`. -/
-def blockEntry (g : R^[11] × (R^[3] × R)) (c : Fin 15) : R :=
-  if h : c.val < 11 then g.1[(⟨c.val, h⟩ : Fin 11)]
-  else if h' : c.val < 14 then g.2.1[(⟨c.val - 11, by omega⟩ : Fin 3)]
+def blockEntry (g : SmallTensor R h(11) × (SmallTensor R h(3) × R)) (c : Fin 15) : R :=
+  if h : c.val < 11 then g.1[c.val]
+  else if h' : c.val < 14 then g.2.1[c.val - 11]
   else g.2.2
 
 /-- The `2 × 15` Jacobian block of one observation (rows the two error components, columns camera
 11, point 3, weight 1): the pullback of `reprojErrObs` at the two unit cotangents. -/
-def reprojErrJacObs (cam : R^[11]) (X : R^[3]) (w : R) (feat : R^[2]) : R^[2, 15] :=
+def reprojErrJacObs (cam : SmallTensor R h(11)) (X : SmallTensor R h(3)) (w : R)
+    (feat : SmallTensor R h(2)) : R^[2, 15] :=
   let r := reprojErrObs.revDeriv cam X w feat
-  let g0 := r.2 (Tensor.ofFn fun i => if i.val = 0 then 1 else 0)
-  let g1 := r.2 (Tensor.ofFn fun i => if i.val = 1 then 1 else 0)
+  let g0 := r.2 (⊞ (i : Fin 2) => if i.val = 0 then 1 else 0)
+  let g1 := r.2 (⊞ (i : Fin 2) => if i.val = 1 then 1 else 0)
   Tensor.ofFn fun rc => if rc.1.val = 0 then blockEntry g0 rc.2 else blockEntry g1 rc.2
 
 /-- GradBench `ba/jacobian` as the reference's `SparseMat` holds it: per observation the `2 × 15`
@@ -204,10 +192,9 @@ data. -/
 def jacobian {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2, 15] × R^[p] :=
   ((Tensor.ofFn fun i : Fin p =>
-      let cam : R^[11] := Tensor.ofFn fun k => cams[obs.cam.get i, k]
-      let x : R^[3] := Tensor.ofFn fun k => X[obs.pt.get i, k]
-      let feat : R^[2] := Tensor.ofFn fun k => feats[i, k]
-      reprojErrJacObs cam x w[i] feat).uncurry,
+      let cx := gather (Rs' := Rs') cams X obs i
+      let feat : SmallTensor R h(2) := ⊞ (k : Fin 2) => feats[i, k]
+      reprojErrJacObs cx.1 cx.2 w[i] feat).uncurry,
    Tensor.ofFn fun i => (wErrObs.revDeriv w[i]).2 1)
 
 /-- The hypotheses of the Jacobian's rules on the data: for every observation, the camera's
@@ -219,19 +206,12 @@ def domainCheck {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (obs : Obs n m p
   let mut bad : Option (Fin p) := none
   for_all_fast h : i in 0...p do
     let i := finOfMem i h
-    let cam : R^[11] := Tensor.ofFn fun k => cams[obs.cam.get i, k]
-    let x : R^[3] := Tensor.ofFn fun k => X[obs.pt.get i, k]
-    let rot : R^[3] := Tensor.ofFn fun k : Fin 3 => cam[(⟨k.val, by omega⟩ : Fin 11)]
-    let camC : R^[3] := Tensor.ofFn fun k => cam[(⟨3 + k.val, by omega⟩ : Fin 11)]
-    let Xo : R^[3] := x - camC
-    let depth := (rodriguesRotatePoint rot Xo)[(2 : Fin 3)]
+    let cx := gather (Rs' := Rs') cams X obs i
+    let rot : SmallTensor R h(3) := ⊞ (k : Fin 3) => cx.1[k.val]
+    let camC : SmallTensor R h(3) := ⊞ (k : Fin 3) => cx.1[3 + k.val]
+    let depth := (rodriguesRotatePoint rot (cx.2 - camC))[2]
     if bad.isNone ∧ ¬ (0 < rot.dot rot ∧ (depth < 0 ∨ 0 < depth)) then
       bad := some i
   return bad
-
--- AD rules the Jacobian needs, all through `autodiff` primitives: `cross`, `rodriguesRotatePoint`
--- (`Tensor.dot`, `ROps.sqrt`, `ROps.cos`, `ROps.sin`, division under `hrot`, `ofFn`, `getElem`),
--- `projectiveToEuclidean` (division under `hdepth`), `radialDistort`, `project`, `reprojErrObs`,
--- `wErrObs`; the assembly is a plain program.
 
 end NumLeanADGradBench.Ba

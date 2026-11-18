@@ -40,8 +40,30 @@ partial def parseArgs (args : List String) (sel : List String) (reps : Option Na
   | _ :: rest => parseArgs rest sel reps
   | [] => (sel, reps)
 
-/-- The driver: the table for the selected reference inputs. -/
+/-- `--message FILE --reps N`: the `evaluate` message in `FILE` (one JSON object with `module`,
+`function`, `input`, as in a GradBench log) prepared once and computed `N` times, the result not
+encoded: what a profile of the computation alone samples (`Benchmarks/scripts/prof/`). Prints the
+median and minimum in µs. -/
+def runMessage (file : String) (reps : Nat) : IO Unit := do
+  let m ← NumLeanADGradBench.ofExcept (Json.parse (← IO.FS.readFile file))
+  let md ← NumLeanADGradBench.ofExcept (m.getObjVal? "module" >>= Json.getStr?)
+  let fn ← NumLeanADGradBench.ofExcept (m.getObjVal? "function" >>= Json.getStr?)
+  let input ← NumLeanADGradBench.ofExcept (m.getObjVal? "input")
+  let some p ← prepare md fn input | throw (IO.userError s!"{md}/{fn}: unsupported")
+  let mut times : Array Nat := #[]
+  for _ in [0:reps] do
+    let t0 ← IO.monoNanosNow
+    let _ ← call p
+    let t1 ← IO.monoNanosNow
+    times := times.push (t1 - t0)
+  let mn := times.foldl min (times.getD 0 0)
+  IO.println s!"{md} {fn}: {reps} reps, median {micros (median times)} µs, min {micros mn} µs"
+
+/-- The driver: the table for the selected reference inputs, or one message (`--message`). -/
 def main (args : List String) : IO Unit := do
+  if let "--message" :: file :: rest := args then
+    let reps := (match rest with | "--reps" :: v :: _ => v.toNat? | _ => none).getD 10
+    return ← runMessage file reps
   let (sel, repsArg) := parseArgs args [] none
   let reps := repsArg.getD (((← IO.getEnv "BENCH_REPS").bind String.toNat?).getD 20)
   let index ← loadJson "index.json"

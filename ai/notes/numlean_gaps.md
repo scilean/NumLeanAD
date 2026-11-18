@@ -26,6 +26,13 @@ limits of the engine met while writing the rules are in the second section.
 - Proposed. Either a small-size fast path in the kernels (contiguous, no stride, unrolled for
   `n ≤ 4`), or a stack-allocated `STensor`-like representation for statically small shapes with
   the same `Tensor` API (NumLean's `STensor` exists, not interchangeable with `Tensor`).
+- Status (2026-11-18). NumLean's `SmallTensor` (renamed from `STensor`) is the representation: ba's
+  reprojection errors with it are 7.25× faster, as fast as the C++. NumLeanAD now has its AD rules
+  (`Rules/NumLean/SmallTensor/`) and `ba` uses it (objective 2.3×, Jacobian 1.65× faster,
+  `ai/notes/performance_2026-11-17.md` E5, E6). Limits met: a `SmallTensor` of 30 entries
+  (`h(2, 15)`) is not unrolled at `Float64` (every access decodes the index); NumLean's
+  `Inner R (SmallTensor R h(n))` is `dot` by its own instance, not the inner product of a Mathlib
+  `InnerProductSpace` (which `SmallTensor` does not have), so the two must be kept apart.
 
 ## G29: no fusion: `y + c • k` is two kernels, `softmax` evaluates `exp` twice
 
@@ -1110,3 +1117,15 @@ Constants, opt-in: `autodiff foo in a b (subsets := true)` also differentiates `
 Overlap: left. It is `x * x` against `x ^ 2`, and aliasing cannot be detected in general (`two i (f x) x`). A design that handled syntactic overlap (a pullback per argument from one forward pass, run in turn on one cotangent, `revDerivSep`) was built and discarded on review, 2026-11-09: it adds a second assembly path in the engine, and the emitter cannot remove the other arguments' writes through a nested call or a loop.
 
 Mathlib's `fun_prop` is the model for the structure: a theorem records its `mainArgs`, the smallest covering theorem is selected (`getDeclTheorems`), and everything else is the maximal theorem composed with a tuple (`decompositionOverArgs`). It does not solve the cost, since for a `Prop` every decomposition is equally good, while here the decomposition is the program.
+
+## E38: a recursive primitive's data binders may not depend on the recursion level
+
+- What. `autodiff` differentiates a structural recursion `foo : (m : Nat) → X m → W m` only when its
+  other binders are independent of `m` (`Autodiff.lean`, "A structural recursion"). `det` by minors
+  as the C++ computes it keeps the minor as the list of remaining columns, `cols : Vector (Fin ell)
+  (m + 1)`, read as `A[rows[0], cols[j]]` (its derivative one entry of `dA`) and shrunk by
+  `Fin.succAbove` per level: `O(m)` index work per minor instead of `det`'s `O(m²)` copy (`minor`,
+  `Tensor.ofFn` over a pair index). Its type depends on `m`, so `autodiff` rejects it
+  (`ai/notes/performance_2026-11-17.md`, E4).
+- Proposed. Allow data binders whose type depends on the recursion variable: they are not
+  differentiated, so the induction of the uncurried theorem carries them as parameters of the motive.

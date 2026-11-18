@@ -42,18 +42,20 @@ def expectRewrite (xs : Array Expr) (e rhs : Expr) : MetaM Unit := do
 
 -- the set contains the 16 default theorems and the 8 zero-operand lemmas of `dot` and the products `*ᵥ`, NumLean's
 -- `zero_add`, `add_zero` (`Rules/NumLean/Dot.lean`, `Scalar.lean`, …), `VecTangent.col_zero`, and the
--- three zero laws of a sparse batch (`Rules/NumLean/VecFwdSparse.lean`)
+-- three zero laws of a sparse batch (`Rules/NumLean/VecFwdSparse.lean`), and `normed_zero_add`,
+-- `normed_add_zero` (`Rules/NumLean/SmallTensor/Rules.lean`)
 #eval show MetaM Unit from do
   let thms ← DataSynth.getSimpTheorems
   let n := thms.thms.toArray.size
-  unless n == 30 do throwError "{n} theorems"
+  unless n == 32 do throwError "{n} theorems"
   withVars fun _ => do
     let e ← elabIn (← `((0 : ℝ) + $(mkIdent `y)))
     let e ← Sym.SymM.run (Sym.share e)
     let ms := thms.getMatch (← getMCtx) e
-    -- (NumLean's `LawfulAddMonoidOps.zero_add` has the same keys: the instances are not keys)
+    -- (NumLean's `LawfulAddMonoidOps.zero_add` and `normed_zero_add` have the same keys: the
+    -- instances are not keys)
     unless ms.map (·.expr) == #[mkConst ``zero_add,
-        mkConst ``NumLean.LawfulAddMonoidOps.zero_add] do
+        mkConst ``NumLean.LawfulAddMonoidOps.zero_add, mkConst ``NumLeanAD.normed_zero_add] do
       throwError "matches {ms.map (·.expr)}"
 
 -- the six rewrites

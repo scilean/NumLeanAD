@@ -25,6 +25,7 @@ public import NumLeanAD.Meta.Tactic.DataSynth.Close
 public import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public import NumLeanAD.Meta.Tactic.DataSynth.Emit
+public import NumLeanAD.Meta.Tactic.DataSynth.HoistProj
 public import NumLeanAD.Meta.Tactic.DataSynth.Memo
 public import NumLeanAD.Meta.Tactic.DataSynth.Elab
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
@@ -35,6 +36,8 @@ public import NumLeanAD.Meta.Tactic.Assuming
 public import NumLeanAD.Rules.NumLean.Basic
 public import NumLeanAD.Rules.NumLean.SimpAttr
 public import NumLeanAD.Rules.NumLean.Scalar
+public import NumLeanAD.Rules.NumLean.SmallTensor.Basic
+public import NumLeanAD.Rules.NumLean.SmallTensor.Rules
 public import NumLeanAD.Rules.NumLean.Dot
 public import NumLeanAD.Rules.NumLean.GetElem
 public import NumLeanAD.Rules.NumLean.RealFun

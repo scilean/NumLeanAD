@@ -6,6 +6,7 @@ import NumLeanADTests.Bench.GeneratorsTest
 import NumLeanADTests.NaiveTest
 import NumLeanADTests.Bench.Harness
 import NumLeanADTests.DataSynth.CloseTest
+import NumLeanADTests.DataSynth.HoistProjTest
 import NumLeanADTests.Bench.Synthesizers
 import NumLeanADTests.Spike.PackingTest
 import NumLeanADTests.Spike.FunVarsTest

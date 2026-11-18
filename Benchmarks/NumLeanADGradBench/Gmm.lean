@@ -72,13 +72,15 @@ def logGammaHalf : Nat → R
 def logGammaDistrib (nw d : Nat) : R :=
   ((d * (d - 1) : Nat) : R) / 4 * ROps.log ROps.pi + sum d fun j => logGammaHalf (nw - j.val)
 
-/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for component `ik` (`Qtimesx`). -/
-@[autodiff qdiag l xc (rules := rev fwd tape)]
-def qTimesX {k d : Nat} (qdiag : R^[k, d]) (l : R^[k, triSize d]) (ik : Fin k) (xc : R^[d]) : R^[d] :=
+/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for one component, given its rows
+`qrow = diag(exp q)` and `lrow = l` (`Qtimesx`, which takes pointers to the component's rows):
+the cotangents of the pullback are rows, not the parameters of every component. -/
+@[autodiff qrow lrow xc (rules := rev fwd tape)]
+def qTimesX {d : Nat} (qrow : R^[d]) (lrow : R^[triSize d]) (xc : R^[d]) : R^[d] :=
   Tensor.ofFn fun j =>
-    qdiag[ik, j] * xc[j] +
+    qrow[j] * xc[j] +
       sum j.val fun i =>
-        l[ik, triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
+        lrow[triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
           xc[(⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)]
 
 /-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
@@ -88,7 +90,9 @@ arguments). -/
 @[autodiff p (rules := rev fwd tape)]
 def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, triSize d]))
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
-  let qx := qTimesX p.2.1 p.2.2 ik (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
+  let qrow := Tensor.ofFn fun j : Fin d => p.2.1[ik, j]
+  let lrow := Tensor.ofFn fun t : Fin (triSize d) => p.2.2[ik, t]
+  let qx := qTimesX qrow lrow (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
   p.1.1[ik] - sqnorm qx / 2
 
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
@@ -204,18 +208,18 @@ fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
     let dx₂₂₂₂₂ := da.2.2;
     let da := dF_2 dy;
     let dy := da.1;
-    let dz_1 := da.2;
     let dy_2 := dy.1;
-    let dz_2 := dy.2;
+    let dz_1 := dy.2;
+    let dz_2 := da.2;
+    let dy := dz_2.1;
+    let dz_3 := dz_2.2;
     let dx₂₂₁ := dz + dy_2;
     let dx₁₂ := dx₁₂₂ + dy_2;
-    let dy := dz_1.1;
-    let dz := dz_1.2;
     let dx₂₁ := dx₂₁ + dy;
-    let dx₂₂₂₂₂ := dx₂₂₂₂₂ + dz;
+    let dx₂₂₂₂₂ := dx₂₂₂₂₂ + dz_3;
     let dx₂₂₂₁ := dF_1 dx₁₂ 0;
     have dx₂₂₁_1 := dF dx₂₁ dx₂₂₂₁;
-    (dx₂₂₁, dz_2, dx₂₂₁_1, dx₂₂₂₂₂))
+    (dx₂₂₁, dz_1, dx₂₂₁_1, dx₂₂₂₂₂))
 -/
 #guard_msgs in
 set_option pp.deepTerms true in

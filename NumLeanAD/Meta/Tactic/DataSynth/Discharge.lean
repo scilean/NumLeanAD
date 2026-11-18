@@ -31,7 +31,8 @@ over the node's inputs with its functions unfolded to the source (`∀ x, 2 ≠ 
    is threaded through the discharger (`IO.Ref`) and the `Sym` caches are the engine run's, so a
    condition is rewritten once per run; a discharger value serves one run (its cache keys are the
    pointers of that run's shared terms).
-3. The user's discharger if given: `Discharger.ofTactic tac` for `(disch := tac)`, run as a tactic
+3. `decideDischarge`: a closed decidable condition evaluated by `decide` (a numeral bound).
+4. The user's discharger if given: `Discharger.ofTactic tac` for `(disch := tac)`, run as a tactic
    on the condition in the engine's context (`Mathlib.Meta.FunProp.tacticToDischarge`); the
    simproc forms add `simp`'s own discharger here.
 
@@ -109,8 +110,21 @@ def simpDischarge (thms : Sym.Simp.Theorems) (cache : IO.Ref Sym.Simp.State) (e 
     trace[data_synth.discharge] "simp: {e} unchanged"
     return none
 
+/-- A closed decidable condition (no free variable, no metavariable) evaluated by `decide`: the
+bound `2 < 3` of a read `x[2]` of a small vector (`Rules/NumLean/SmallTensor`), `3 + 1 < 11`. -/
+def decideDischarge (e : Expr) : MetaM (Option Expr) := do
+  if e.hasFVar || e.hasMVar || e.hasLooseBVars then return none
+  try
+    let d ← mkDecide e
+    let r ← withAtLeastTransparency .default <| whnf d
+    if r.isConstOf ``true then
+      trace[data_synth.discharge] "decide: {e}"
+      return some (← mkDecideProof e)
+    return none
+  catch _ => return none
+
 /-- The default discharger (the module doc): `assumption?`, then `simpDischarge` with the
-`@[data_synth_disch]` set, then `user?`. One value per engine run. -/
+`@[data_synth_disch]` set, then `decideDischarge`, then `user?`. One value per engine run. -/
 def defaultDischarger (user? : Option Discharger := none) : MetaM Discharger := do
   let thms ← getDischTheorems
   let cache ← IO.mkRef ({} : Sym.Simp.State)
@@ -120,6 +134,8 @@ def defaultDischarger (user? : Option Discharger := none) : MetaM Discharger := 
       return some p
     if let some p ← try simpDischarge thms cache e catch ex =>
         trace[data_synth.discharge] "simp failed: {ex.toMessageData}"; pure none then
+      return some p
+    if let some p ← decideDischarge e then
       return some p
     match user? with
     | some d => d e

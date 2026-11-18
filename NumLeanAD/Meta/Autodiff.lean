@@ -11,6 +11,7 @@ public import NumLeanAD.Meta.Tactic.Assuming
 public meta import Lean
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Elab
+public meta import NumLeanAD.Meta.Tactic.DataSynth.HoistProj
 public meta import NumLeanAD.Rules.NumLean.SimpAttr
 meta import Batteries.Linter.UnreachableTactic
 meta import Mathlib.Tactic.Linter.UnusedTactic
@@ -261,14 +262,17 @@ def step (what : MessageData) (k : TermElabM α) : TermElabM α := do
 def findSorry? (e : Expr) : Option Expr :=
   (e.find? fun s => s.isAppOfArity ``sorryAx 2).map (·.getArg! 0)
 
-/-- Is `T` a module over the scalar `R` for the purposes of `autodiff`: `R`, a tensor over `R`, or a
-product of those? -/
+/-- Is `T` a module over the scalar `R` for the purposes of `autodiff`: `R`, a tensor or a small
+tensor over `R`, or a product of those? -/
 partial def isModuleType (R T : Expr) : MetaM Bool := do
   if T == R then return true
   let T ← whnfR T
   if T.isAppOfArity ``Prod 2 then
     return (← isModuleType R (T.getArg! 0)) && (← isModuleType R (T.getArg! 1))
   if T.isAppOf ``NumLean.Tensor then
+    return T.getAppArgs[0]? == some R
+  -- a small tensor over `R` (`Rules/NumLean/SmallTensor`)
+  if T.isAppOf ``NumLean.SmallTensor then
     return T.getAppArgs[0]? == some R
   return false
 
@@ -332,6 +336,8 @@ not allocated (`ai/notes/performance.md`, E32). Irreducibility for the elaborato
 def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String)
     (expose := false) (inline := true) : TermElabM Unit := do
   let value ← instantiateMVars (← mkLambdaFVars xs value)
+  -- the projections of a tuple first, so that an update of a component does not copy it (F3)
+  let value ← if inline then NumLeanAD.HoistProj.hoistProjections value else pure value
   let type ← instantiateMVars (← inferType value)
   if type.hasMVar || value.hasMVar then
     throwError "autodiff: {shortName name} has metavariables{indentExpr type}\n:=\

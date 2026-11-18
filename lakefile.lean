@@ -69,3 +69,10 @@ lean_exe «tapebench» where
   srcDir := "Benchmarks"
   root := `NumLeanADTapeBench
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
+/-- NumLean's index paths (`Fin`, `Nat`, `Idx64` loops and reads, `ofFn` over a product, `setElem`)
+against raw `USize` loops; imports `NumLean` only. See `Benchmarks/FinIndexBench.lean`. -/
+lean_exe «finindexbench» where
+  srcDir := "Benchmarks"
+  root := `FinIndexBench
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
