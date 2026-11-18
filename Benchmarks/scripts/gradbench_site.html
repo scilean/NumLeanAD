@@ -137,7 +137,7 @@ pre { font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; marg
   const B = window.BENCH;
   const ORDER = ["hello", "llsq", "lse", "det", "ode", "kmeans", "gmm", "lstm", "ba", "ht", "particle", "saddle"];
   const tools = B.meta.tools;
-  const NAMES = { scilean: "SciLean", "scilean-perf": "SciLean (perf branch)", manual: "manual" };
+  const NAMES = { "scilean-nov17": "SciLean (Nov 17)", scilean: "SciLean", "scilean-perf": "SciLean (perf branch)", manual: "manual" };
   const name = t => NAMES[t] || t;
   const color = t => `var(--series-${tools.indexOf(t) + 1})`;
   const evals = B.evals.slice().sort((a, b) =>
