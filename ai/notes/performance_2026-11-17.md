@@ -250,3 +250,16 @@ pattern contained in its own command line) never ended, so nothing ran overnight
 Next, in order: the contiguous-read rule for `⊞` (ba's Jacobian), `Tensor.set` rules and lstm's
 `writeLayer` as a loop of `set`s (G22), gmm's `qTimesX` pullback re-running its inner sums, ht on
 `SmallTensor` (3×3 and 4×4 matrices need `matMul` rules and vectorized forward rules).
+
+### E8. ht: the complicated Jacobian in one vectorized pass (branch `perf/ht`, not merged)
+
+`jacobianComplicated` computed its 26 `theta` columns as 26 forward passes (`fwdDeriv` per unit
+direction, the primal recomputed each time); `jacobianSimple` already used `vecFwdDeriv` at `eye26`.
+With `objectiveComplicated.vecFwdDeriv` (it has `vfwd` rules), reference check passing, A/B against
+`base` on a quiet machine: hand1–hand4 (c = 100–400) 0.66–0.68×, hand6–hand8 0.74–0.94×, hand9–hand12
+(c = 12800–100000) 1.15–1.94×; the geometric mean over the 12 sizes about 0.93×, the total time
+lower. The batched pass is slower on the fixed part (skeleton, skinning of every vertex): its
+elementwise `ofFn`s run over three-level indices (`R^[nv, 3, 26]`), whose `Nat` decode is the
+offset problem of `FinIndexBench` (42% in `ofFn` loops, 31% in small `gemm`s). Decision (Tomas,
+2026-11-18): ht waits for NumLean's sparse tensors (in progress elsewhere), with which it will be
+rewritten as a sparse computation; re-measure `perf/ht` then.
