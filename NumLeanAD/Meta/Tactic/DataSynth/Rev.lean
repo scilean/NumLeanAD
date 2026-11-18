@@ -343,13 +343,29 @@ def shareLets (x : Expr) (vals₀ : Array Expr) (body₀ : Expr) : FwdM (Array E
     res := res.push (← shareCommon (vals[k]!.abstract (vars.extract 0 (k + 1))))
   return (res, ← shareCommon (body.abstract vars))
 
-/-- The top-level `let`s of `e` whose type is no normed group (a `let nw : ℕ := d + m + 1`) inlined:
-such a value is no level of the chain, which the `let_rule` states over normed groups, and it does
-not depend on the variable (else no rule applies to it at all). -/
+/-- Whether `v` is a variable or a projection chain of one (`p.1`, `p.2.1`, `Prod.fst p`): an alias,
+which costs nothing to substitute. -/
+partial def isAliasValue (v : Expr) : Bool :=
+  match v with
+  | .bvar _ | .fvar _ => true
+  | .proj _ _ e => isAliasValue e
+  | .mdata _ e => isAliasValue e
+  | _ =>
+    (v.isAppOfArity ``Prod.fst 3 || v.isAppOfArity ``Prod.snd 3 ||
+      v.isAppOfArity ``MProd.fst 3 || v.isAppOfArity ``MProd.snd 3) && isAliasValue v.appArg!
+
+/-- The top-level `let`s of `e` inlined when they are no level of the chain: a value whose type is no
+normed group (a `let nw : ℕ := d + m + 1`; the `let_rule` states levels over normed groups, and such
+a value does not depend on the variable, else no rule applies to it at all), and an alias, a
+variable or a projection chain of one (`let mut s := st` in a primitive over the tuple of its
+arguments, `have s := p.1`): as a level it got a cotangent of its own, seeded with `0` and added
+back into the variable's at the end, a whole-tensor add per call (`writeLayer`,
+`ai/notes/performance_2026-11-17.md`); substituted, its uses pull back through the projection
+directly. -/
 partial def inlineDiscrete (e : Expr) : FwdM Expr := do
   match e with
   | .letE n T v b nd =>
-    unless ← isDiscrete T do return .letE n T v (← inlineDiscrete b) nd
+    unless (← isDiscrete T) || isAliasValue v do return .letE n T v (← inlineDiscrete b) nd
     inlineDiscrete (b.instantiate1 v)
   | .mdata _ e => inlineDiscrete e
   | e => return e

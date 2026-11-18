@@ -73,9 +73,9 @@ example : (∂! (x := (a, b); (1, 0)), x.1 * x.2) = b := by simp
 
 -- the computed gradient is plain arithmetic: the pullback's body at `1`
 /-- info: have y₁ := a;
-have x₁ := b;
+have y₁_1 := b;
 have dy₁ := y₁;
-have dy₂ := x₁;
+have dy₂ := y₁_1;
 (dy₂, dy₁) : ℝ × ℝ -/
 #guard_msgs in
 #check ∇! (x := a) (y := b), x * y

@@ -89,8 +89,8 @@ example (x₀ : ℝ) : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => let y := x
 
 /--
 info: fun x =>
-  (x, fun dz dx =>
-    let dx := dx + dz;
+  (x, fun dx dx' =>
+    let dx := dx' + dx;
     dx)
 -/
 #guard_msgs (info, drop warning) in
@@ -129,8 +129,8 @@ example : ∃ f', HasRevFDerivUpdate ℝ (fun (x : ℝ) (i j : Fin 3) => ((i : �
 
 /--
 info: fun x =>
-  (x, fun dz dx =>
-    let dx := dx + dz;
+  (x, fun dx dx' =>
+    let dx := dx' + dx;
     dx)
 -/
 #guard_msgs (info, drop warning) in
@@ -196,9 +196,9 @@ example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ × ℝ × ℝ => x.1 * x.2
 /--
 info: fun x =>
   let y₁ := x + x;
-  (y₁, fun dz dx =>
-    let dx_1 := dz + dz;
-    let dx := dx + dx_1;
+  (y₁, fun dy dx =>
+    let dx := dx + dy;
+    let dx := dx + dy;
     dx)
 -/
 #guard_msgs (info, drop warning) in

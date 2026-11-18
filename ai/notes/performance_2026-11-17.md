@@ -317,3 +317,17 @@ whose pullback is whole-slice kernels (`dres` unchanged, `dlrow[slice'] += x_i �
 kernel `tensorAxpy a` exists; the API has only `+`, i.e. `a = 1`) and the entry-wise specification of
 `+=`/axpy into a view (inside and outside the slice); then in NumLeanAD the rules of a slice update,
 stated over the tensors (views never the differentiated variable, G22's design).
+
+### E12. Aliases of the variable inlined at the top level of the reverse engine
+
+A primitive over the tuple of its arguments sees `let mut s := st` as `have s := p.1`; the reverse
+engine's top level made it a level of the chain, with a cotangent of its own seeded with `0` and
+added back into `p.1`'s at the end: in `writeLayer.revDerivUpdate` the call `df dz (0, dx)` and two
+whole-state adds per call. `Rev.inlineDiscrete` now also substitutes a value that is a variable or a
+projection chain of one (`isAliasValue`), as `visit` already did under binders for a bare variable:
+one add left (`dx.1 + da`, the genuine accumulation). Pins changed only in names and in
+`let y := x; y + y` accumulating `dx + dy + dy` (PortedTest, NotationTest). A/B against master
+`1d19542`: lstm Jacobian 1.02–1.05×, ode primal 1.12×, gradient 1.03×, the rest 0.97–1.01×; ba's
+objective 0.89× reproducibly, but its generated C (`Ba.c`, `Json.c`) is byte-identical between the
+two builds: a code-layout effect of the large executable, not the change (keep it in mind when a
+gain or loss of about 10% shows on code that did not change).
