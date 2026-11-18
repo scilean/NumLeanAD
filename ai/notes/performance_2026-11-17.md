@@ -331,3 +331,14 @@ one add left (`dx.1 + da`, the genuine accumulation). Pins changed only in names
 objective 0.89× reproducibly, but its generated C (`Ba.c`, `Json.c`) is byte-identical between the
 two builds: a code-layout effect of the large executable, not the change (keep it in mind when a
 gain or loss of about 10% shows on code that did not change).
+
+### NumLean `132b211`: machine-word offsets and a machine counter for `Nat` loops (2026-11-18)
+
+NumLean's fix of G27 (`IndexType.toUSize`, `HasFlatRepr.uget`/`uset`, `Tensor.get`/`set` by proved
+`@[csimp]`, a `UInt64` counter for `for_all` over `Nat`); NumLeanAD builds unchanged, every eval
+valid. `FinIndexBench` (÷ raw `USize`, before → after): 1D `Fin` 1.52 → 0.99, 2D `A[i, j]` 5.98 →
+1.00 (`Fin` and `Idx64`), kmeans distance 5.79 → 1.47 (`Idx64` 7.05 → 1.85), `ofFn` over a product
+2.16 → 1.96 (still open: the decode of `ofFn`), 2D `setElem` 2.19 → 0.75. GradBench suite A/B
+(before → after, quiet): kmeans cost 2.98×, dir 2.62×; lstm objective 1.43×, Jacobian 1.10×; gmm
+objective 1.14–1.20×, Jacobian 1.02×; ht 1.16–1.19×; det primal 1.14×, gradient 1.05×; ba
+1.06–1.08×; llsq, lse 1.00× (1D loops, already fast); ode primal 0.94×.
