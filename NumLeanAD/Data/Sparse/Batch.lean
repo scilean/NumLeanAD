@@ -200,7 +200,7 @@ instance (priority := low) vecTangent : VecTangent K (SparseDir n) X (SparseBatc
   col_sub a b d := (SparseRep.toFun_merge (n := n) a (map Neg.neg b) d.toFin).trans
     ((congrArg (toFun (n := n) a d.toFin + ·) (toFun_neg' b d.toFin)).trans (sub_eq_add_neg _ _).symm)
   col_smul c a d := SparseRep.toFun_map (DistribSMul.toAddMonoidHom X c) a d.toFin
-  col_ofCols v d := SparseRep.toFun_ofFn _ d.toFin
+  col_ofCols _ d := SparseRep.toFun_ofFn _ d.toFin
 
 /-- A scalar batch times a vector: the stored scalars scale the vector. -/
 instance (priority := low) vecSpread {Y : Type} [NormedAddCommGroup Y] [NormedSpace K Y] :

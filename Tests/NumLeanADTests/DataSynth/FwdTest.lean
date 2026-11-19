@@ -149,7 +149,9 @@ def elabFn (stx : TSyntax `term) : MetaM Expr :=
   unless s.instSyntheses == 0 do throwError "{s.instSyntheses} instance syntheses"
   let s := (← fwdCheck (← elabFn (← `(fun x : ℝ => (x, ((3 : ℝ), (4 : ℝ)), ((3 : ℝ), (4 : ℝ))))))
     true (sides := true)).stats
-  unless 2 ≤ s.instSyntheses ∧ s.instSyntheses ≤ 4 do
+  -- at most once per type and class; since Lean v4.36 `Meta`'s instance cache keeps the entries of
+  -- the earlier checks (keyed by the declarations they depend on), so the growth can be `0`
+  unless s.instSyntheses ≤ 4 do
     throwError "{s.instSyntheses} instance syntheses"
   discard <| fwdCheck (← elabFn (← `(fun _ : ℝ => (2 : ℝ)))) true (sides := true)
   discard <| fwdCheck (mkConst ``Real.sin) true (sides := true)

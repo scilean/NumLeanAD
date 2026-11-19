@@ -6,10 +6,10 @@ package «NumLeanAD» where
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git" @ "v4.35.0"
+  "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "master"
+  "git@github.com:scilean/NumLean.git" @ "v4.36.0"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
