@@ -105,7 +105,7 @@ theorem GetElem.getElem.arg_xs.HasVecFwdFDeriv_sparse_rule (i : I) :
   · show (f' x dX).1[i] = (f x)[i]
     rw [hfv]
   · simp only [col_sparse]
-    rw [SparseBatch.toFun_map _ (fun a b => NumLean.Tensor.getElem_add a b i),
+    rw [SparseBatch.toFun_map _ (fun a b => NumLean.Tensor.Lemmas.getElem_add a b i),
       ContinuousLinearMap.comp_apply, hfc, hgd']
     rfl
 
@@ -324,7 +324,7 @@ theorem SparseBatch.toFun_stack (v : I → SparseBatch n R) (d : Fin n) :
   split_ifs with h
   · rfl
   · ext i
-    rw [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_zero]
+    rw [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_zero]
     refine Eq.symm <| SparseRep.toFun_eq_zero (X := R) (v i : SparseRep n R) _ fun p hp e => h ?_
     refine List.mem_filter.2 ⟨List.mem_finRange d, ?_⟩
     refine List.any_eq_true.2 ⟨IndexType.toFin i, List.mem_finRange _, ?_⟩

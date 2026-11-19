@@ -30,8 +30,8 @@ instance (priority := low) TapeStack.instTensor {τ Ks K : Type} {nX : ℕ} [Has
   empty := 0
   set s i t := s.set i t
   get s i := s[i]
-  get_set_same s i t := Tensor.getElem_set_eq s i t trivial
-  get_set_other s i j t h := Tensor.getElem_set_ne s i j t trivial trivial h
+  get_set_same s i t := Tensor.Lemmas.getElem_set_eq s i t trivial
+  get_set_other s i j t h := Tensor.Lemmas.getElem_set_ne s i j t trivial trivial h
 
 /-- The stack of scalar tapes is `R^[n]`. -/
 example {R Rs : Type} [NumLean.RealModelOps R Rs] {n : ℕ} : TapeStack R n (R^[n]) := inferInstance

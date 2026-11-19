@@ -10,8 +10,8 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 # The derivative rules of `x[i]`
 
 `x ↦ x[i]` on `Tensor R I` is `R`-linear (`Tensor.linearEquivFun`) and continuous
-(`Tensor.continuous_getElem`); its adjoint is the one-hot `dr ↦ (0 : Tensor R I).set i dr`
-(`Tensor.inner_eq_sum_star`), and the update form writes one entry, `dx.set i (dx[i] + dr)`,
+(`Tensor.Lemmas.continuous_getElem`); its adjoint is the one-hot `dr ↦ (0 : Tensor R I).set i dr`
+(`Tensor.Lemmas.inner_eq_sum_star`), and the update form writes one entry, `dx.set i (dx[i] + dr)`,
 so that a sum of entries pulls back in time linear in the number of entries read, not in the size
 of the tensor. The rules are `simple` rules (the shape `fun x => c … x …`, applied through the
 `comp` rule, or at the component when the tensor is a component of the engine's variable, as in a
@@ -28,8 +28,8 @@ namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
-open NumLean.Tensor (getElem_add getElem_smul getElem_zero getElem_set_eq getElem_set_ne
-  setElem_eq_set continuous_getElem inner_eq_sum_star)
+open NumLean.Tensor.Lemmas (getElem_add getElem_smul getElem_zero getElem_set_eq
+  getElem_set_ne setElem_eq_set continuous_getElem inner_eq_sum_star)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
   [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [IndexType I nI]
@@ -88,7 +88,7 @@ theorem smul_set_zero_one (i : I) (dr : R) :
     letI := rclikeOfOps R
     dr • (0 : Tensor R I).set i 1 = (0 : Tensor R I).set i dr := by
   letI := rclikeOfOps R
-  apply NumLean.Tensor.ext
+  apply NumLean.Tensor.Lemmas.ext
   intro j
   rw [getElem_smul]
   by_cases h : j = i
@@ -103,7 +103,7 @@ theorem smul_set_zero_one (i : I) (dr : R) :
 theorem add_set_zero (dx : Tensor R I) (i : I) (dr : R) :
     dx + (0 : Tensor R I).set i dr = dx.set i (dx[i] + dr) := by
   letI := rclikeOfOps R
-  apply NumLean.Tensor.ext
+  apply NumLean.Tensor.Lemmas.ext
   intro j
   rw [getElem_add]
   by_cases h : j = i
@@ -137,7 +137,7 @@ end Tensor
 
 -- The engine seeds the pullback of `x[i]` with the accumulator `0`, so the one-hot comes out as
 -- `(0 : Tensor R I).set i (0[i] + dr)`; `ops_simp` reads the entry of `0` (then `zero_add`).
-attribute [ops_simp] NumLean.Tensor.getElem_zero
+attribute [ops_simp] NumLean.Tensor.Lemmas.getElem_zero
 
 /-! ### The rules -/
 

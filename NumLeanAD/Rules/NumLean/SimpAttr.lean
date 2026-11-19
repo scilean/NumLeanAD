@@ -1,6 +1,7 @@
 module
 
 public meta import Lean
+public meta import NumLean.Loop.Internal.ForAllSimpAttr
 
 /-!
 # `@[ops_simp]`, `@[for_all_simp]` and `@[ad_inline]`: the attributes
@@ -12,7 +13,8 @@ and the units `x * 1`, `1 * x` the engine leaves at the seed `dy = 1`.
 `for_all_simp` is the simp set that brings a `for_all_fast` loop (`Rules/ForAllIn.lean`) to the
 shape the engine's `forAllInAcc` rules match: the `Id` wrappers of the `do` block
 (`Id.run`, `bind`, `pure`), `ForAllIn'.forAllIn'` as `forAllInAcc` (the accumulator first) and a
-`Nat`-indexed read `x[i]` on `R^[n]` as the `Fin n` read it is.
+`Nat`-indexed read `x[i]` on `R^[n]` as the `Fin n` read it is. The attribute is NumLean's
+(`NumLean.Loop.Internal.ForAllSimpAttr`); NumLeanAD adds these lemmas to it.
 
 `ad_inline` is the simp set of the small helpers a program is written with, which `autodiff`
 unfolds into the primitive that calls them rather than differentiating them apart: `@[ad_inline] def
@@ -31,16 +33,6 @@ at a real scalar these are trivial and only obscure the program. `ops_simp` rewr
 `conj x = x`, `a • b = a * b` on scalars, `x * 1`, `1 * x` (the seed `1` of a gradient). Run it
 after the derivative: `simp only [revFDeriv_simproc, ops_simp]`; `@[autodiff]` does. -/
 register_simp_attr ops_simp
-
-/-- `@[for_all_simp]`: lemmas that bring a `for_all_fast` loop to the form the AD rules of loops
-match.
-
-A NumLean loop `Id.run do let mut s := s₀; for_all_fast h : i in 0...n do s := f s i; return s`
-elaborates to a `do` block with `Id` wrappers and NumLean's `ForAllIn'.forAllIn'`. `for_all_simp`
-removes the wrappers, states the loop as `forAllInAcc` (the accumulator first, the shape of the
-loop rules), and turns a `Nat`-indexed read `x[i]` with `i < n` into the `Fin n` read. Run it
-before differentiating a program with loops; `@[autodiff]` does. -/
-register_simp_attr for_all_simp
 
 /-- `@[ad_inline]`: unfold this helper when a function that uses it is differentiated.
 

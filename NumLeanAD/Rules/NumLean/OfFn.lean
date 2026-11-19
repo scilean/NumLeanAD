@@ -67,7 +67,7 @@ theorem hasAdjoint_ofFn :
   intro f dy
   rw [pi_inner_apply', inner_eq_sum]
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [RCLike.inner_apply, conj_eq_self, NumLean.Tensor.getElem_ofFn, mul_comm]
+  rw [RCLike.inner_apply, conj_eq_self, NumLean.Tensor.Lemmas.getElem_ofFn, mul_comm]
 
 end Tensor
 
@@ -139,7 +139,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
       intro dx dy
       rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
-      rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+      rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.Lemmas.getElem_ofFn,
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
@@ -171,7 +171,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
     intro dx dy
     rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
     refine Finset.sum_congr rfl fun i _ => ?_
-    rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+    rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.Lemmas.getElem_ofFn,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),
@@ -261,7 +261,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
       intro dx dy
       rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
-      rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+      rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.Lemmas.getElem_ofFn,
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
@@ -295,7 +295,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
     intro dx dy
     rw [sum_inner', ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply, Tensor.inner_eq_sum]
     refine Finset.sum_congr rfl fun i _ => ?_
-    rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.getElem_ofFn,
+    rw [(hda i x).adjoint_inner_left dx dy[i], NumLean.Tensor.Lemmas.getElem_ofFn,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
   refine ⟨fun x => ?_, fun x =>
     (Tensor.ofFnCLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),

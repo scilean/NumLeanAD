@@ -34,7 +34,7 @@ namespace NumLeanAD
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
-open NumLean.Tensor (getElem_smul getElem_replicate)
+open NumLean.Tensor.Lemmas (getElem_smul getElem_replicate)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
   [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [IndexType I nI]
@@ -46,7 +46,7 @@ theorem smul_replicate_one (c : R) :
     letI := rclikeOfOps R
     c • (Tensor.replicate 1 : Tensor R I) = Tensor.replicate c := by
   letI := rclikeOfOps R
-  apply NumLean.Tensor.ext
+  apply NumLean.Tensor.Lemmas.ext
   intro i
   rw [getElem_smul, getElem_replicate, getElem_replicate, smul_eq_mul, mul_one]
 

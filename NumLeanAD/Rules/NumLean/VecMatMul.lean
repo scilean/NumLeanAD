@@ -40,19 +40,19 @@ noncomputable def vecMatMulₗ :
   LinearMap.mk₂ R (fun x A => x *ᵥ A)
     (fun x y A => by
       ext j
-      simp only [NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_add, add_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_add, add_mul,
         Finset.sum_add_distrib])
     (fun c x A => by
       ext j
-      simp only [NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_assoc])
     (fun x A B => by
       ext j
-      simp only [NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_add, mul_add,
+      simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_add, mul_add,
         Finset.sum_add_distrib])
     (fun c x A => by
       ext j
-      simp only [NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
 
 /-- `(x, A) ↦ x *ᵥ A` is a bounded bilinear map: `vecMatMulₗ` out of finite-dimensional tensors
@@ -74,7 +74,7 @@ theorem hasAdjoint_vecMatMul_right (x : Tensor R I) :
   letI := rclikeOfOps R
   constructor
   intro A dy
-  simp only [inner_eq_sum, NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_ofFn,
+  simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_ofFn,
     Fintype.sum_prod_type, Finset.mul_sum]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
@@ -87,7 +87,7 @@ theorem hasAdjoint_vecMatMul_left (A : Tensor R (I × J)) :
   letI := rclikeOfOps R
   constructor
   intro x dy
-  simp only [inner_eq_sum, NumLean.Tensor.getElem_vecMatMul, NumLean.Tensor.getElem_matVecMul,
+  simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_matVecMul,
     Finset.sum_mul, Finset.mul_sum]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_

@@ -36,8 +36,8 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
   empty := 0
   set s j y := s.set (IndexType.fromFin j) y
   get s j := s[(IndexType.fromFin j : I)]
-  get_set_same s j y := Tensor.getElem_set_eq s _ y trivial
-  get_set_other s i j y h := Tensor.getElem_set_ne s _ _ y trivial trivial
+  get_set_same s j y := Tensor.Lemmas.getElem_set_eq s _ y trivial
+  get_set_other s i j y h := Tensor.Lemmas.getElem_set_ne s _ _ y trivial trivial
     fun e => h (by simpa only [IndexType.toFin_fromFin] using congrArg (IndexType.toFin (I := I)) e)
 
 set_option linter.unusedVariables false in
@@ -90,9 +90,9 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule :
   generalize hF : Fin.foldl nI (fun s j => TapeStack.set s j (t j))
     (TapeStack.empty (R × τ) nI) = F at hg
   refine Prod.ext ?_ ?_
-  · apply Tensor.ext
+  · apply Tensor.Lemmas.ext
     intro i
-    rw [Tensor.getElem_ofFn, hv i]
+    rw [Tensor.Lemmas.getElem_ofFn, hv i]
     have e := congrArg Prod.fst (hg (IndexType.toFin i))
     simp only [t, IndexType.fromFin_toFin] at e
     change F.1[i] = (fP i x).1

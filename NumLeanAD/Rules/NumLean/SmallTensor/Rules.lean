@@ -63,7 +63,7 @@ theorem hasAdjoint_ofFn1 :
   intro f dy
   rw [pi_inner_apply', inner_eq_sum_fin]
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [SmallTensor.getElem_ofFn1, RCLike.inner_apply]
+  rw [SmallTensor.Lemmas.getElem_ofFn1, RCLike.inner_apply]
 
 /-- `x ↦ x[k]` as a linear map. -/
 def getElemLM (k : ℕ) (hk : k < n) : letI := rclikeOfOps R; SmallTensor R h(n) →ₗ[R] R :=
@@ -94,10 +94,10 @@ theorem hasAdjoint_getElem (k : ℕ) (hk : k < n) :
   constructor
   intro x dr
   rw [inner_eq_sum_fin, Finset.sum_eq_single (⟨k, hk⟩ : Fin n)]
-  · simp only [SmallTensor.getElem_ofFn1, ite_true]
+  · simp only [SmallTensor.Lemmas.getElem_ofFn1, ite_true]
   · intro j _ hj
     have : j.val ≠ k := fun h => hj (Fin.ext h)
-    simp [SmallTensor.getElem_ofFn1, this]
+    simp [SmallTensor.Lemmas.getElem_ofFn1, this]
   · intro h
     exact absurd (Finset.mem_univ _) h
 
@@ -162,13 +162,13 @@ noncomputable def cross₃LM :
   letI := rclikeOfOps R
   LinearMap.mk₂ R (fun u v => SmallTensor.cross₃ u v)
     (fun u₁ u₂ v => SmallTensor.vecEquiv.injective (by
-      simp only [SmallTensor.vecEquiv_cross₃, map_add, LinearMap.add_apply]))
+      simp only [SmallTensor.Lemmas.vecEquiv_cross₃, map_add, LinearMap.add_apply]))
     (fun c u v => SmallTensor.vecEquiv.injective (by
-      simp only [SmallTensor.vecEquiv_cross₃, map_smul, LinearMap.smul_apply]))
+      simp only [SmallTensor.Lemmas.vecEquiv_cross₃, map_smul, LinearMap.smul_apply]))
     (fun u v₁ v₂ => SmallTensor.vecEquiv.injective (by
-      simp only [SmallTensor.vecEquiv_cross₃, map_add]))
+      simp only [SmallTensor.Lemmas.vecEquiv_cross₃, map_add]))
     (fun c u v => SmallTensor.vecEquiv.injective (by
-      simp only [SmallTensor.vecEquiv_cross₃, map_smul]))
+      simp only [SmallTensor.Lemmas.vecEquiv_cross₃, map_smul]))
 
 theorem isBoundedBilinearMap_cross₃ :
     letI := rclikeOfOps R
@@ -185,8 +185,8 @@ theorem hasAdjoint_cross₃_right (a : SmallTensor R h(3)) :
   letI := rclikeOfOps R
   constructor
   intro v dz
-  rw [inner_eq_dotProduct, inner_eq_dotProduct, SmallTensor.vecEquiv_cross₃,
-    SmallTensor.vecEquiv_cross₃, dotProduct_comm, triple_product_permutation]
+  rw [inner_eq_dotProduct, inner_eq_dotProduct, SmallTensor.Lemmas.vecEquiv_cross₃,
+    SmallTensor.Lemmas.vecEquiv_cross₃, dotProduct_comm, triple_product_permutation]
 
 /-- The adjoint of `u ↦ u ⨯ b` is `dz ↦ b ⨯ dz`. -/
 theorem hasAdjoint_cross₃_left (b : SmallTensor R h(3)) :
@@ -196,8 +196,8 @@ theorem hasAdjoint_cross₃_left (b : SmallTensor R h(3)) :
   letI := rclikeOfOps R
   constructor
   intro u dz
-  rw [inner_eq_dotProduct, inner_eq_dotProduct, SmallTensor.vecEquiv_cross₃,
-    SmallTensor.vecEquiv_cross₃, dotProduct_comm, triple_product_permutation,
+  rw [inner_eq_dotProduct, inner_eq_dotProduct, SmallTensor.Lemmas.vecEquiv_cross₃,
+    SmallTensor.Lemmas.vecEquiv_cross₃, dotProduct_comm, triple_product_permutation,
     triple_product_permutation]
 
 set_option linter.unusedVariables false in
@@ -306,7 +306,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDeriv_rule :
       rw [sum_inner', ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply,
         inner_eq_sum_fin]
       refine Finset.sum_congr rfl fun i _ => ?_
-      rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.getElem_ofFn1,
+      rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.Lemmas.getElem_ofFn1,
         ContinuousLinearMap.pi_apply, RCLike.inner_apply]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
@@ -338,7 +338,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDerivUpdate_rule :
     intro dx dy
     rw [sum_inner', ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply, inner_eq_sum_fin]
     refine Finset.sum_congr rfl fun i _ => ?_
-    rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.getElem_ofFn1,
+    rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.Lemmas.getElem_ofFn1,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply]
   refine ⟨fun x => ?_, fun x =>
     (SmallTensorAD.ofFn1CLM (R := R) (Rs := Rs)).comp (ContinuousLinearMap.pi fun i => df i x),

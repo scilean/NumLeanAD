@@ -173,6 +173,8 @@ limits of the engine met while writing the rules are in the second section.
 - Proposed: `def Std.Rco.toFin {n : Nat} (i : Nat) (h : i ∈ (0...n : Std.Rco Nat)) : Fin n` (or
   `Fin.ofMem`), or a `for_all_fast i : Fin n in …` form of the elaborator that binds the index as
   `Fin n` over a `Nat` range `0...n`.
+- Status (2026-11-19, NumLean `ddc4877`). NumLean has `Fin.ofMem i h : Fin n` and `Fin.val_ofMem`;
+  NumLeanAD still uses its own `finOfMem`, the switch is not done.
 
 ## G24: the `do` sugar of `for_all_fast` has no unfolding lemmas
 
@@ -188,6 +190,10 @@ limits of the engine met while writing the rules are in the second section.
 - Proposed: a NumLean simp set `for_all_simp` (or `@[simp]` lemmas) with `Id.bind_eq`,
   `Id.pure_eq` and `forAllIn'` over `Std.Rco α` as `foldRcoNativeLoop`/the `List.foldl` of
   `rcoNativeEntries`, so that a user reasons about `for_all_fast` without knowing its elaboration.
+- Status (2026-11-19, NumLean `ddc4877`). Closed: the attribute `for_all_simp` is NumLean's
+  (`NumLean.Loop.Internal.ForAllSimpAttr`, with `Id.run_bind`, `Id.run_pure`,
+  `ForAllIn'.run_forAllIn'`); `NumLeanAD/Rules/NumLean/SimpAttr.lean` imports it instead of
+  registering its own, and NumLeanAD's lemmas are tagged into it as before.
 
 ## G25: the slice kernels `InjectiveView.set`/`View.extract` have no entry lemmas
 

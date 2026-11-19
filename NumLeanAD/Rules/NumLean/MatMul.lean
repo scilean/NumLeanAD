@@ -47,19 +47,19 @@ noncomputable def matMulₗ :
   LinearMap.mk₂ R (fun A B => A *ᵥ B)
     (fun A A' B => by
       ext ⟨i, l⟩
-      simp only [NumLean.Tensor.getElem_matMul, NumLean.Tensor.getElem_add, add_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_add, add_mul,
         Finset.sum_add_distrib])
     (fun c A B => by
       ext ⟨i, l⟩
-      simp only [NumLean.Tensor.getElem_matMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_assoc])
     (fun A B B' => by
       ext ⟨i, l⟩
-      simp only [NumLean.Tensor.getElem_matMul, NumLean.Tensor.getElem_add, mul_add,
+      simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_add, mul_add,
         Finset.sum_add_distrib])
     (fun c A B => by
       ext ⟨i, l⟩
-      simp only [NumLean.Tensor.getElem_matMul, NumLean.Tensor.getElem_smul, smul_eq_mul,
+      simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
 
 /-- `(A, B) ↦ A *ᵥ B` is a bounded bilinear map: `matMulₗ` out of finite-dimensional tensors
@@ -81,8 +81,8 @@ theorem hasAdjoint_matMul_right (A : Tensor R (I × J)) :
   letI := rclikeOfOps R
   constructor
   intro B dC
-  simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.getElem_matMul,
-    NumLean.Tensor.getElem_ofFn, Finset.sum_mul, Finset.mul_sum]
+  simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.Lemmas.getElem_matMul,
+    NumLean.Tensor.Lemmas.getElem_ofFn, Finset.sum_mul, Finset.mul_sum]
   rw [Finset.sum_comm]
   conv_rhs => rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun l _ => ?_
@@ -98,8 +98,8 @@ theorem hasAdjoint_matMul_left (B : Tensor R (J × L)) :
   letI := rclikeOfOps R
   constructor
   intro A dC
-  simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.getElem_matMul,
-    NumLean.Tensor.getElem_ofFn, Finset.sum_mul, Finset.mul_sum]
+  simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.Lemmas.getElem_matMul,
+    NumLean.Tensor.Lemmas.getElem_ofFn, Finset.sum_mul, Finset.mul_sum]
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun j _ => ?_

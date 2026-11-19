@@ -3,7 +3,8 @@ module
 public import NumLeanAD.Rules.NumLean.MatVecMul
 public import NumLeanAD.Rules.NumLean.Scalar
 public import NumLeanAD.Rules.NumLean.GetElem
-public import NumLean.Algorithms.LogSumExp
+public import NumLean.Tensor.Operations
+public import NumLean.Tensor.OperationsLemmas
 public import NumLean.Mathlib.Data.Fin.Foldl
 public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
@@ -184,7 +185,7 @@ theorem sum_exp_deriv_apply (x dx : R^[n]) :
       (Tensor.ofFn fun i => ROps.exp x[i]).dot dx := by
   letI := rclikeOfOps R
   rw [← innerSL_apply_dot, innerSL_apply_apply, inner_eq_sum]
-  simp only [sum_apply, smul_apply, getElemCLM_apply, NumLean.Tensor.getElem_ofFn,
+  simp only [sum_apply, smul_apply, getElemCLM_apply, NumLean.Tensor.Lemmas.getElem_ofFn,
     smul_eq_mul]
 
 /-- `sumExp` has the gradient `exp x = ofFn fun i => exp x[i]`. -/
@@ -207,7 +208,7 @@ omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 theorem sumExpSub_eq_sum (x : R^[n + 1]) (m : R) :
     letI := rclikeOfOps R; x.sumExpSub m = ∑ i : Fin (n + 1), ROps.exp (x[i] - m) := by
   letI := rclikeOfOps R
-  rw [NumLean.Tensor.sumExpSub_eq_foldl]
+  rw [NumLean.Tensor.Lemmas.sumExpSub_eq_foldl]
   exact Fin.foldl_add_eq_sum (n + 1) fun i => ROps.exp (x[i] - m)
 
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
@@ -231,7 +232,7 @@ theorem softmax_eq (x : R^[n + 1]) :
     x.softmax = Tensor.ofFn fun i => ROps.exp x[i] / x.sumExp := by
   letI := rclikeOfOps R
   ext i
-  rw [NumLean.Tensor.getElem_softmax, NumLean.Tensor.getElem_ofFn]
+  rw [NumLean.Tensor.Lemmas.getElem_softmax, NumLean.Tensor.Lemmas.getElem_ofFn]
   apply LawfulROps.toReal_injective
   rw [LawfulROps.toReal_div, LawfulROps.toReal_div, Scalar.toReal_exp, Scalar.toReal_exp,
     sumExpSub_eq_sum, toReal_sum, toReal_sumExp, LawfulROps.toReal_sub]
@@ -258,7 +259,7 @@ theorem hasFDerivAt_logSumExp (x : R^[n + 1]) :
   rw [smul_apply, sum_exp_deriv_apply, innerSL_apply_dot, softmax_eq, sumExp_eq_sum]
   rw [← innerSL_apply_dot, innerSL_apply_apply, inner_eq_sum, ← innerSL_apply_dot,
     innerSL_apply_apply, inner_eq_sum]
-  simp only [NumLean.Tensor.getElem_ofFn, smul_eq_mul, Finset.mul_sum, div_eq_inv_mul, mul_assoc]
+  simp only [NumLean.Tensor.Lemmas.getElem_ofFn, smul_eq_mul, Finset.mul_sum, div_eq_inv_mul, mul_assoc]
 
 end Tensor
 

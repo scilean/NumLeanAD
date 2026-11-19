@@ -90,18 +90,20 @@ noncomputable def reindexₗ (h : nI = nJ) :
   { toFun := fun x => x.reindex (J := J) h
     map_add' := fun x y => by
       subst h
-      apply NumLean.Tensor.data_ext
+      apply NumLean.Tensor.Lemmas.data_ext
       intro k hk
-      exact (NumLean.Tensor.get_data_add x y k ((x + y).lt_size_data hk)).trans
-        (NumLean.Tensor.get_data_add (x.reindex rfl) (y.reindex rfl) k
-          ((x.reindex rfl + y.reindex rfl).lt_size_data hk)).symm
+      exact (NumLean.Tensor.Lemmas.get_data_add x y k
+          (NumLean.Tensor.Lemmas.lt_size_data (x + y) hk)).trans
+        (NumLean.Tensor.Lemmas.get_data_add (x.reindex rfl) (y.reindex rfl) k
+          (NumLean.Tensor.Lemmas.lt_size_data (x.reindex rfl + y.reindex rfl) hk)).symm
     map_smul' := fun c x => by
       subst h
-      apply NumLean.Tensor.data_ext
+      apply NumLean.Tensor.Lemmas.data_ext
       intro k hk
-      exact (NumLean.Tensor.get_data_smul c x k ((c • x).lt_size_data hk)).trans
-        (NumLean.Tensor.get_data_smul c (x.reindex rfl) k
-          ((c • x.reindex rfl).lt_size_data hk)).symm }
+      exact (NumLean.Tensor.Lemmas.get_data_smul c x k
+          (NumLean.Tensor.Lemmas.lt_size_data (c • x) hk)).trans
+        (NumLean.Tensor.Lemmas.get_data_smul c (x.reindex rfl) k
+          (NumLean.Tensor.Lemmas.lt_size_data (c • x.reindex rfl) hk)).symm }
 
 /-- `reindex` as a continuous linear map (finite dimension). -/
 noncomputable def reindexL (h : nI = nJ) :
@@ -132,7 +134,7 @@ theorem hasAdjoint_reindex (h : nI = nJ) :
   constructor
   intro x y
   change (y.reindex (J := I) h.symm).dot x = y.dot (x.reindex (J := J) h)
-  rw [NumLean.Tensor.dot_eq_sum_data, NumLean.Tensor.dot_eq_sum_data]
+  rw [NumLean.Tensor.Lemmas.dot_eq_sum_data, NumLean.Tensor.Lemmas.dot_eq_sum_data]
   subst h
   rfl
 

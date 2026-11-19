@@ -54,19 +54,19 @@ noncomputable instance vecTangentScalar :
   letI := rclikeOfOps R
   { col := fun dX m => dX[m]
     ofCols := fun v => Tensor.ofFn v
-    col_ofCols := fun v m => NumLean.Tensor.getElem_ofFn v m
-    col_zero := fun m => NumLean.Tensor.getElem_zero m
-    col_add := fun a b m => NumLean.Tensor.getElem_add a b m
-    col_neg := fun a m => NumLean.Tensor.getElem_neg a m
-    col_sub := fun a b m => NumLean.Tensor.getElem_sub a b m
+    col_ofCols := fun v m => NumLean.Tensor.Lemmas.getElem_ofFn v m
+    col_zero := fun m => NumLean.Tensor.Lemmas.getElem_zero m
+    col_add := fun a b m => NumLean.Tensor.Lemmas.getElem_add a b m
+    col_neg := fun a m => NumLean.Tensor.Lemmas.getElem_neg a m
+    col_sub := fun a b m => NumLean.Tensor.Lemmas.getElem_sub a b m
     col_smul := fun c a m => by
-      rw [NumLean.Tensor.getElem_smul, smul_eq_mul] }
+      rw [NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul] }
 
 instance vecTangentScalar_ext :
     letI := rclikeOfOps R
     VecTangent.Ext R M R (Tensor R M) :=
   letI := rclikeOfOps R
-  ⟨fun _ _ h => NumLean.Tensor.ext h⟩
+  ⟨fun _ _ h => NumLean.Tensor.Lemmas.ext h⟩
 
 /-- The batch of `M` tangents of `R^[J]`: the matrix `R^[J, M]`, column `m` the tangent `m`. -/
 noncomputable instance vecTangentTensor :
@@ -79,23 +79,23 @@ noncomputable instance vecTangentTensor :
       Tensor.ofFn fun jm : J × M => cs[IndexType.toFin jm.2][jm.1]
     col_ofCols := fun v m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta,
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta,
         IndexType.fromFin_toFin]
     col_zero := fun m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_zero]
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_zero]
     col_add := fun a b m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add]
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_add]
     col_neg := fun a m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_neg]
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_neg]
     col_sub := fun a b m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_sub]
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_sub]
     col_smul := fun c a m => by
       ext j
-      simp only [NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul] }
+      simp only [NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_smul] }
 
 instance vecTangentTensor_ext :
     letI := rclikeOfOps R
@@ -104,7 +104,7 @@ instance vecTangentTensor_ext :
   ⟨fun a b h => by
     ext ⟨j, m⟩
     have := congrArg (fun t : Tensor R J => t[j]) (h m)
-    simpa only [col, NumLean.Tensor.getElem_ofFn] using this⟩
+    simpa only [col, NumLean.Tensor.Lemmas.getElem_ofFn] using this⟩
 
 @[simp, ops_simp] theorem col_scalar (dX : Tensor R M) (m : M) :
     letI := rclikeOfOps R
@@ -132,8 +132,8 @@ noncomputable instance vecSpreadTensor :
   { spread := fun a z => Tensor.ofFn fun jm => z[jm.1] * a[jm.2]
     col_spread := fun a z m => by
       ext j
-      simp only [col_tensor, col_scalar, NumLean.Tensor.getElem_ofFn,
-        NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm] }
+      simp only [col_tensor, col_scalar, NumLean.Tensor.Lemmas.getElem_ofFn,
+        NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, mul_comm] }
 
 /-- A scalar times a scalar batch: `spread dY z = z • dY`. -/
 noncomputable instance vecSpreadScalar :
@@ -142,7 +142,7 @@ noncomputable instance vecSpreadScalar :
   letI := rclikeOfOps R
   { spread := fun a z => z • a
     col_spread := fun a z m => by
-      simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm] }
+      simp only [col_scalar, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, mul_comm] }
 
 @[simp, ops_simp] theorem spread_tensor (a : Tensor R M) (z : Tensor R J) :
     letI := rclikeOfOps R
@@ -188,12 +188,12 @@ theorem Tensor.dot.arg_a0a1.HasVecFwdFDeriv_rule :
   · show ((g' x dX).1 *ᵥ (f' x dX).2 + (f' x dX).1 *ᵥ (g' x dX).2 : Tensor R M)[m]
       = (hb.deriv (f x, g x)) ((df x).prod (dg x) (col R dX m))
     rw [IsBoundedBilinearMap.deriv_apply, ContinuousLinearMap.prod_apply, hfc, hgc, hfv, hgv,
-      NumLean.Tensor.getElem_add, NumLean.Tensor.getElem_vecMatMul,
-      NumLean.Tensor.getElem_vecMatMul]
+      NumLean.Tensor.Lemmas.getElem_add, NumLean.Tensor.Lemmas.getElem_vecMatMul,
+      NumLean.Tensor.Lemmas.getElem_vecMatMul]
     dsimp only
     have e (u v : Tensor R I) : u.dot v = ∑ i : I, u[i] * v[i] := Tensor.inner_eq_sum u v
     rw [e, e]
-    simp only [col_tensor, NumLean.Tensor.getElem_ofFn]
+    simp only [col_tensor, NumLean.Tensor.Lemmas.getElem_ofFn]
     rw [add_comm]
     congr 1
     exact Finset.sum_congr rfl fun i _ => mul_comm _ _
@@ -228,7 +228,7 @@ theorem ROps.exp.arg_x.HasVecFwdFDeriv_simple_rule :
       (fun x dX => let e := ROps.exp x; (e, e • dX)) := by
   letI := rclikeOfOps R
   refine HasVecFwdFDeriv.of_fwd ROps.exp.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
-  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+  simp only [col_scalar, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, mul_comm]
 
 @[data_synth]
 theorem ROps.sin.arg_x.HasVecFwdFDeriv_simple_rule :
@@ -237,7 +237,7 @@ theorem ROps.sin.arg_x.HasVecFwdFDeriv_simple_rule :
       (fun x dX => (ROps.sin x, ROps.cos x • dX)) := by
   letI := rclikeOfOps R
   refine HasVecFwdFDeriv.of_fwd ROps.sin.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
-  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+  simp only [col_scalar, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, mul_comm]
 
 @[data_synth]
 theorem ROps.cos.arg_x.HasVecFwdFDeriv_simple_rule :
@@ -246,7 +246,7 @@ theorem ROps.cos.arg_x.HasVecFwdFDeriv_simple_rule :
       (fun x dX => (ROps.cos x, (-ROps.sin x) • dX)) := by
   letI := rclikeOfOps R
   refine HasVecFwdFDeriv.of_fwd ROps.cos.arg_x.HasFwdFDeriv_simple_rule (fun _ _ => rfl) (fun x dX m => ?_)
-  simp only [col_scalar, NumLean.Tensor.getElem_smul, smul_eq_mul, mul_comm]
+  simp only [col_scalar, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, mul_comm]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -293,7 +293,7 @@ theorem GetElem.getElem.arg_xs.HasVecFwdFDeriv_simple_rule (i : I) :
   letI := rclikeOfOps R
   refine HasVecFwdFDeriv.of_fwd (GetElem.getElem.arg_xs.HasFwdFDeriv_simple_rule i)
     (fun _ _ => rfl) (fun x dX m => ?_)
-  simp only [col_scalar, col_tensor, NumLean.Tensor.getElem_ofFn]
+  simp only [col_scalar, col_tensor, NumLean.Tensor.Lemmas.getElem_ofFn]
 
 set_option linter.unusedVariables false in
 /-- `Tensor.ofFn fun i => f x i`: every entry's value and batch computed once (`ys`, a `Vector`
@@ -333,7 +333,7 @@ theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
   · rw [ContinuousLinearMap.comp_apply, Tensor.ofFnCLM_apply]
     dsimp only
     ext i
-    simp only [col_tensor, NumLean.Tensor.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn,
+    simp only [col_tensor, NumLean.Tensor.Lemmas.getElem_ofFn, Fin.getElem_fin, Vector.getElem_ofFn,
       Fin.eta, IndexType.fromFin_toFin, ContinuousLinearMap.pi_apply]
     rw [hdf']
     rfl
@@ -433,8 +433,8 @@ theorem HSMul.hSMul.arg_a0a1.HasVecFwdFDeriv_tensor_rule :
   · rw [add_apply, smul_apply,
       ContinuousLinearMap.smulRight_apply, hfc, hgc]
     ext i
-    simp only [col_tensor, col_scalar, NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_add,
-      NumLean.Tensor.getElem_smul, smul_eq_mul, hfv, hgv]
+    simp only [col_tensor, col_scalar, NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_add,
+      NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul, hfv, hgv]
     ring
 
 set_option linter.unusedVariables false in
@@ -458,7 +458,7 @@ theorem HSMul.hSMul.arg_a1.HasVecFwdFDeriv_tensor_rule (c : R) :
     rw [hgv]
   · rw [smul_apply, hgc]
     ext i
-    simp only [col_tensor, NumLean.Tensor.getElem_ofFn, NumLean.Tensor.getElem_smul]
+    simp only [col_tensor, NumLean.Tensor.Lemmas.getElem_ofFn, NumLean.Tensor.Lemmas.getElem_smul]
 
 end Rules
 

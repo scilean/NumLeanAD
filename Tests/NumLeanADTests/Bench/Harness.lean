@@ -4,7 +4,7 @@ public import Lean
 public meta import NumLeanAD
 public import NumLeanADTests.Naive
 public import NumLeanADTests.Bench.Generators
-import NumLean.Scalar.Internal.FastLiterals
+import NumLean.Scalar.Float64
 
 /-!
 # Timing harness

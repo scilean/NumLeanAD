@@ -34,35 +34,35 @@ namespace Tensor
 
 omit [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 theorem getElem_set_self (x : Tensor R I) (i : I) (v : R) : (x.set i v)[i] = v := by
-  rw [← NumLean.Tensor.setElem_eq_set _ _ _ trivial, NumLean.Tensor.getElem_set_eq]
+  rw [← NumLean.Tensor.Lemmas.setElem_eq_set _ _ _ trivial, NumLean.Tensor.Lemmas.getElem_set_eq]
 
 omit [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 theorem getElem_set_of_ne (x : Tensor R I) {i j : I} (v : R) (h : j ≠ i) :
     (x.set i v)[j] = x[j] := by
-  rw [← NumLean.Tensor.setElem_eq_set _ _ _ trivial]
-  exact NumLean.Tensor.getElem_set_ne _ _ _ _ trivial trivial (Ne.symm h)
+  rw [← NumLean.Tensor.Lemmas.setElem_eq_set _ _ _ trivial]
+  exact NumLean.Tensor.Lemmas.getElem_set_ne _ _ _ _ trivial trivial (Ne.symm h)
 
 /-- `(x, v) ↦ x.set i v` as a linear map. -/
 noncomputable def setLM (i : I) : letI := rclikeOfOps R; Tensor R I × R →ₗ[R] Tensor R I :=
   letI := rclikeOfOps R
   { toFun := fun p => p.1.set i p.2
     map_add' := fun p q => by
-      apply NumLean.Tensor.ext
+      apply NumLean.Tensor.Lemmas.ext
       intro j
-      rw [NumLean.Tensor.getElem_add]
+      rw [NumLean.Tensor.Lemmas.getElem_add]
       by_cases h : j = i
       · subst h
         simp only [getElem_set_self, Prod.fst_add, Prod.snd_add]
-      · simp only [getElem_set_of_ne _ _ h, Prod.fst_add, NumLean.Tensor.getElem_add]
+      · simp only [getElem_set_of_ne _ _ h, Prod.fst_add, NumLean.Tensor.Lemmas.getElem_add]
     map_smul' := fun c p => by
-      apply NumLean.Tensor.ext
+      apply NumLean.Tensor.Lemmas.ext
       intro j
-      rw [NumLean.Tensor.getElem_smul]
+      rw [NumLean.Tensor.Lemmas.getElem_smul]
       by_cases h : j = i
       · subst h
         simp only [getElem_set_self, Prod.smul_snd, RingHom.id_apply, smul_eq_mul]
       · simp only [getElem_set_of_ne _ _ h, Prod.smul_fst, RingHom.id_apply,
-          NumLean.Tensor.getElem_smul] }
+          NumLean.Tensor.Lemmas.getElem_smul] }
 
 /-- `(x, v) ↦ x.set i v` as a continuous linear map (finite dimension). -/
 noncomputable def setL (i : I) : letI := rclikeOfOps R; Tensor R I × R →L[R] Tensor R I :=

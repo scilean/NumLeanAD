@@ -44,7 +44,7 @@ attribute [ops_simp] smul_eq_mul mul_one one_mul zero_add add_zero one_smul
 attribute [ops_simp] NumLean.LawfulModuleOps.one_smul
 
 -- `0 + a`, `a + 0` at NumLean's own `+` and `0` (a zero from a NumLean-tier lemma such as
--- `Tensor.dot_zero_right`, which Mathlib's `zero_add` does not match under instance transparency)
+-- `Tensor.Lemmas.dot_zero_right`, which Mathlib's `zero_add` does not match under instance transparency)
 attribute [data_synth_simp, ops_simp] NumLean.LawfulAddMonoidOps.zero_add
   NumLean.LawfulAddMonoidOps.add_zero
 

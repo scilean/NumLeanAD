@@ -81,7 +81,7 @@ theorem Id.pure_eq_val {α : Type u} (a : α) : (pure a : Id α) = a := rfl
 /-- A `Nat`-indexed read of `R^[n]` (the `UntypedIndex` instance: the proof `h : i < n` comes
 from the loop's membership) is the read at `⟨i, h⟩`. -/
 @[for_all_simp]
-theorem Tensor.getElem_nat_eq_getElem_fin {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs]
+theorem Tensor.Lemmas.getElem_nat_eq_getElem_fin {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs]
     {n : ℕ} (x : Tensor R (Fin n)) (i : ℕ) (h : i < n) :
     x[i]'h = x[(⟨i, h⟩ : Fin n)] := rfl
 
