@@ -48,7 +48,7 @@ theorem finiteDimensional : letI := rclikeOfOps R; FiniteDimensional R (Tensor R
   exact (NumLean.Tensor.linearEquivFun (K := R) (X := R) (I := I)).symm.finiteDimensional
 
 /-- `⟪x, y⟫ = ∑ i, x[i] * y[i]` at a real scalar. -/
-theorem inner_eq_sum (x y : Tensor R I) :
+theorem inner_eq_sum [Fintype I] (x y : Tensor R I) :
     letI := rclikeOfOps R
     inner R x y = ∑ i : I, x[i] * y[i] := by
   letI := rclikeOfOps R
@@ -64,18 +64,22 @@ noncomputable def matVecMulₗ :
   letI := rclikeOfOps R
   LinearMap.mk₂ R (fun A x => A *ᵥ x)
     (fun A B x => by
+      let := IndexType.fintype J
       ext i
       simp only [NumLean.Tensor.Lemmas.getElem_matVecMul, NumLean.Tensor.Lemmas.getElem_add, add_mul,
         Finset.sum_add_distrib])
     (fun c A x => by
+      let := IndexType.fintype J
       ext i
       simp only [NumLean.Tensor.Lemmas.getElem_matVecMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_assoc])
     (fun A x y => by
+      let := IndexType.fintype J
       ext i
       simp only [NumLean.Tensor.Lemmas.getElem_matVecMul, NumLean.Tensor.Lemmas.getElem_add, mul_add,
         Finset.sum_add_distrib])
     (fun c A x => by
+      let := IndexType.fintype J
       ext i
       simp only [NumLean.Tensor.Lemmas.getElem_matVecMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
@@ -96,6 +100,8 @@ theorem hasAdjoint_matVecMul_right (A : Tensor R (I × J)) :
     letI := rclikeOfOps R
     HasAdjoint R (fun x : Tensor R J => A *ᵥ x) (fun dy => dy *ᵥ A) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
   constructor
   intro x dy
   simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_matVecMul,
@@ -108,6 +114,8 @@ theorem hasAdjoint_matVecMul_left (x : Tensor R J) :
     HasAdjoint R (fun A : Tensor R (I × J) => A *ᵥ x)
       (fun dy => Tensor.ofFn fun ij : I × J => dy[ij.1] * x[ij.2]) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
   constructor
   intro A dy
   simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_matVecMul, NumLean.Tensor.Lemmas.getElem_ofFn,

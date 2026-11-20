@@ -76,7 +76,7 @@ theorem hasFDerivAt_replicate (c : R) :
   rwa [replicateCLM_coe] at h
 
 /-- The sum of the entries as a kernel: `dy.dot (replicate 1) = ∑ i, dy[i]`. -/
-theorem dot_replicate_one (dy : Tensor R I) :
+theorem dot_replicate_one [Fintype I] (dy : Tensor R I) :
     letI := rclikeOfOps R
     dy.dot (Tensor.replicate 1) = ∑ i : I, dy[i] := by
   letI := rclikeOfOps R
@@ -89,6 +89,7 @@ theorem hasAdjoint_replicate :
     letI := rclikeOfOps R
     HasAdjoint R (fun c : R => (Tensor.replicate c : Tensor R I))
       (fun dy => dy.dot (Tensor.replicate 1)) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   constructor
   intro c dy

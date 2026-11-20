@@ -174,6 +174,7 @@ theorem Tensor.dot.arg_a0a1.HasVecFwdFDeriv_rule :
         let' (y, dY) := f' x dX
         let' (z, dZ) := g' x dX
         (y.dot z, (z *ᵥ dY : Tensor R M) + (y *ᵥ dZ : Tensor R M))) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   intro _ XI _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, hfc⟩ := hf
@@ -311,6 +312,7 @@ theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
         (Tensor.ofFn fun i => ys[IndexType.toFin i].1,
          Tensor.ofFn fun im : I × M => ys[IndexType.toFin im.1].2[im.2])) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
   intro _ XI _ _ _ f f' hf
   have hv : ∀ i x dX, (f' i x dX).1 = f x i := fun i => (hf i).val
   choose df hdf hdf' using fun i => (hf i).deriv

@@ -81,6 +81,7 @@ theorem setL_apply (i : I) (p : Tensor R I × R) :
 theorem hasAdjoint_set (i : I) :
     letI := rclikeOfOps R
     HasAdjoint R (fun p : Tensor R I × R => p.1.set i p.2) (fun dy => (dy.set i 0, dy[i])) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   classical
   constructor

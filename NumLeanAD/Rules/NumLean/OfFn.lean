@@ -59,7 +59,7 @@ theorem ofFnCLM_coe :
     ⇑(ofFnCLM (R := R) (Rs := Rs) (I := I)) = fun f : I → R => Tensor.ofFn f := rfl
 
 /-- The adjoint of `Tensor.ofFn` reads the entries back. -/
-theorem hasAdjoint_ofFn :
+theorem hasAdjoint_ofFn [Fintype I] :
     letI := rclikeOfOps R
     HasAdjoint R (fun f : I → R => (Tensor.ofFn f : Tensor R I)) (fun dy => fun i => dy[i]) := by
   letI := rclikeOfOps R
@@ -204,6 +204,7 @@ theorem Tensor.ofFn.arg_f.HasFwdFDeriv_index_rule :
       (fun x dx =>
         (Tensor.ofFn (fun i => (f' i x dx).1), Tensor.ofFn (fun i => (f' i x dx).2))) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
   intro _ f f' hf
   have hv : ∀ i x dx, (f' i x dx).1 = f x i := fun i => (hf i).val
   choose df hdf hdf' using fun i => (hf i).deriv
@@ -238,6 +239,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
             let' (y, df') := f' i x
             let dyi := dy[i]
             df' dyi dx) (0 : X))) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
@@ -283,6 +285,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
             let' (y, df') := f' i x
             let dyi := dy[i]
             df' dyi dx) dx)) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   intro _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val

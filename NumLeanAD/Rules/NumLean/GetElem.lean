@@ -45,6 +45,7 @@ noncomputable def getElemCLM (i : I) : letI := rclikeOfOps R; Tensor R I →L[R]
 
 theorem getElemCLM_apply (i : I) (x : Tensor R I) :
     letI := rclikeOfOps R; getElemCLM (R := R) i x = x[i] := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   change inner R ((0 : Tensor R I).set i 1) x = x[i]
   rw [inner_eq_sum_star, Finset.sum_eq_single i]
@@ -70,6 +71,7 @@ theorem hasFDerivAt_getElem (i : I) (x : Tensor R I) :
 theorem hasAdjoint_getElem (i : I) :
     letI := rclikeOfOps R
     HasAdjoint R (fun x : Tensor R I => x[i]) (fun dr => (0 : Tensor R I).set i dr) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   constructor
   intro x dr
@@ -128,6 +130,7 @@ theorem oneHotCLM_apply (i : I) (dr : R) :
 theorem hasAdjoint_getElem_oneHotCLM (i : I) :
     letI := rclikeOfOps R
     HasAdjoint R (fun x : Tensor R I => x[i]) (oneHotCLM i) := by
+  let := IndexType.fintype I
   letI := rclikeOfOps R
   refine HasAdjoint.congr_adj _ _ _ (hasAdjoint_getElem i) ?_
   funext dr

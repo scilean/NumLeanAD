@@ -347,6 +347,7 @@ theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_sparse_rule :
         (Tensor.ofFn fun i => ys[IndexType.toFin i].1,
          SparseBatch.stack fun i => ys[IndexType.toFin i].2)) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
   intro X _ _ XI _ _ _ f f' hf
   have hv : ∀ i x dX, (f' i x dX).1 = f x i := fun i => (hf i).val
   choose df hdf hdf' using fun i => (hf i).deriv

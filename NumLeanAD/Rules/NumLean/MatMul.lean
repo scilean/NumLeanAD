@@ -46,18 +46,22 @@ noncomputable def matMulₗ :
   letI := rclikeOfOps R
   LinearMap.mk₂ R (fun A B => A *ᵥ B)
     (fun A A' B => by
+      let := IndexType.fintype J
       ext ⟨i, l⟩
       simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_add, add_mul,
         Finset.sum_add_distrib])
     (fun c A B => by
+      let := IndexType.fintype J
       ext ⟨i, l⟩
       simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_assoc])
     (fun A B B' => by
+      let := IndexType.fintype J
       ext ⟨i, l⟩
       simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_add, mul_add,
         Finset.sum_add_distrib])
     (fun c A B => by
+      let := IndexType.fintype J
       ext ⟨i, l⟩
       simp only [NumLean.Tensor.Lemmas.getElem_matMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
@@ -79,6 +83,9 @@ theorem hasAdjoint_matMul_right (A : Tensor R (I × J)) :
     HasAdjoint R (fun B : Tensor R (J × L) => A *ᵥ B)
       (fun dC => (Tensor.ofFn fun ji : J × I => A[ji.2, ji.1]) *ᵥ dC) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
+  let := IndexType.fintype L
   constructor
   intro B dC
   simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.Lemmas.getElem_matMul,
@@ -96,6 +103,9 @@ theorem hasAdjoint_matMul_left (B : Tensor R (J × L)) :
     HasAdjoint R (fun A : Tensor R (I × J) => A *ᵥ B)
       (fun dC => dC *ᵥ (Tensor.ofFn fun lj : L × J => B[lj.2, lj.1])) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
+  let := IndexType.fintype L
   constructor
   intro A dC
   simp only [inner_eq_sum, Fintype.sum_prod_type, NumLean.Tensor.Lemmas.getElem_matMul,

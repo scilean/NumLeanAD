@@ -39,18 +39,22 @@ noncomputable def vecMatMulₗ :
   letI := rclikeOfOps R
   LinearMap.mk₂ R (fun x A => x *ᵥ A)
     (fun x y A => by
+      let := IndexType.fintype I
       ext j
       simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_add, add_mul,
         Finset.sum_add_distrib])
     (fun c x A => by
+      let := IndexType.fintype I
       ext j
       simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_assoc])
     (fun x A B => by
+      let := IndexType.fintype I
       ext j
       simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_add, mul_add,
         Finset.sum_add_distrib])
     (fun c x A => by
+      let := IndexType.fintype I
       ext j
       simp only [NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_smul, smul_eq_mul,
         Finset.mul_sum, mul_left_comm])
@@ -72,6 +76,8 @@ theorem hasAdjoint_vecMatMul_right (x : Tensor R I) :
     HasAdjoint R (fun A : Tensor R (I × J) => x *ᵥ A)
       (fun dy => Tensor.ofFn fun ij : I × J => x[ij.1] * dy[ij.2]) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
   constructor
   intro A dy
   simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_ofFn,
@@ -85,6 +91,8 @@ theorem hasAdjoint_vecMatMul_left (A : Tensor R (I × J)) :
     letI := rclikeOfOps R
     HasAdjoint R (fun x : Tensor R I => x *ᵥ A) (fun dy => A *ᵥ dy) := by
   letI := rclikeOfOps R
+  let := IndexType.fintype I
+  let := IndexType.fintype J
   constructor
   intro x dy
   simp only [inner_eq_sum, NumLean.Tensor.Lemmas.getElem_vecMatMul, NumLean.Tensor.Lemmas.getElem_matVecMul,
