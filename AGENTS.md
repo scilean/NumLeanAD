@@ -115,11 +115,16 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
     derivative has the pullback `w ↦ (tangent in the direction of ones) ⊙ w` (no kernels in it).
   - `Rev/Map.lean` — `run_outStores_localAt`, `runAll_snd_local`, `hasRevFDeriv_run_local` (the theorem for a
     launch), `AnyBuf.Lemmas.view_ofTensor_read`.
+  - `Rev/Parts.lean` — the adjoint of a derivative on a product, argument by argument: `HasAdjoint.prod_parts`,
+    `IsLinearMap.restrict_fst/_snd`, `hasAdjoint_of_local` (an own-index tensor), `hasAdjoint_scalar_dot` (a
+    scalar parameter: `w ↦ ⟪Λ 1, w⟫`), `hasRevFDeriv_of_hasAdjoint`.
   - `Rev/Example.lean` — `kernel_rev` end to end: `axpyV`, `rsqrtV` (under `0 < eps`), `autodiff … (rules := rev)`
     on a caller, a refusal.
   - The command `kernel_rev foo in x` is in `Fwd/Command.lean` (it does `kernel_fwd` and then: `foo.fwdKernel_local`,
     `foo.fwdDeriv_local`, `foo.revDeriv`, `foo.arg_x.HasRevFDeriv_uncurried`, the `HasRevFDeriv` and
-    `HasRevFDerivUpdate` rules). One tensor argument of the size of the output. A local derivative is diagonal,
+    `HasRevFDerivUpdate` rules, `foo.fwdDeriv_local_x` per tensor). One to four named arguments, each a tensor of
+    the size of the output read at `gid`, or a scalar parameter (its pullback: the tangent in the direction `1`
+    and a dot product). A local derivative is diagonal,
     so its own adjoint (`hasRevFDeriv_of_local_self`): the pullback at `w` is **one launch of the derivative
     program with `w` as the tangent input**; no adjoint program is needed for this pattern.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`

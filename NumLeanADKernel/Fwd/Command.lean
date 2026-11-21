@@ -2,6 +2,7 @@ import NumLeanADKernel.Fwd.Launch
 import NumLeanADKernel.Fwd.RuleAttr
 import NumLeanADKernel.Fwd.Staged
 import NumLeanADKernel.Rev.Map
+import NumLeanADKernel.Rev.Parts
 import NumLeanAD
 
 /-!
@@ -37,7 +38,7 @@ open Lean Meta Elab Term Command
 
 namespace KernelLang.FwdCommand
 
-open NumLeanAD.Autodiff (addTheorem addDefinition addRule)
+open NumLeanAD.Autodiff (addTheorem addDefinition addRule nestedTuple nestedProd nestedProjs)
 
 /-- For debugging the command: the proof of the rule is cut after this many steps (and ends in `sorry`). -/
 register_option kernel_fwd.heartbeats : Nat := { defValue := 4000000, descr := "the heartbeats of the proof of the rule" }
@@ -110,7 +111,9 @@ def addThm (name : Name) (xs : Array Lean.Expr) (stmt proof : Term) (doc : Strin
   addDecl (.thmDecl { name, levelParams := (collectLevelParams {} type).params.toList, type, value })
   addDocStringCore name doc
 
-/-- `kernel_fwd foo in x y`. -/
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 4000000 in
+/-- `kernel_fwd foo in x y`, and with `rev` also reverse mode (`kernel_rev`). -/
 def elabKernelFwd (foo : Name) (namedNames : Array Name)
     (assumed : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]) (smooth? : Option Term := none)
     (rev : Bool := false) :
@@ -482,149 +485,251 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
         -- reverse mode, for one tensor argument that the program reads at the work item's own index
         if rev then
-          unless named.size == 1 && !scalarArg named[0]! && !initNamed do
-            throwError "kernel_rev: reverse mode is for one named argument, a tensor that is a buffer of the launch \
-              (not a parameter, not the initial output)"
-          let x := named[0]!
-          let T ← inferType x
-          unless ← isDefEq T (← inferType init) do
-            throwError "kernel_rev: the named argument and the output of the launch must be tensors of the same \
-              size:{indentExpr T}{indentExpr (← inferType init)}"
-          let TS ← exprToSyntax T
-          let xName := argNames[0]!
+          let n := named.size
+          unless n ≤ 4 do throwError "kernel_rev: {n} named arguments; one to four are supported"
+          if initNamed then
+            throwError "kernel_rev: a named argument that is the initial output of the launch is not supported yet"
+          let isTensor (x : Lean.Expr) : Bool := !scalarArg x
+          let Ts ← named.mapM fun x => inferType x
+          for x in named, T in Ts do
+            if isTensor x then
+              unless ← isDefEq T (← inferType init) do
+                throwError "kernel_rev: the named tensor `{x}` and the output of the launch must be tensors of \
+                  the same size:{indentExpr T}{indentExpr (← inferType init)}"
+          let TSs ← Ts.mapM exprToSyntax
+          let outTS ← exprToSyntax (← inferType init)
           -- the tangent buffers of the derivative program, by position
           let tanMask : List Bool :=
             bEntries.toList.flatMap fun e => if (bufVar? e).isSome then [false, true] else [false]
           let actS : Term ← `(maskOf $(quote tanMask))
-          let actE ← instantiateMVars (← elabTerm actS none)
-          unless ← evalBool (mkAppN (mkConst ``KernelLang.WKernel.localAt) #[mkConst kernName, actE]) do
-            throwError "kernel_rev: the program of {.ofConstName foo} does not read `{x}` at the index `gid` of the \
-              work item only, or it does not store at `gid`, or it has shared arrays (`WKernel.localAt` of its \
-              derivative program): reverse mode covers the own-index access pattern only so far"
           let localName := foo ++ `fwdKernel_local
-          addTheorem localName #[] (← `(WKernel.localAt $kern $actS = true)) (← `(by kernel_rfl))
-            s!"The derivative program of `{foo}` reads its tangent buffers at the work item's own index only \
-              (`kernel_rev`)."
-          -- the tangent of an entry depends on the direction at that entry only
-          let locName := foo ++ `fwdDeriv_local
+          if named.any isTensor then
+            let actE ← instantiateMVars (← elabTerm actS none)
+            unless ← evalBool (mkAppN (mkConst ``KernelLang.WKernel.localAt) #[mkConst kernName, actE]) do
+              throwError "kernel_rev: the program of {.ofConstName foo} does not read its named tensors at the index \
+                `gid` of the work item only, or it does not store at `gid`, or it has shared arrays \
+                (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern \
+                only so far"
+            addTheorem localName #[] (← `(WKernel.localAt $kern $actS = true)) (← `(by kernel_rfl))
+              s!"The derivative program of `{foo}` reads its tangent buffers at the work item's own index only \
+                (`kernel_rev`)."
           let iI := mkIdent `i
           let hiI := mkIdent `hi
-          withLocalDeclsDND #[(`dx, T), (`dx', T)] fun ds => do
-            let d₁ := ds[0]!
-            let d₂ := ds[1]!
-            let FDat (d : Lean.Expr) : TermElabM Term := exprToSyntax (mkAppN (mkConst fwdName lvls) (xs ++ #[d]))
-            let viewsAt (d : Lean.Expr) : TermElabM Term := do
-              let mut vs : Array Term := #[]
-              for e in bEntries do
-                vs := vs.push (← `(AnyBuf.view $(← exprToSyntax e)))
-                if (bufVar? e).isSome then
-                  vs := vs.push (← `(AnyBuf.view $(← exprToSyntax (e.replaceFVar x d))))
-              tupleStx vs
-            let insAt (d : Lean.Expr) : TermElabM Term := do
-              let mut bs : Array Term := #[]
-              for e in bEntries do
-                bs := bs.push (← exprToSyntax e)
-                if (bufVar? e).isSome then bs := bs.push (← exprToSyntax (e.replaceFVar x d))
-              tupleStx bs
-            let mut agree : Term ← `(Bufs.AgreeAt.nilL (R := $RS) ($iI).val)
-            for e in bEntries.reverse do
-              if (bufVar? e).isSome then
-                agree ← `(Bufs.AgreeAt.cons_atL $agree
-                  (AnyBuf.view $(← exprToSyntax (e.replaceFVar x d₁)))
-                  (AnyBuf.view $(← exprToSyntax (e.replaceFVar x d₂))) rfl rfl
-                  ((AnyBuf.Lemmas.view_ofTensor_read _ $iI).trans
-                    (($hiI).trans (AnyBuf.Lemmas.view_ofTensor_read _ $iI).symm)))
-              agree ← `(Bufs.AgreeAt.cons_sameL $agree false (AnyBuf.view $(← exprToSyntax e)))
-            let paramsS ← tupleStx (← pEntries.mapM fun e => exprToSyntax e)
-            let d₁S ← exprToSyntax d₁
-            let d₂S ← exprToSyntax d₂
-            let indepAt (d : Lean.Expr) : TermElabM Term :=
-              exprToSyntax (mkAppN (mkConst indepName lvls) (xs ++ #[d]))
-            addThm locName (xs ++ ds)
-              (← `(∀ ($iI : Fin $mS), $d₁S[$iI] = $d₂S[$iI] → ($(← FDat d₁)).2[$iI] = ($(← FDat d₂)).2[$iI]))
-              (← `(by
-                intro $iI:ident $hiI:ident
-                have hag := $agree
-                exact WKernel.Lemmas.runAll_snd_local $kern $actS $(mkIdent localName)
-                  ($paramsS : Env $RS (WKernel.sig $kern).params)
-                  ($(← insAt d₁) : Ins $RS (WKernel.sig $kern).bufs)
-                  ($(← insAt d₂) : Ins $RS (WKernel.sig $kern).bufs) $gdimsS $initS $initS $zeroS $zeroS
-                  $(← indepAt d₁) $(← indepAt d₂) $iI hag.size hag.dims hag.inact hag.own rfl))
-              s!"The entry `i` of the tangent of `{foo}` depends on the direction at the entry `i` only \
-                (`kernel_rev`)."
-          -- the program: the value, and the pullback as one launch of the derivative program at the cotangent
+          let dDecls ← named.mapM fun x => do
+            return ((← x.fvarId!.getUserName).appendBefore "d", (← inferType x))
+          let locNameOf (j : Nat) : Name := foo ++ Name.mkSimple s!"fwdDeriv_local_{argNames[j]!}"
+          -- for every named tensor: the tangent of an entry depends on its direction at that entry only
+          for j in [0:n] do
+            let x := named[j]!
+            if isTensor x then
+              withLocalDeclsDND dDecls fun ds => withLocalDeclD `d' Ts[j]! fun d' => do
+                let ds' := ds.set! j d'
+                let tan (dv : Array Lean.Expr) (y : Lean.Expr) : Lean.Expr := dv[idx y]!
+                let FDat (dv : Array Lean.Expr) : TermElabM Term :=
+                  exprToSyntax (mkAppN (mkConst fwdName lvls) (xs ++ dv))
+                let indepAt (dv : Array Lean.Expr) : TermElabM Term :=
+                  exprToSyntax (mkAppN (mkConst indepName lvls) (xs ++ dv))
+                let insAt (dv : Array Lean.Expr) : TermElabM Term := do
+                  let mut bs : Array Term := #[]
+                  for e in bEntries do
+                    bs := bs.push (← exprToSyntax e)
+                    if let some y := bufVar? e then bs := bs.push (← exprToSyntax (e.replaceFVar y (tan dv y)))
+                  tupleStx bs
+                let paramsAt (dv : Array Lean.Expr) : TermElabM Term := do
+                  let mut ps : Array Term := #[]
+                  for e in pEntries do
+                    ps := ps.push (← exprToSyntax e)
+                    if isNamed e then ps := ps.push (← exprToSyntax (tan dv e))
+                  tupleStx ps
+                let mut agree : Term ← `(Bufs.AgreeAt.nilL (R := $RS) ($iI).val)
+                for e in bEntries.reverse do
+                  if let some y := bufVar? e then
+                    if y == x then
+                      agree ← `(Bufs.AgreeAt.cons_atL $agree
+                        (AnyBuf.view $(← exprToSyntax (e.replaceFVar y ds[j]!)))
+                        (AnyBuf.view $(← exprToSyntax (e.replaceFVar y d'))) rfl rfl
+                        ((AnyBuf.Lemmas.view_ofTensor_read _ $iI).trans
+                          (($hiI).trans (AnyBuf.Lemmas.view_ofTensor_read _ $iI).symm)))
+                    else
+                      agree ← `(Bufs.AgreeAt.cons_sameL $agree true
+                        (AnyBuf.view $(← exprToSyntax (e.replaceFVar y (tan ds y)))))
+                  agree ← `(Bufs.AgreeAt.cons_sameL $agree false (AnyBuf.view $(← exprToSyntax e)))
+                let dS ← exprToSyntax ds[j]!
+                let d'S ← exprToSyntax d'
+                addThm (locNameOf j) (xs ++ ds ++ #[d'])
+                  (← `(∀ ($iI : Fin $mS), $dS[$iI] = $d'S[$iI] → ($(← FDat ds)).2[$iI] = ($(← FDat ds')).2[$iI]))
+                  (← `(by
+                    intro $iI:ident $hiI:ident
+                    have hag := $agree
+                    exact WKernel.Lemmas.runAll_snd_local $kern $actS $(mkIdent localName)
+                      ($(← paramsAt ds) : Env $RS (WKernel.sig $kern).params)
+                      ($(← insAt ds) : Ins $RS (WKernel.sig $kern).bufs)
+                      ($(← insAt ds') : Ins $RS (WKernel.sig $kern).bufs) $gdimsS $initS $initS $zeroS $zeroS
+                      $(← indepAt ds) $(← indepAt ds') $iI hag.size hag.dims hag.inact hag.own rfl))
+                  s!"The entry `i` of the tangent of `{foo}` depends on the direction of `{argNames[j]!}` at \
+                    the entry `i` only (`kernel_rev`)."
+          -- the program: the value, and for every argument its pullback: for a tensor, one launch of the
+          -- derivative program with the cotangent in the place of its tangent; for a scalar, the tangent in the
+          -- direction `1` and a dot product
           let revName := foo ++ `revDeriv
+          let wI := mkIdent `w
           let fooApp ← exprToSyntax (mkAppN (mkConst foo lvls) xs)
-          let FDw ← withLocalDeclD `w T fun w => do
-            exprToSyntax (← mkLambdaFVars #[w] (mkAppN (mkConst fwdName lvls) (xs ++ #[w])))
-          let revVal ← elabTerm (← `(($fooApp, fun (w : $TS) => ($FDw w).2))) none
+          let fooFD ← exprToSyntax (mkAppN (mkConst fwdName lvls) xs)
+          let mut gs : Array Term := #[]
+          for j in [0:n] do
+            let mut ts : Array Term := #[]
+            for k in [0:n] do
+              if k == j then
+                ts := ts.push (← if isTensor named[j]! then pure (wI : Term) else `((1 : $(TSs[k]!))))
+              else ts := ts.push (← `((0 : $(TSs[k]!))))
+            let fd ← `(($fooFD $ts*).2)
+            gs := gs.push (← if isTensor named[j]! then pure fd else `(NumLean.Tensor.dot $fd $wI))
+          let revVal ← elabTerm (← `(($fooApp, fun ($wI : $outTS) => $(← nestedTuple gs)))) none
           synthesizeSyntheticMVarsNoPostponing
-          addDefinition revName xs (← Core.betaReduce (← instantiateMVars revVal))
-            s!"The reverse derivative of the launch `{foo}` in `{xName}` (`kernel_rev`): the value, and the \
-              pullback as one launch of the derivative program with the cotangent in the place of the tangent \
-              (the derivative is diagonal, so it is its own adjoint)." (inline := false)
-          let RD ← exprToSyntax (← mkLambdaFVars #[x] (mkAppN (mkConst revName lvls) xs))
-          let FDl ← withLocalDeclD `dx T fun d => do
-            exprToSyntax (← mkLambdaFVars #[x, d] (mkAppN (mkConst fwdName lvls) (xs ++ #[d])))
-          let LOC ← withLocalDeclsDND #[(`dx, T), (`dx', T)] fun ds => do
-            exprToSyntax (← mkLambdaFVars (#[x] ++ ds) (mkAppN (mkConst locName lvls) (xs ++ ds)))
+          addDefinition revName xs (← instantiateMVars revVal)
+            s!"The reverse derivative of the launch `{foo}` in `{namedNames.toList}` (`kernel_rev`): the value, and \
+              the pullback. For a tensor argument it is one launch of the derivative program with the cotangent in \
+              the place of its tangent (the derivative is diagonal in it); for a scalar argument, the tangent in \
+              the direction `1` and a dot product." (inline := false)
+          -- the uncurried theorem
+          let pI := mkIdent `p
+          let dpI := mkIdent `dp
+          let D ← nestedProd TSs
+          let projs ← nestedProjs pI n
+          let dprojs ← nestedProjs dpI n
+          let RDc ← exprToSyntax (← mkLambdaFVars named (mkAppN (mkConst revName lvls) xs))
+          let FDc ← withLocalDeclsDND dDecls fun ds => do
+            exprToSyntax (← mkLambdaFVars (named ++ ds) (mkAppN (mkConst fwdName lvls) (xs ++ ds)))
+          let Fu ← `(fun ($pI : $D) => $F $projs*)
+          let RDu ← `(fun ($pI : $D) => $RDc $projs*)
+          let FDu ← `(fun ($pI : $D) ($dpI : $D) => $FDc $projs* $dprojs*)
           let fwdRule ← exprToSyntax (mkAppN (mkConst ruleName lvls) (others ++ zs ++ hyps))
+          -- the projections as continuous linear maps
+          -- (with their types written out: the unifier does not find a map from the function it is)
+          let restProd (k : Nat) : TermElabM Term := nestedProd (TSs.extract k n)
+          let sndC (k : Nat) : TermElabM Term := do
+            `(ContinuousLinearMap.snd $RS $(TSs[k]!) $(← restProd (k + 1)))
+          let fstC (k : Nat) : TermElabM Term := do
+            `(ContinuousLinearMap.fst $RS $(TSs[k]!) $(← restProd (k + 1)))
+          let clm (j : Nat) : TermElabM Term := do
+            if n == 1 then `(ContinuousLinearMap.id $RS $(TSs[0]!))
+            else
+              let cnt := if j + 1 == n then n - 1 else j
+              let mut chain : Option Term := none
+              for k in [0:cnt] do
+                let sk ← sndC k
+                chain := some (← match chain with
+                  | none => pure sk
+                  | some c => `(($sk).comp $c))
+              if j + 1 == n then pure chain.get!
+              else
+                let fj ← fstC j
+                match chain with
+                | none => pure fj
+                | some c => `(($fj).comp $c)
+          let hids := (List.range n).toArray.map fun j => mkIdent (Name.mkSimple s!"hid{j}")
+          let mut utacs : Array (TSyntax `tactic) := #[]
+          utacs := utacs.push (← `(tactic| let := NumLeanAD.rclikeOfOps $RS))
+          for j in [0:n] do
+            let c ← clm j
+            utacs := utacs.push (← `(tactic|
+              have $(hids[j]!) : NumLeanAD.HasFwdFDeriv $RS (fun ($pI : $D) => $(projs[j]!))
+                  (fun ($pI : $D) ($dpI : $D) => ($(projs[j]!), $(dprojs[j]!))) :=
+                NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => $c) (fun _ => ($c).hasFDerivAt)
+                  (fun _ _ => rfl)))
+          let unders ← (Array.replicate n ()).mapM fun _ => `(_)
+          let hidsT : Array Term := hids.map fun h => (h : Term)
+          utacs := utacs.push (← `(tactic|
+            have hf : NumLeanAD.HasFwdFDeriv $RS $Fu $FDu := $fwdRule $unders* $hidsT*))
+          -- the adjoint, argument by argument
+          let hΛ := mkIdent `hΛ
+          let mut lins : Array Term := #[(hΛ : Term)]
+          for j in [0:n - 1] do
+            lins := lins.push (← `(NumLeanAD.IsLinearMap.restrict_snd $(lins[j]!)))
+          let base (j : Nat) (hl : Term) : TermElabM Term := do
+            if isTensor named[j]! then
+              let LOC ← withLocalDeclsDND dDecls fun ds => withLocalDeclD `d' Ts[j]! fun d' => do
+                exprToSyntax (← mkLambdaFVars (named ++ ds ++ #[d'])
+                  (mkAppN (mkConst (locNameOf j) lvls) (xs ++ ds ++ #[d'])))
+              let vI := mkIdent `v
+              let v'I := mkIdent `v'
+              let mut emb : Array Term := #[]
+              for k in [0:n] do
+                emb := emb.push (← if k == j then pure (vI : Term) else `((0 : $(TSs[k]!))))
+              `(NumLeanAD.hasAdjoint_of_local $hl (fun $vI $v'I $iI $hiI => $LOC $projs* $emb* $v'I $iI $hiI))
+            else `(NumLeanAD.hasAdjoint_scalar_dot $hl)
+          let mut adj ← base (n - 1) lins[n - 1]!
+          for j in (List.range (n - 1)).reverse do
+            adj ← `(NumLeanAD.HasAdjoint.prod_parts $(lins[j]!)
+              $(← base j (← `(NumLeanAD.IsLinearMap.restrict_fst $(lins[j]!)))) $adj)
+          utacs := utacs.push (← `(tactic|
+            refine NumLeanAD.hasRevFDeriv_from_hasRevFDeriv
+              (NumLeanAD.hasRevFDeriv_of_hasAdjoint hf (G := fun ($pI : $D) => ($RDu $pI).2)
+                (fun $pI $hΛ => $adj)) ?_))
+          utacs := utacs.push (← `(tactic| funext $pI))
+          utacs := utacs.push (← `(tactic| rfl))
           let uncName := foo ++ suffix ++ `HasRevFDeriv_uncurried
-          addThm uncName (others ++ zs ++ hyps)
-            (← `(letI := NumLeanAD.rclikeOfOps $RS
-              NumLeanAD.HasRevFDeriv $RS $F $RD))
-            (← `(by
-              let := NumLeanAD.rclikeOfOps $RS
-              have hid : NumLeanAD.HasFwdFDeriv $RS (fun x : $TS => x) (fun x dx => (x, dx)) :=
-                NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => ContinuousLinearMap.id $RS _)
-                  (fun x => hasFDerivAt_id x) (fun _ _ => rfl)
-              have hf : NumLeanAD.HasFwdFDeriv $RS $F $FDl := $fwdRule _ hid
-              exact NumLeanAD.hasRevFDeriv_of_local_self hf (fun x dx dx' i hi => $LOC x dx dx' i hi)))
-            s!"`{revName}` is the reverse derivative of `{foo}` in `{xName}` (`kernel_rev`)."
+          withTheReader Core.Context (fun c => { c with maxHeartbeats := kernel_fwd.heartbeats.get c.options * 1000 }) <|
+              withCurrHeartbeats do
+            addThm uncName (others ++ zs ++ hyps)
+              (← `(letI := NumLeanAD.rclikeOfOps $RS
+                NumLeanAD.HasRevFDeriv $RS $Fu $RDu))
+              (← `(by $[$utacs]*))
+              s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{namedNames.toList}` \
+                (`kernel_rev`)."
           let unc ← exprToSyntax (mkAppN (mkConst uncName lvls) (others ++ zs ++ hyps))
-          let revRuleName := foo ++ suffix ++ `HasRevFDeriv_rule
-          let xf := fs[0]!
-          let xf' := fs'[0]!
-          let xh := hfs[0]!
-          addThm revRuleName (others ++ zs ++ hyps)
-            (← `(letI := NumLeanAD.rclikeOfOps $RS
-              ∀ {$V : Type} [NormedAddCommGroup $V] [NormedSpace $RS $V] [AdjointSpace $RS $V] ($xf : $V → $TS) {$xf'}
-                ($xh : NumLeanAD.HasRevFDeriv $RS $xf $xf'),
-              NumLeanAD.HasRevFDeriv $RS (fun $v => $F ($xf $v))
-                (fun $v =>
-                  let' (a, df) := $xf' $v
-                  let' (w, dF) := $RD a
-                  (w, fun dw =>
-                    let da := dF dw
-                    let dv := df da
-                    dv))))
-            (← `(by
-              let := NumLeanAD.rclikeOfOps $RS
-              intro $V:ident _ _ _ $xf:ident $xf':ident $xh:ident
-              exact NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₁ (F := $F) $unc $xh))
-            s!"The `HasRevFDeriv` rule of the launch `{foo}` in `{xName}` (`kernel_rev`): the pullback is \
-              `{revName}`."
-          addRule revRuleName ``NumLeanAD.HasRevFDeriv foo
-          -- the same with an accumulating premise: the form the engine asks of an argument
-          let updRuleName := foo ++ suffix ++ `HasRevFDerivUpdate_rule
-          addThm updRuleName (others ++ zs ++ hyps)
-            (← `(letI := NumLeanAD.rclikeOfOps $RS
-              ∀ {$V : Type} [NormedAddCommGroup $V] [NormedSpace $RS $V] [AdjointSpace $RS $V] ($xf : $V → $TS) {$xf'}
-                ($xh : NumLeanAD.HasRevFDerivUpdate $RS $xf $xf'),
-              NumLeanAD.HasRevFDerivUpdate $RS (fun $v => $F ($xf $v))
-                (fun $v =>
-                  let' (a, df) := $xf' $v
-                  let' (w, dF) := $RD a
-                  (w, fun dw dv =>
-                    let da := dF dw
-                    let dv := df da dv
-                    dv))))
-            (← `(by
-              let := NumLeanAD.rclikeOfOps $RS
-              intro $V:ident _ _ _ $xf:ident $xf':ident $xh:ident
-              exact NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₁ (F := $F) $unc $xh))
-            s!"The `HasRevFDerivUpdate` rule of the launch `{foo}` in `{xName}` (`kernel_rev`)."
-          addRule updRuleName ``NumLeanAD.HasRevFDerivUpdate foo
+          -- the rules, in the shape of `autodiff`'s: the argument derivatives, the call of `foo.revDeriv`, the
+          -- pullback that peels the cotangent and accumulates
+          let wv := mkIdent `w
+          let dF := mkIdent `dF
+          let dw := mkIdent `dw
+          let dvI := mkIdent `dv
+          let dfs := argNames.map fun a => mkIdent (a.appendAfter "pb")
+          let packed (j : Nat) : Ident := if j + 1 == n then das[j]! else mkIdent (Name.mkSimple s!"drest{j}")
+          let subscripts : Array String := #["₁", "₂", "₃", "₄"]
+          for update in [false, true] do
+            let rel : Name := if update then ``NumLeanAD.HasRevFDerivUpdate else ``NumLeanAD.HasRevFDeriv
+            let relS := mkIdent rel
+            let mut pb : Term := dvI
+            for j in (List.range n).reverse do
+              pb ← if j == 0 && !update then `(let $dvI := $(dfs[j]!) $(das[j]!); $pb)
+                else `(let $dvI := $(dfs[j]!) $(das[j]!) $dvI; $pb)
+            if n == 1 then
+              pb ← `(let $(das[0]!) := $dF $dw; $pb)
+            else
+              for j in (List.range (n - 1)).reverse do
+                let src ← if j == 0 then `($dF $dw) else pure (packed j : Term)
+                pb ← `(let' ($(das[j]!), $(packed (j + 1))) := $src; $pb)
+            let mut body ← if update then `(($wv, fun $dw $dvI => $pb)) else `(($wv, fun $dw => $pb))
+            body ← `(let' ($wv, $dF) := $RDc $as*; $body)
+            for j in (List.range n).reverse do
+              body ← `(let' ($(as[j]!), $(dfs[j]!)) := $(fs'[j]!) $v; $body)
+            let mut rbs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+            rbs := rbs.push (← `(bracketedBinder| {$V : Type}))
+            rbs := rbs.push (← `(bracketedBinder| [NormedAddCommGroup $V]))
+            rbs := rbs.push (← `(bracketedBinder| [NormedSpace $RS $V]))
+            rbs := rbs.push (← `(bracketedBinder| [AdjointSpace $RS $V]))
+            for j in [0:n] do
+              rbs := rbs.push (← `(bracketedBinder| ($(fs[j]!) : $V → $(TSs[j]!))))
+            rbs := rbs.push (← `(bracketedBinder| {$fs'*}))
+            for j in [0:n] do
+              let premRel := if update || j > 0 then mkIdent ``NumLeanAD.HasRevFDerivUpdate
+                else mkIdent ``NumLeanAD.HasRevFDeriv
+              rbs := rbs.push (← `(bracketedBinder| ($(hfs[j]!) : $premRel $RS $(fs[j]!) $(fs'[j]!))))
+            let lem := mkIdent (((`NumLeanAD.Autodiff).str rel.getString!).str
+              s!"fn_rule_of_uncurried{subscripts[n - 1]!}")
+            let rname := foo ++ suffix ++ (if update then `HasRevFDerivUpdate_rule else `HasRevFDeriv_rule)
+            let hfsT' : Array Term := hfs.map fun x => (x : Term)
+            addThm rname (others ++ zs ++ hyps)
+              (← `(letI := NumLeanAD.rclikeOfOps $RS
+                ∀ $rbs*, $relS $RS (fun $v => $F $apps*) (fun $v => $body)))
+              (← `(by
+                let := NumLeanAD.rclikeOfOps $RS
+                intro $V:ident _ _ _ $fsT* $fs'T* $hfsT*
+                exact $lem (F := $F) $unc $hfsT'*))
+              s!"The `{rel.getString!}` rule of the launch `{foo}` in `{namedNames.toList}` (`kernel_rev`): the \
+                pullback is `{revName}`."
+            addRule rname rel foo
 
 /-- `(assuming := (h : P) …)`: hypotheses on the arguments that are not differentiated, under which the launch has
 its derivative. They are binders of the rule (the engine finds them in the context of the caller), never of the
@@ -664,10 +769,11 @@ syntax (name := kernelFwdCmd) "kernel_fwd " ident " in " ident+ (kernelFwdAssumi
   | _ => throwUnsupportedSyntax
 
 /-- `kernel_rev foo in x`: as `kernel_fwd foo in x`, and also reverse mode: `foo.revDeriv` (the value and the
-pullback) with its `HasRevFDeriv` rule. For one tensor argument that the program reads at the work item's own
-index (the own-index access pattern, checked on the derivative program by `WKernel.localAt`). The derivative is
-then diagonal, so it is its own adjoint: the pullback is one launch of the derivative program with the cotangent
-in the place of the tangent input. -/
+pullback) with its `HasRevFDeriv` and `HasRevFDerivUpdate` rules. A named argument is a tensor that the program
+reads at the work item's own index (the own-index access pattern, checked on the derivative program by
+`WKernel.localAt`), or a scalar parameter. The derivative is diagonal in such a tensor, so the pullback is one
+launch of the derivative program with the cotangent in the place of its tangent; for a scalar it is the tangent
+in the direction `1` and a dot product. -/
 syntax (name := kernelRevCmd) "kernel_rev " ident " in " ident+ (kernelFwdAssuming)? (kernelFwdSmooth)? : command
 
 @[command_elab kernelRevCmd] def elabKernelRevCmd : CommandElab := fun stx => do

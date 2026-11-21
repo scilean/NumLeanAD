@@ -26,10 +26,11 @@ Done, for the own-index pattern and one tensor argument: the contract and its pr
 on the derivative program by a check (`WKernel.localAt`), so the existing programs (`axpy`, `rsqrt`) need no new
 front end. The derivative of such a launch is diagonal, hence its own adjoint: the pullback at `w` is one launch
 of the derivative program with `w` in the place of the tangent input (`hasRevFDeriv_of_local_self`); device =
-host in `Tests/NumLeanADKernelDevice.lean`. No adjoint program is needed for this pattern. Not done: several
-arguments (the Jacobian is then block-diagonal, not self-adjoint: the pullback of `x_b` is the tangent with `w`
-in the place of `dx_b` and zero elsewhere, one launch per argument or an adjoint program), scalar parameters (a
-reduction), the patterns with slots.
+host in `Tests/NumLeanADKernelDevice.lean`. No adjoint program is needed for this pattern. Several
+arguments and scalar parameters are done (`Rev/Parts.lean`): the pullback of the tensor `x_b` is the tangent with
+`w` in the place of `dx_b` and zero elsewhere, the pullback of a scalar is the tangent in the direction `1` dotted
+with `w`; that is **one launch of the derivative program per named argument**. One adjoint program with an
+output per argument would do it in one launch. Not done: that program, the patterns with slots.
 
 ## What is already there
 

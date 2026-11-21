@@ -9,6 +9,7 @@ call the launch. The derivative of such a launch is diagonal, so it is its own a
 **one launch of the derivative program with `w` in the place of the tangent input**.
 
 * `axpyV`: `a x + y` in `x`; the gradient of `⟪a (x + x) + y, x⟫` through `autodiff`, at `Float64`;
+* `axpyAll`: the same launch in the scalar `a` and both tensors (the pullback of a scalar is a dot product);
 * `rsqrtV`: `x / sqrt(x x + eps)`, under the condition `0 < eps`; the gradient of the sum of squares against
   the exact derivative;
 * a program that reads `x` at another index is refused.
@@ -48,9 +49,9 @@ info: fun x =>
   (y₁, fun dy =>
     let dz := dy • w;
     let dy := dy • x;
-    let da := dF dy;
-    let dx := dz + da;
-    let dx := dx + da;
+    let dx := dF dy;
+    let dx_1 := dz + dx;
+    let dx := dx_1 + dx;
     dx)
 -/
 #guard_msgs in
@@ -68,6 +69,30 @@ autodiff energyV in x (rules := rev)
 /-- info: [108.000000,116.000000,124.000000] -/
 #guard_msgs in
 #eval (energyV.revDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3]) (⊞ _ => (100 : Float))).2 1
+
+/-! ### Several arguments: a scalar parameter and two tensors -/
+
+/-- `a x + y`, to be differentiated in all three. -/
+def axpyAll (a : R) (x y : R^[n]) : R^[n] :=
+  (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] 0 (axpy_independent 64 _ _ _ n)
+
+kernel_rev axpyAll in a x y
+
+-- the pullback at `w = (10, 20, 30)`, with `a = 2`, `x = (1, 2, 3)`: `(⟪x, w⟫, a w, w)`
+/-- info: (140.000000, ([20.000000,40.000000,60.000000], [10.000000,20.000000,30.000000])) -/
+#guard_msgs in
+#eval (axpyAll.revDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3]) (⊞ _ => (100 : Float))).2
+  (⊞ i => (10 * (i.val.toFloat + 1) : Float))
+
+/-- `⟪a x + x, x⟫ = (a + 1) ‖x‖²`: the launch with the same tensor in two arguments. -/
+def quad (a : R) (x : R^[n]) : R := (axpyAll a x x).dot x
+
+autodiff quad in a x (rules := rev)
+
+-- at `a = 2`, `x = (1, 2, 3)`: the gradient is `(‖x‖², 2 (a + 1) x) = (14, (6, 12, 18))`
+/-- info: (14.000000, [6.000000,12.000000,18.000000]) -/
+#guard_msgs in
+#eval (quad.revDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])).2 1
 
 /-! ### Under a condition on the inputs -/
 
@@ -98,7 +123,7 @@ def shiftV (x : R^[n]) : R^[n] :=
   (shiftK 64).run ((n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (shiftK_independent 64 _ _ _ n)
 
 /--
-error: kernel_rev: the program of shiftV does not read `x` at the index `gid` of the work item only, or it does not store at `gid`, or it has shared arrays (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
+error: kernel_rev: the program of shiftV does not read its named tensors at the index `gid` of the work item only, or it does not store at `gid`, or it has shared arrays (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
 -/
 #guard_msgs in
 kernel_rev shiftV in x
