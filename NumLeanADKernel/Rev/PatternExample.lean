@@ -495,6 +495,56 @@ def ellCols (q : Nat) : Table :=
       decide (Float.abs (dotF y w - dotF val gv) < 1e-12))
   | _, _, _ => (false, false, false, false)
 
+/-! ### The theorems of the launches above -/
+
+section Theorems
+
+variable [ToReal R] [LawfulRealModelOps R]
+
+/-- The Laplace operator on the grid: its reverse derivative is launch A and launch B. -/
+example (ny nx : Nat) : letI := rclikeOfOps R
+    HasRevFDeriv R (fun u : R^[ny * nx] => lap2 ny nx u) (fun u => lap2.revDeriv ny nx u) :=
+  lap2.arg_u.HasRevFDeriv_uncurried ny nx
+
+/-- The same with the pullback accumulated into a cotangent in place. -/
+example (ny nx : Nat) : letI := rclikeOfOps R
+    HasRevFDerivUpdate R (fun u : R^[ny * nx] => lap2 ny nx u)
+      (fun u => (lap2 ny nx u, fun w du => lap2.pullbackInto ny nx u w du)) :=
+  lap2.arg_u.HasRevFDerivUpdate_inPlace ny nx
+
+/-- The product of a matrix in ELL form with a vector, in the vector: for a table that passes its check. -/
+example (t : Table) (val : R^[t.m * 3]) (colB ptrB itemsB : AnyBuf R .int) (ht : t.check = true) (hs : t.s = 3)
+    (hc : t.connBuf? = some colB) (hp : t.ptrBuf? = some ptrB) (hi : t.itemsBuf? = some itemsB) :
+    letI := rclikeOfOps R
+    HasRevFDeriv R (fun x : R^[t.n] => ellMulX t val colB ptrB itemsB x)
+      (fun x => ellMulX.revDeriv t val colB ptrB itemsB x) :=
+  ellMulX.arg_x.HasRevFDeriv_uncurried t val colB ptrB itemsB ht hs hc hp hi
+
+/-- The same product in the values of the matrix, through the block pattern. -/
+example (m : Nat) (x : R^[n]) (colB : AnyBuf R .int) : letI := rclikeOfOps R
+    HasRevFDeriv R (fun val : R^[m * 3] => ellMulVal m x colB val) (fun val => ellMulVal.revDeriv m x colB val) :=
+  ellMulVal.arg_val.HasRevFDeriv_uncurried m x colB
+
+-- the engine on a function that calls a launch through a table
+/--
+info: fun u =>
+  let x := p1Energy.revDeriv t a connB ptrB itemsB u;
+  let w := x.1;
+  let dF := x.2;
+  let y₁ := w.dot a;
+  (y₁, fun dy =>
+    let dy := dy • a;
+    let du := dF dy;
+    du)
+-/
+#guard_msgs in
+example (t : Table) (a : R^[t.m]) (connB ptrB itemsB : AnyBuf R .int) (ht : t.check = true) (hs : t.s = 3)
+    (hc : t.connBuf? = some connB) (hp : t.ptrBuf? = some ptrB) (hi : t.itemsBuf? = some itemsB) :
+    letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun u : R^[t.n] => (p1Energy t a connB ptrB itemsB u).dot a) f' := ⟨_, by data_synth_trace⟩
+
+end Theorems
+
 /-! ### The identity pattern: the own-index case as a pattern kernel -/
 
 /-- `v₀³`. -/
