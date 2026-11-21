@@ -129,9 +129,9 @@ theorem axpyT.arg_a1a2.HasFwdFDeriv_rule (a : R) :
 /-! ### The launch itself: `WKernel.run`
 
 The same on the launch of every backend, `WKernel.run` over `[WKernelOps R]`. A launch takes its proof of
-independence: `axpy_independent` for the program, and from it `WKernel.Lemmas.fwd_independent` for the program
-of the tangent, for every input and in every model. So the tangent is a function (`axpyR.fwd`) and the rule is
-an ordinary rule of the engine. -/
+independence: `axpy_independent` for the program, and from it `WKernel.Lemmas.fwd_independentAll` for the
+derivative program, for every input and in every model. So the forward derivative is a function (`axpyR.fwd`,
+one launch that returns the value and the tangent) and the rule is an ordinary rule of the engine. -/
 
 section Run
 
@@ -210,19 +210,18 @@ variable [WKernelOps R]
 def axpyR (a : R) (x y : R^[n]) : R^[n] :=
   (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] 0 (axpy_independent 64 _ _ _ n)
 
-/-- The program of the tangent of `axpy` in `x` and `y`: one output, the tangent. (`axpy` has no private
-variable of reals, so no variable is active.) -/
+/-- The derivative program of `axpy` in `x` and `y`: two outputs, the value and the tangent. (`axpy` has no
+private variable of reals, so no variable is active.) -/
 def axpyR.fwdKernel : WKernel :=
-  (axpy 64).fwdTan [] [true, true] [] (fun _ => false) (.there .here)
+  (axpy 64).fwd [] [true, true] [] (fun _ => false)
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [WKernelOps R] in
-/-- **The launch of the program of the tangent is independent**, for every input and in every model: from the
-independence of `axpy`, by `WKernel.Lemmas.fwd_independent`. -/
+/-- **The launch of the derivative program is independent**, for every input and in every model: from the
+independence of `axpy`, by `WKernel.Lemmas.fwd_independentAll`. -/
 theorem axpyR.fwdKernel_independent (a : R) (x dx y dy : R^[n]) :
-    axpyR.fwdKernel.Independent (R := R) ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+    axpyR.fwdKernel.IndependentAll (R := R) ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
       (Ins.views _ ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, AnyBuf.ofTensor dy, ()) :
-        Ins R axpyR.fwdKernel.sig.bufs)) [(n + 63) / 64] n :=
-  by
+        Ins R axpyR.fwdKernel.sig.bufs)) [(n + 63) / 64] [n, n] := by
   have hp : (VMap.ofMask (maskOf []) (axpy 64).sig.params).PrimEq (R := R) ((a, (n : Int), ()) : Env R _)
       ((a, (n : Int), ()) : Env R _) :=
     ((VMap.PrimEq.id (Γ := []) ()).keep (τ := .int) (n : Int)).keep (τ := .real) a
@@ -234,21 +233,22 @@ theorem axpyR.fwdKernel_independent (a : R) (x dx y dy : R^[n]) :
       (AnyBuf.ofTensor x).view (AnyBuf.ofTensor dx).view rfl
   have hI := axpy_independent (R := R) 64 ((a, (n : Int), ()) : Env R _)
     (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) [(n + 63) / 64] n
-  exact WKernel.Lemmas.fwd_independent (axpy 64) [] [true, true] [] (fun _ => false) hp hb [(n + 63) / 64] .here
-    (.there .here) rfl n hI.1 hI.2
+  exact WKernel.Lemmas.fwd_independentAll (axpy 64) [] [true, true] [] (fun _ => false) hp hb [(n + 63) / 64] .here
+    rfl (.there .here) rfl n hI
 
-/-- The tangent of `axpyR` in `x` and `y`: one launch of the program of the tangent, on the tensors of any
-backend. -/
-def axpyR.fwd (a : R) (x dx y dy : R^[n]) : R^[n] :=
-  axpyR.fwdKernel.run ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+/-- The forward derivative of `axpyR` in `x` and `y`: **one launch** of the derivative program, on the tensors of
+any backend, that returns the value and the tangent. -/
+def axpyR.fwd (a : R) (x dx y dy : R^[n]) : R^[n] × R^[n] :=
+  let r := axpyR.fwdKernel.runAll ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
     ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, AnyBuf.ofTensor dy, ()) :
       Ins R axpyR.fwdKernel.sig.bufs)
-    [(n + 63) / 64] (0 : R^[n]) (axpyR.fwdKernel_independent a x dx y dy)
+    [(n + 63) / 64] (ms := [n, n]) ((0 : R^[n]), (0 : R^[n]), ()) (axpyR.fwdKernel_independent a x dx y dy)
+  (r.1, r.2.1)
 
 set_option maxHeartbeats 1000000 in
 set_option linter.unusedVariables false in
-/-- **The rule of the launch `axpyR`** in `x` and `y`: the value is the launch, the tangent is the launch of the
-program of the tangent. On a device both are device launches. -/
+/-- **The rule of the launch `axpyR`** in `x` and `y`: the forward derivative is one launch of the derivative
+program. On a device it is one device launch. -/
 @[data_synth 1100]
 theorem axpyR.arg_a1a2.HasFwdFDeriv_rule (a : R) :
     letI := rclikeOfOps R
@@ -258,7 +258,7 @@ theorem axpyR.arg_a1a2.HasFwdFDeriv_rule (a : R) :
       (fun w dw =>
         let' (xv, dxv) := x' w dw
         let' (yv, dyv) := y' w dw
-        (axpyR a xv yv, axpyR.fwd a xv dxv yv dyv)) := by
+        axpyR.fwd a xv dxv yv dyv) := by
   let := rclikeOfOps R
   intro _ x y x' y' hx hy
   have ex := fun w dw => (HasTan.of_hasFwdFDeriv_tensor hx w dw).1
@@ -288,7 +288,7 @@ theorem axpyR.arg_a1a2.HasFwdFDeriv_rule (a : R) :
     (fun w dw => axpyR.fwdKernel_independent a (x w) (x' w dw).2 (y w) (y' w dw).2)
   refine hasFwdFDeriv_from_hasFwdFDeriv h ?_
   funext w dw
-  show (axpyR a (x' w dw).1 (y' w dw).1, axpyR.fwd a (x' w dw).1 (x' w dw).2 (y' w dw).1 (y' w dw).2) = _
+  show axpyR.fwd a (x' w dw).1 (x' w dw).2 (y' w dw).1 (y' w dw).2 = _
   rw [ex, ey]
   rfl
 
@@ -323,15 +323,20 @@ info: fun x x' =>
 example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => (axpyT a (x + x) y).dot x) f' := ⟨_, by data_synth_trace⟩
 
--- the launch of every backend: the tangent is a launch of the program of the tangent
+-- the launch of every backend: the forward derivative is one launch of the derivative program
 /--
 info: fun x x' =>
-  let y₁ := axpyR a x y;
-  let y₂ := axpyR.fwd a x x' y 0;
-  (y₁, y₂)
+  let y := axpyR.fwd a x x' y 0;
+  y
 -/
 #guard_msgs in
 example [WKernelOps R] : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => axpyR a x y) f' := ⟨_, by data_synth_trace⟩
+
+-- one launch at `Float64` (the interpreter): the value and the tangent of `2 x + y` in the direction `dx`
+/-- info: ([102.000000,104.000000,106.000000], [20.000000,40.000000,60.000000]) -/
+#guard_msgs in
+#eval axpyR.fwd (2 : Float64) (⊞ i : Fin 3 => (i.val.toFloat + 1 : Float)) (⊞ i : Fin 3 => (10 * (i.val.toFloat + 1) : Float))
+  (⊞ _ : Fin 3 => (100 : Float)) 0
 
 end NumLeanADKernel

@@ -11,6 +11,9 @@ on the launch side, in NumLeanKernel. One request is blocking (R1); the others a
 
 ## R1 (blocking). A launch that returns every output
 
+**Done** in NumLeanKernel `e1a7af5` (`WKernel.runAll`, `IndependentAll`, `Outs`); the AD branch pins it and
+forward mode of a launch is one `runAll` (`Fwd/Launch.lean`). The text below is the request as it was made.
+
 **The problem.** A forward pass is one launch of `k.fwd` that produces two tensors, `z` and `dz`. Today a launch
 returns one tensor, the output number `0`:
 

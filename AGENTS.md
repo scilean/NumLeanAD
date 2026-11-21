@@ -79,14 +79,15 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Fwd/Independent.lean` — the derivative program is independent when the program is, from `Shape.lean` (every
   model, every input): `WritesSh.sharedKeys_nodup`, `WStmt.Lemmas.fwd_raceFree`, `WritesSh.outIdx`,
   `WKernel.Lemmas.fwd_raceFree`, `fwd_outStores_independent` (both outputs), `fwd_independent`.
-- `Fwd/Launch.lean` — on `WKernel.run` over `[WKernelOps R]`: `WKernel.fwdTan` (the program of a tangent, one
-  output), `evalTensor_selectOut`, `WKernel.Lemmas.hasFwdFDeriv_run` (`HasFwdFDeriv R` of a launch; the tangent is
-  the launch of the program of the tangent).
+- `Fwd/Launch.lean` — on the launch of every backend (`[WKernelOps R]`): `fwd_independentAll` (the launch of
+  `k.fwd` is independent for both outputs when the launch of `k` is), `fwd_runAll_fst` (its first output is
+  `k.run`, in every model), `hasFwdFDeriv_run` (`HasFwdFDeriv R` of `fun x => k.run …`; the derivative is **one**
+  launch `(k.fwd …).runAll` returning the value and the tangent). `WKernel.selectOut` is not on this path any more.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,
-  `axpyR`, `axpyR.fwd` and the rule `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `WKernel.run`, value and
-  tangent both launches.
+  `axpyR`, `axpyR.fwd` (one `runAll` launch of the derivative program) and the rule
+  `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `WKernel.run`.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
   `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
   `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.
