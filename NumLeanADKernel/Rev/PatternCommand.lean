@@ -127,6 +127,16 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
         throwError "{cmd}: the named argument `{x}` is several inputs of the launch"
     let posOf (x : Lean.Expr) : Nat := tens.idxOf? x |>.getD 0
     let idx (x : Lean.Expr) : Nat := named.idxOf? x |>.getD 0
+    let n := named.size
+    if rev then
+      unless n ≤ 4 do throwError "kernel_rev: {n} named arguments; one to four are supported"
+      unless computes.size == n do
+        throwError "kernel_rev: {computes.size} proofs with `(computes := …)` for {n} named arguments; one per \
+          named argument, in the order of the named arguments {(← named.mapM (·.fvarId!.getUserName)).toList}"
+    if (← getEnv).contains (foo ++ `fwdRules) then
+      throwError "{cmd}: {.ofConstName foo} is differentiated already (`{foo ++ `fwdRules}` exists); \
+        `kernel_rev` does what `kernel_fwd` does, and one launch is differentiated in one choice of its inputs \
+        (define the launch again for another choice)"
     let RS ← exprToSyntax R
     let RsS ← exprToSyntax Rs
     let KS ← exprToSyntax K
@@ -138,7 +148,6 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
     let houtS ← exprToSyntax hout
     let tenTyS ← tens.mapM fun t => do exprToSyntax (← inferType t)
     let argNames ← named.mapM (·.fvarId!.getUserName)
-    let n := named.size
     -- the rules of the primitives, as a constant
     let rules ← instantiateMVars (← elabTerm (← `(fwd_rules%)) none)
     let rulesName := foo ++ `fwdRules
@@ -286,10 +295,6 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
         addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
         -- reverse mode
         if rev then
-          unless n ≤ 4 do throwError "kernel_rev: {n} named arguments; one to four are supported"
-          unless computes.size == n do
-            throwError "kernel_rev: {computes.size} proofs with `(computes := …)` for {n} named arguments; one \
-              per named argument, in the order of the named arguments {argNames.toList}"
           let outTS ← exprToSyntax (← inferType body)
           -- the proofs that the patterns compute relations
           let iI := mkIdent `i
