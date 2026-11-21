@@ -424,4 +424,43 @@ theorem WKernel.Lemmas.mem_stores_localAt (k : WKernel) (act : Nat → Bool) (hl
     (lsize := axesSize laxes) (g := g) hsize hdims hin hown body hb () _ _ (fun _ _ => rfl)
     (fun x hx => absurd hx List.not_mem_nil)).2 x hx' hi
 
+/-! ### Buffers that agree at an index, entry by entry of the tuple -/
+
+/-- The buffers have the same sizes and extents, are the same where `act` does not mark, and agree at the index
+`i₀` everywhere. The hypothesis of `WKernel.Lemmas.mem_stores_localAt`, as one proposition that is built along
+the tuple of the buffers. -/
+structure Bufs.AgreeAt {Γ : List Ty} (act : Nat → Bool) (i₀ : Nat) (B₁ B₂ : Bufs R Γ) : Prop where
+  size : ∀ {τ : Ty} (b : Var Γ τ), (B₁.get b).size = (B₂.get b).size
+  dims : ∀ {τ : Ty} (b : Var Γ τ), (B₁.get b).dims = (B₂.get b).dims
+  inact : ∀ {τ : Ty} (b : Var Γ τ), act b.idx = false → ∀ i : Int, (B₁.get b).read i = (B₂.get b).read i
+  own : ∀ {τ : Ty} (b : Var Γ τ), (B₁.get b).read (i₀ : Int) = (B₂.get b).read (i₀ : Int)
+
+theorem Bufs.AgreeAt.nil (act : Nat → Bool) (i₀ : Nat) : Bufs.AgreeAt (R := R) (Rt := Rt) (Γ := []) act i₀ () () where
+  size b := by cases b
+  dims b := by cases b
+  inact b := by cases b
+  own b := by cases b
+
+/-- The same buffer in front. -/
+theorem Bufs.AgreeAt.cons_same {Γ : List Ty} {act : Nat → Bool} {i₀ : Nat} {B₁ B₂ : Bufs R Γ}
+    (h : Bufs.AgreeAt (fun i => act (i + 1)) i₀ B₁ B₂) {τ : Ty} (bv : BufView R τ) :
+    Bufs.AgreeAt (Γ := τ :: Γ) act i₀ (bv, B₁) (bv, B₂) where
+  size b := by cases b with | here => rfl | there b => exact h.size b
+  dims b := by cases b with | here => rfl | there b => exact h.dims b
+  inact b hb i := by cases b with | here => rfl | there b => exact h.inact b hb i
+  own b := by cases b with | here => rfl | there b => exact h.own b
+
+/-- Two marked buffers in front, of the same size and extents, that agree at `i₀`. -/
+theorem Bufs.AgreeAt.cons_at {Γ : List Ty} {act : Nat → Bool} {i₀ : Nat} {B₁ B₂ : Bufs R Γ}
+    (h : Bufs.AgreeAt (fun i => act (i + 1)) i₀ B₁ B₂) {τ : Ty} (bv₁ bv₂ : BufView R τ) (ha : act 0 = true)
+    (hs : bv₁.size = bv₂.size) (hd : bv₁.dims = bv₂.dims) (hr : bv₁.read (i₀ : Int) = bv₂.read (i₀ : Int)) :
+    Bufs.AgreeAt (Γ := τ :: Γ) act i₀ (bv₁, B₁) (bv₂, B₂) where
+  size b := by cases b with | here => exact hs | there b => exact h.size b
+  dims b := by cases b with | here => exact hd | there b => exact h.dims b
+  inact b hb i := by
+    cases b with
+    | here => rw [show (Var.here : Var (τ :: Γ) τ).idx = 0 from rfl, ha] at hb; cases hb
+    | there b => exact h.inact b hb i
+  own b := by cases b with | here => exact hr | there b => exact h.own b
+
 end KernelLang

@@ -1,0 +1,49 @@
+import NumLeanAD
+
+/-!
+# The pullback of a function whose derivative is diagonal
+
+A function `f : R^[n] → R^[n]` whose forward derivative is **local** (the entry `i` of the tangent depends on the
+entry `i` of the direction only) has the reverse derivative
+
+    w ↦ (the tangent in the direction of all ones) ⊙ w,
+
+entry by entry. `hasRevFDeriv_of_local` proves it from the forward derivative: the entry `i` of `df x dx` is
+`dx[i]` times the entry `i` of `df x 1`, by locality and linearity. This is the adjoint identity of the first
+access pattern of reverse mode (own index); it has nothing about kernels in it.
+-/
+
+set_option linter.style.haveILetI false
+
+namespace NumLeanAD
+
+open NumLean NumLean.Tensor
+open NumLean.Tensor.Lemmas (getElem_smul getElem_replicate getElem_ofFn inner_eq_sum_star)
+
+variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
+  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {n : ℕ}
+
+/-- **The reverse derivative of a function with a local forward derivative**: the pullback multiplies the
+cotangent, entry by entry, by the tangent in the direction of all ones. -/
+theorem hasRevFDeriv_of_local {f : R^[n] → R^[n]} {f' : R^[n] → R^[n] → R^[n] × R^[n]}
+    (hf : letI := rclikeOfOps R; HasFwdFDeriv R f f')
+    (hloc : ∀ (x dx dx' : R^[n]) (i : Fin n), dx[i] = dx'[i] → (f' x dx).2[i] = (f' x dx').2[i]) :
+    letI := rclikeOfOps R
+    HasRevFDeriv R f
+      (fun x => (f x, fun w => Tensor.ofFn fun i : Fin n => (f' x (Tensor.replicate 1)).2[i] * w[i])) := by
+  letI := rclikeOfOps R
+  obtain ⟨hv, df, hd, hd'⟩ := hf
+  refine ⟨fun x => rfl, df, hd, fun x => ⟨fun dx w => ?_⟩⟩
+  let := IndexType.fintype (Fin n)
+  have key : ∀ i : Fin n, (df x dx)[i] = dx[i] * (df x (Tensor.replicate 1))[i] := fun i => by
+    have e1 : (df x dx)[i] = (df x (dx[i] • (Tensor.replicate 1 : R^[n])))[i] := by
+      rw [hd', hd']
+      exact hloc x dx _ i (by rw [getElem_smul, getElem_replicate, smul_eq_mul, mul_one])
+    rw [e1, map_smul, getElem_smul, smul_eq_mul]
+  rw [inner_eq_sum_star, inner_eq_sum_star]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [getElem_ofFn, key i, ← hd']
+  simp only [LawfulROps.star_eq]
+  ring
+
+end NumLeanAD
