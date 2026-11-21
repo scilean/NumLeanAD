@@ -44,6 +44,9 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Fwd/SmoothFree.lean` — two ways to get `Smooth` at every input: `WKernel.SmoothFree k rules` (a proposition
   about the program alone, closed by `kernel_smooth_free`; any flags) and `WKernel.smoothCheck k pa ba rules acts`
   (a `Bool` for given flags: non-smooth operations only at operands that are not active; closed by `kernel_rfl`).
+- `Fwd/Staged.lean` — staged loops with a symbolic number of statements (`Stmt.seqOf (List.ofFn …)`,
+  `Stmt.groupFor`): `SmoothFree` and `Closed` of a sequence from its statements; `kernel_smooth_free` goes through
+  them, and `kernel_closed` closes `k.Closed … acts = true` by walking (for symbolic sizes, with `acts` given).
 - `Fwd/Tangent.lean` — `HasTan` (a Fréchet derivative and its value in a direction), `TyRel`, `VMap.Rel`,
   `VMap.BufsRel`, `CtxRel`: a family of runs over a normed space and the run of the derivative program. A variable
   or buffer without a tangent is constant near the point (`VMap.TanRel`).

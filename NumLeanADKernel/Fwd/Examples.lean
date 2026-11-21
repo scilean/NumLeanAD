@@ -1,6 +1,6 @@
 import NumLeanADKernel.Basic
 import NumLeanADKernel.Fwd.Tensor
-import NumLeanADKernel.Fwd.SmoothFree
+import NumLeanADKernel.Fwd.Staged
 
 /-!
 # Forward mode of work-group programs: examples
@@ -258,9 +258,23 @@ def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun 
 
 /-! ### The register-blocked matrix product
 
-`gemmReg` at fixed sizes (a `2 x 2` group, vectors of 2): small matrices as private variables, vector loads,
-staged loops and the fused multiply-add. With symbolic sizes its staged loops have a symbolic number of
-statements, which the checks below cannot evaluate: that needs lemmas about `Stmt.seqOf` and `Stmt.groupFor`. -/
+`gemmReg`: small matrices as private variables, vector loads, staged loops and the fused multiply-add. With
+symbolic sizes its staged loops have a symbolic number of statements; the two walking tactics go through them by
+the lemmas of `Fwd/Staged.lean`, and the active variables are given (`fun _ => true`: all of them), since the
+analysis cannot run on a program with symbolic sizes. At fixed sizes everything is evaluated. -/
+
+omit [ToReal R] [LawfulROps R] in
+/-- **The register-blocked product is smooth at every input, for every shape of the group, of the entries of a
+work item and every vector width**, and the choice "every variable is active" is closed: the theorems of forward
+mode apply to it. -/
+theorem gemmReg_smooth (wy wx gm gn kv v : Nat) (params : Env R (gemmReg wy wx gm gn kv v).sig.params)
+    (bufs : Bufs R (gemmReg wy wx gm gn kv v).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
+    (gemmReg wy wx gm gn kv v).Smooth params bufs gdims pa ba fwd_rules% (fun _ => true) :=
+  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba _
+
+example (wy wx gm gn kv v : Nat) :
+    (gemmReg wy wx gm gn kv v).Closed [] [true, true] fwd_rules% (fun _ => true) = true := by
+  kernel_closed
 
 /-- The register-blocked product with a `2 x 2` group and vectors of 2. -/
 def gemmReg22 : WKernel := gemmReg 2 2 1 1 2

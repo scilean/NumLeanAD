@@ -6,6 +6,7 @@ import NumLeanADKernel.Fwd.Smooth
 import NumLeanADKernel.Fwd.ExprCorrect
 import NumLeanADKernel.Fwd.StmtCorrect
 import NumLeanADKernel.Fwd.SmoothFree
+import NumLeanADKernel.Fwd.Staged
 import NumLeanADKernel.Fwd.Shared
 import NumLeanADKernel.Fwd.WStmtCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
