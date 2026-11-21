@@ -206,10 +206,11 @@ theorem TyRel.zeroOr {τ : Ty} {f : P → τ.denote ℝ} (h : TyRel p₀ dp τ f
 variable {σ : SMap S S'} {m : VMap Γ Γ'} {c : P → Ctx ℝ S} {c' : Ctx ℝ S'} {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
 
 /-- **The renamed expression has the value of the expression at the point.** -/
-theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ') {τ : Ty} (e : Expr S Γ τ) :
-    (e.prim σ m).eval c' ρ' = e.eval (c p₀) (ρ p₀) := by
+theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env ℝ Γ}
+    (hρ : ∀ {τ : Ty} (v : Var Γ τ), ρ'.get (m.prim v) = ρ₀.get v) {τ : Ty} (e : Expr S Γ τ) :
+    (e.prim σ m).eval c' ρ' = e.eval (c p₀) ρ₀ := by
   induction e with
-  | var v => exact hρ.prim v
+  | var v => exact hρ v
   | param v => exact hc.params.prim v
   | gid => simp only [Expr.prim, Expr.eval, hc.gid p₀]
   | len b => simp only [Expr.prim, Expr.eval, hc.bufs.size b p₀]
@@ -333,7 +334,7 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     have := hc.bufs.read_tan b hi
     simp only [Expr.tan]
     cases h : σ.bufs.tan b with
-    | some db => rw [h] at this; simpa only [Expr.eval, Expr.prim_eval hc hρ] using this
+    | some db => rw [h] at this; simpa only [Expr.eval, Expr.prim_eval hc hρ.prim] using this
     | none => rw [h] at this; exact this.zeroOr c' ρ' _
   | loadv b n i ih =>
     have hi := TyRel.eventually_const rfl (ih hs)
@@ -344,7 +345,7 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     cases h : σ.bufs.tan b with
     | some db =>
       rw [h] at this
-      simp only [Expr.eval, Expr.prim_eval hc hρ, SmallTensor.Lemmas.getFlat_ofFlat]
+      simp only [Expr.eval, Expr.prim_eval hc hρ.prim, SmallTensor.Lemmas.getFlat_ofFlat]
       exact this
     | none =>
       rw [h] at this
@@ -358,14 +359,14 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := ih hs.1
     have := op.hasTan ha hs.2
     show HasTan p₀ dp _ ((op.tan (a.prim σ m) (a.tan σ m)).eval c' ρ')
-    rw [RUn.eval_tan, Expr.prim_eval hc hρ]
+    rw [RUn.eval_tan, Expr.prim_eval hc hρ.prim]
     exact this
   | rbin op a b iha ihb =>
     have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := iha hs.1
     have hb : HasTan p₀ dp (fun p => b.eval (c p) (ρ p)) ((b.tan σ m).eval c' ρ') := ihb hs.2.1
     have := op.hasTan ha hb hs.2.2
     show HasTan p₀ dp _ ((op.tan (a.prim σ m) (b.prim σ m) (a.tan σ m) (b.tan σ m)).eval c' ρ')
-    rw [RBin.eval_tan, Expr.prim_eval hc hρ, Expr.prim_eval hc hρ]
+    rw [RBin.eval_tan, Expr.prim_eval hc hρ.prim, Expr.prim_eval hc hρ.prim]
     exact this
   | ineg a ih =>
     have ha := TyRel.eventually_const rfl (ih hs)
@@ -393,7 +394,7 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     exact .of_eventually_const' rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
   | select k a b ihk iha ihb =>
     have hk := TyRel.eventually_const rfl (ihk hs.1)
-    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ]
+    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim]
     cases hkv : k.eval (c p₀) (ρ p₀) with
     | true =>
       exact TyRel.congr (hk.mono fun p hp => by simp only [hp, hkv, Bool.cond_true]) (iha (hs.2.1 hkv))
@@ -417,7 +418,7 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     simp only [Expr.eval, Lemmas.getFlat_vmap]
     cases op <;>
       simpa only [Expr.tan, Expr.eval, Lemmas.getFlat_vmap, SmallTensor.Lemmas.getFlat_ofFlat, RUn.eval_tan,
-        Expr.prim_eval hc hρ, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RUn.tanVal, RUn.eval] using this
+        Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RUn.tanVal, RUn.eval] using this
   | vbin op a b iha ihb =>
     intro k
     have ha := iha hs.1 k
@@ -426,11 +427,11 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     simp only [Expr.eval, Lemmas.getFlat_vzip]
     cases op <;>
       simpa only [Expr.tan, Expr.eval, Lemmas.getFlat_vzip, SmallTensor.Lemmas.getFlat_ofFlat, RBin.eval_tan,
-        Expr.prim_eval hc hρ, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RBin.tanVal, RBin.eval] using this
+        Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RBin.tanVal, RBin.eval] using this
   | @comp r s a k iha ihk =>
     have hk := TyRel.eventually_const rfl (ihk hs.2)
     show HasTan p₀ dp _ _
-    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ]
+    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim]
     by_cases hin : 0 ≤ k.eval (c p₀) (ρ p₀) ∧ (k.eval (c p₀) (ρ p₀)).toNat < s.numel
     · refine HasTan.congr (g := fun p => (a.eval (c p) (ρ p)).getFlat ⟨_, hin.2⟩)
         (hk.mono fun p hp => by simp only [vcomp, hp, hin, and_self, dite_true]) ?_
@@ -448,7 +449,7 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
   | dot a b iha ihb =>
     have h := Lemmas.hasTan_sumFn _ _ _ fun k => (iha hs.1 k).mul (ihb hs.2 k)
     show HasTan p₀ dp _ _
-    simp only [Expr.tan, Expr.eval, RBin.eval, vdot, Expr.prim_eval hc hρ]
+    simp only [Expr.tan, Expr.eval, RBin.eval, vdot, Expr.prim_eval hc hρ.prim]
     rw [← Lemmas.sumFn_add]
     exact h
 
