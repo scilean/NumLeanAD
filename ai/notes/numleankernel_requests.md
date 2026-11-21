@@ -115,7 +115,9 @@ as they are (files given relative to `NumLeanADKernel/Fwd/`).
   fail its side condition, not be differentiated wrongly).
 * **`==` on reals.** `BEq` on a scalar has no law, so `Cmp.eq`/`Cmp.ne` of differentiated reals is rejected by
   the proposition of forward mode. Agreed with the owner that this is right.
-* **Independence of the derivative program** in every model (floats included) is being proved on the AD side,
-  from the independence of the program: nothing needed, except that the multi-output `Independent` of R1 is a
-  conjunction over the outputs.
+* **Independence of the derivative program** is proved on the AD side from the independence of the program, in
+  every model (floats included), for every input, without smoothness (`Fwd/Shape.lean`, `Fwd/Independent.lean`:
+  `WKernel.Lemmas.fwd_raceFree`, `fwd_outStores_independent` for the output and its tangent output). Nothing
+  needed, except that the multi-output `Independent` of R1 is a conjunction over the outputs, so that these two
+  facts assemble into it.
 * **Per-element `Kernel`** is not differentiated; only `WKernel`.
