@@ -1,18 +1,19 @@
 import NumLeanADKernel.Fwd.KernelCorrect
+import NumLeanADKernel.Fwd.RuleAttr
 
 /-!
 # Derivative rules of primitives
 
-A rule is a `PrimRule` (`Fwd/Map.lean`) with the proof `PrimRule.Correct` that it is right. Rules are given where
-a program is differentiated: `k.fwd (rules := [fmaRule])`, with `fun r hr => …` or `rules_correct` for the proofs.
+A rule is a `PrimRule` (`Fwd/Map.lean`) with the proof `PrimRule.Correct` that it is right, registered by
+`@[kernel_fwd_rule]` on the proof (`Fwd/RuleAttr.lean`). A program is differentiated with the registered rules:
+`k.fwd (rules := fwd_rules%)`, and `fwd_rules_correct%` is the proof the theorems ask for.
 
 * `fmaRule`, `fmaRule_correct`: the fused multiply-add `fma(a, x, y)` of NumLeanKernel's `Lib.fma`. Its tangent
   is `fma(da, x, fma(a, dx, dy))`: two fused multiply-adds, as the primitive itself.
-* `stdRules`, `stdRules_correct`: the rules of this file, for `k.fwd (rules := stdRules)`.
 
 To add the rule of another primitive, in any module: define the `PrimRule` (the name of the primitive, the tangent
 at the types of its arguments, and the proposition `ok` that says which function it is about), prove
-`PrimRule.Correct`, and put it in the list.
+`PrimRule.Correct`, and tag the proof.
 -/
 
 open Filter Topology
@@ -42,6 +43,7 @@ theorem Lemmas.fma_hasTan {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] 
   rw [← add_assoc]
   exact (h0.mul h1).add h2
 
+@[kernel_fwd_rule]
 theorem fmaRule_correct : fmaRule.Correct := by
   intro P _ _ p₀ dp Rt _ S Γ c ρ args ret f xs dxs fb X hx hdx hok
   unfold fmaRule at hok
@@ -53,14 +55,5 @@ theorem fmaRule_correct : fmaRule.Correct := by
     rw [← hx ⟨0, by decide⟩, ← hx ⟨1, by decide⟩] at key
     exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key
   · exact hok.elim
-
-/-- The rules of this file. -/
-def stdRules : List PrimRule := [fmaRule]
-
-theorem stdRules_correct : ∀ r ∈ stdRules, r.Correct := by
-  intro r hr
-  simp only [stdRules, List.mem_singleton] at hr
-  subst hr
-  exact fmaRule_correct
 
 end KernelLang

@@ -74,8 +74,12 @@ fused multiply-add, and the proposition of the rule (the primitive `fma` of the 
 is `rfl`. -/
 theorem gemmTiled_smooth (ts : Nat) (params : Env ℝ (gemmTiled ts).sig.params)
     (bufs : Bufs ℝ (gemmTiled ts).sig.bufs) (gdims : List Nat) :
-    (gemmTiled ts).Smooth params bufs gdims stdRules :=
-  WKernel.Lemmas.smooth_of_smoothFree _ stdRules (by kernel_smooth_free) _ _ _
+    (gemmTiled ts).Smooth params bufs gdims fwd_rules% :=
+  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _
+
+/-- The registered rules, and the proof that they are right. -/
+example : fwd_rules% = [fmaRule] := rfl
+example : ∀ r ∈ fwd_rules%, r.Correct := fwd_rules_correct%
 
 /-! ### The theorem at a program -/
 
@@ -141,7 +145,7 @@ def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun 
  [(0, 12.000000), (1, 14.000000), (2, 12.000000), (3, 14.000000)]) -/
 #guard_msgs in
 #eval
-  let k := (gemmTiled 2).fwd (bufs := [true, true]) (rules := stdRules)
+  let k := (gemmTiled 2).fwd (bufs := [true, true]) (rules := fwd_rules%)
   let ins : Bufs Float64 k.sig.bufs := (mat2 1 2 3 4, mat2 1 1 1 1, mat2 5 6 7 8, mat2 0 0 0 0, ())
   let ps : Env Float64 k.sig.params := ((2 : Int), (2 : Int), (2 : Int), ())
   (k.outStores (R := Float64) ps ins [1, 1] 0, k.outStores (R := Float64) ps ins [1, 1] 1)

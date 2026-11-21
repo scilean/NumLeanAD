@@ -45,7 +45,9 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
   `WKernel.Lemmas.fwd_run` (an output and its tangent output), `VMap.BufsRel.dual`/`keep_const` (the inputs).
 - `Fwd/Rules.lean` — derivative rules of primitives, given apart from the primitive: `PrimRule` (in `Fwd/Map.lean`:
   name, tangent, the proposition `ok`), `PrimRule.Correct` (in `Fwd/ExprCorrect.lean`), `fmaRule` with
-  `fmaRule_correct`, `stdRules`. `k.fwd (rules := stdRules)`; every theorem takes `∀ r ∈ rules, r.Correct`.
+  `fmaRule_correct`. Every theorem takes `∀ r ∈ rules, r.Correct`.
+- `Fwd/RuleAttr.lean` — `@[kernel_fwd_rule]` on a theorem `r.Correct` registers the rule; `fwd_rules%` (the list
+  of the registered rules, `k.fwd (rules := fwd_rules%)`) and `fwd_rules_correct%` (the proof for the theorems).
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
   `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`), `axpy_hasDerivAt`, and runs at `Float64` against
   exact derivatives.
