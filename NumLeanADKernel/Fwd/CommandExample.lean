@@ -147,6 +147,40 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [WKernelOps
 #eval dotK.fwdDeriv 2 (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[5]) (⊞ _ => (2 : Float) : Float64^[5])
   ((⊞ _ => (1 : Float) : Float64^[5]), (⊞ _ => (0.5 : Float) : Float64^[5]))
 
+/-! ### The tiled matrix product
+
+`gemmTiled` of NumLeanKernel on matrices `R^[I, K]`, `R^[K, J]` (the buffers of tensors of any index type): two
+shared arrays for the tiles, a barrier in a loop, `fma` into an accumulator. The output is the flat `R^[I * J]`
+of the launch. -/
+
+/-- `A B`, row-major, by one launch of the tiled product with tiles of 4. -/
+def gemmM {I J K : Nat} (A : R^[I, K]) (B : R^[K, J]) : R^[I * J] :=
+  (gemmTiled 4).run ((I : Int), (J : Int), (K : Int), ()) (↑A, ↑B, ()) [(I + 3) / 4, (J + 3) / 4] 0
+    (Gemm.Lemmas.independent 4 I J K _ _ _ _ (I * J))
+
+kernel_fwd gemmM in A B
+
+-- `A = (1, 2; 3, 4)`, `B = (5, 6; 7, 8)`: `A B = (19, 22; 43, 50)`, and in the direction `dA = 1`, `dB = 0` the
+-- tangent `dA B = (12, 14; 12, 14)`
+/-- info: ([19.000000,22.000000,43.000000,50.000000], [12.000000,14.000000,12.000000,14.000000]) -/
+#guard_msgs in
+#eval gemmM.fwdDeriv (⊞ (i : Fin 2) (j : Fin 2) => (2 * i.val + j.val + 1).toFloat : Float64^[2, 2])
+  (⊞ (i : Fin 2) (j : Fin 2) => (2 * i.val + j.val + 5).toFloat : Float64^[2, 2])
+  (⊞ (_ : Fin 2) (_ : Fin 2) => (1 : Float) : Float64^[2, 2]) 0
+
+/-- The squared Frobenius norm of the product. -/
+def normAB {I J K : Nat} (A : R^[I, K]) (B : R^[K, J]) : R := (gemmM A B).dot (gemmM A B)
+
+autodiff normAB in A (rules := fwd)
+
+-- `‖A B‖² = 19² + 22² + 43² + 50² = 5194`, and in the direction `dA = 1`:
+-- `2 ⟨A B, dA B⟩ = 2 (19·12 + 22·14 + 43·12 + 50·14) = 3504`
+/-- info: (5194.000000, 3504.000000) -/
+#guard_msgs in
+#eval normAB.fwdDeriv (⊞ (i : Fin 2) (j : Fin 2) => (2 * i.val + j.val + 1).toFloat : Float64^[2, 2])
+  (⊞ (i : Fin 2) (j : Fin 2) => (2 * i.val + j.val + 5).toFloat : Float64^[2, 2])
+  (⊞ (_ : Fin 2) (_ : Fin 2) => (1 : Float) : Float64^[2, 2])
+
 -- what the command refuses: a function that is not a launch, and an argument the launch does not take as such
 /--
 error: kernel_fwd: the body of energy is not an application of `WKernel.run`:

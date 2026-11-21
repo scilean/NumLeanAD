@@ -93,6 +93,8 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   (cut the rule's proof after some steps, to find a slow one).
 - `Fwd/CommandExample.lean` — `kernel_fwd` end to end with `[RealModelOps R Rs]`: the rule pinned, the engine on a
   caller, `autodiff energy in x` on a function that calls the launch, runs at `Float64`, the rejections.
+  Also the tiled matrix product `gemmM` on matrices `R^[I, K]` (`VMap.BufsRel.tensor` and
+  `HasTan.of_hasFwdFDeriv_tensor` are for any index type) with `autodiff normAB in A` over it.
   Also NumLeanKernel's reductions `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,
   barriers) and `autodiff dotK in x y` over both. A rule takes `[TensorRingOps Rs R]` of the caller as a binder
   when the function's own context only has NumLean's host default (`withClasses`).

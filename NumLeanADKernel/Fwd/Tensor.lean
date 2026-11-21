@@ -137,20 +137,40 @@ theorem hasFDerivAt_outputs (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa
 
 end WKernel.Lemmas
 
+omit [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
+/-- The flat view of a tensor: the entry at the flat position `j` is the entry at the index of `j`. -/
+theorem Lemmas.flatT_getElem {I : Type} {nI : Nat} [IndexType I nI] (x : Tensor R I) (j : Fin nI) :
+    (flatT x)[j] = x[(IndexType.fromFin j : I)] := by
+  show Tensor.get (flatT x) j = Tensor.get x (IndexType.fromFin j : I)
+  unfold Tensor.get
+  congr 1
+  unfold Tensor.offset
+  rw [IndexType.right_inv j]
+  rfl
+
+omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
+/-- The element `j` of the buffer of a tensor of any index type (a matrix, …): the entry at the index of `j`. -/
+theorem AnyBuf.Lemmas.view_ofTensor_get' {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] (x : Tensor R I) (j : Nat) (hj : j < nI) :
+    (AnyBuf.ofTensor x).view.get j = x[(IndexType.fromFin ⟨j, hj⟩ : I)] :=
+  (AnyBuf.Lemmas.view_scalar_get _ (flatT x) ⟨j, hj⟩).trans (Lemmas.flatT_getElem x ⟨j, hj⟩)
+
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
-/-- **An input tensor that is differentiated**, before the other buffers: the family of tensors `x`, the tensor
-at the point and the tensor `dx` of the tangents of its entries. -/
+/-- **An input tensor that is differentiated**, before the other buffers: the family of tensors `x` (of any index
+type: a vector, a matrix, …), the tensor at the point and the tensor `dx` of the tangents of its entries. -/
 theorem VMap.BufsRel.tensor {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B : P → Bufs R Γ} {B' : Bufs R Γ'} {dp : P}
-    (h : m.BufsRel p₀ dp B B') {n : Nat} {x : P → R^[n]} {dx : R^[n]}
-    (hx : ∀ i : Fin n, HasTan p₀ dp (fun q => (x q)[i]) (dx[i])) :
+    (h : m.BufsRel p₀ dp B B') {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] {x : P → Tensor R I} {dx : Tensor R I}
+    (hx : ∀ i : I, HasTan p₀ dp (fun q => (x q)[i]) (dx[i])) :
     (m.dual .real).BufsRel p₀ dp (fun q => ((AnyBuf.ofTensor (x q)).view, B q))
       ((AnyBuf.ofTensor (x p₀)).view, (AnyBuf.ofTensor dx).view, B') :=
   h.dual (.of_forall fun _ => rfl) (.of_forall fun _ => rfl) (fun _ _ => rfl) rfl fun j hj => by
-    have e : ∀ t : R^[n], (AnyBuf.ofTensor t).view.get j = t[(⟨j, hj⟩ : Fin n)] :=
-      fun t => AnyBuf.Lemmas.view_ofTensor_get t ⟨j, hj⟩
+    have hj' : j < nI := hj
+    have e : ∀ t : Tensor R I, (AnyBuf.ofTensor t).view.get j = t[(IndexType.fromFin ⟨j, hj'⟩ : I)] :=
+      fun t => AnyBuf.Lemmas.view_ofTensor_get' t j hj'
     show HasTan p₀ dp (fun q => (AnyBuf.ofTensor (x q)).view.get j) ((AnyBuf.ofTensor dx).view.get j)
     simp only [e]
-    exact hx ⟨j, hj⟩
+    exact hx _
 
 /-! ### In the form of a rule of NumLeanAD
 
@@ -172,9 +192,10 @@ theorem HasTan.of_hasFwdFDeriv {a : X → R} {a' : X → X → R × R}
   exact ⟨hv x dx, df x, hd x, hd' x dx⟩
 
 /-- The value and the tangents of the entries of a tensor input from its forward derivative. -/
-theorem HasTan.of_hasFwdFDeriv_tensor {n : Nat} {t : X → R^[n]} {t' : X → X → R^[n] × R^[n]}
+theorem HasTan.of_hasFwdFDeriv_tensor {I : Type} {nI : Nat} [IndexType I nI] {t : X → Tensor R I}
+    {t' : X → X → Tensor R I × Tensor R I}
     (h : letI := rclikeOfOps R; HasFwdFDeriv R t t') (x dx : X) :
-    (t' x dx).1 = t x ∧ ∀ i : Fin n, HasTan x dx (fun q => (t q)[i]) ((t' x dx).2[i]) := by
+    (t' x dx).1 = t x ∧ ∀ i : I, HasTan x dx (fun q => (t q)[i]) ((t' x dx).2[i]) := by
   let := rclikeOfOps R
   obtain ⟨hv, df, hd, hd'⟩ := h
   refine ⟨hv x dx, fun i => ⟨(NumLeanAD.Tensor.getElemCLM (R := R) i).comp (df x),

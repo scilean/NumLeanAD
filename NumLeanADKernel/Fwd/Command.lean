@@ -26,7 +26,7 @@ the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for
 
 What `foo` has to be (the command says which condition fails): its body is `WKernel.run` applied to a closed
 program; a named argument is an entry of the tuple of parameters (a scalar) or an entry `↑x` of the tuple of
-buffers (a tensor `R^[n]`), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
+buffers (a tensor of reals of any index type: `R^[n]`, `R^[m, n]`), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
 is `WKernel.SmoothFree`.
 -/
 
