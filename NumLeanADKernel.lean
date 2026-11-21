@@ -19,3 +19,5 @@ import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Launch
 import NumLeanADKernel.Fwd.Examples
 import NumLeanADKernel.Fwd.RuleExample
+import NumLeanADKernel.Fwd.Command
+import NumLeanADKernel.Fwd.CommandExample

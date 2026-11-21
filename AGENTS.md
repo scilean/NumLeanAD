@@ -83,6 +83,16 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   `k.fwd` is independent for both outputs when the launch of `k` is), `fwd_runAll_fst` (its first output is
   `k.run`, in every model), `hasFwdFDeriv_run` (`HasFwdFDeriv R` of `fun x => k.run …`; the derivative is **one**
   launch `(k.fwd …).runAll` returning the value and the tangent). `WKernel.selectOut` is not on this path any more.
+- `Fwd/Command.lean` — the command `kernel_fwd foo in x y` for a function `foo` that is one `WKernel.run` of a
+  closed program: generates `foo.kernel`, `foo.fwdKernel` (+ `_rules`, `_acts`: the closed parts as constants),
+  `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`, `foo.fwdKernel_independent`, `foo.fwdDeriv` (one `runAll`) and
+  the `@[data_synth]` rule `foo.arg_xy.HasFwdFDeriv_rule`. Its proof is the proof of `Fwd/RuleExample.lean`
+  written by a program. **Every tuple the command writes carries its exact type** (`Env R (WKernel.sig k).params`,
+  never `Env R _`) and the program is a constant, not a spliced term: otherwise the elaborator compares the
+  inputs by unfolding the semantics and does not finish. Options `kernel_fwd.heartbeats`, `kernel_fwd.stage`
+  (cut the rule's proof after some steps, to find a slow one).
+- `Fwd/CommandExample.lean` — `kernel_fwd` end to end with `[RealModelOps R Rs]`: the rule pinned, the engine on a
+  caller, `autodiff energy in x` on a function that calls the launch, runs at `Float64`, the rejections.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,
