@@ -188,25 +188,15 @@ def Expr.tan (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S Γ τ →
     | _, _ => Expr.zeroOr τ (.call f fun i => (xs i).prim σ m)
   | _, .dot a b => .rbin .add (.dot (a.tan σ m) (b.prim σ m)) (.dot (a.prim σ m) (b.tan σ m))
 
-/-- The statement assigns to the variable `v` (the whole of it or a component). -/
-def Stmt.assigns : {Γ : List Ty} → Stmt S Γ → {τ : Ty} → Var Γ τ → Bool
-  | _, .skip, _, _ => false
-  | _, .seq a b, _, v => a.assigns v || b.assigns v
-  | _, .assign u _, _, v => u.idx == v.idx
-  | _, .setComp u _ _, _, v => u.idx == v.idx
-  | _, .letMut _ rest, _, v => rest.assigns (.there v)
-  | _, .ite _ t e, _, v => t.assigns v || e.assigns v
-  | _, .forRange _ _ body, _, v => body.assigns (.there v)
-  | _, .store _ _ _, _, _ => false
-
 /-- **The derivative of a statement**: every assignment to a variable with a tangent is preceded by the assignment
 to the tangent (which reads the variables before the assignment), a declaration of a type that carries a
 derivative declares the tangent first, and a store to an output with a tangent is followed by the store of the
-tangent. **A declared variable has a tangent only when it is active**: its initial value is active, or the rest
-assigns to it. A `let` of something that is not differentiated stays one variable. -/
-def Stmt.fwd (σ : SMap S S') : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Stmt S' Γ'
+tangent. **A declared variable has a tangent only when it is active**: `acts` says so, by the number of variables
+in scope at the declaration (`Γ.length`). A variable that is not active stays one variable; that this is right
+(nothing active is ever assigned to it) is `Stmt.Closed`. -/
+def Stmt.fwd (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Stmt S' Γ'
   | _, _, _, .skip => .skip
-  | _, _, m, .seq a b => .seq (a.fwd σ m) (b.fwd σ m)
+  | _, _, m, .seq a b => .seq (a.fwd σ acts m) (b.fwd σ acts m)
   | _, _, m, .assign v e =>
     match m.tan v with
     | some dv => .seq (.assign dv (e.tan σ m)) (.assign (m.prim v) (e.prim σ m))
@@ -215,16 +205,48 @@ def Stmt.fwd (σ : SMap S S') : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ
     match m.tan v with
     | some dv => .seq (.setComp dv (k.prim σ m) (e.tan σ m)) (.setComp (m.prim v) (k.prim σ m) (e.prim σ m))
     | none => .setComp (m.prim v) (k.prim σ m) (e.prim σ m)
-  | _, _, m, .letMut (τ := τ) e rest =>
-    match τ.isDiff && (e.active σ m || rest.assigns .here) with
-    | true => .letMut (e.tan σ m) (.letMut (e.prim σ (m.weaken τ)) (rest.fwd σ (m.dual τ)))
-    | false => .letMut (e.prim σ m) (rest.fwd σ (m.keep τ))
-  | _, _, m, .ite c t e => .ite (c.prim σ m) (t.fwd σ m) (e.fwd σ m)
-  | _, _, m, .forRange lo hi body => .forRange (lo.prim σ m) (hi.prim σ m) (body.fwd σ (m.keep .int))
+  | Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
+    | true => .letMut (e.tan σ m) (.letMut (e.prim σ (m.weaken τ)) (rest.fwd σ acts (m.dual τ)))
+    | false => .letMut (e.prim σ m) (rest.fwd σ acts (m.keep τ))
+  | _, _, m, .ite c t e => .ite (c.prim σ m) (t.fwd σ acts m) (e.fwd σ acts m)
+  | _, _, m, .forRange lo hi body => .forRange (lo.prim σ m) (hi.prim σ m) (body.fwd σ acts (m.keep .int))
   | _, _, m, .store b i e =>
     match σ.outs.tan b with
     | some db => .seq (.store (σ.outs.prim b) (i.prim σ m) (e.prim σ m)) (.store db (i.prim σ m) (e.tan σ m))
     | none => .store (σ.outs.prim b) (i.prim σ m) (e.prim σ m)
+
+/-- **The choice of the active variables is closed**: nothing active is assigned to a variable without a tangent,
+and a variable declared without a tangent has an initial value that is not active (or a type without a
+derivative). A check of the program; it is what makes `acts` a sound choice, whoever computed it. -/
+def Stmt.Closed (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Bool
+  | _, _, _, .skip => true
+  | _, _, m, .seq a b => a.Closed σ acts m && b.Closed σ acts m
+  | _, _, m, .assign (τ := τ) v e => (m.tan v).isSome || !τ.isDiff || !e.active σ m
+  | _, _, m, .setComp v _ e => (m.tan v).isSome || !e.active σ m
+  | Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
+    | true => rest.Closed σ acts (m.dual τ)
+    | false => (!τ.isDiff || !e.active σ m) && rest.Closed σ acts (m.keep τ)
+  | _, _, m, .ite _ t e => t.Closed σ acts m && e.Closed σ acts m
+  | _, _, m, .forRange _ _ body => body.Closed σ acts (m.keep .int)
+  | _, _, _, .store _ _ _ => true
+
+/-- The variables (by the number of variables in scope at their declaration) that `Stmt.Closed` finds wrongly
+without a tangent: they are active. -/
+def Stmt.newActive (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → List Nat
+  | _, _, _, .skip => []
+  | _, _, m, .seq a b => a.newActive σ acts m ++ b.newActive σ acts m
+  | Γ, _, m, .assign (τ := τ) v e =>
+    if (m.tan v).isSome || !τ.isDiff || !e.active σ m then [] else [Γ.length - 1 - v.idx]
+  | Γ, _, m, .setComp v _ e => if (m.tan v).isSome || !e.active σ m then [] else [Γ.length - 1 - v.idx]
+  | Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
+    | true => rest.newActive σ acts (m.dual τ)
+    | false => (if !τ.isDiff || !e.active σ m then [] else [Γ.length]) ++ rest.newActive σ acts (m.keep τ)
+  | _, _, m, .ite _ t e => t.newActive σ acts m ++ e.newActive σ acts m
+  | _, _, m, .forRange _ _ body => body.newActive σ acts (m.keep .int)
+  | _, _, _, .store _ _ _ => []
 
 /-! ### Work-group programs -/
 
@@ -245,27 +267,45 @@ def SMap.uniform (σ : SMap S S') (d : Nat) : SMap (usig S d) (usig S' d) where
   outs := VMap.id
   rules := σ.rules
 
-/-- A step of the program assigns to the private variable `v`. -/
-def WStmt.assigns : {d : Nat} → {Γ : List Ty} → WStmt S shared d Γ → {τ : Ty} → Var Γ τ → Bool
-  | _, _, .skip, _, _ => false
-  | _, _, .seq a b, _, v => a.assigns v || b.assigns v
-  | _, _, .step s, _, v => s.assigns v
-  | _, _, .letMut _ rest, _, v => rest.assigns (.there v)
-  | _, _, .forRange _ _ body, _, v => body.assigns v
-
 /-- **The derivative of the synchronised part**: the same steps and loops. -/
-def WStmt.fwd (σ : SMap S S') (sh : VMap shared shared') :
+def WStmt.fwd (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
     {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → WStmt S' shared' d Γ'
   | _, _, _, _, .skip => .skip
-  | _, _, _, m, .seq a b => .seq (a.fwd σ sh m) (b.fwd σ sh m)
-  | d, _, _, m, .step s => .step (s.fwd (σ.work sh d) m)
-  | d, _, _, m, .letMut (τ := τ) e rest =>
-    match τ.isDiff && (e.active (σ.work sh d) m || rest.assigns .here) with
+  | _, _, _, m, .seq a b => .seq (a.fwd σ acts sh m) (b.fwd σ acts sh m)
+  | d, _, _, m, .step s => .step (s.fwd (σ.work sh d) acts m)
+  | d, Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
     | true =>
-      .letMut (e.tan (σ.work sh d) m) (.letMut (e.prim (σ.work sh d) (m.weaken τ)) (rest.fwd σ sh (m.dual τ)))
-    | false => .letMut (e.prim (σ.work sh d) m) (rest.fwd σ sh (m.keep τ))
+      .letMut (e.tan (σ.work sh d) m)
+        (.letMut (e.prim (σ.work sh d) (m.weaken τ)) (rest.fwd σ acts sh (m.dual τ)))
+    | false => .letMut (e.prim (σ.work sh d) m) (rest.fwd σ acts sh (m.keep τ))
   | d, _, _, m, .forRange lo hi body =>
-    .forRange (lo.prim (σ.uniform d) VMap.id) (hi.prim (σ.uniform d) VMap.id) (body.fwd σ sh m)
+    .forRange (lo.prim (σ.uniform d) VMap.id) (hi.prim (σ.uniform d) VMap.id) (body.fwd σ acts sh m)
+
+/-- The choice of the active private variables is closed (`Stmt.Closed`), in every step. -/
+def WStmt.Closed (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → Bool
+  | _, _, _, _, .skip => true
+  | _, _, _, m, .seq a b => a.Closed σ acts sh m && b.Closed σ acts sh m
+  | d, _, _, m, .step s => s.Closed (σ.work sh d) acts m
+  | d, Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
+    | true => rest.Closed σ acts sh (m.dual τ)
+    | false => (!τ.isDiff || !e.active (σ.work sh d) m) && rest.Closed σ acts sh (m.keep τ)
+  | _, _, _, m, .forRange _ _ body => body.Closed σ acts sh m
+
+/-- The private variables that `WStmt.Closed` finds wrongly without a tangent. -/
+def WStmt.newActive (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → List Nat
+  | _, _, _, _, .skip => []
+  | _, _, _, m, .seq a b => a.newActive σ acts sh m ++ b.newActive σ acts sh m
+  | d, _, _, m, .step s => s.newActive (σ.work sh d) acts m
+  | d, Γ, _, m, .letMut (τ := τ) e rest =>
+    match τ.isDiff && acts Γ.length with
+    | true => rest.newActive σ acts sh (m.dual τ)
+    | false =>
+      (if !τ.isDiff || !e.active (σ.work sh d) m then [] else [Γ.length]) ++ rest.newActive σ acts sh (m.keep τ)
+  | _, _, _, m, .forRange _ _ body => body.newActive σ acts sh m
 
 /-- Every position is active. -/
 def allActive : Nat → Bool := fun _ => true
@@ -291,15 +331,37 @@ def WKernel.amap (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) :
   outs := VMap.ofMask allActive k.sig.outs
   rules := rules
 
+/-- The active private variables found from the set `l`, in at most `fuel` rounds: a variable that is wrongly
+without a tangent joins the set, until none is. -/
+def WKernel.activityFrom (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → List Nat → List Nat
+  | 0, l => l
+  | fuel + 1, l =>
+    let vs := k.body.newActive (k.amap pa ba rules) (fun i => l.contains i) (VMap.ofMask allActive k.shared) VMap.id
+    if vs.isEmpty then l else k.activityFrom pa ba rules fuel (vs ++ l)
+
+/-- **The active private variables of the program** for the flags `pa`, `ba`: the least choice that is closed
+(a variable is active when something active is assigned to it), found by iteration. It is only a proposal: the
+theorems ask for `WKernel.Closed` of the choice, which is checked by evaluation. -/
+def WKernel.activity (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → Bool :=
+  fun i => (k.activityFrom pa ba rules 64 []).contains i
+
+/-- **The choice `acts` of the active private variables is closed** for the flags `pa`, `ba`. -/
+def WKernel.Closed (k : WKernel) (pa ba : List Bool := []) (rules : List PrimRule := [])
+    (acts : Nat → Bool := k.activity pa ba rules) : Bool :=
+  k.body.Closed (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) VMap.id
+
 /-- **The derivative program** of a work-group program with respect to the parameters and the buffers that the
 lists `params` and `bufs` mark, by position (`false` beyond a list). A marked parameter or buffer is followed by
 its tangent, and so is every output and every shared array of reals. `rules` are the derivative rules of the
-primitives that the program calls (`PrimRule`); a call without a rule has the tangent zero. -/
-def WKernel.fwd (k : WKernel) (params bufs : List Bool := []) (rules : List PrimRule := []) : WKernel :=
+primitives that the program calls (`PrimRule`); a call without a rule has the tangent zero. `acts` says which
+private variables are active (by the number of variables in scope at the declaration) and get a tangent: by
+default the ones the analysis finds (`WKernel.activity`). -/
+def WKernel.fwd (k : WKernel) (params bufs : List Bool := []) (rules : List PrimRule := [])
+    (acts : Nat → Bool := k.activity params bufs rules) : WKernel :=
   { sig := k.sig.fwd (maskOf params) (maskOf bufs)
     shared := dualList allActive k.shared
     ssize := dualSizes allActive k.shared k.ssize
     laxes := k.laxes
-    body := k.body.fwd (k.amap params bufs rules) (VMap.ofMask allActive k.shared) VMap.id }
+    body := k.body.fwd (k.amap params bufs rules) acts (VMap.ofMask allActive k.shared) VMap.id }
 
 end KernelLang

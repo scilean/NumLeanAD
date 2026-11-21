@@ -83,22 +83,22 @@ def Expr.Smooth (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx ℝ S) (ρ : Env ℝ
 
 /-- **The run of the statement from `ρ` meets no point without a derivative.** The map of the variables follows
 the declarations as `Stmt.fwd` does. -/
-def Stmt.Smooth (σ : SMap S S') (c : Ctx ℝ S) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Env ℝ Γ → Prop
+def Stmt.Smooth (σ : SMap S S') (acts : Nat → Bool) (c : Ctx ℝ S) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Env ℝ Γ → Prop
   | _, _, _, .skip, _ => True
-  | _, _, m, .seq a b, ρ => a.Smooth σ c m ρ ∧ b.Smooth σ c m (a.eval c ρ)
+  | _, _, m, .seq a b, ρ => a.Smooth σ acts c m ρ ∧ b.Smooth σ acts c m (a.eval c ρ)
   | _, _, m, .assign _ e, ρ => e.Smooth σ m c ρ
   | _, _, m, .setComp _ k e, ρ => k.Smooth σ m c ρ ∧ e.Smooth σ m c ρ
-  | _, _, m, .letMut (τ := τ) e rest, ρ =>
+  | Γ, _, m, .letMut (τ := τ) e rest, ρ =>
     e.Smooth σ m c ρ ∧
-      match τ.isDiff && (e.active σ m || rest.assigns .here) with
-      | true => rest.Smooth σ c (m.dual τ) (e.eval c ρ, ρ)
-      | false => rest.Smooth σ c (m.keep τ) (e.eval c ρ, ρ)
+      match τ.isDiff && acts Γ.length with
+      | true => rest.Smooth σ acts c (m.dual τ) (e.eval c ρ, ρ)
+      | false => rest.Smooth σ acts c (m.keep τ) (e.eval c ρ, ρ)
   | _, _, m, .ite k t e, ρ =>
-    k.Smooth σ m c ρ ∧ (k.eval c ρ = true → t.Smooth σ c m ρ) ∧ (k.eval c ρ = false → e.Smooth σ c m ρ)
+    k.Smooth σ m c ρ ∧ (k.eval c ρ = true → t.Smooth σ acts c m ρ) ∧ (k.eval c ρ = false → e.Smooth σ acts c m ρ)
   | _, _, m, .forRange lo hi body, ρ =>
     lo.Smooth σ m c ρ ∧ hi.Smooth σ m c ρ ∧
       ∀ k : Nat, k < (hi.eval c ρ - lo.eval c ρ).toNat →
-        body.Smooth σ c (m.keep .int)
+        body.Smooth σ acts c (m.keep .int)
           (lo.eval c ρ + k, forLoop (lo.eval c ρ) k (fun i ρ => (body.eval c (i, ρ)).2) ρ)
   | _, _, m, .store _ i e, ρ => i.Smooth σ m c ρ ∧ e.Smooth σ m c ρ
 
@@ -106,25 +106,25 @@ variable {shared shared' : List Ty}
 
 /-- **The run of the synchronised statements of a group meets no point without a derivative**: every step, for
 every work item, in the state the step runs in. -/
-def WStmt.Smooth (σ : SMap S S') (sh : VMap shared shared') (lsize : Nat) (params : Env ℝ S.params)
+def WStmt.Smooth (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat) (params : Env ℝ S.params)
     (bufs : Bufs ℝ S.bufs) (g : Nat) :
     {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → Env ℝ (counters d) →
       WState ℝ shared S.outs lsize Γ → Prop
   | _, _, _, _, .skip, _, _ => True
   | _, _, _, m, .seq a b, δ, st =>
-    a.Smooth σ sh lsize params bufs g m δ st ∧
-      b.Smooth σ sh lsize params bufs g m δ (a.eval lsize params bufs g δ st)
+    a.Smooth σ acts sh lsize params bufs g m δ st ∧
+      b.Smooth σ acts sh lsize params bufs g m δ (a.eval lsize params bufs g δ st)
   | d, _, _, m, .step s, δ, st =>
-    ∀ lid : Fin lsize, s.Smooth (σ.work sh d) (wctx lsize params bufs g δ st.sh lid.val) m st.pv[lid]
-  | d, _, _, m, .letMut (τ := τ) e rest, δ, st =>
+    ∀ lid : Fin lsize, s.Smooth (σ.work sh d) acts (wctx lsize params bufs g δ st.sh lid.val) m st.pv[lid]
+  | d, Γ, _, m, .letMut (τ := τ) e rest, δ, st =>
     (∀ lid : Fin lsize, e.Smooth (σ.work sh d) m (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid]) ∧
-      match τ.isDiff && (e.active (σ.work sh d) m || rest.assigns .here) with
+      match τ.isDiff && acts Γ.length with
       | true =>
-        rest.Smooth σ sh lsize params bufs g (m.dual τ) δ
+        rest.Smooth σ acts sh lsize params bufs g (m.dual τ) δ
           { st with pv := Vector.ofFn fun lid : Fin lsize =>
               (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
       | false =>
-        rest.Smooth σ sh lsize params bufs g (m.keep τ) δ
+        rest.Smooth σ acts sh lsize params bufs g (m.keep τ) δ
           { st with pv := Vector.ofFn fun lid : Fin lsize =>
               (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
   | d, _, _, m, .forRange lo hi body, δ, st =>
@@ -133,16 +133,16 @@ def WStmt.Smooth (σ : SMap S S') (sh : VMap shared shared') (lsize : Nat) (para
     lo.Smooth (σ.uniform d) VMap.id (uctx lsize params bufs g δ) () ∧
     hi.Smooth (σ.uniform d) VMap.id (uctx lsize params bufs g δ) () ∧
     ∀ k : Nat, k < (h - l).toNat →
-      body.Smooth σ sh lsize params bufs g m (l + k, δ)
+      body.Smooth σ acts sh lsize params bufs g m (l + k, δ)
         (forLoop l k (fun i st => body.eval lsize params bufs g (i, δ) st) st)
 
 /-- **The launch meets no point without a derivative**: every group of the grid. Under this proposition the
-derivative program `k.fwd pa ba rules` computes the derivative of `k` at these inputs. The flags and the rules are
-those of `WKernel.fwd`. -/
+derivative program `k.fwd pa ba rules acts` computes the derivative of `k` at these inputs. The flags, the rules
+and the choice of the active variables are those of `WKernel.fwd`. -/
 def WKernel.Smooth (k : WKernel) (params : Env ℝ k.sig.params) (bufs : Bufs ℝ k.sig.bufs) (gdims : List Nat)
-    (pa ba : List Bool := []) (rules : List PrimRule := []) : Prop :=
+    (pa ba : List Bool := []) (rules : List PrimRule := []) (acts : Nat → Bool := k.activity pa ba rules) : Prop :=
   ∀ g, g < axesSize gdims →
-    k.body.Smooth (k.amap pa ba rules) (VMap.ofMask allActive k.shared) k.lsize (k.gparams params gdims g) bufs g
-      VMap.id () k.initState
+    k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize (k.gparams params gdims g)
+      bufs g VMap.id () k.initState
 
 end KernelLang

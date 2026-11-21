@@ -30,15 +30,22 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
 - `Fwd/Map.lean` — `VMap Γ Γ'` (where a variable and its tangent are in the derivative program), `dualList` and
   `VMap.ofMask` (the activity mask by position), `VMap.keep`/`dual`/`weaken`/`pre`/`append`, `SMap`.
 - `Fwd/Transform.lean` — the transformation: `Expr.prim`, `Expr.tan`, `Stmt.fwd`, `WStmt.fwd` and
-  `WKernel.fwd k (params := …) (bufs := …)` (lists of flags by position); total.
-- `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `WStmt.Smooth`, `WKernel.Smooth`
-  (the run meets no point where an operation has no derivative).
-- `Fwd/SmoothFree.lean` — `WKernel.SmoothFree k rules` (a proposition about the program alone), the tactic
-  `kernel_smooth_free` that closes it, and `smooth_of_smoothFree`.
+  `WKernel.fwd k (params := …) (bufs := …) (rules := …) (acts := …)` (lists of flags by position); total.
+  **Activity**: `Expr.active` (may depend on something differentiated); `acts : Nat → Bool` says which private
+  variables get a tangent (by the number of variables in scope at the declaration), by default `WKernel.activity`
+  (found by iteration); `Stmt.Closed`/`WKernel.Closed` is the check that a choice is sound.
+- `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `WStmt.Smooth`,
+  `WKernel.Smooth k params bufs gdims pa ba rules acts` (the run meets no point where an operation has no
+  derivative, **at an active operand**).
+- `Fwd/SmoothFree.lean` — two ways to get `Smooth` at every input: `WKernel.SmoothFree k rules` (a proposition
+  about the program alone, closed by `kernel_smooth_free`; any flags) and `WKernel.smoothCheck k pa ba rules acts`
+  (a `Bool` for given flags: non-smooth operations only at operands that are not active; closed by `kernel_rfl`).
 - `Fwd/Tangent.lean` — `HasTan` (a Fréchet derivative and its value in a direction), `TyRel`, `VMap.Rel`,
-  `VMap.BufsRel`, `CtxRel`: a family of runs over a normed space and the run of the derivative program.
-- `Fwd/ExprCorrect.lean` — `Expr.prim_eval`, `Expr.tan_correct`.
-- `Fwd/StmtCorrect.lean` — `VMap.Wf`, `WritesRel`, `Stmt.fwd_correct`.
+  `VMap.BufsRel`, `CtxRel`: a family of runs over a normed space and the run of the derivative program. A variable
+  or buffer without a tangent is constant near the point (`VMap.TanRel`).
+- `Fwd/ExprCorrect.lean` — `Expr.prim_eval`, `Expr.tan_correct'` (the tangent, and an expression that is not
+  active is constant near the point), `PrimRule.Correct`.
+- `Fwd/StmtCorrect.lean` — `VMap.Wf`, `WritesRel`, `Stmt.fwd_correct` (under `Stmt.Closed`).
 - `Fwd/Shared.lean` — `WritesRel.valueAt` (a shared array and its tangent array after the stores of a step).
 - `Fwd/WStmtCorrect.lean` — `StRel`, `WStmt.fwd_correct` (steps, private variables, uniform loops).
 - `Fwd/KernelCorrect.lean` — `WKernel.Lemmas.fwd_stores` (the theorem), `WritesRel.run` and

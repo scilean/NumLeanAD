@@ -345,58 +345,61 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
 
 namespace WKernel.Lemmas
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) {params : P → Env ℝ k.sig.params}
-  {bufs : P → Bufs ℝ k.sig.bufs} {params' : Env ℝ (k.fwd pa ba rules).sig.params}
-  {bufs' : Bufs ℝ (k.fwd pa ba rules).sig.bufs}
+variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+  {params : P → Env ℝ k.sig.params} {bufs : P → Bufs ℝ k.sig.bufs}
+  {params' : Env ℝ (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs ℝ (k.fwd pa ba rules acts).sig.bufs}
 
 /-- The stores of one group. -/
-theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
+theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
+    (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat) (g : Nat)
-    (hs : k.body.Smooth (k.amap pa ba rules) (VMap.ofMask allActive k.shared) k.lsize
+    (hs : k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize
       (k.gparams (params p₀) gdims g) (bufs p₀) g VMap.id () k.initState) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.evalGroup (params q) (bufs q) gdims g)
-      ((k.fwd pa ba rules).evalGroup params' bufs' gdims g) := by
+      ((k.fwd pa ba rules acts).evalGroup params' bufs' gdims g) := by
   have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
       (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
       (fun _ : P => (k.initState : WState ℝ k.shared k.sig.outs k.lsize _))
-      ((k.fwd pa ba rules).initState : WState ℝ (k.fwd pa ba rules).shared (k.fwd pa ba rules).sig.outs k.lsize _) :=
+      ((k.fwd pa ba rules acts).initState : WState ℝ (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
     { sh := VMap.BufsRel.zerosN k.shared k.ssize
       pv := fun _ => VMap.Rel.id_const _
       outs := .nil (.of_forall fun _ => rfl) }
   exact (WStmt.fwd_correct (S := k.asig) (σ := k.amap pa ba rules)
     (params := fun q => k.gparams (params q) gdims g) (bufs := bufs)
-    (params' := (k.fwd pa ba rules).gparams params' gdims g) (bufs' := bufs')
+    (params' := (k.fwd pa ba rules acts).gparams params' gdims g) (bufs' := bufs')
     hr (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb
-    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) k.lsize g k.body VMap.id
-    (VMap.Wf.id_counters _) (fun v _ => .inr (VMap.counters_ty v)) ()
+    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.lsize g k.body VMap.id
+    (VMap.Wf.id_counters _) hcl ()
     (fun _ => k.initState) _ hinit hs).outs
 
 /-- **The derivative program computes the derivative.** Along a family of inputs whose values at `p₀` and
 tangents in the direction `dp` are the inputs of `k.fwd`, and when the launch at `p₀` meets no point without a
 derivative, the stores of the launch of `k.fwd` are the stores of the launch of `k`, each followed by the store of
 its tangent. -/
-theorem fwd_stores (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
+theorem fwd_stores (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
+    (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
-    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules) :
+    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules acts) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.stores (params q) (bufs q) gdims)
-      ((k.fwd pa ba rules).stores params' bufs' gdims) :=
-  WritesRel.flatMap _ _ _ fun g hg => fwd_evalGroup k pa ba rules hr hp hb gdims g (hs g (List.mem_range.mp hg))
+      ((k.fwd pa ba rules acts).stores params' bufs' gdims) :=
+  WritesRel.flatMap _ _ _ fun g hg => fwd_evalGroup k pa ba rules acts hr hcl hp hb gdims g (hs g (List.mem_range.mp hg))
 
 /-- **An output of the launch and its tangent output.** Under the hypotheses of `fwd_stores`, for an output of
 reals `b` of `k` and its tangent output `db` of `k.fwd`, from initial contents `f` with the tangents `df`: the
 output `b` of `k.fwd` after the launch is the output of `k` at `p₀`, and every entry of the output of `k`, as a
 function of the point, has a derivative at `p₀` whose value in the direction `dp` is the entry of the output
 `db` of `k.fwd`. -/
-theorem fwd_run (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
+theorem fwd_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
+    (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
-    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules) (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules).sig.outs .real)
+    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules acts) (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules acts).sig.outs .real)
     (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) (m : Nat) (f : P → Nat → ℝ) (df : Nat → ℝ)
     (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (j : Nat) :
-    Stores.run m ((k.fwd pa ba rules).outStores params' bufs' gdims ((VMap.ofMask allActive k.sig.outs).prim b).idx)
+    Stores.run m ((k.fwd pa ba rules acts).outStores params' bufs' gdims ((VMap.ofMask allActive k.sig.outs).prim b).idx)
         (f p₀) j = Stores.run m (k.outStores (params p₀) (bufs p₀) gdims b.idx) (f p₀) j ∧
     HasTan p₀ dp (fun q => Stores.run m (k.outStores (params q) (bufs q) gdims b.idx) (f q) j)
-      (Stores.run m ((k.fwd pa ba rules).outStores params' bufs' gdims db.idx) df j) :=
-  (fwd_stores k pa ba rules hr hp hb gdims hs).run (VMap.Wf.ofMask_allActive _) b db hdb m f df hf j
+      (Stores.run m ((k.fwd pa ba rules acts).outStores params' bufs' gdims db.idx) df j) :=
+  (fwd_stores k pa ba rules acts hr hcl hp hb gdims hs).run (VMap.Wf.ofMask_allActive _) b db hdb m f df hf j
 
 end WKernel.Lemmas
 

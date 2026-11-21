@@ -7,8 +7,9 @@ import NumLeanADKernel.Fwd.SmoothFree
 
 * the derivative programs of `axpy` and `groupDot`, as OpenCL C;
 * `WKernel.Smooth` discharged by walking the program (`axpy`, `groupDot`: no operation that may fail to have a
-  derivative; `gemmTiled` with the derivative rule of `fma`), and reduced to conditions on the inputs (`rsqrt`: a
-  square root and a division);
+  derivative; `gemmTiled` with the derivative rule of `fma`), by a check for the flags (`shade`: a comparison of
+  values that are not differentiated), and reduced to conditions on the inputs (`rsqrt`: a square root and a
+  division); what is not differentiated asks for nothing (`rsqrt_smooth_inactive`, `gate_smooth`);
 * `axpy_hasDerivAt`: the theorem of forward mode at a concrete program and a concrete choice of what is
   differentiated;
 * the derivative programs run at `Float64` against the exact derivatives.
@@ -95,6 +96,36 @@ theorem gate_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdims
   simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RBin.SmoothAt, true_and, and_true, implies_true]
   exact fun _ hact => (Bool.false_ne_true hact).elim
 
+/-- Geometry, a weight chosen by a comparison of the geometry, and a weighted sum. -/
+def shade (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] items l =>
+  let s := real(gid) * h - 1.0
+  let w := select(s < 0.0, 2.0, 3.0)
+  let mut acc : real := 0
+  acc := acc + w * x[gid]
+  if gid < n then
+    z[gid] := acc
+
+-- The active private variables, by the number of variables in scope at the declaration (`s` is 1, `w` is 2,
+-- `acc` is 3). Differentiated in `x`: only `acc`. Differentiated in `h` too: `s` and `acc`; `w` is not, it is
+-- constant near a point where `s ≠ 0`.
+/-- info: ([false, false, false, true], [false, true, false, true]) -/
+#guard_msgs in
+#eval ((List.range 4).map ((shade 8).activity [] [true] []), (List.range 4).map ((shade 8).activity [true] [true] []))
+
+/-- The choice of the analysis is closed: nothing active is assigned to a variable without a tangent. -/
+example (l : Nat) : (shade l).Closed [] [true] = true := by kernel_rfl
+example (ts : Nat) : (gemmTiled ts).Closed [] [true, true] fwd_rules% = true := by kernel_rfl
+
+/-- **Differentiated in `x`, `shade` is smooth at every input**: the comparison `s < 0` is of values that are
+not differentiated, so nothing is asked of it (not `s ≠ 0`). The check for the flags is evaluated. -/
+theorem shade_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+    (shade l).Smooth (h, n, ()) (x, ()) gdims [] [true] :=
+  WKernel.Lemmas.smooth_of_smoothCheck _ [] [true] [] _ (by kernel_rfl) _ _ _
+
+/-- Differentiated in `h` the check fails: the comparison is of an active value, and `Smooth` asks for
+`s ≠ 0` at every work item. -/
+example : (shade 8).smoothCheck [true] [true] = false := by kernel_rfl
+
 /-- **The tiled matrix product is smooth at every input**, with the rule of `fma`: its only real operation is the
 fused multiply-add, and the proposition of the rule (the primitive `fma` of the program is the fused multiply-add)
 is `rfl`. -/
@@ -123,7 +154,7 @@ theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims :
   have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : ℝ) (fun _ : ℝ => ((x, y, ()) : Bufs ℝ _))
       ((x, y, ()) : Bufs ℝ _) :=
     ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
-  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] (by simp) hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
+  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] _ (by simp) rfl hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
 
 /-! ### The derivative programs at `Float64`
