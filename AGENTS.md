@@ -83,6 +83,8 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   `k.fwd` is independent for both outputs when the launch of `k` is), `fwd_runAll_fst` (its first output is
   `k.run`, in every model), `hasFwdFDeriv_run` (`HasFwdFDeriv R` of `fun x => k.run …`; the derivative is **one**
   launch `(k.fwd …).runAll` returning the value and the tangent). `WKernel.selectOut` is not on this path any more.
+- `Fwd/MapIndependent.lean` — the command `map_independent k` for a family `k l` that stores once per work item
+  at its own index (after `derive_steps k`): `k_outKeys`, `k_independent`. Used for `axpy` and `rsqrt`.
 - `Fwd/Command.lean` — the command `kernel_fwd foo in x y` for a function `foo` that is one `WKernel.run` of a
   closed program: generates `foo.kernel`, `foo.fwdKernel` (+ `_rules`, `_acts`: the closed parts as constants),
   `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`, `foo.fwdKernel_independent`, `foo.fwdDeriv` (one `runAll`) and
@@ -94,6 +96,8 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Fwd/CommandExample.lean` — `kernel_fwd` end to end with `[RealModelOps R Rs]`: the rule pinned, the engine on a
   caller, `autodiff energy in x` on a function that calls the launch, runs at `Float64`, the rejections.
   `axpyIn` (the initial output a named argument: an update in place).
+  `rsqrtL` with `(assuming := (heps : 0 < eps)) (smooth := rsqrt_smooth …)`: the rule carries the condition, the
+  engine discharges it from the caller's context or names it.
   Also the tiled matrix product `gemmM` on matrices `R^[I, K]` (`VMap.BufsRel.tensor` and
   `HasTan.of_hasFwdFDeriv_tensor` are for any index type) with `autodiff normAB in A` over it.
   Also NumLeanKernel's reductions `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,

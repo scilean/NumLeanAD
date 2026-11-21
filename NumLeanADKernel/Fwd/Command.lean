@@ -28,7 +28,8 @@ What `foo` has to be (the command says which condition fails): its body is `WKer
 program; a named argument is an entry of the tuple of parameters (a scalar) or an entry `↑x` of the tuple of
 buffers (a tensor of reals of any index type: `R^[n]`, `R^[m, n]`), or the initial output (an update in
 place), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
-is `WKernel.SmoothFree`.
+is `WKernel.SmoothFree`, or the proof of `WKernel.Smooth` is given: `kernel_fwd foo in x (assuming := (h : 0 < eps))
+(smooth := rsqrt_smooth … h …)` for a launch that has its derivative under a condition on the inputs.
 -/
 
 open Lean Meta Elab Term Command
@@ -109,7 +110,9 @@ def addThm (name : Name) (xs : Array Lean.Expr) (stmt proof : Term) (doc : Strin
   addDocStringCore name doc
 
 /-- `kernel_fwd foo in x y`. -/
-def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
+def elabKernelFwd (foo : Name) (namedNames : Array Name)
+    (assumed : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]) (smooth? : Option Term := none) :
+    TermElabM Unit := do
   let info ← getConstInfoDefn foo
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs _ => do
@@ -223,18 +226,23 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
     addTheorem closedName #[] (← `(WKernel.Closed $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
       s!"The choice of the active private variables of `{kernName}` is closed (`kernel_fwd`)."
     let smoothName := foo ++ `fwdKernel_smooth
-    let check ← evalBool (mkAppN (mkConst ``KernelLang.WKernel.smoothCheck) #[k, pa, ba, rules, acts])
-    if check then
-      addTheorem smoothName #[] (← `(WKernel.smoothCheck $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
-        s!"The launch of `{foo}` meets no point without a derivative, by the check of the program (`kernel_fwd`)."
-    else
-      try
-        addTheorem smoothName #[] (← `(WKernel.SmoothFree $kS $rulesS)) (← `(by kernel_smooth_free))
-          s!"The program of `{foo}` has no operation without a derivative (`kernel_fwd`)."
-      catch _ =>
-        throwError "kernel_fwd: the program of {.ofConstName foo} does not pass `WKernel.smoothCheck` for the named \
-          arguments and is not `WKernel.SmoothFree`: an operation at an active operand may have no derivative \
-          (a division, a square root, a comparison)"
+    let check ← if smooth?.isSome then pure false else
+      evalBool (mkAppN (mkConst ``KernelLang.WKernel.smoothCheck) #[k, pa, ba, rules, acts])
+    unless smooth?.isSome do
+      if check then
+        addTheorem smoothName #[] (← `(WKernel.smoothCheck $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
+          s!"The launch of `{foo}` meets no point without a derivative, by the check of the program (`kernel_fwd`)."
+      else
+        let saved ← saveState
+        try
+          addTheorem smoothName #[] (← `(WKernel.SmoothFree $kS $rulesS)) (← `(by kernel_smooth_free))
+            s!"The program of `{foo}` has no operation without a derivative (`kernel_fwd`)."
+        catch _ =>
+          saved.restore
+          throwError "kernel_fwd: the program of {.ofConstName foo} does not pass `WKernel.smoothCheck` for the named \
+            arguments and is not `WKernel.SmoothFree`: an operation at an active operand may have no derivative \
+            (a division, a square root, a comparison). When it has one under a condition on the inputs, state the \
+          condition with `(assuming := (h : …))` and give the proof of `WKernel.Smooth` with `(smooth := …)`"
     let smoothAt (ps bs : Term) : TermElabM Term :=
       if check then
         `(WKernel.Lemmas.smooth_of_smoothCheck (R := $RS) $kS $paS $baS $rulesS $actsS $(mkIdent smoothName) $ps $bs $gdimsS)
@@ -312,7 +320,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
     let classes ← [← `(NumLean.ToReal $RS), ← `(NumLean.LawfulROps $RS), ← `(NumLean.TensorRingOps $RsS $RS),
       ← `(NumLean.LawfulTensorRingOps $RsS $RS)].mapM pure
     withClasses classes fun zs => do
-      do
+      elabBinders (assumed.map (·.raw)) fun hyps => do
         let n := named.size
         let V := mkIdent `V
         let v := mkIdent `v
@@ -412,7 +420,20 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
         let kfwd ← `(WKernel.fwd $kS $paS $baS $rulesS $actsS)
         let paramsAtW ← tupleStx (← pEntries.mapM fun e => at_ w e)
         let viewsAtW ← tupleStx (← bEntries.mapM fun e => do `(AnyBuf.view $(← at_ w e)))
-        let hsW ← smoothAt (← `(($paramsAtW : Env $RS (WKernel.sig $kS).params))) (← `(($viewsAtW : Bufs $RS (WKernel.sig $kS).bufs)))
+        let psW0 ← `(($paramsAtW : Env $RS (WKernel.sig $kS).params))
+        let vsW0 ← `(($viewsAtW : Bufs $RS (WKernel.sig $kS).bufs))
+        let hsW ← match smooth? with
+          | none => smoothAt psW0 vsW0
+          | some sm => do
+            -- the user's proof, at the arguments of `foo`; then as a function of the named arguments
+            let ps0 ← tupleStx (← pEntries.mapM fun e => exprToSyntax e)
+            let vs0 ← tupleStx (← bEntries.mapM fun e => do `(AnyBuf.view $(← exprToSyntax e)))
+            let ty ← elabType (← `(WKernel.Smooth (R := $RS) $kS ($ps0 : Env $RS (WKernel.sig $kS).params)
+              ($vs0 : Bufs $RS (WKernel.sig $kS).bufs) $gdimsS $paS $baS $rulesS $actsS))
+            let e ← withoutErrToSorry (elabTermEnsuringType sm ty)
+            synthesizeSyntheticMVarsNoPostponing
+            let SM ← exprToSyntax (← mkLambdaFVars named (← instantiateMVars e))
+            `($SM $fW*)
         let mut tacs : Array (TSyntax `tactic) := #[]
         tacs := tacs.push (← `(tactic| let := NumLeanAD.rclikeOfOps $RS))
         tacs := tacs.push (← `(tactic| intro $V:ident $holes* $fsT* $fs'T* $hfsT*))
@@ -453,21 +474,46 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
         let suffix := Name.mkSimple (argNames.foldl (fun s a => s ++ a.toString) "arg_")
         let ruleName := foo ++ suffix ++ `HasFwdFDeriv_rule
         withTheReader Core.Context (fun c => { c with maxHeartbeats := kernel_fwd.heartbeats.get c.options * 1000 }) <| withCurrHeartbeats do
-          addThm ruleName (others ++ zs) stmt proof
+          addThm ruleName (others ++ zs ++ hyps) stmt proof
             s!"The `HasFwdFDeriv` rule of the launch `{foo}` in `{namedNames.toList}` (`kernel_fwd`): the \
               derivative is one launch, `{fwdName}`."
         addRule ruleName ``NumLeanAD.HasFwdFDeriv foo
 
+/-- `(assuming := (h : P) …)`: hypotheses on the arguments that are not differentiated, under which the launch has
+its derivative. They are binders of the rule (the engine finds them in the context of the caller), never of the
+programs. -/
+syntax kernelFwdAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"
+
+/-- `(smooth := proof)`: the proof of `WKernel.Smooth` of the launch at the arguments of the function, for every
+value of the named arguments; it may use the hypotheses of `(assuming := …)`. For a program that the checks do
+not pass: a division or a square root at a differentiated operand. -/
+syntax kernelFwdSmooth := atomic(" (" &"smooth" " := ") term ")"
+
 /-- `kernel_fwd foo in x y`: the launch `foo` as a primitive of NumLeanAD in the arguments `x`, `y`
 (`Fwd/Command.lean`). -/
-syntax (name := kernelFwdCmd) "kernel_fwd " ident " in " ident+ : command
+syntax (name := kernelFwdCmd) "kernel_fwd " ident " in " ident+ (kernelFwdAssuming)? (kernelFwdSmooth)? : command
 
 @[command_elab kernelFwdCmd] def elabKernelFwdCmd : CommandElab := fun stx => do
   match stx with
-  | `(kernel_fwd $foo:ident in $args:ident*) =>
+  | `(kernel_fwd $foo:ident in $args:ident* $[$a?:kernelFwdAssuming]? $[$s?:kernelFwdSmooth]?) =>
+    let assumed ← match a? with
+      | some a => match a with
+        | `(kernelFwdAssuming| (assuming := $bs*)) => pure bs
+        | _ => throwUnsupportedSyntax
+      | none => pure #[]
+    let smooth? ← match s? with
+      | some s => match s with
+        | `(kernelFwdSmooth| (smooth := $t)) => pure (some t)
+        | _ => throwUnsupportedSyntax
+      | none => pure none
     liftTermElabM do
       let foo ← realizeGlobalConstNoOverloadWithInfo foo
-      elabKernelFwd foo (args.map (·.getId))
+      -- a failure leaves nothing declared
+      let saved ← saveState
+      try elabKernelFwd foo (args.map (·.getId)) assumed smooth?
+      catch e =>
+        saved.restore
+        throw e
   | _ => throwUnsupportedSyntax
 
 end KernelLang.FwdCommand

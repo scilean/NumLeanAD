@@ -116,6 +116,68 @@ kernel_fwd axpyIn in x y
 #eval axpyIn.fwdDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])
   (⊞ _ => (100 : Float) : Float64^[3]) (⊞ _ => (1 : Float) : Float64^[3]) (⊞ _ => (0.5 : Float) : Float64^[3])
 
+/-! ### A launch that has its derivative under a condition on the inputs
+
+`rsqrt` computes `x / sqrt(x x + eps)`: differentiated in `x`, the square root and the division have a derivative
+when `eps` is positive (`rsqrt_smooth`). The checks of the program cannot know that, so the command refuses it;
+with the condition as `(assuming := …)` and the proof as `(smooth := …)`, the rule carries the condition, and the
+engine asks the caller for it. -/
+
+map_independent rsqrt
+
+/-- `x / sqrt(x x + eps)`, entry by entry, by one launch. -/
+def rsqrtL (eps : R) (x : R^[n]) : R^[n] :=
+  (rsqrt 64).run (eps, (n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (rsqrt_independent 64 _ _ _ n)
+
+/--
+error: kernel_fwd: the program of rsqrtL does not pass `WKernel.smoothCheck` for the named arguments and is not `WKernel.SmoothFree`: an operation at an active operand may have no derivative (a division, a square root, a comparison). When it has one under a condition on the inputs, state the condition with `(assuming := (h : …))` and give the proof of `WKernel.Smooth` with `(smooth := …)`
+-/
+#guard_msgs in
+kernel_fwd rsqrtL in x
+
+kernel_fwd rsqrtL in x (assuming := (heps : 0 < eps)) (smooth := rsqrt_smooth 64 eps _ _ _ heps _ _)
+
+section Engine
+
+variable [ToReal R] [LawfulRealModelOps R]
+
+-- with the condition in the context of the caller, the engine applies the rule
+/--
+info: fun x x' =>
+  let y := rsqrtL.fwdDeriv eps x x';
+  let y_1 := y.1;
+  let dy := y.2;
+  let y₁ := y_1.dot x;
+  let y₂ := y_1.dot x' + dy.dot x;
+  (y₁, y₂)
+-/
+#guard_msgs in
+example (eps : R) (heps : 0 < eps) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => (rsqrtL eps x).dot x) f' := ⟨_, by data_synth_trace⟩
+
+-- without it, the engine says which condition is missing
+/--
+error: data_synth: no rule of NumLeanAD.HasFwdFDeriv applies to
+  (rsqrtL eps x).dot x
+  NumLeanAD.Tensor.dot.arg_a0a1.HasFwdFDeriv_rule: premise hf on rsqrtL eps x: NumLeanADKernel.CommandExample.rsqrtL.arg_x.HasFwdFDeriv_rule: the side condition 0 < eps was not discharged (prove it with `(disch := tac)`, or set `data_synth.sorrySides` to close it with `sorry`)
+-/
+#guard_msgs in
+example (eps : R) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => (rsqrtL eps x).dot x) f' := ⟨_, by data_synth_trace⟩
+
+end Engine
+
+-- at `x = (0.5, -1, 2, 3)`, `eps = 0.25`, in the direction `dx = 1`: the tangent is the exact derivative
+-- `eps / (x x + eps)^(3/2)`
+/-- info: ([0.707107,-0.894427,0.970143,0.986394], [0.707107,0.178885,0.028534,0.008886]) -/
+#guard_msgs in
+#eval rsqrtL.fwdDeriv (0.25 : Float64) (⊞ i => (#[0.5, -1.0, 2.0, 3.0].getD i.val 0 : Float) : Float64^[4])
+  (⊞ _ => (1 : Float))
+
+/-- info: #[0.707107, 0.178885, 0.028534, 0.008886] -/
+#guard_msgs in
+#eval (#[0.5, -1.0, 2.0, 3.0] : Array Float).map fun x => 0.25 / ((x * x + 0.25) * Float.sqrt (x * x + 0.25))
+
 /-! ### The reductions of NumLeanKernel
 
 `KernelLang.sumPartials` and `KernelLang.dotPartials` are launches of NumLeanKernel's library: lanes with an

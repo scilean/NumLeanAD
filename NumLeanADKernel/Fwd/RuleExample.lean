@@ -1,5 +1,6 @@
 import NumLeanADKernel.Fwd.Examples
 import NumLeanADKernel.Fwd.Launch
+import NumLeanADKernel.Fwd.MapIndependent
 import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
@@ -135,74 +136,8 @@ one launch that returns the value and the tangent) and the rule is an ordinary r
 
 section Run
 
-omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
-  [LawfulTensorRingOps Rs R] in
-/-- The stores of a group of `axpy` to the output: at most one per work item, at its own index. -/
-theorem axpy_outKeys (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
-    (gdims : List Nat) (g : Nat) :
-    ∃ (c : Fin l → Bool) (v : Fin l → R),
-      ((axpy l).evalGroup params bufs gdims g).filterMap (Write.realAt 0) =
-        (List.finRange l).flatMap fun lid : Fin l => bif c lid then [(((g * l + lid.val : Nat) : Int), v lid)] else [] := by
-  obtain ⟨K, E, hs⟩ : ∃ K E, axpy.step0 l = Stmt.ite K (Stmt.store Var.here Expr.gid E) Stmt.skip := ⟨_, _, rfl⟩
-  have h0 : (axpy l).evalGroup params bufs gdims g =
-      ([] : List (Write R (axpy l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
-        Write.toOuts (S := (axpy l).asig) ((axpy.step0 l).writes
-          (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g () (axpy l).initState.sh lid.val)
-          ((axpy l).initState (R := R)).pv[lid]) :=
-    WStmt.Lemmas.out_eval_step (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g (axpy.step0 l) ()
-      (axpy l).initState
-  refine ⟨fun lid => K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid],
-    fun lid => E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid], ?_⟩
-  rw [h0, List.nil_append, List.filterMap_flatMap]
-  congr 1
-  funext lid
-  rw [hs]
-  show List.filterMap (Write.realAt 0) (Write.toOuts (S := (axpy l).asig) (shared := [])
-      (bif K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] then
-        [{ target := Var.here, idx := ((g * l + lid.val : Nat) : Int), val := E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] }]
-      else [])) =
-    bif K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] then
-      [(((g * l + lid.val : Nat) : Int), E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid])]
-    else []
-  cases K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
-      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] <;> rfl
-
-omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
-  [LawfulTensorRingOps Rs R] in
-/-- **The launch of `axpy` is independent**, for every input, group size, grid and output size. -/
-theorem axpy_independent (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
-    (gdims : List Nat) (m : Nat) : (axpy l).Independent params bufs gdims m := by
-  refine ⟨fun g _ => WStmt.Lemmas.raceFree_of_allSteps (S := (axpy l).asig) (axpy l).lsize
-    ((axpy l).gparams params gdims g) bufs g (axpy l).body ?_ () (axpy l).initState, ?_⟩
-  · show WStmt.AllSteps _ ((WStmt.step (axpy.step0 l)).seq WStmt.skip)
-    exact ⟨WStmt.Lemmas.stepSafe_of_noShared _ _ _ _ _ rfl, trivial⟩
-  · unfold WKernel.outStores WKernel.stores
-    rw [List.filterMap_flatMap]
-    choose c v hcv using fun g => axpy_outKeys l params bufs gdims g
-    rw [show (fun g => ((axpy l).evalGroup params bufs gdims g).filterMap (Write.realAt 0)) = _ from funext hcv,
-      Lemmas.flatMap_flatMap_product]
-    rw [show (fun p : Nat × Fin l => bif c p.1 p.2 then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else []) =
-      fun p => if c p.1 p.2 = true then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else [] from
-        funext fun p => by cases c p.1 p.2 <;> rfl]
-    refine Stores.Lemmas.independent_flatMap_ite _ (List.nodup_range.product (List.nodup_finRange l)) _ _ _
-      (fun p _ q _ _ _ h => ?_)
-    have h' : p.1 * l + p.2.val = q.1 * l + q.2.val := by exact_mod_cast h
-    have hlt1 := p.2.isLt
-    have hlt2 := q.2.isLt
-    have e2 : p.2.val = q.2.val := by
-      have h1 : (p.1 * l + p.2.val) % l = p.2.val := by
-        rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt1]
-      have h2 : (q.1 * l + q.2.val) % l = q.2.val := by
-        rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt2]
-      rw [← h1, ← h2, h']
-    have e1 : p.1 = q.1 := Nat.eq_of_mul_eq_mul_right (by omega : 0 < l) (by omega)
-    exact Prod.ext e1 (Fin.ext e2)
+-- `axpy_outKeys`, `axpy_independent`: the launch of `axpy` is independent, for every input
+map_independent axpy
 
 variable [WKernelOps R]
 

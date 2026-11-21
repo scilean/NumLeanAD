@@ -17,6 +17,7 @@ import NumLeanADKernel.Fwd.RuleAttr
 import NumLeanADKernel.Fwd.Rules
 import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Launch
+import NumLeanADKernel.Fwd.MapIndependent
 import NumLeanADKernel.Fwd.Examples
 import NumLeanADKernel.Fwd.RuleExample
 import NumLeanADKernel.Fwd.Command

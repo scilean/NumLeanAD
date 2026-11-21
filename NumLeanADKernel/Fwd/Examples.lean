@@ -63,11 +63,14 @@ def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] it
   if gid < n then
     z[gid] := x[gid] / sqrt(x[gid] * x[gid] + eps)
 
+derive_steps rsqrt
+
 /-- Differentiated in `x`, the proposition of `rsqrt` is two conditions on the inputs, at every work item that
 stores: the argument of the square root is not zero, and the divisor is not zero. Both hold when `eps` is
 positive. -/
-theorem rsqrt_smooth (l : Nat) (eps : R) (n : Int) (x : BufView R .real) (gdims : List Nat) (heps : 0 < eps) :
-    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims [] [true] := by
+theorem rsqrt_smooth (l : Nat) (eps : R) (n : Int) (x : BufView R .real) (gdims : List Nat) (heps : 0 < eps)
+    (rules : List PrimRule := []) (acts : Nat → Bool := (rsqrt l).activity [] [true] rules) :
+    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims [] [true] rules acts := by
   intro g _
   refine ⟨fun lid => ?_, trivial⟩
   simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
