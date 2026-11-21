@@ -32,6 +32,28 @@ arguments and scalar parameters are done (`Rev/Parts.lean`): the pullback of the
 with `w`; that is **one launch of the derivative program per named argument**. One adjoint program with an
 output per argument would do it in one launch. Not done: that program, the patterns with slots.
 
+## How the slot patterns are done (2026-11-25): the pattern is a launch of its own
+
+A kernel that reads `x[ρ(i, k)]` is split into **the access pattern as a linear launch** (a gather with no
+arithmetic of the user: `shiftT off x`, later a table gather) and **a kernel that reads its inputs at its own
+index** (one input tensor per slot). Then:
+
+* the pattern launch is linear, so its derivative is itself, and its transpose is another launch of the same
+  family, proved once (`shiftT_adjoint`: the transpose of `shiftT off` is `shiftT (-off)`); a user adds a
+  pattern by giving the pair and the identity `⟪Pᵀ w, x⟫ = ⟪w, P x⟫`;
+* the own-index kernel is differentiated by `kernel_rev`, which exists;
+* NumLeanAD's engine composes them. The cotangent of `x` is the sum of the pullbacks of its uses, each a launch
+  with one writer per entry: deterministic gathers, a fixed order of additions, nothing to prove about races.
+
+This is the two-launch scheme of the earlier discussion with the slot buffer split into one tensor per slot, and
+with the forward pass split the same way. `Rev/Example.lean`: `zᵢ = xᵢ² + xᵢ₋₁ xᵢ₊₁` in reverse.
+
+Cost, against a fused stencil kernel: the forward pass materialises one shifted copy per slot (a launch and a
+tensor each), the reverse pass one launch of the derivative program per slot and one transposed shift per slot.
+**Fusing** (one forward launch that reads `x[i + off]` directly, one adjoint launch) is the optimisation that
+remains; the split form is its specification. The one-launch variant with recomputation of the neighbours is not
+built.
+
 ## What is already there
 
 **NumLeanAD.** `HasRevFDeriv K f f'` is: `(f' x).1 = f x`, a Fréchet derivative `df x`, and

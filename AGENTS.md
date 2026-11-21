@@ -118,8 +118,11 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   - `Rev/Parts.lean` — the adjoint of a derivative on a product, argument by argument: `HasAdjoint.prod_parts`,
     `IsLinearMap.restrict_fst/_snd`, `hasAdjoint_of_local` (an own-index tensor), `hasAdjoint_scalar_dot` (a
     scalar parameter: `w ↦ ⟪Λ 1, w⟫`), `hasRevFDeriv_of_hasAdjoint`.
+  - `Rev/Shift.lean` — **an access pattern as a linear launch with its transpose**: `shiftT off x` (`i ↦ x[i + off]`),
+    `getElem_shiftT`, `shiftCLM`, `shiftT_adjoint` (the transpose is `shiftT (-off)`), its forward and reverse
+    rules. A stencil is shifts followed by an own-index kernel; the engine composes.
   - `Rev/Example.lean` — `kernel_rev` end to end: `axpyV`, `rsqrtV` (under `0 < eps`), `autodiff … (rules := rev)`
-    on a caller, a refusal.
+    on a caller, several arguments, a nonlinear stencil through `shiftT`, a refusal.
   - The command `kernel_rev foo in x` is in `Fwd/Command.lean` (it does `kernel_fwd` and then: `foo.fwdKernel_local`,
     `foo.fwdDeriv_local`, `foo.revDeriv`, `foo.arg_x.HasRevFDeriv_uncurried`, the `HasRevFDeriv` and
     `HasRevFDerivUpdate` rules, `foo.fwdDeriv_local_x` per tensor). One to four named arguments, each a tensor of

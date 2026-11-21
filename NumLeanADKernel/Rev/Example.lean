@@ -1,4 +1,5 @@
 import NumLeanADKernel.Fwd.CommandExample
+import NumLeanADKernel.Rev.Shift
 
 /-!
 # `kernel_rev` end to end: the own-index access pattern
@@ -12,6 +13,7 @@ call the launch. The derivative of such a launch is diagonal, so it is its own a
 * `axpyAll`: the same launch in the scalar `a` and both tensors (the pullback of a scalar is a dot product);
 * `rsqrtV`: `x / sqrt(x x + eps)`, under the condition `0 < eps`; the gradient of the sum of squares against
   the exact derivative;
+* `stencilLoss`: a nonlinear stencil as shifts (`Rev/Shift.lean`) and an own-index kernel, its gradient;
 * a program that reads `x` at another index is refused.
 -/
 
@@ -107,6 +109,40 @@ kernel_rev rsqrtV in x (assuming := (heps : 0 < eps)) (smooth := rsqrt_smooth 64
 #guard_msgs in
 #eval (rsqrtV.revDeriv (0.25 : Float64) (⊞ i => (#[0.5, -1.0, 2.0, 3.0].getD i.val 0 : Float) : Float64^[4])).2
   (⊞ _ => (1 : Float))
+
+/-! ### A nonlinear stencil: the access pattern as a launch of its own
+
+`zᵢ = xᵢ² + xᵢ₋₁ xᵢ₊₁` reads `x` at three indices. It is written as two shifts (`shiftT`, a linear launch whose
+transpose is the opposite shift) followed by a kernel that reads its three inputs at its own index. The engine
+composes: the reverse derivative accumulates the cotangent of `x` from three pullbacks, each a launch with one
+writer per entry. No scatter, no race, a fixed order of additions. -/
+
+/-- `z[i] := c[i] c[i] + l[i] r[i]`: three inputs, each read at the work item's own index. -/
+def stencilKer (k : Nat) : WKernel := workgroup% (n : int) [xl, xc, xr] -> [z] items k =>
+  if gid < n then
+    z[gid] := xc[gid] * xc[gid] + xl[gid] * xr[gid]
+
+derive_steps stencilKer
+map_independent stencilKer
+
+/-- The pointwise part of the stencil, one launch. -/
+def stencilV (l c r : R^[n]) : R^[n] :=
+  (stencilKer 64).run ((n : Int), ()) (↑l, ↑c, ↑r, ()) [(n + 63) / 64] 0 (stencilKer_independent 64 _ _ _ n)
+
+kernel_rev stencilV in l c r
+
+/-- `zᵢ = xᵢ² + xᵢ₋₁ xᵢ₊₁` (zero beyond the ends), then `⟪z, y⟫`. -/
+def stencilLoss (x y : R^[n]) : R := (stencilV (shiftT (-1) x) x (shiftT 1 x)).dot y
+
+autodiff stencilLoss in x (rules := rev)
+
+-- at `x = (1, 2, 3, 4)`, `y = 1`: `z = (1, 7, 17, 16)`, the loss is `41`, and its gradient
+-- `2 xⱼ yⱼ + yⱼ₊₁ xⱼ₊₂ + yⱼ₋₁ xⱼ₋₂` is `(5, 8, 7, 10)`
+/-- info: (41.000000, [5.000000,8.000000,7.000000,10.000000]) -/
+#guard_msgs in
+#eval
+  let r := stencilLoss.revDeriv (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[4]) (⊞ _ => (1 : Float))
+  (r.1, r.2 1)
 
 /-! ### What is refused -/
 
