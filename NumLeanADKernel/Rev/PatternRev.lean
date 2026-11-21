@@ -380,12 +380,31 @@ theorem gather_add (p : AccessPattern K.base) (off : Nat) (params : Env R K.para
   rw [Tensor.Lemmas.getElem_add, getElem_gather_sum K p off params bufs A dx r encI hC j,
     getElem_gather_sum K p off params bufs A 0 r encI hC j, Tensor.Lemmas.getElem_zero, zero_add]
 
-/-- **Reverse mode of a launch that reads its inputs through access patterns, one input at a time.** For the
-input number `a`, whose pattern `p` computes a relation `r` with its transpose (the items and the sources
-numbered row-major), and tangents `D dx` of the inputs that are the tensor `dx` at that input and zero at the
-others: the tangent launch has the adjoint whose value at a cotangent `w` of the outputs is launch A (the
-cotangents of the slots) followed by launch B of that input (the transposed gather), from zero. -/
-theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : ∀ r ∈ rules, r.Correct)
+end Lemmas
+
+/-- **The cotangent of the slot `s` of the item `i`**: the sum over the outputs of the derivative `φ' i q` of
+the output `q` of the local function of the item in the direction of the slot `s`, times the cotangent of the
+output (the entry `i * outs + q` of the buffer `w`). What launch A stores at `i * K.slots + s`. -/
+noncomputable def cotOf {I : Type} {nI : Nat} [IndexType I nI]
+    (φ' : I → Fin (h(K.outs)).numel → (Fin (h(K.slots)).numel → R) →L[R] R) (w : BufView R .real) (i : I) (s : Nat) :
+    R :=
+  if hs : s < (h(K.slots)).numel then
+    ∑ q : Fin (h(K.outs)).numel, φ' i q (fun s' => if s' = ⟨s, hs⟩ then 1 else 0)
+      * w.read ((K.outs * (IndexType.toFin i).val + q.val : Nat) : Int)
+  else 0
+
+namespace Lemmas
+
+variable [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [KernelOps R]
+
+/-- **The adjoint of the tangent launch in one input, from the entries of a pullback.** For the input number
+`a`, whose pattern `p` computes a relation `r` with its transpose, and tangents `D dx` of the inputs that are the
+tensor `dx` at that input and zero at the others: a function `PB` of the cotangent of the outputs whose entry `j`
+is the sum over the backward slots of `j` of the cotangents of the slots that they name (`K.cotOf`: the
+derivatives of the outputs of the item in the direction of the slot, times the cotangents of the outputs) is the
+adjoint of the tangent launch. The two launches (`hasAdjoint_tanRun`) and every other way to compute these sums
+are instances. -/
+theorem hasAdjoint_tanRun_of_cot (rules : List PrimRule) (acts : Nat → Bool) (hr : ∀ r ∈ rules, r.Correct)
     (hcl : K.closed rules acts = true) (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys)
     (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] (O : Type)
     {nO : Nat} {qO : Rank} {shO : Shape qO} [IndexType O nO] [TensorIndexType O nO qO shO] (h : nI * K.outs = nO)
@@ -395,10 +414,17 @@ theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : �
     (r : KernelLang.Rel I J)
     (hC : ∀ (i : Nat) (od : List Nat), p.Computes r (fun i : I => (IndexType.toFin i).val)
       (fun j : J => (IndexType.toFin j).val) (K.bctx params (Ins.views K.bufs bufs) i od))
-    (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view) :
+    (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view)
+    (PB : Tensor R O → Tensor R J)
+    (hPB : ∀ (w : Tensor R O) (φ' : I → Fin (h(K.outs)).numel → (Fin (h(K.slots)).numel → R) →L[R] R),
+      (∀ (i : I) (q : Fin (h(K.outs)).numel),
+        HasFDerivAt (fun p => K.localFn (K.bctx params (Ins.views K.bufs bufs) (IndexType.toFin i).val sh.toList) p q)
+          (φ' i q) (fun s => (K.slotVals (K.bctx params (Ins.views K.bufs bufs) (IndexType.toFin i).val sh.toList)
+            (Ins.views K.xTys xs)).getFlat s)) →
+      ∀ j : J, (PB w)[j] = ∑ k' ∈ Finset.range (r.bcount j),
+        r.bterm (fun i k _ => K.cotOf φ' (AnyBuf.ofTensor w).view i (K.off a + k)) j k') :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
-      (fun w : Tensor R O => K.gather p (K.off a) params bufs (K.slotBuf rules acts params bufs xs w I) 0) := by
+    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h) PB := by
   letI := rclikeOfOps R
   let := IndexType.fintype I
   let := IndexType.fintype J
@@ -406,45 +432,20 @@ theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : �
   constructor
   intro dx w
   choose φ' hφ using fun i : I => localFn_hasFDerivAt K rules acts hr hcl _ _ (hS i)
-  -- the cotangent of the slot `s` of the item `i`
-  obtain ⟨A, hA⟩ : ∃ A : I → Nat → R, ∀ i s, A i s
-      = if hs : s < (h(K.slots)).numel then
-          ∑ q : Fin (h(K.outs)).numel, φ' i q (fun s' => if s' = ⟨s, hs⟩ then 1 else 0)
-            * (AnyBuf.ofTensor w).view.read ((K.outs * (IndexType.toFin i).val + q.val : Nat) : Int)
-        else 0 := ⟨_, fun _ _ => rfl⟩
   -- the tangent of the slot `s` of the item `i`
   obtain ⟨v, hv⟩ : ∃ v : I → Nat → R, ∀ i s, v i s
       = if hs : s < (h(K.slots)).numel then
           (K.slotVals (K.bctx params (Ins.views K.bufs bufs) (IndexType.toFin i).val sh.toList)
             (Ins.views K.xTys (D dx))).getFlat ⟨s, hs⟩
         else 0 := ⟨_, fun _ _ => rfl⟩
-  -- launch B
-  have hPB : ∀ j : J,
-      (K.gather p (K.off a) params bufs (K.slotBuf rules acts params bufs xs w I) (0 : Tensor R J))[j]
-        = ∑ k' ∈ Finset.range (r.bcount j), r.bterm (fun i k _ => A i (K.off a + k)) j k' := by
-    intro j
-    rw [getElem_gather_sum K p _ params bufs _ 0 r _ hC j, Tensor.Lemmas.getElem_zero, zero_add]
-    refine Finset.sum_congr rfl fun k' hk' => ?_
-    unfold Rel.bterm
-    cases hb : r.bwd j k' with
-    | none => rfl
-    | some ik =>
-      obtain ⟨i, k⟩ := ik
-      have hk : k < p.slots :=
-        AccessPattern.Lemmas.Computes.slot_lt (hC 0 []) (Finset.mem_range.mp hk') hb
-      have hlt : K.off a + k < (h(K.slots)).numel := off_add_lt K ha hk
-      show (AnyBuf.ofTensor (K.slotBuf rules acts params bufs xs w I)).view.read
-        (((IndexType.toFin i).val * K.slots + K.off a + k : Nat) : Int) = A i (K.off a + k)
-      rw [hA, dite_eq_left hlt, Nat.add_assoc,
-        read_slotBuf K rules acts params bufs xs w I _ (IndexType.toFin i).isLt ⟨K.off a + k, hlt⟩,
-        slotCot_evalAt K rules acts hr hcl params _ _ _ _ _ (hS i) (φ' i) (hφ i)]
+  have hPB := hPB w φ' hφ
   -- the tangent of an item, slot by slot
   have hItem : ∀ i : I,
       ∑ q : Fin (h(K.outs)).numel,
           (AnyBuf.ofTensor w).view.read ((K.outs * (IndexType.toFin i).val + q.val : Nat) : Int)
             * φ' i q (fun s => (K.slotVals (K.bctx params (Ins.views K.bufs bufs) (IndexType.toFin i).val sh.toList)
               (Ins.views K.xTys (D dx))).getFlat s)
-        = ∑ k ∈ Finset.range (r.fcount i), r.fterm (fun i k j => A i (K.off a + k) * dx[j]) i k := by
+        = ∑ k ∈ Finset.range (r.fcount i), r.fterm (fun i k j => K.cotOf φ' (AnyBuf.ofTensor w).view i (K.off a + k) * dx[j]) i k := by
     intro i
     have e1 : ∀ q : Fin (h(K.outs)).numel,
         (AnyBuf.ofTensor w).view.read ((K.outs * (IndexType.toFin i).val + q.val : Nat) : Int)
@@ -461,10 +462,10 @@ theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : �
     have e2 : ∀ s : Fin (h(K.slots)).numel,
         ∑ q : Fin (h(K.outs)).numel, v i s.val * (φ' i q (fun s' => if s' = s then 1 else 0)
           * (AnyBuf.ofTensor w).view.read ((K.outs * (IndexType.toFin i).val + q.val : Nat) : Int))
-        = v i s.val * A i s.val := by
+        = v i s.val * K.cotOf φ' (AnyBuf.ofTensor w).view i s.val := by
       intro s
-      rw [← Finset.mul_sum, hA, dite_eq_left s.isLt]
-    rw [Finset.sum_congr rfl fun s _ => e2 s, Fin.sum_univ_eq_sum_range (fun t => v i t * A i t) (h(K.slots)).numel,
+      rw [← Finset.mul_sum, cotOf, dite_eq_left s.isLt]
+    rw [Finset.sum_congr rfl fun s _ => e2 s, Fin.sum_univ_eq_sum_range (fun t => v i t * K.cotOf φ' (AnyBuf.ofTensor w).view i t) (h(K.slots)).numel,
       NumLean.KernelLang.Lemmas.sum_block (S := (h(K.slots)).numel) (s := p.slots) (off := K.off a)
         (fun k hk => off_add_lt K ha hk)]
     · -- the slots of the input
@@ -536,12 +537,49 @@ theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : �
   simp only [LawfulROps.star_eq]
   rw [hRHS]
   simp only [hPB, hItem, Finset.sum_mul]
-  rw [Rel.Lemmas.Transposed.sum_eq (hC 0 []).transposed fun i k j => A i (K.off a + k) * dx[j]]
+  rw [Rel.Lemmas.Transposed.sum_eq (hC 0 []).transposed fun i k j => K.cotOf φ' (AnyBuf.ofTensor w).view i (K.off a + k) * dx[j]]
   refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k' _ => ?_
   unfold Rel.bterm
   cases r.bwd j k' with
   | none => exact zero_mul _
   | some ik => rfl
+
+
+/-- **Reverse mode of a launch that reads its inputs through access patterns, one input at a time.** For the
+input number `a`, whose pattern `p` computes a relation `r` with its transpose (the items and the sources
+numbered row-major), and tangents `D dx` of the inputs that are the tensor `dx` at that input and zero at the
+others: the tangent launch has the adjoint whose value at a cotangent `w` of the outputs is launch A (the
+cotangents of the slots) followed by launch B of that input (the transposed gather), from zero. -/
+theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : ∀ r ∈ rules, r.Correct)
+    (hcl : K.closed rules acts = true) (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys)
+    (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] (O : Type)
+    {nO : Nat} {qO : Rank} {shO : Shape qO} [IndexType O nO] [TensorIndexType O nO qO shO] (h : nI * K.outs = nO)
+    (hS : K.SmoothRun rules acts params bufs xs I)
+    {a : Nat} {p : AccessPattern K.base} {x : Var K.xTys .real} (ha : K.inputs[a]? = some (p, x))
+    {J : Type} {nJ : Nat} {qJ : Rank} {shJ : Shape qJ} [IndexType J nJ] [TensorIndexType J nJ qJ shJ]
+    (r : KernelLang.Rel I J)
+    (hC : ∀ (i : Nat) (od : List Nat), p.Computes r (fun i : I => (IndexType.toFin i).val)
+      (fun j : J => (IndexType.toFin j).val) (K.bctx params (Ins.views K.bufs bufs) i od))
+    (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view) :
+    letI := rclikeOfOps R
+    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+      (fun w : Tensor R O => K.gather p (K.off a) params bufs (K.slotBuf rules acts params bufs xs w I) 0) := by
+  refine hasAdjoint_tanRun_of_cot K rules acts hr hcl params bufs xs I O h hS ha r hC D hD _ fun w φ' hφ j => ?_
+  rw [getElem_gather_sum K p _ params bufs _ 0 r _ hC j, Tensor.Lemmas.getElem_zero, zero_add]
+  refine Finset.sum_congr rfl fun k' hk' => ?_
+  unfold Rel.bterm
+  cases hb : r.bwd j k' with
+  | none => rfl
+  | some ik =>
+    obtain ⟨i, k⟩ := ik
+    have hk : k < p.slots :=
+      AccessPattern.Lemmas.Computes.slot_lt (hC 0 []) (Finset.mem_range.mp hk') hb
+    have hlt : K.off a + k < (h(K.slots)).numel := off_add_lt K ha hk
+    show (AnyBuf.ofTensor (K.slotBuf rules acts params bufs xs w I)).view.read
+      (((IndexType.toFin i).val * K.slots + K.off a + k : Nat) : Int) = K.cotOf φ' _ i (K.off a + k)
+    rw [cotOf, dite_eq_left hlt, Nat.add_assoc,
+      read_slotBuf K rules acts params bufs xs w I _ (IndexType.toFin i).isLt ⟨K.off a + k, hlt⟩,
+      slotCot_evalAt K rules acts hr hcl params _ _ _ _ _ (hS i) (φ' i) (hφ i)]
 
 end Lemmas
 
