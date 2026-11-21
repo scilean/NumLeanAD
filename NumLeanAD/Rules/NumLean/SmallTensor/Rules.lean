@@ -310,7 +310,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDeriv_rule :
         ContinuousLinearMap.pi_apply, RCLike.inner_apply]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [hdu, Fin.foldl_add_eq_add_sum', zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -352,7 +352,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDerivUpdate_rule :
       rw [ContinuousLinearMap.proj_pi]
       exact hdf i x
     simpa only [SmallTensorAD.ofFn1CLM_apply] using h
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum']
 
 set_option linter.unusedVariables false in
 @[data_synth]

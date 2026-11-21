@@ -9,7 +9,7 @@ require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "v4.36.0"
+  "git@github.com:scilean/NumLean.git" @ "fd77f9cb93a0daec4689c08a7b2b1d2896dd0ab0"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/

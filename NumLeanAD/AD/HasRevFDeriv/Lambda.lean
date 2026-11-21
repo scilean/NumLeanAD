@@ -113,7 +113,7 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
       exact Finset.sum_congr rfl fun i _ => (hda i x).adjoint_inner_left dx (dy i)
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [hdu, Fin.foldl_add_eq_add_sum', zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -279,7 +279,7 @@ theorem pi_rule {n : ℕ} (f : X → Fin n → Y) {f' : Fin n → X → Y×(Y→
   · refine hasFDerivAt_pi'.2 fun i => ?_
     rw [ContinuousLinearMap.proj_pi]
     exact hdf i x
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum']
 
 set_option linter.unusedVariables false in
 @[data_synth]

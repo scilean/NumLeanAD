@@ -50,7 +50,7 @@ theorem Finset.sum.arg_f.HasRevFDeriv_rule {n : ℕ}
       simp only [_root_.sum_apply]
     refine HasAdjoint.congr_adj _ _ _ (e2 ▸ h) ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [hdu, Fin.foldl_add_eq_add_sum', zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -80,7 +80,7 @@ theorem Finset.sum.arg_f.HasRevFDerivUpdate_rule {n : ℕ}
     fun x dy dx => ?_⟩
   · rw [e]
     exact HasFDerivAt.sum fun i _ => hdf i x
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum']
 
 set_option linter.unusedVariables false in
 /-- The reverse update rule of `Fin.foldl` with an arbitrary initial closure `c` and final map

@@ -18,7 +18,7 @@ The rules are stated in the `pi_rule`'s shape, with a premise `∀ i, HasRevFDer
 (fun x => f x i) (f' i)`, and the pullback accumulates the entries' pullbacks in a fold, as the
 `pi_rule` does; the proofs compose `ofFnCLM` with `ContinuousLinearMap.pi` of the entries'
 derivatives, as the `pi_rule`'s proof does, and the fold is the sum of the entries' pullbacks by
-`Fin.foldl_add_eq_add_sum`.
+`Fin.foldl_add_eq_add_sum'`.
 
 The default reverse rules recompute `f' i x` in the pullback's fold, which is cheap for the small
 entries of most evals. A program whose entries are expensive stores their tapes with the stack rule
@@ -143,7 +143,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_rule :
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [hdu, Fin.foldl_add_eq_add_sum', zero_add]
 
 set_option linter.unusedVariables false in
 @[data_synth]
@@ -184,7 +184,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_rule :
       rw [ContinuousLinearMap.proj_pi]
       exact hdf i x
     simpa only [Tensor.ofFnCLM_apply] using h
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum']
 
 /-! ### Any index type
 
@@ -267,7 +267,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDeriv_index_rule :
         ContinuousLinearMap.pi_apply, RCLike.inner_apply, conj_eq_self, mul_comm]
     refine HasAdjoint.congr_adj _ _ _ h ?_
     funext dy
-    simp only [hdu, Fin.foldl_add_eq_add_sum, zero_add]
+    simp only [hdu, Fin.foldl_add_eq_add_sum', zero_add]
     exact (IndexType.sum_fromFin fun i => df' i x dy[i]).symm
 
 set_option linter.unusedVariables false in
@@ -311,7 +311,7 @@ theorem Tensor.ofFn.arg_f.HasRevFDerivUpdate_index_rule :
       rw [ContinuousLinearMap.proj_pi]
       exact hdf i x
     simpa only [Tensor.ofFnCLM_apply] using h
-  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum]
+  · simp only [HasAdjoint.clm_apply, hdu, Fin.foldl_add_eq_add_sum']
     exact congrArg _ (IndexType.sum_fromFin fun i => df' i x dy[i])
 
 end NumLeanAD
