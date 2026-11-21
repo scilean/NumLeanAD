@@ -63,11 +63,13 @@ theorem toOuts {ws : P → List (Write ℝ (shared ++ S.outs))} {ws' : List (Wri
 
 /-- The stores of the elements of a list, one after the other. -/
 theorem flatMap {O O' : List Ty} {mo : VMap O O'} {ι : Type} (l : List ι) (f : ι → P → List (Write ℝ O))
-    (f' : ι → List (Write ℝ O')) (h : ∀ i, WritesRel p₀ dp mo (f i) (f' i)) :
+    (f' : ι → List (Write ℝ O')) (h : ∀ i ∈ l, WritesRel p₀ dp mo (f i) (f' i)) :
     WritesRel p₀ dp mo (fun q => l.flatMap fun i => f i q) (l.flatMap f') := by
   induction l with
   | nil => exact .nil (.of_forall fun _ => rfl)
-  | cons a l ih => simpa only [List.flatMap_cons] using (h a).append ih
+  | cons a l ih =>
+    simpa only [List.flatMap_cons] using
+      (h a List.mem_cons_self).append (ih fun i hi => h i (List.mem_cons_of_mem a hi))
 
 end WritesRel
 
@@ -196,7 +198,7 @@ theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.b
     intro Γ' m hw δ st st' h hs
     have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
     have hst := fun lid : Fin lsize => Stmt.fwd_correct (hctx lid) s m hw _ _ (h.pv lid) (hs lid)
-    have hW := WritesRel.flatMap (List.finRange lsize) _ _ fun lid => (hst lid).2
+    have hW := WritesRel.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
     change StRel p₀ dp shm σ.outs m _
       ((WStmt.step (s.fwd (σ.work shm d) m)).eval lsize params' bufs' g δ st')
     refine { sh := { size := ?_, dims := ?_, prim := ?_, tsize := ?_, tan := ?_ }, pv := ?_, outs := ?_ }
@@ -250,7 +252,7 @@ theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.b
       simp only [WStmt.Lemmas.pv_step]
       exact (hst lid).1
     · simp only [WStmt.Lemmas.out_eval_step]
-      exact h.outs.append (WritesRel.flatMap _ _ _ fun lid => (hst lid).2.toOuts)
+      exact h.outs.append (WritesRel.flatMap _ _ _ fun lid _ => (hst lid).2.toOuts)
   | @letMut d Γ τ e rest ih =>
     intro Γ' m hw δ st st' h hs
     have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
