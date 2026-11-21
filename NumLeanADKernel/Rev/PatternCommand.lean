@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.Command
-import NumLeanADKernel.Rev.PatternInstances
+import NumLeanADKernel.Rev.PatternRev
 
 /-!
 # `kernel_rev foo in x (computes := h)`: a launch through an access pattern as a primitive of NumLeanAD

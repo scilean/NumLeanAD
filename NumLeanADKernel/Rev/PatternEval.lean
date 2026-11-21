@@ -1,7 +1,7 @@
 import NumLeanADKernel.Rev.Pattern
 import NumLean.Kernel.Run.StoreKernelLemmas
-import NumLean.Kernel.Run.Internal.SharedLemmas
-import NumLean.Kernel.IR.Internal.SubstLoadsLemmas
+import NumLean.Kernel.Run.SharedLemmas
+import NumLean.Kernel.IR.SubstLemmas
 
 /-!
 # What the programs of a pattern kernel compute, in every model

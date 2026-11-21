@@ -1,6 +1,6 @@
 import NumLean.Kernel.IR.Steps
 import NumLean.Kernel.Run.TensorLemmas
-import NumLean.Kernel.Run.Internal.GroupState
+import NumLean.Kernel.Run.TensorLemmas
 
 /-!
 # The independence of a launch that stores once per work item

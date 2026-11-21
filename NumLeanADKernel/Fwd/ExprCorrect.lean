@@ -1,7 +1,7 @@
 import NumLeanADKernel.Fwd.Tangent
 import NumLeanADKernel.Fwd.Smooth
 import NumLean.Kernel.IR.EvalLemmas
-import NumLean.Kernel.Run.Internal.SharedLemmas
+import NumLean.Kernel.Run.SharedLemmas
 
 /-!
 # The tangent of an expression is its derivative

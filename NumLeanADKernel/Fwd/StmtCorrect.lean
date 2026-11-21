@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.ExprCorrect
-import NumLean.Kernel.Run.Internal.SharedLemmas
+import NumLean.Kernel.Run.SharedLemmas
 
 /-!
 # The derivative of a statement

@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.Shared
-import NumLean.Kernel.Run.Internal.GroupState
+import NumLean.Kernel.Run.TensorLemmas
 
 /-!
 # The derivative of the synchronised part of a work-group program
