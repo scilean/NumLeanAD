@@ -300,13 +300,27 @@ theorem Lemmas.sumFn_add (n : Nat) (f g : Fin n → ℝ) : sumFn n (fun k => f k
       have := Lemmas.foldl_add_add (n + 1) f g 0 0
       rwa [add_zero] at this
 
+/-! ### The rules of the primitives -/
+
+/-- **The derivative rule of a primitive is right**: for a call of any primitive `f` at which the proposition
+`ok` of the rule holds, along families of arguments with their tangents, the value of the rule's tangent
+expression is the tangent of the family of values of `f`. This is the proof that comes with a rule. -/
+def PrimRule.Correct (r : PrimRule) : Prop :=
+  ∀ (P : Type) [NormedAddCommGroup P] [NormedSpace ℝ P] (p₀ dp : P) {Rt : {r : Rank} → Shape r → Type}
+    [SmallTensorOps ℝ Rt] {S : Sig} {Γ : List Ty} (c : Ctx ℝ S) (ρ : Env ℝ Γ) (args : List Ty) (ret : Ty)
+    (f : FnSpec args ret) (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) (fb : Expr S Γ ret)
+    (X : (i : Fin args.length) → P → (args.get i).denote ℝ),
+    (∀ i, (xs i).eval c ρ = X i p₀) → (∀ i, TyRel p₀ dp (args.get i) (X i) ((dxs i).eval c ρ)) →
+    r.ok args ret f (Env.ofFn args fun i => X i p₀) →
+    TyRel p₀ dp ret (fun p => f.spec (Env.ofFn args fun i => X i p)) ((r.tan args ret xs dxs fb).eval c ρ)
+
 /-! ### The theorem -/
 
 /-- **The tangent expression computes the tangent**: along a family of runs that the derivative program follows,
 and when the evaluation at the point meets no point without a derivative, the value of `e.tan` is the tangent of
 the family of values of `e`. -/
-theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ') {τ : Ty} (e : Expr S Γ τ)
-    (hs : e.Smooth (c p₀) (ρ p₀)) :
+theorem Expr.tan_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ')
+    {τ : Ty} (e : Expr S Γ τ) (hs : e.Smooth σ.rules (c p₀) (ρ p₀)) :
     TyRel p₀ dp τ (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') := by
   induction e with
   | var v =>
@@ -444,13 +458,24 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     · refine HasTan.congr (g := fun _ => 0) (hk.mono fun p hp => by simp only [vcomp, hp, hin, dite_false]) ?_
       simpa only [vcomp, hin, dite_false] using HasTan.const 0
   | call f xs ih =>
-    have hx : ∀ i, ∀ᶠ p in 𝓝 p₀, (xs i).eval (c p) (ρ p) = (xs i).eval (c p₀) (ρ p₀) :=
-      fun i => TyRel.eventually_const (hs.2 i) (ih i (hs.1 i))
-    have ev : ∀ᶠ p in 𝓝 p₀, (Expr.call f xs).eval (c p) (ρ p) = (Expr.call f xs).eval (c p₀) (ρ p₀) :=
-      (eventually_all.mpr hx).mono fun p hp => by
-        simp only [Expr.eval]
-        rw [show (fun i => (xs i).eval (c p) (ρ p)) = fun i => (xs i).eval (c p₀) (ρ p₀) from funext hp]
-    exact (TyRel.of_eventually_const ev).zeroOr c' ρ' _
+    obtain ⟨hs1, hs2⟩ := hs
+    cases hfind : PrimRule.find σ.rules f.name with
+    | none =>
+      rw [hfind] at hs2
+      have hx : ∀ i, ∀ᶠ p in 𝓝 p₀, (xs i).eval (c p) (ρ p) = (xs i).eval (c p₀) (ρ p₀) :=
+        fun i => TyRel.eventually_const (hs2 i) (ih i (hs1 i))
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.call f xs).eval (c p) (ρ p) = (Expr.call f xs).eval (c p₀) (ρ p₀) :=
+        (eventually_all.mpr hx).mono fun p hp => by
+          simp only [Expr.eval]
+          rw [show (fun i => (xs i).eval (c p) (ρ p)) = fun i => (xs i).eval (c p₀) (ρ p₀) from funext hp]
+      simp only [Expr.tan, hfind]
+      exact (TyRel.of_eventually_const ev).zeroOr c' ρ' _
+    | some r =>
+      rw [hfind] at hs2
+      simp only [Expr.tan, hfind]
+      exact hr r (List.mem_of_find?_eq_some hfind) P p₀ dp c' ρ' _ _ f _ _ _
+        (fun i p => (xs i).eval (c p) (ρ p)) (fun i => Expr.prim_eval hc hρ.prim (xs i))
+        (fun i => ih i (hs1 i)) hs2
   | dot a b iha ihb =>
     have h := Lemmas.hasTan_sumFn _ _ _ fun k => (iha hs.1 k).mul (ihb hs.2 k)
     show HasTan p₀ dp _ _

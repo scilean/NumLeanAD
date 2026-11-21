@@ -9,4 +9,5 @@ import NumLeanADKernel.Fwd.SmoothFree
 import NumLeanADKernel.Fwd.Shared
 import NumLeanADKernel.Fwd.WStmtCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
+import NumLeanADKernel.Fwd.Rules
 import NumLeanADKernel.Fwd.Examples

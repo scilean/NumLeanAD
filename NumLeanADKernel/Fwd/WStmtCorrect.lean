@@ -179,12 +179,13 @@ theorem WStmt.Lemmas.pv_step (lsize : Nat) (params : Env ℝ S.params) (bufs : B
 
 /-- **The derivative of the synchronised statements computes their derivative**: the state of the group after
 them follows the family of states of the group. -/
-theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.bufs.BufsRel p₀ dp bufs bufs')
-    (hsh : shm.Wf) (lsize g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ) :
+theorem WStmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.params.Rel p₀ dp params params')
+    (hb : σ.bufs.BufsRel p₀ dp bufs bufs') (hsh : shm.Wf) (lsize g : Nat) {d : Nat} {Γ : List Ty}
+    (w : WStmt S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (δ : Env ℝ (counters d))
       (st : P → WState ℝ shared S.outs lsize Γ) (st' : WState ℝ shared' S'.outs lsize Γ'),
       StRel p₀ dp shm σ.outs m st st' →
-      w.Smooth lsize (params p₀) (bufs p₀) g δ (st p₀) →
+      w.Smooth σ.rules lsize (params p₀) (bufs p₀) g δ (st p₀) →
       StRel p₀ dp shm σ.outs m (fun q => w.eval lsize (params q) (bufs q) g δ (st q))
         ((w.fwd σ shm m).eval lsize params' bufs' g δ st') := by
   induction w with
@@ -197,7 +198,7 @@ theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.b
   | @step d Γ s =>
     intro Γ' m hw δ st st' h hs
     have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
-    have hst := fun lid : Fin lsize => Stmt.fwd_correct (hctx lid) s m hw _ _ (h.pv lid) (hs lid)
+    have hst := fun lid : Fin lsize => Stmt.fwd_correct (σ := σ.work shm d) hr (hctx lid) s m hw _ _ (h.pv lid) (hs lid)
     have hW := WritesRel.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
     change StRel p₀ dp shm σ.outs m _
       ((WStmt.step (s.fwd (σ.work shm d) m)).eval lsize params' bufs' g δ st')
@@ -256,7 +257,7 @@ theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.b
   | @letMut d Γ τ e rest ih =>
     intro Γ' m hw δ st st' h hs
     have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
-    have he := fun lid : Fin lsize => Expr.tan_correct (hctx lid) (h.pv lid) e (hs.1 lid)
+    have he := fun lid : Fin lsize => Expr.tan_correct (σ := σ.work shm d) hr (hctx lid) (h.pv lid) e (hs.1 lid)
     cases hτ : τ.isDiff with
     | true =>
       have hev : (WStmt.letMut e rest).fwd σ shm m =
@@ -321,8 +322,8 @@ theorem WStmt.fwd_correct (hp : σ.params.Rel p₀ dp params params') (hb : σ.b
     have hre : (VMap.id : VMap [] []).Rel p₀ dp (fun _ : P => ()) () := 
       { prim := fun v => by cases v
         tan := fun v => by cases v }
-    have hl := TyRel.eventually_const rfl (lo.tan_correct hu hre hlo)
-    have hh := TyRel.eventually_const rfl (hi.tan_correct hu hre hhi)
+    have hl := TyRel.eventually_const rfl (Expr.tan_correct (σ := σ.uniform d) hr hu hre lo hlo)
+    have hh := TyRel.eventually_const rfl (Expr.tan_correct (σ := σ.uniform d) hr hu hre hi hhi)
     have key : ∀ n : Nat,
         n ≤ (hi.eval (uctx lsize (params p₀) (bufs p₀) g δ) () - lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) ()).toNat →
         StRel p₀ dp shm σ.outs m

@@ -1,0 +1,66 @@
+import NumLeanADKernel.Fwd.KernelCorrect
+
+/-!
+# Derivative rules of primitives
+
+A rule is a `PrimRule` (`Fwd/Map.lean`) with the proof `PrimRule.Correct` that it is right. Rules are given where
+a program is differentiated: `k.fwd (rules := [fmaRule])`, with `fun r hr => …` or `rules_correct` for the proofs.
+
+* `fmaRule`, `fmaRule_correct`: the fused multiply-add `fma(a, x, y)` of NumLeanKernel's `Lib.fma`. Its tangent
+  is `fma(da, x, fma(a, dx, dy))`: two fused multiply-adds, as the primitive itself.
+* `stdRules`, `stdRules_correct`: the rules of this file, for `k.fwd (rules := stdRules)`.
+
+To add the rule of another primitive, in any module: define the `PrimRule` (the name of the primitive, the tangent
+at the types of its arguments, and the proposition `ok` that says which function it is about), prove
+`PrimRule.Correct`, and put it in the list.
+-/
+
+open Filter Topology
+
+namespace KernelLang
+
+open NumLean NumLean.Tensor
+
+/-- **The rule of `fma(a, x, y)`**: the tangent `da x + (a dx + dy)`, computed by two fused multiply-adds. It is
+about a primitive whose function over the reals is `a x + y`. -/
+def fmaRule : PrimRule where
+  name := "fma"
+  tan args ret xs dxs fb :=
+    match args, ret, xs, dxs, fb with
+    | [.real, .real, .real], .real, xs, dxs, _ =>
+      Lib.fma.call (dxs ⟨0, by decide⟩, xs ⟨1, by decide⟩,
+        Lib.fma.call (xs ⟨0, by decide⟩, dxs ⟨1, by decide⟩, dxs ⟨2, by decide⟩, ⟨⟩), ⟨⟩)
+    | _, _, _, _, fb => fb
+  ok args ret f _ :=
+    match args, ret, f with
+    | [.real, .real, .real], .real, f => ∀ w : Env ℝ [.real, .real, .real], f.spec w = w.1 * w.2.1 + w.2.2.1
+    | _, _, _ => False
+
+theorem Lemmas.fma_hasTan {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P} {x0 x1 x2 : P → ℝ}
+    {d0 d1 d2 : ℝ} (h0 : HasTan p₀ dp x0 d0) (h1 : HasTan p₀ dp x1 d1) (h2 : HasTan p₀ dp x2 d2) :
+    HasTan p₀ dp (fun p => x0 p * x1 p + x2 p) (d0 * x1 p₀ + (x0 p₀ * d1 + d2)) := by
+  rw [← add_assoc]
+  exact (h0.mul h1).add h2
+
+theorem fmaRule_correct : fmaRule.Correct := by
+  intro P _ _ p₀ dp Rt _ S Γ c ρ args ret f xs dxs fb X hx hdx hok
+  unfold fmaRule at hok
+  simp only at hok
+  split at hok
+  · rename_i f
+    have key := Lemmas.fma_hasTan (x0 := X ⟨0, by decide⟩) (x1 := X ⟨1, by decide⟩) (x2 := X ⟨2, by decide⟩)
+      (hdx ⟨0, by decide⟩) (hdx ⟨1, by decide⟩) (hdx ⟨2, by decide⟩)
+    rw [← hx ⟨0, by decide⟩, ← hx ⟨1, by decide⟩] at key
+    exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key
+  · exact hok.elim
+
+/-- The rules of this file. -/
+def stdRules : List PrimRule := [fmaRule]
+
+theorem stdRules_correct : ∀ r ∈ stdRules, r.Correct := by
+  intro r hr
+  simp only [stdRules, List.mem_singleton] at hr
+  subst hr
+  exact fmaRule_correct
+
+end KernelLang

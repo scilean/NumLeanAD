@@ -12,7 +12,9 @@ recursion on the program along its run, as `WKernel.Independent` is:
 * a comparison of reals: the two sides differ (so the comparison keeps its value near the point);
 * `select` and `if`: only the branch that is taken is asked to be smooth;
 * a loop: every iteration that runs, in the state it runs in;
-* a call of a primitive: all its arguments have types without a derivative (nothing is known about the function).
+* a call of a primitive: the proposition `ok` of its derivative rule (`PrimRule`: the primitive is the function
+  of the rule, and has a derivative at the arguments); without a rule, all its arguments have types without a
+  derivative, since nothing is known about the function.
 
 Integers, booleans and the loads at integer indices ask for nothing. A program without the operations above is
 smooth on every input (`Fwd/SmoothFree.lean`).
@@ -39,75 +41,80 @@ def RBin.SmoothAt : RBin → ℝ → ℝ → Prop
   | _, _, _ => True
 
 /-- **The evaluation of the expression meets no point without a derivative.** -/
-def Expr.Smooth (c : Ctx ℝ S) (ρ : Env ℝ Γ) : {τ : Ty} → Expr S Γ τ → Prop
+def Expr.Smooth (rules : List PrimRule) (c : Ctx ℝ S) (ρ : Env ℝ Γ) : {τ : Ty} → Expr S Γ τ → Prop
   | _, .var _ | _, .param _ | _, .gid | _, .len _ | _, .dim _ _ | _, .odim _ | _, .gaxis _ _
   | _, .litInt _ | _, .litNat _ | _, .litSci _ _ _ | _, .litBool _ => True
-  | _, .load _ i => i.Smooth c ρ
-  | _, .loadv _ _ i => i.Smooth c ρ
-  | _, .runa op a => a.Smooth c ρ ∧ op.SmoothAt (a.eval c ρ)
-  | _, .rbin op a b => a.Smooth c ρ ∧ b.Smooth c ρ ∧ op.SmoothAt (a.eval c ρ) (b.eval c ρ)
-  | _, .ineg a => a.Smooth c ρ
-  | _, .ibin _ a b => a.Smooth c ρ ∧ b.Smooth c ρ
-  | _, .rcmp _ a b => a.Smooth c ρ ∧ b.Smooth c ρ ∧ a.eval c ρ ≠ b.eval c ρ
-  | _, .icmp _ a b => a.Smooth c ρ ∧ b.Smooth c ρ
-  | _, .not a => a.Smooth c ρ
-  | _, .and a b => a.Smooth c ρ ∧ b.Smooth c ρ
-  | _, .or a b => a.Smooth c ρ ∧ b.Smooth c ρ
+  | _, .load _ i => i.Smooth rules c ρ
+  | _, .loadv _ _ i => i.Smooth rules c ρ
+  | _, .runa op a => a.Smooth rules c ρ ∧ op.SmoothAt (a.eval c ρ)
+  | _, .rbin op a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ ∧ op.SmoothAt (a.eval c ρ) (b.eval c ρ)
+  | _, .ineg a => a.Smooth rules c ρ
+  | _, .ibin _ a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ
+  | _, .rcmp _ a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ ∧ a.eval c ρ ≠ b.eval c ρ
+  | _, .icmp _ a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ
+  | _, .not a => a.Smooth rules c ρ
+  | _, .and a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ
+  | _, .or a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ
   | _, .select k a b =>
-    k.Smooth c ρ ∧ (k.eval c ρ = true → a.Smooth c ρ) ∧ (k.eval c ρ = false → b.Smooth c ρ)
-  | _, .toReal a => a.Smooth c ρ
-  | _, .vofFn f => ∀ j, (f j).Smooth c ρ
-  | _, .vconst a => a.Smooth c ρ
-  | _, .vuna op a => a.Smooth c ρ ∧ ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k)
+    k.Smooth rules c ρ ∧ (k.eval c ρ = true → a.Smooth rules c ρ) ∧ (k.eval c ρ = false → b.Smooth rules c ρ)
+  | _, .toReal a => a.Smooth rules c ρ
+  | _, .vofFn f => ∀ j, (f j).Smooth rules c ρ
+  | _, .vconst a => a.Smooth rules c ρ
+  | _, .vuna op a => a.Smooth rules c ρ ∧ ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k)
   | _, .vbin op a b =>
-    a.Smooth c ρ ∧ b.Smooth c ρ ∧ ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k) ((b.eval c ρ).getFlat k)
-  | _, .comp a k => a.Smooth c ρ ∧ k.Smooth c ρ
-  | _, .call (args := args) _ xs => (∀ i, (xs i).Smooth c ρ) ∧ ∀ i : Fin args.length, (args.get i).isDiff = false
-  | _, .dot a b => a.Smooth c ρ ∧ b.Smooth c ρ
+    a.Smooth rules c ρ ∧ b.Smooth rules c ρ ∧ ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k) ((b.eval c ρ).getFlat k)
+  | _, .comp a k => a.Smooth rules c ρ ∧ k.Smooth rules c ρ
+  | _, .call (args := args) (ret := ret) f xs =>
+    (∀ i, (xs i).Smooth rules c ρ) ∧
+      match PrimRule.find rules f.name with
+      | some r => r.ok args ret f (Env.ofFn args fun i => (xs i).eval c ρ)
+      | none => ∀ i : Fin args.length, (args.get i).isDiff = false
+  | _, .dot a b => a.Smooth rules c ρ ∧ b.Smooth rules c ρ
 
 /-- **The run of the statement from `ρ` meets no point without a derivative.** -/
-def Stmt.Smooth (c : Ctx ℝ S) : {Γ : List Ty} → Stmt S Γ → Env ℝ Γ → Prop
+def Stmt.Smooth (rules : List PrimRule) (c : Ctx ℝ S) : {Γ : List Ty} → Stmt S Γ → Env ℝ Γ → Prop
   | _, .skip, _ => True
-  | _, .seq a b, ρ => a.Smooth c ρ ∧ b.Smooth c (a.eval c ρ)
-  | _, .assign _ e, ρ => e.Smooth c ρ
-  | _, .setComp _ k e, ρ => k.Smooth c ρ ∧ e.Smooth c ρ
-  | _, .letMut e rest, ρ => e.Smooth c ρ ∧ rest.Smooth c (e.eval c ρ, ρ)
+  | _, .seq a b, ρ => a.Smooth rules c ρ ∧ b.Smooth rules c (a.eval c ρ)
+  | _, .assign _ e, ρ => e.Smooth rules c ρ
+  | _, .setComp _ k e, ρ => k.Smooth rules c ρ ∧ e.Smooth rules c ρ
+  | _, .letMut e rest, ρ => e.Smooth rules c ρ ∧ rest.Smooth rules c (e.eval c ρ, ρ)
   | _, .ite k t e, ρ =>
-    k.Smooth c ρ ∧ (k.eval c ρ = true → t.Smooth c ρ) ∧ (k.eval c ρ = false → e.Smooth c ρ)
+    k.Smooth rules c ρ ∧ (k.eval c ρ = true → t.Smooth rules c ρ) ∧ (k.eval c ρ = false → e.Smooth rules c ρ)
   | _, .forRange lo hi body, ρ =>
-    lo.Smooth c ρ ∧ hi.Smooth c ρ ∧
+    lo.Smooth rules c ρ ∧ hi.Smooth rules c ρ ∧
       ∀ k : Nat, k < (hi.eval c ρ - lo.eval c ρ).toNat →
-        body.Smooth c (lo.eval c ρ + k, forLoop (lo.eval c ρ) k (fun i ρ => (body.eval c (i, ρ)).2) ρ)
-  | _, .store _ i e, ρ => i.Smooth c ρ ∧ e.Smooth c ρ
+        body.Smooth rules c (lo.eval c ρ + k, forLoop (lo.eval c ρ) k (fun i ρ => (body.eval c (i, ρ)).2) ρ)
+  | _, .store _ i e, ρ => i.Smooth rules c ρ ∧ e.Smooth rules c ρ
 
 variable {shared : List Ty}
 
 /-- **The run of the synchronised statements of a group meets no point without a derivative**: every step, for
 every work item, in the state the step runs in. -/
-def WStmt.Smooth (lsize : Nat) (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat) :
+def WStmt.Smooth (rules : List PrimRule) (lsize : Nat) (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat) :
     {d : Nat} → {Γ : List Ty} → WStmt S shared d Γ → Env ℝ (counters d) → WState ℝ shared S.outs lsize Γ → Prop
   | _, _, .skip, _, _ => True
   | _, _, .seq a b, δ, st =>
-    a.Smooth lsize params bufs g δ st ∧ b.Smooth lsize params bufs g δ (a.eval lsize params bufs g δ st)
+    a.Smooth rules lsize params bufs g δ st ∧ b.Smooth rules lsize params bufs g δ (a.eval lsize params bufs g δ st)
   | _, _, .step s, δ, st =>
-    ∀ lid : Fin lsize, s.Smooth (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid]
+    ∀ lid : Fin lsize, s.Smooth rules (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid]
   | _, _, .letMut e rest, δ, st =>
-    (∀ lid : Fin lsize, e.Smooth (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid]) ∧
-    rest.Smooth lsize params bufs g δ
+    (∀ lid : Fin lsize, e.Smooth rules (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid]) ∧
+    rest.Smooth rules lsize params bufs g δ
       { st with pv := Vector.ofFn fun lid : Fin lsize =>
           (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
   | _, _, .forRange lo hi body, δ, st =>
     let l : Int := lo.eval (uctx lsize params bufs g δ) ()
     let h : Int := hi.eval (uctx lsize params bufs g δ) ()
-    lo.Smooth (uctx lsize params bufs g δ) () ∧ hi.Smooth (uctx lsize params bufs g δ) () ∧
+    lo.Smooth rules (uctx lsize params bufs g δ) () ∧ hi.Smooth rules (uctx lsize params bufs g δ) () ∧
     ∀ k : Nat, k < (h - l).toNat →
-      body.Smooth lsize params bufs g (l + k, δ)
+      body.Smooth rules lsize params bufs g (l + k, δ)
         (forLoop l k (fun i st => body.eval lsize params bufs g (i, δ) st) st)
 
 /-- **The launch meets no point without a derivative**: every group of the grid. Under this proposition the
 derivative program `k.fwd` computes the derivative of `k` at these inputs. -/
-def WKernel.Smooth (k : WKernel) (params : Env ℝ k.sig.params) (bufs : Bufs ℝ k.sig.bufs) (gdims : List Nat) : Prop :=
+def WKernel.Smooth (k : WKernel) (params : Env ℝ k.sig.params) (bufs : Bufs ℝ k.sig.bufs) (gdims : List Nat)
+    (rules : List PrimRule := []) : Prop :=
   ∀ g, g < axesSize gdims →
-    k.body.Smooth (S := k.asig) k.lsize (k.gparams params gdims g) bufs g () k.initState
+    k.body.Smooth (S := k.asig) rules k.lsize (k.gparams params gdims g) bufs g () k.initState
 
 end KernelLang

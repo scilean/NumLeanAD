@@ -1,13 +1,14 @@
 import NumLeanADKernel.Basic
-import NumLeanADKernel.Fwd.KernelCorrect
+import NumLeanADKernel.Fwd.Rules
 import NumLeanADKernel.Fwd.SmoothFree
 
 /-!
 # Forward mode of work-group programs: examples
 
 * the derivative programs of `axpy` and `groupDot`, as OpenCL C;
-* `WKernel.Smooth` discharged by evaluating a check of the program (`axpy`, `groupDot`: no operation that may
-  fail to have a derivative), and reduced to conditions on the inputs (`rsqrt`: a square root and a division);
+* `WKernel.Smooth` discharged by walking the program (`axpy`, `groupDot`: no operation that may fail to have a
+  derivative; `gemmTiled` with the derivative rule of `fma`), and reduced to conditions on the inputs (`rsqrt`: a
+  square root and a division);
 * `axpy_hasDerivAt`: the theorem of forward mode at a concrete program and a concrete choice of what is
   differentiated;
 * the derivative programs run at `Float64` against the exact derivatives.
@@ -42,22 +43,19 @@ example : String := (groupDotFwd 64).toOpenCL .f64 .i32
 
 variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
 
-/-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. The check is
-evaluated. -/
+/-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. -/
 theorem axpy_smooth (l : Nat) (params : Env ℝ (axpy l).sig.params) (bufs : Bufs ℝ (axpy l).sig.bufs)
     (gdims : List Nat) : (axpy l).Smooth params bufs gdims :=
-  WKernel.Lemmas.smooth_of_smoothFree _ rfl _ _ _
+  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _
 
 theorem groupDot_smooth (l : Nat) (params : Env ℝ (groupDot l).sig.params) (bufs : Bufs ℝ (groupDot l).sig.bufs)
     (gdims : List Nat) : (groupDot l).Smooth params bufs gdims :=
-  WKernel.Lemmas.smooth_of_smoothFree _ rfl _ _ _
+  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _
 
 /-- `z = x / sqrt(x x + eps)`: a square root and a division. -/
 def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] items l =>
   if gid < n then
     z[gid] := x[gid] / sqrt(x[gid] * x[gid] + eps)
-
-example (l : Nat) : (rsqrt l).smoothFree = false := rfl
 
 /-- The proposition of `rsqrt` is two conditions on the inputs, at every work item that stores: the argument of
 the square root is not zero, and the divisor is not zero. Both hold when `eps` is positive. -/
@@ -70,6 +68,14 @@ theorem rsqrt_smooth (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gd
   have h : 0 < x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
       x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps := add_pos_of_nonneg_of_pos (mul_self_nonneg _) heps
   exact ⟨h.ne', (Real.sqrt_pos.mpr h).ne'⟩
+
+/-- **The tiled matrix product is smooth at every input**, with the rule of `fma`: its only real operation is the
+fused multiply-add, and the proposition of the rule (the primitive `fma` of the program is the fused multiply-add)
+is `rfl`. -/
+theorem gemmTiled_smooth (ts : Nat) (params : Env ℝ (gemmTiled ts).sig.params)
+    (bufs : Bufs ℝ (gemmTiled ts).sig.bufs) (gdims : List Nat) :
+    (gemmTiled ts).Smooth params bufs gdims stdRules :=
+  WKernel.Lemmas.smooth_of_smoothFree _ stdRules (by kernel_smooth_free) _ _ _
 
 /-! ### The theorem at a program -/
 
@@ -87,7 +93,7 @@ theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims :
   have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : ℝ) (fun _ : ℝ => ((x, y, ()) : Bufs ℝ _))
       ((x, y, ()) : Bufs ℝ _) :=
     ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
-  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] hp hb gdims (axpy_smooth l _ _ gdims) .here (.there .here) rfl m
+  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] (by simp) hp hb gdims (axpy_smooth l _ _ gdims) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
 
 /-! ### The derivative programs at `Float64`
@@ -125,5 +131,19 @@ def rsqrtTangent : List (Int × Float64) :=
   let k := (groupDot 4).fwd (bufs := [true, true])
   let ins : Bufs Float64 k.sig.bufs := (xs, tangents 1, ys, tangents 0.5, ())
   (k.outStores (R := Float64) ((4 : Int), ()) ins [1] 0, k.outStores (R := Float64) ((4 : Int), ()) ins [1] 1)
+
+/-- A `2 x 2` matrix, row-major. -/
+def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun j => #[a, b, c, d].getD j 0 }
+
+-- the tiled matrix product differentiated in `A` and `B`, with the rule of `fma`: `C = A B = (19, 22; 43, 50)`,
+-- and in the direction `dA = 1`, `dB = 0` the tangent `dC = dA B = (12, 14; 12, 14)`
+/-- info: ([(0, 19.000000), (1, 22.000000), (2, 43.000000), (3, 50.000000)],
+ [(0, 12.000000), (1, 14.000000), (2, 12.000000), (3, 14.000000)]) -/
+#guard_msgs in
+#eval
+  let k := (gemmTiled 2).fwd (bufs := [true, true]) (rules := stdRules)
+  let ins : Bufs Float64 k.sig.bufs := (mat2 1 2 3 4, mat2 1 1 1 1, mat2 5 6 7 8, mat2 0 0 0 0, ())
+  let ps : Env Float64 k.sig.params := ((2 : Int), (2 : Int), (2 : Int), ())
+  (k.outStores (R := Float64) ps ins [1, 1] 0, k.outStores (R := Float64) ps ins [1, 1] 1)
 
 end NumLeanADKernel

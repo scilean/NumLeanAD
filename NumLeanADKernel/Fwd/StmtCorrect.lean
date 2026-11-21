@@ -334,9 +334,10 @@ variable {σ : SMap S S'} {c : P → Ctx ℝ S} {c' : Ctx ℝ S'}
 
 /-- **The derivative statement computes the derivative of the statement**: it leaves the environment and issues
 the stores that follow the family of runs of the statement. -/
-theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt S Γ) :
+theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') {Γ : List Ty}
+    (s : Stmt S Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (ρ : P → Env ℝ Γ) (ρ' : Env ℝ Γ'), m.Rel p₀ dp ρ ρ' →
-      s.Smooth (c p₀) (ρ p₀) →
+      s.Smooth σ.rules (c p₀) (ρ p₀) →
       m.Rel p₀ dp (fun p => s.eval (c p) (ρ p)) ((s.fwd σ m).eval c' ρ') ∧
       WritesRel p₀ dp σ.outs (fun p => s.writes (c p) (ρ p)) ((s.fwd σ m).writes c' ρ') := by
   induction s with
@@ -350,7 +351,7 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
     exact ⟨h2, w1.append w2⟩
   | assign v e =>
     intro Γ' m hw ρ ρ' h hs
-    have he := e.tan_correct hc h hs
+    have he := e.tan_correct hr hc h hs
     have hset := h.set hw v he
     have hev : ((Stmt.assign v e).fwd σ m).eval c' ρ' =
           m.setDual ρ' v (e.eval (c p₀) (ρ p₀)) ((e.tan σ m).eval c' ρ') ∧
@@ -368,8 +369,8 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
     exact ⟨hset, .nil (.of_forall fun _ => rfl)⟩
   | setComp v k e =>
     intro Γ' m hw ρ ρ' h hs
-    have hk := TyRel.eventually_const rfl (k.tan_correct hc h hs.1)
-    have he : HasTan p₀ dp (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') := e.tan_correct hc h hs.2
+    have hk := TyRel.eventually_const rfl (k.tan_correct hr hc h hs.1)
+    have he : HasTan p₀ dp (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') := e.tan_correct hr hc h hs.2
     cases ht : m.tan v with
     | none => exact absurd (hw.full v ht) (by simp [Ty.isDiff])
     | some dv =>
@@ -391,7 +392,7 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
       exact ⟨hset, .nil (.of_forall fun _ => rfl)⟩
   | @letMut Γ τ e rest ih =>
     intro Γ' m hw ρ ρ' h hs
-    have he := e.tan_correct hc h hs.1
+    have he := e.tan_correct hr hc h hs.1
     cases hτ : τ.isDiff with
     | true =>
       obtain ⟨h3, w3⟩ := ih (m.dual τ) (hw.dual τ) _ _ (h.dual he) hs.2
@@ -412,7 +413,7 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
       exact ⟨h3.tail_keep, w3⟩
   | ite k t e iht ihe =>
     intro Γ' m hw ρ ρ' h hs
-    have hk := TyRel.eventually_const rfl (k.tan_correct hc h hs.1)
+    have hk := TyRel.eventually_const rfl (k.tan_correct hr hc h hs.1)
     cases hkv : k.eval (c p₀) (ρ p₀) with
     | true =>
       obtain ⟨h1, w1⟩ := iht m hw ρ ρ' h (hs.2.1 hkv)
@@ -432,8 +433,8 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
         w1.congr (hk.mono fun p hp => by simp only [Stmt.writes, hp, hkv, Bool.cond_false])⟩
   | forRange lo hi body ih =>
     intro Γ' m hw ρ ρ' h hs
-    have hl := TyRel.eventually_const rfl (lo.tan_correct hc h hs.1)
-    have hh := TyRel.eventually_const rfl (hi.tan_correct hc h hs.2.1)
+    have hl := TyRel.eventually_const rfl (lo.tan_correct hr hc h hs.1)
+    have hh := TyRel.eventually_const rfl (hi.tan_correct hr hc h hs.2.1)
     have key : ∀ n : Nat, n ≤ (hi.eval (c p₀) (ρ p₀) - lo.eval (c p₀) (ρ p₀)).toNat →
         m.Rel p₀ dp
           (fun p => (forLoop (lo.eval (c p₀) (ρ p₀)) n
@@ -488,8 +489,8 @@ theorem Stmt.fwd_correct (hc : CtxRel p₀ dp σ c c') {Γ : List Ty} (s : Stmt 
       simp only [Stmt.writes, hpl, hph]
   | store b i e =>
     intro Γ' m hw ρ ρ' h hs
-    have hi := TyRel.eventually_const rfl (i.tan_correct hc h hs.1)
-    have he := e.tan_correct hc h hs.2
+    have hi := TyRel.eventually_const rfl (i.tan_correct hr hc h hs.1)
+    have he := e.tan_correct hr hc h hs.2
     cases ht : σ.outs.tan b with
     | some db =>
       have hev : (Stmt.store b i e).fwd σ m =

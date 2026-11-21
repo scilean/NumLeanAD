@@ -33,7 +33,8 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
   `WKernel.fwd k (params := …) (bufs := …)` (lists of flags by position); total.
 - `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `WStmt.Smooth`, `WKernel.Smooth`
   (the run meets no point where an operation has no derivative).
-- `Fwd/SmoothFree.lean` — `WKernel.smoothFree` (a check of the program) and `smooth_of_smoothFree`.
+- `Fwd/SmoothFree.lean` — `WKernel.SmoothFree k rules` (a proposition about the program alone), the tactic
+  `kernel_smooth_free` that closes it, and `smooth_of_smoothFree`.
 - `Fwd/Tangent.lean` — `HasTan` (a Fréchet derivative and its value in a direction), `TyRel`, `VMap.Rel`,
   `VMap.BufsRel`, `CtxRel`: a family of runs over a normed space and the run of the derivative program.
 - `Fwd/ExprCorrect.lean` — `Expr.prim_eval`, `Expr.tan_correct`.
@@ -42,8 +43,12 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
 - `Fwd/WStmtCorrect.lean` — `StRel`, `WStmt.fwd_correct` (steps, private variables, uniform loops).
 - `Fwd/KernelCorrect.lean` — `WKernel.Lemmas.fwd_stores` (the theorem), `WritesRel.run` and
   `WKernel.Lemmas.fwd_run` (an output and its tangent output), `VMap.BufsRel.dual`/`keep_const` (the inputs).
+- `Fwd/Rules.lean` — derivative rules of primitives, given apart from the primitive: `PrimRule` (in `Fwd/Map.lean`:
+  name, tangent, the proposition `ok`), `PrimRule.Correct` (in `Fwd/ExprCorrect.lean`), `fmaRule` with
+  `fmaRule_correct`, `stdRules`. `k.fwd (rules := stdRules)`; every theorem takes `∀ r ∈ rules, r.Correct`.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
-  `rsqrt_smooth`), `axpy_hasDerivAt`, and runs at `Float64` against exact derivatives.
+  `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`), `axpy_hasDerivAt`, and runs at `Float64` against
+  exact derivatives.
 
 ## `NumLeanAD/` — the engine (the modules below do not use NumLean; nothing enforces it)
 

@@ -20,8 +20,12 @@ a comparison of equal reals, …).
 tangent. For an expression of a type without a derivative (`int`, `bool`, …) the tangent is never used; it is the
 expression itself, or any expression of the type.
 
-Not done: a call of a primitive with real arguments (`fma`) has the tangent zero, which `Smooth` rejects; the
-primal subexpressions are printed again in every tangent that uses them (no sharing).
+**Primitives.** The tangent of a call of a primitive is given by a rule (`PrimRule`, found by the name of the
+primitive in the list `rules` of `WKernel.fwd`), so the derivative of a primitive is supplied where a program is
+differentiated, not where the primitive is defined. A call without a rule has the tangent zero, which `Smooth`
+accepts only when no argument carries a derivative.
+
+Not done: the primal subexpressions are printed again in every tangent that uses them (no sharing).
 -/
 
 namespace KernelLang
@@ -145,7 +149,12 @@ def Expr.tan (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S Γ τ →
         op.tan (.comp (a.prim σ m) (.litInt j.val)) (.comp (b.prim σ m) (.litInt j.val))
           (.comp (a.tan σ m) (.litInt j.val)) (.comp (b.tan σ m) (.litInt j.val))
   | _, .comp a k => .comp (a.tan σ m) (k.prim σ m)
-  | τ, .call f xs => Expr.zeroOr τ (.call f fun i => (xs i).prim σ m)
+  | τ, .call (args := args) f xs =>
+    match PrimRule.find σ.rules f.name with
+    | some r =>
+      r.tan args τ (fun i => (xs i).prim σ m) (fun i => (xs i).tan σ m)
+        (Expr.zeroOr τ (.call f fun i => (xs i).prim σ m))
+    | none => Expr.zeroOr τ (.call f fun i => (xs i).prim σ m)
   | _, .dot a b => .rbin .add (.dot (a.tan σ m) (b.prim σ m)) (.dot (a.prim σ m) (b.tan σ m))
 
 /-- **The derivative of a statement**: every assignment to a variable with a tangent is preceded by the assignment
@@ -184,12 +193,14 @@ def SMap.work (σ : SMap S S') (sh : VMap shared shared') (d : Nat) : SMap (wsig
   params := ((VMap.pre (counters d) σ.params).keep .int).keep .int
   bufs := sh.append σ.bufs
   outs := sh.append σ.outs
+  rules := σ.rules
 
 /-- The maps of a uniform expression (`usig`). -/
 def SMap.uniform (σ : SMap S S') (d : Nat) : SMap (usig S d) (usig S' d) where
   params := (VMap.pre (counters d) σ.params).keep .int
   bufs := σ.bufs
   outs := VMap.id
+  rules := σ.rules
 
 /-- **The derivative of the synchronised part**: the same steps and loops. -/
 def WStmt.fwd (σ : SMap S S') (sh : VMap shared shared') :
@@ -213,23 +224,25 @@ def Sig.fwd (S : Sig) (pa ba : Nat → Bool) : Sig :=
   { params := dualList pa S.params, bufs := dualList ba S.bufs, outs := dualList allActive S.outs }
 
 /-- The maps of a signature to its derivative signature. -/
-def SMap.ofMasks (S : Sig) (pa ba : Nat → Bool) : SMap S (S.fwd pa ba) where
+def SMap.ofMasks (S : Sig) (pa ba : Nat → Bool) (rules : List PrimRule := []) : SMap S (S.fwd pa ba) where
   params := VMap.ofMask pa S.params
   bufs := VMap.ofMask ba S.bufs
   outs := VMap.ofMask allActive S.outs
+  rules := rules
 
 /-- **The derivative program** of a work-group program with respect to the parameters and the buffers that the
 lists `params` and `bufs` mark, by position (`false` beyond a list). A marked parameter or buffer is followed by
-its tangent, and so is every output and every shared array of reals. -/
-def WKernel.fwd (k : WKernel) (params bufs : List Bool := []) : WKernel :=
-  let σ := SMap.ofMasks k.sig (maskOf params) (maskOf bufs)
+its tangent, and so is every output and every shared array of reals. `rules` are the derivative rules of the
+primitives that the program calls (`PrimRule`); a call without a rule has the tangent zero. -/
+def WKernel.fwd (k : WKernel) (params bufs : List Bool := []) (rules : List PrimRule := []) : WKernel :=
+  let σ := SMap.ofMasks k.sig (maskOf params) (maskOf bufs) rules
   { sig := k.sig.fwd (maskOf params) (maskOf bufs)
     shared := dualList allActive k.shared
     ssize := dualSizes allActive k.shared k.ssize
     laxes := k.laxes
     body := k.body.fwd (S := k.asig) (S' := { k.sig.fwd (maskOf params) (maskOf bufs) with
         params := counters k.laxes.length ++ (k.sig.fwd (maskOf params) (maskOf bufs)).params })
-      { params := VMap.pre (counters k.laxes.length) σ.params, bufs := σ.bufs, outs := σ.outs }
+      { params := VMap.pre (counters k.laxes.length) σ.params, bufs := σ.bufs, outs := σ.outs, rules := rules }
       (VMap.ofMask allActive k.shared) VMap.id }
 
 end KernelLang

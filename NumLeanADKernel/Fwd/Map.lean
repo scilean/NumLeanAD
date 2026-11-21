@@ -125,10 +125,35 @@ def append (m₁ : VMap Γ Γ') (m₂ : VMap Δ Δ') : VMap (Γ ++ Δ) (Γ' ++ �
 
 end VMap
 
-/-- The maps of a signature: the parameters, the buffers and the outputs. -/
+open NumLean NumLean.Tensor in
+/-- **The derivative rule of a primitive**, given apart from the primitive: the module that differentiates a
+program supplies the rules of the primitives it calls, whoever defined them. A rule is found by the name of the
+primitive (`PrimRule.find`).
+
+* `tan args ret xs dxs fb` is the tangent of a call with the arguments `xs` and their tangents `dxs`; a rule
+  returns `fb` at argument and result types it does not know.
+* `ok args ret f v` is the proposition under which `tan` is the tangent of a call of `f` at the values `v`: that
+  `f` **is** the function the rule is about (its `spec`, an equation proved by `rfl`), and that this function has
+  a derivative at `v`. It is `False` at types the rule does not know. It becomes part of `WKernel.Smooth`.
+
+That the rule is right is `PrimRule.Correct` (`Fwd/ExprCorrect.lean`), a proof given with the rule. -/
+structure PrimRule : Type 2 where
+  name : String
+  tan : {S : Sig} → {Γ : List Ty} → (args : List Ty) → (ret : Ty) →
+    (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) → (fb : Expr S Γ ret) → Expr S Γ ret
+  ok : {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps ℝ Rt] → (args : List Ty) → (ret : Ty) →
+    FnSpec args ret → Env ℝ args → Prop
+
+/-- The rule of the primitive with the name `name`: the first one of the list. -/
+def PrimRule.find (rules : List PrimRule) (name : String) : Option PrimRule :=
+  rules.find? fun r => r.name == name
+
+/-- The maps of a signature: the parameters, the buffers and the outputs; and the derivative rules of the
+primitives. -/
 structure SMap (S S' : Sig) where
   params : VMap S.params S'.params
   bufs : VMap S.bufs S'.bufs
   outs : VMap S.outs S'.outs
+  rules : List PrimRule := []
 
 end KernelLang
