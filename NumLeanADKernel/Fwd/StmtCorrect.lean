@@ -48,14 +48,16 @@ namespace VMap
 
 variable {m : VMap Γ Γ'}
 
-/-- **The map is well formed**: different variables are at different places, tangents are at places of their
-own, and every variable of a type that carries a derivative has a tangent. -/
+/-- **The map is well formed**: different variables are at different places, and tangents are at places of their
+own. -/
 structure Wf (m : VMap Γ Γ') : Prop where
   prim_inj : ∀ {τ σ : Ty} (v : Var Γ τ) (w : Var Γ σ), (m.prim v).idx = (m.prim w).idx → v.idx = w.idx
   tan_ne_prim : ∀ {τ σ : Ty} (v : Var Γ τ) (dv : Var Γ' τ) (w : Var Γ σ), m.tan v = some dv → dv.idx ≠ (m.prim w).idx
   tan_inj : ∀ {τ σ : Ty} (v : Var Γ τ) (dv : Var Γ' τ) (w : Var Γ σ) (dw : Var Γ' σ),
     m.tan v = some dv → m.tan w = some dw → dv.idx = dw.idx → v.idx = w.idx
-  full : ∀ {τ : Ty} (v : Var Γ τ), m.tan v = none → τ.isDiff = false
+
+/-- Every variable of a type that carries a derivative has a tangent (the shared arrays, the outputs). -/
+def Full (m : VMap Γ Γ') : Prop := ∀ {τ : Ty} (v : Var Γ τ), m.tan v = none → τ.isDiff = false
 
 theorem Wf.dual (h : m.Wf) (σ : Ty) : (m.dual σ).Wf where
   prim_inj v w e := by
@@ -98,14 +100,8 @@ theorem Wf.dual (h : m.Wf) (σ : Ty) : (m.dual σ).Wf where
         obtain ⟨u', hu', rfl⟩ := ew
         simp only [Var.idx] at e ⊢
         exact congrArg Nat.succ (h.tan_inj v u w u' hu hu' (by omega))
-  full v e := by
-    cases v with
-    | here => simp [VMap.dual] at e
-    | there v =>
-      simp only [VMap.dual, Option.map_eq_none_iff] at e
-      exact h.full v e
 
-theorem Wf.keep (h : m.Wf) {σ : Ty} (hσ : σ.isDiff = false) : (m.keep σ).Wf where
+theorem Wf.keep (h : m.Wf) (σ : Ty) : (m.keep σ).Wf where
   prim_inj v w e := by
     cases v <;> cases w <;> simp only [VMap.keep, Var.idx] at e ⊢
     · omega
@@ -136,12 +132,6 @@ theorem Wf.keep (h : m.Wf) {σ : Ty} (hσ : σ.isDiff = false) : (m.keep σ).Wf 
         obtain ⟨u', hu', rfl⟩ := ew
         simp only [Var.idx] at e ⊢
         exact congrArg Nat.succ (h.tan_inj v u w u' hu hu' (by omega))
-  full v e := by
-    cases v with
-    | here => exact hσ
-    | there v =>
-      simp only [VMap.keep, Option.map_eq_none_iff] at e
-      exact h.full v e
 
 /-- The environment of the derivative program after an assignment to `v` and to its tangent. -/
 def setDual (m : VMap Γ Γ') (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote ℝ) : Env ℝ Γ' :=
@@ -164,13 +154,24 @@ theorem setDual_get_prim (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) (x dx : �
 
 variable {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
 
+theorem TanRel.congr {τ : Ty} {v : Var Γ τ} {f g : P → τ.denote ℝ} (he : f =ᶠ[𝓝 p₀] g)
+    (h : m.TanRel p₀ dp ρ' v g) : m.TanRel p₀ dp ρ' v f := by
+  unfold TanRel at h ⊢
+  cases ht : m.tan v with
+  | some dv => rw [ht] at h; exact TyRel.congr he h
+  | none =>
+    rw [ht] at h
+    filter_upwards [he, h] with p hp1 hp2
+    rw [hp1, hp2, he.self_of_nhds]
+
 theorem Rel.congr {ρ₂ : P → Env ℝ Γ} (he : ρ =ᶠ[𝓝 p₀] ρ₂) (h : m.Rel p₀ dp ρ₂ ρ') : m.Rel p₀ dp ρ ρ' where
   prim v := by rw [h.prim v, he.self_of_nhds]
-  tan v := TyRel.congr (he.mono fun p hp => by simp only [hp]) (h.tan v)
+  tan v := TanRel.congr (he.mono fun p hp => by simp only [hp]) (h.tan v)
 
-/-- **An assignment**: the variable gets the value and its tangent variable the tangent. -/
+/-- **An assignment**: the variable gets the value and its tangent variable the tangent; a variable without a
+tangent variable gets a value that is constant near the point. -/
 theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ) {x : P → τ.denote ℝ} {dx : τ.denote ℝ}
-    (hx : TyRel p₀ dp τ x dx) :
+    (hx : TyRel p₀ dp τ x dx) (hx0 : m.tan v = none → ∀ᶠ p in 𝓝 p₀, x p = x p₀) :
     m.Rel p₀ dp (fun p => (ρ p).set v (x p)) (m.setDual ρ' v (x p₀) dx) where
   prim w := by
     by_cases hvw : v.idx = w.idx
@@ -183,20 +184,18 @@ theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ)
     · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx v w hvw
       have e : (fun p => ((ρ p).set v (x p)).get v) = x := funext fun p => Env.get_set_self _ _ _
       rw [e]
-      unfold tanVal
+      unfold TanRel
       cases ht : m.tan v with
       | some dv =>
         simp only [setDual, ht]
         rw [Env.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv v ht).symm, Env.get_set_self]
         exact hx
-      | none =>
-        simp only
-        exact TyRel.of_eventually_const' (hw.full v ht) (TyRel.eventually_const (hw.full v ht) hx)
+      | none => exact hx0 ht
     · have e : (fun p => ((ρ p).set v (x p)).get w) = fun p => (ρ p).get w :=
         funext fun p => Env.get_set_ne _ _ _ _ hvw
       rw [e]
       have hwt := h.tan w
-      unfold tanVal at hwt ⊢
+      unfold TanRel at hwt ⊢
       cases ht : m.tan w with
       | some dw =>
         rw [ht] at hwt
@@ -218,14 +217,14 @@ theorem Rel.dual (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ} 
     | here => exact hx
     | there v =>
       have := h.tan v
-      unfold tanVal at this ⊢
+      unfold TanRel at this ⊢
       simp only [VMap.dual]
       cases ht : m.tan v with
       | some dv => rw [ht] at this; exact this
       | none => rw [ht] at this; exact this
 
 /-- Under a declaration without a tangent, of a value that is constant near the point. -/
-theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (hτ : τ.isDiff = false) {x : P → τ.denote ℝ}
+theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ}
     (hx : ∀ᶠ p in 𝓝 p₀, x p = x p₀) :
     (m.keep τ).Rel p₀ dp (fun p => (x p, ρ p)) (x p₀, ρ') where
   prim v := by
@@ -234,10 +233,10 @@ theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (hτ : τ.isDiff = false) 
     | there v => exact h.prim v
   tan v := by
     cases v with
-    | here => exact TyRel.of_eventually_const' hτ hx
+    | here => exact hx
     | there v =>
       have := h.tan v
-      unfold tanVal at this ⊢
+      unfold TanRel at this ⊢
       simp only [VMap.keep]
       cases ht : m.tan v with
       | some dv => rw [ht] at this; exact this
@@ -249,7 +248,7 @@ theorem Rel.tail_dual {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ
   prim v := h.prim (.there v)
   tan v := by
     have := h.tan (.there v)
-    unfold tanVal at this ⊢
+    unfold TanRel at this ⊢
     simp only [VMap.dual] at this
     cases ht : m.tan v with
     | some dv => rw [ht] at this; exact this
@@ -261,7 +260,7 @@ theorem Rel.tail_keep {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ
   prim v := h.prim (.there v)
   tan v := by
     have := h.tan (.there v)
-    unfold tanVal at this ⊢
+    unfold TanRel at this ⊢
     simp only [VMap.keep] at this
     cases ht : m.tan v with
     | some dv => rw [ht] at this; exact this
@@ -332,27 +331,86 @@ end WritesRel
 
 variable {σ : SMap S S'} {c : P → Ctx ℝ S} {c' : Ctx ℝ S'}
 
+/-- **The map covers the statement**: every variable the statement assigns to has a tangent variable, or a type
+without a derivative. (A declared variable without a tangent is one that is not assigned to: `Stmt.fwd`.) -/
+def Stmt.Covered (m : VMap Γ Γ') (s : Stmt S Γ) : Prop :=
+  ∀ {τ : Ty} (v : Var Γ τ), s.assigns v = true → (m.tan v).isSome = true ∨ τ.isDiff = false
+
+theorem Var.idx_beq_self {Γ : List Ty} {τ : Ty} (v : Var Γ τ) : (v.idx == v.idx) = true := by simp
+
+/-- The map of a declaration covers the rest. -/
+theorem Stmt.Covered.letMut {m : VMap Γ Γ'} {τ : Ty} {e : Expr S Γ τ} {rest : Stmt S (τ :: Γ)}
+    (h : Stmt.Covered m (.letMut e rest)) :
+    (τ.isDiff && (e.active σ m || rest.assigns .here)) = true → Stmt.Covered (m.dual τ) rest := by
+  intro _ σ' v hv
+  cases v with
+  | here => exact .inl rfl
+  | there v =>
+    rcases h v hv with h' | h'
+    · left
+      simp only [VMap.dual]
+      cases ht : m.tan v with
+      | some dv => rfl
+      | none => rw [ht] at h'; cases h'
+    · exact .inr h'
+
+theorem Stmt.Covered.letMut_keep {m : VMap Γ Γ'} {τ : Ty} {e : Expr S Γ τ} {rest : Stmt S (τ :: Γ)}
+    (h : Stmt.Covered m (.letMut e rest)) :
+    (τ.isDiff && (e.active σ m || rest.assigns .here)) = false → Stmt.Covered (m.keep τ) rest := by
+  intro hD σ' v hv
+  cases v with
+  | here =>
+    rcases Bool.and_eq_false_iff.mp hD with h' | h'
+    · exact .inr h'
+    · rw [(Bool.or_eq_false_iff.mp h').2] at hv; cases hv
+  | there v =>
+    rcases h v hv with h' | h'
+    · left
+      simp only [VMap.keep]
+      cases ht : m.tan v with
+      | some dv => rfl
+      | none => rw [ht] at h'; cases h'
+    · exact .inr h'
+
+theorem Stmt.Covered.forRange {m : VMap Γ Γ'} {lo hi : Expr S Γ .int} {body : Stmt S (.int :: Γ)}
+    (h : Stmt.Covered m (.forRange lo hi body)) : Stmt.Covered (m.keep .int) body := by
+  intro σ' v hv
+  cases v with
+  | here => exact .inr rfl
+  | there v =>
+    rcases h v hv with h' | h'
+    · left
+      simp only [VMap.keep]
+      cases ht : m.tan v with
+      | some dv => rfl
+      | none => rw [ht] at h'; cases h'
+    · exact .inr h'
+
 /-- **The derivative statement computes the derivative of the statement**: it leaves the environment and issues
 the stores that follow the family of runs of the statement. -/
 theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') {Γ : List Ty}
     (s : Stmt S Γ) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (ρ : P → Env ℝ Γ) (ρ' : Env ℝ Γ'), m.Rel p₀ dp ρ ρ' →
-      s.Smooth σ.rules (c p₀) (ρ p₀) →
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : s.Covered m) (ρ : P → Env ℝ Γ) (ρ' : Env ℝ Γ'),
+      m.Rel p₀ dp ρ ρ' → s.Smooth σ (c p₀) m (ρ p₀) →
       m.Rel p₀ dp (fun p => s.eval (c p) (ρ p)) ((s.fwd σ m).eval c' ρ') ∧
       WritesRel p₀ dp σ.outs (fun p => s.writes (c p) (ρ p)) ((s.fwd σ m).writes c' ρ') := by
   induction s with
   | skip =>
-    intro Γ' m hw ρ ρ' h _
+    intro Γ' m hw _ ρ ρ' h _
     exact ⟨h, .nil (.of_forall fun _ => rfl)⟩
   | seq a b iha ihb =>
-    intro Γ' m hw ρ ρ' h hs
-    obtain ⟨h1, w1⟩ := iha m hw ρ ρ' h hs.1
-    obtain ⟨h2, w2⟩ := ihb m hw _ _ h1 hs.2
+    intro Γ' m hw hcov ρ ρ' h hs
+    obtain ⟨h1, w1⟩ := iha m hw (fun v hv => hcov v (by simp only [Stmt.assigns, hv, Bool.true_or])) ρ ρ' h hs.1
+    obtain ⟨h2, w2⟩ := ihb m hw (fun v hv => hcov v (by simp only [Stmt.assigns, hv, Bool.or_true])) _ _ h1 hs.2
     exact ⟨h2, w1.append w2⟩
-  | assign v e =>
-    intro Γ' m hw ρ ρ' h hs
-    have he := e.tan_correct hr hc h hs
-    have hset := h.set hw v he
+  | @assign Γ τ v e =>
+    intro Γ' m hw hcov ρ ρ' h hs
+    obtain ⟨he, he0⟩ := e.tan_correct' hr hc h hs
+    have hx0 : m.tan v = none → ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀) := fun ht => by
+      rcases hcov v (Var.idx_beq_self v) with h' | h'
+      · rw [ht] at h'; cases h'
+      · exact TyRel.eventually_const h' he
+    have hset := h.set hw v he hx0
     have hev : ((Stmt.assign v e).fwd σ m).eval c' ρ' =
           m.setDual ρ' v (e.eval (c p₀) (ρ p₀)) ((e.tan σ m).eval c' ρ') ∧
         ((Stmt.assign v e).fwd σ m).writes c' ρ' = [] := by
@@ -368,16 +426,19 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
     rw [hev.1, hev.2]
     exact ⟨hset, .nil (.of_forall fun _ => rfl)⟩
   | setComp v k e =>
-    intro Γ' m hw ρ ρ' h hs
+    intro Γ' m hw hcov ρ ρ' h hs
     have hk := TyRel.eventually_const rfl (k.tan_correct hr hc h hs.1)
     have he : HasTan p₀ dp (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') := e.tan_correct hr hc h hs.2
     cases ht : m.tan v with
-    | none => exact absurd (hw.full v ht) (by simp [Ty.isDiff])
+    | none =>
+      rcases hcov v (Var.idx_beq_self v) with h' | h'
+      · rw [ht] at h'; cases h'
+      · simp [Ty.isDiff] at h'
     | some dv =>
       have hv := h.tan v
-      unfold VMap.tanVal at hv
+      unfold VMap.TanRel at hv
       rw [ht] at hv
-      have hset := h.set hw v (TyRel.vset hv hk he)
+      have hset := h.set hw v (TyRel.vset hv hk he) (fun h0 => by rw [ht] at h0; cases h0)
       have hag : ∀ {τ : Ty} (w : Var _ τ),
           (ρ'.set dv (vset (ρ'.get dv) (k.eval (c p₀) (ρ p₀)) ((e.tan σ m).eval c' ρ'))).get (m.prim w) =
             (ρ p₀).get w := fun w => by
@@ -391,32 +452,40 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       rw [hev.1, hev.2]
       exact ⟨hset, .nil (.of_forall fun _ => rfl)⟩
   | @letMut Γ τ e rest ih =>
-    intro Γ' m hw ρ ρ' h hs
-    have he := e.tan_correct hr hc h hs.1
-    cases hτ : τ.isDiff with
+    intro Γ' m hw hcov ρ ρ' h hs
+    obtain ⟨hse, hsr⟩ := hs
+    obtain ⟨he, he0⟩ := e.tan_correct' hr hc h hse
+    cases hD : (τ.isDiff && (e.active σ m || rest.assigns .here)) with
     | true =>
-      obtain ⟨h3, w3⟩ := ih (m.dual τ) (hw.dual τ) _ _ (h.dual he) hs.2
+      rw [hD] at hsr
+      obtain ⟨h3, w3⟩ := ih (m.dual τ) (hw.dual τ) (hcov.letMut (σ := σ) hD) _ _ (h.dual he) hsr
       have hev : (Stmt.letMut e rest).fwd σ m =
           .letMut (e.tan σ m) (.letMut (e.prim σ (m.weaken τ)) (rest.fwd σ (m.dual τ))) := by
-        simp only [Stmt.fwd, hτ]
+        simp only [Stmt.fwd, hD]
       rw [hev]
       simp only [Stmt.eval, Stmt.writes]
       rw [Expr.prim_eval hc (m := m.weaken τ) (ρ' := ((e.tan σ m).eval c' ρ', ρ')) (ρ₀ := ρ p₀) (fun w => h.prim w)]
       exact ⟨h3.tail_dual, w3⟩
     | false =>
-      obtain ⟨h3, w3⟩ := ih (m.keep τ) (hw.keep hτ) _ _ (h.keep hτ (TyRel.eventually_const hτ he)) hs.2
+      rw [hD] at hsr
+      have hx : ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀) := by
+        rcases Bool.and_eq_false_iff.mp hD with h' | h'
+        · exact TyRel.eventually_const h' he
+        · exact he0 (Bool.or_eq_false_iff.mp h').1
+      obtain ⟨h3, w3⟩ := ih (m.keep τ) (hw.keep τ) (hcov.letMut_keep (σ := σ) hD) _ _ (h.keep hx) hsr
       have hev : (Stmt.letMut e rest).fwd σ m = .letMut (e.prim σ m) (rest.fwd σ (m.keep τ)) := by
-        simp only [Stmt.fwd, hτ]
+        simp only [Stmt.fwd, hD]
       rw [hev]
       simp only [Stmt.eval, Stmt.writes]
       rw [Expr.prim_eval hc h.prim]
       exact ⟨h3.tail_keep, w3⟩
   | ite k t e iht ihe =>
-    intro Γ' m hw ρ ρ' h hs
+    intro Γ' m hw hcov ρ ρ' h hs
     have hk := TyRel.eventually_const rfl (k.tan_correct hr hc h hs.1)
     cases hkv : k.eval (c p₀) (ρ p₀) with
     | true =>
-      obtain ⟨h1, w1⟩ := iht m hw ρ ρ' h (hs.2.1 hkv)
+      obtain ⟨h1, w1⟩ := iht m hw (fun v hv => hcov v (by simp only [Stmt.assigns, hv, Bool.true_or])) ρ ρ' h
+        (hs.2.1 hkv)
       have hev : ((Stmt.ite k t e).fwd σ m).eval c' ρ' = (t.fwd σ m).eval c' ρ' ∧
           ((Stmt.ite k t e).fwd σ m).writes c' ρ' = (t.fwd σ m).writes c' ρ' := by
         simp only [Stmt.fwd, Stmt.eval, Stmt.writes, Expr.prim_eval hc h.prim, hkv, Bool.cond_true, and_self]
@@ -424,7 +493,8 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       exact ⟨h1.congr (hk.mono fun p hp => by simp only [Stmt.eval, hp, hkv, Bool.cond_true]),
         w1.congr (hk.mono fun p hp => by simp only [Stmt.writes, hp, hkv, Bool.cond_true])⟩
     | false =>
-      obtain ⟨h1, w1⟩ := ihe m hw ρ ρ' h (hs.2.2 hkv)
+      obtain ⟨h1, w1⟩ := ihe m hw (fun v hv => hcov v (by simp only [Stmt.assigns, hv, Bool.or_true])) ρ ρ' h
+        (hs.2.2 hkv)
       have hev : ((Stmt.ite k t e).fwd σ m).eval c' ρ' = (e.fwd σ m).eval c' ρ' ∧
           ((Stmt.ite k t e).fwd σ m).writes c' ρ' = (e.fwd σ m).writes c' ρ' := by
         simp only [Stmt.fwd, Stmt.eval, Stmt.writes, Expr.prim_eval hc h.prim, hkv, Bool.cond_false, and_self]
@@ -432,7 +502,7 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       exact ⟨h1.congr (hk.mono fun p hp => by simp only [Stmt.eval, hp, hkv, Bool.cond_false]),
         w1.congr (hk.mono fun p hp => by simp only [Stmt.writes, hp, hkv, Bool.cond_false])⟩
   | forRange lo hi body ih =>
-    intro Γ' m hw ρ ρ' h hs
+    intro Γ' m hw hcov ρ ρ' h hs
     have hl := TyRel.eventually_const rfl (lo.tan_correct hr hc h hs.1)
     have hh := TyRel.eventually_const rfl (hi.tan_correct hr hc h hs.2.1)
     have key : ∀ n : Nat, n ≤ (hi.eval (c p₀) (ρ p₀) - lo.eval (c p₀) (ρ p₀)).toNat →
@@ -461,8 +531,8 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
         have hsm := hs.2.2 n (by omega)
         rw [← Stmt.Lemmas.writes_loop_fst (lo.eval (c p₀) (ρ p₀)) n (fun i ρ => (body.eval (c p₀) (i, ρ)).2)
           (fun i ρ => body.writes (c p₀) (i, ρ)) (ρ p₀) []] at hsm
-        have h2 := h1.keep (τ := .int) rfl (x := fun _ => lo.eval (c p₀) (ρ p₀) + n) (.of_forall fun _ => rfl)
-        obtain ⟨h3, w3⟩ := ih (m.keep .int) (hw.keep rfl) _ _ h2 hsm
+        have h2 := h1.keep (τ := .int) (x := fun _ => lo.eval (c p₀) (ρ p₀) + n) (.of_forall fun _ => rfl)
+        obtain ⟨h3, w3⟩ := ih (m.keep .int) (hw.keep .int) hcov.forRange _ _ h2 hsm
         simp only [Lemmas.forLoop_succ]
         exact ⟨h3.tail_keep, w1.append w3⟩
     obtain ⟨h1, w1⟩ := key _ (Nat.le_refl _)
@@ -488,7 +558,7 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
     · filter_upwards [hl, hh] with p hpl hph
       simp only [Stmt.writes, hpl, hph]
   | store b i e =>
-    intro Γ' m hw ρ ρ' h hs
+    intro Γ' m hw _ ρ ρ' h hs
     have hi := TyRel.eventually_const rfl (i.tan_correct hr hc h hs.1)
     have he := e.tan_correct hr hc h hs.2
     cases ht : σ.outs.tan b with

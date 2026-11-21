@@ -15,7 +15,8 @@ follows a **family** of runs of the program: the inputs are functions of a param
 
 `VMap.Rel m ρ ρ'` is the relation between a family `ρ` of environments of the program and the environment `ρ'`
 of the derivative program, through a map `m`: `ρ'` has the values of `ρ p₀` at the variables, and their tangents
-at the tangent variables (zero for a variable without one). `VMap.BufsRel` is the same for buffers.
+at the tangent variables; **a variable without a tangent variable is not differentiated: its family is constant
+near `p₀`**. `VMap.BufsRel` is the same for buffers.
 -/
 
 open Filter Topology
@@ -153,27 +154,30 @@ namespace VMap
 
 variable {Γ Γ' : List Ty}
 
-/-- The tangent of a variable in the environment of the derivative program: zero without a tangent variable. -/
-def tanVal (m : VMap Γ Γ') (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) : τ.denote ℝ :=
+/-- **The tangent of the family `f` of values of the variable `v`** is in the tangent variable of `v`; a variable
+without a tangent variable is not differentiated, and its family is constant near the point. -/
+def TanRel (p₀ dp : P) (m : VMap Γ Γ') (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) (f : P → τ.denote ℝ) : Prop :=
   match m.tan v with
-  | some dv => ρ'.get dv
-  | none => τ.zero
+  | some dv => TyRel p₀ dp τ f (ρ'.get dv)
+  | none => ∀ᶠ p in 𝓝 p₀, f p = f p₀
 
 /-- **The environment `ρ'` of the derivative program has the values of the family `ρ` at `p₀` and their
-tangents.** -/
+tangents.** A variable without a tangent variable is constant near `p₀`. -/
 structure Rel (p₀ dp : P) (m : VMap Γ Γ') (ρ : P → Env ℝ Γ) (ρ' : Env ℝ Γ') : Prop where
   prim : ∀ {τ : Ty} (v : Var Γ τ), ρ'.get (m.prim v) = (ρ p₀).get v
-  tan : ∀ {τ : Ty} (v : Var Γ τ), TyRel p₀ dp τ (fun p => (ρ p).get v) (m.tanVal ρ' v)
+  tan : ∀ {τ : Ty} (v : Var Γ τ), m.TanRel p₀ dp ρ' v (fun p => (ρ p).get v)
 
-/-- The tangent of an element of a buffer: zero without a tangent buffer. -/
-def tanBuf (m : VMap Γ Γ') (B' : Bufs ℝ Γ') {τ : Ty} (b : Var Γ τ) (j : Nat) : τ.denote ℝ :=
+/-- The tangent of the family `f` of values of the element `j` of the buffer `b` is in the tangent buffer of `b`;
+a buffer without a tangent buffer is not differentiated, and its elements are constant near the point. -/
+def TanBufRel (p₀ dp : P) (m : VMap Γ Γ') (B' : Bufs ℝ Γ') {τ : Ty} (b : Var Γ τ) (j : Nat)
+    (f : P → τ.denote ℝ) : Prop :=
   match m.tan b with
-  | some db => (B'.get db).get j
-  | none => τ.zero
+  | some db => TyRel p₀ dp τ f ((B'.get db).get j)
+  | none => ∀ᶠ p in 𝓝 p₀, f p = f p₀
 
 /-- **The buffers `B'` of the derivative program have the elements of the family `B` at `p₀` and their
-tangents** (inside the buffers); the sizes and the extents are constant near `p₀`, and a tangent buffer has the
-size of its buffer. -/
+tangents** (inside the buffers); the sizes and the extents are constant near `p₀`, a tangent buffer has the
+size of its buffer, and a buffer without a tangent buffer is constant near `p₀`. -/
 structure BufsRel (p₀ dp : P) (m : VMap Γ Γ') (B : P → Bufs ℝ Γ) (B' : Bufs ℝ Γ') : Prop where
   size : ∀ {τ : Ty} (b : Var Γ τ), ∀ᶠ p in 𝓝 p₀, ((B p).get b).size = (B'.get (m.prim b)).size
   dims : ∀ {τ : Ty} (b : Var Γ τ), ∀ᶠ p in 𝓝 p₀, ((B p).get b).dims = (B'.get (m.prim b)).dims
@@ -181,7 +185,7 @@ structure BufsRel (p₀ dp : P) (m : VMap Γ Γ') (B : P → Bufs ℝ Γ) (B' : 
     (B'.get (m.prim b)).get j = ((B p₀).get b).get j
   tsize : ∀ {τ : Ty} (b : Var Γ τ) (db : Var Γ' τ), m.tan b = some db → (B'.get db).size = (B'.get (m.prim b)).size
   tan : ∀ {τ : Ty} (b : Var Γ τ) (j : Nat), j < (B'.get (m.prim b)).size →
-    TyRel p₀ dp τ (fun p => ((B p).get b).get j) (m.tanBuf B' b j)
+    m.TanBufRel p₀ dp B' b j (fun p => ((B p).get b).get j)
 
 end VMap
 

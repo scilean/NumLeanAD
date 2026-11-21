@@ -82,15 +82,17 @@ theorem append_tan_inr {τ : Ty} (u : Var Δ τ) :
     (m₁.append m₂).tan (Var.inr Γ u) = (m₂.tan u).map (Var.inr Γ') := by
   simp only [VMap.append, Var.split_inr_eq]
 
-theorem tanBuf_append_inl (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Γ τ) (j : Nat) :
-    (m₁.append m₂).tanBuf (Bufs.append A' B') (Var.inl u) j = m₁.tanBuf A' u j := by
-  unfold tanBuf
+theorem TanBufRel.append_inl (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Γ τ) (j : Nat)
+    (f : P → τ.denote ℝ) :
+    (m₁.append m₂).TanBufRel p₀ dp (Bufs.append A' B') (Var.inl u) j f ↔ m₁.TanBufRel p₀ dp A' u j f := by
+  unfold TanBufRel
   rw [append_tan_inl]
   cases m₁.tan u <;> simp only [Option.map_some, Option.map_none, Bufs.get_append_inl]
 
-theorem tanBuf_append_inr (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Δ τ) (j : Nat) :
-    (m₁.append m₂).tanBuf (Bufs.append A' B') (Var.inr Γ u) j = m₂.tanBuf B' u j := by
-  unfold tanBuf
+theorem TanBufRel.append_inr (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Δ τ) (j : Nat)
+    (f : P → τ.denote ℝ) :
+    (m₁.append m₂).TanBufRel p₀ dp (Bufs.append A' B') (Var.inr Γ u) j f ↔ m₂.TanBufRel p₀ dp B' u j f := by
+  unfold TanBufRel
   rw [append_tan_inr]
   cases m₂.tan u <;> simp only [Option.map_some, Option.map_none, Bufs.get_append_inr]
 
@@ -120,28 +122,19 @@ theorem BufsRel.append {A : P → Bufs ℝ Γ} {A' : Bufs ℝ Γ'} {B : P → Bu
       simpa only [append_prim_inr, Bufs.get_append_inr] using h₂.tsize u du hdu
   tan b j := by
     rcases Var.split_spec Γ b with ⟨u, rfl⟩ | ⟨u, rfl⟩
-    · simpa only [append_prim_inl, Bufs.get_append_inl, tanBuf_append_inl] using h₁.tan u j
-    · simpa only [append_prim_inr, Bufs.get_append_inr, tanBuf_append_inr] using h₂.tan u j
+    · intro hj
+      rw [append_prim_inl, Bufs.get_append_inl] at hj
+      exact (TanBufRel.append_inl A' B' u j _).mpr (by simpa only [Bufs.get_append_inl] using h₁.tan u j hj)
+    · intro hj
+      rw [append_prim_inr, Bufs.get_append_inr] at hj
+      exact (TanBufRel.append_inr A' B' u j _).mpr (by simpa only [Bufs.get_append_inr] using h₂.tan u j hj)
 
 variable {m : VMap Γ Γ'} {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
 
 /-- Under a binder without a tangent, of a value that does not depend on the point. -/
 theorem Rel.keep_const (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (x : τ.denote ℝ) :
-    (m.keep τ).Rel p₀ dp (fun p => (x, ρ p)) (x, ρ') where
-  prim v := by
-    cases v with
-    | here => rfl
-    | there v => exact h.prim v
-  tan v := by
-    cases v with
-    | here => exact TyRel.const x
-    | there v =>
-      have := h.tan v
-      unfold tanVal at this ⊢
-      simp only [VMap.keep]
-      cases ht : m.tan v with
-      | some dv => rw [ht] at this; exact this
-      | none => rw [ht] at this; exact this
+    (m.keep τ).Rel p₀ dp (fun p => (x, ρ p)) (x, ρ') :=
+  h.keep (x := fun _ => x) (.of_forall fun _ => rfl)
 
 /-- A prefix of values that do not depend on the point (the loop counters before the parameters). -/
 theorem Rel.pre (h : m.Rel p₀ dp ρ ρ') : ∀ (Δ : List Ty) (δ : Env ℝ Δ),
@@ -170,28 +163,10 @@ theorem Write.valueAt_cons {τ : Ty} (v : Var shared τ) (p : Nat) (old : τ.den
     (w : Write ℝ (shared ++ S.outs)) (ws : List (Write ℝ (shared ++ S.outs))) :
     Write.valueAt v p old (w :: ws) = Write.valueAt v p ((Write.at? v p w).getD old) ws := rfl
 
-/-- The tangent that a shared array holds: of its tangent array, or zero. -/
-def tanAt (shm : VMap shared shared') {τ : Ty} (v : Var shared τ) (p : Nat) (dold : τ.denote ℝ)
-    (ws' : List (Write ℝ (shared' ++ S'.outs))) : τ.denote ℝ :=
-  match shm.tan v with
-  | some dv => Write.valueAt dv p dold ws'
-  | none => τ.zero
-
-/-- `tanAt` as a tangent, whatever it is for a type without a derivative. -/
-theorem TyRel.tanAt (hsh : shm.Wf) {τ : Ty} (v : Var shared τ) (p : Nat) {f : P → τ.denote ℝ}
-    {dold : τ.denote ℝ} {ws' : List (Write ℝ (shared' ++ S'.outs))}
-    (h : ∀ dv, shm.tan v = some dv → TyRel p₀ dp τ f (Write.valueAt dv p dold ws'))
-    (hc : shm.tan v = none → ∀ᶠ q in 𝓝 p₀, f q = f p₀) :
-    TyRel p₀ dp τ f (tanAt shm v p dold ws') := by
-  unfold KernelLang.tanAt
-  cases hv : shm.tan v with
-  | some dv => exact h dv hv
-  | none => exact TyRel.of_eventually_const' (hsh.full v hv) (hc hv)
-
 /-- **What a shared array holds after the stores of a step.** Along a family of lists of stores that the stores
 of the derivative program follow: the position `p` of the array `v` of the derivative program holds the value of
 the family at the point, and the position `p` of its tangent array holds the tangent. -/
-theorem WritesRel.valueAt (hsh : shm.Wf) {ws : P → List (Write ℝ (shared ++ S.outs))}
+theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Write ℝ (shared ++ S.outs))}
     {ws' : List (Write ℝ (shared' ++ S'.outs))} (h : WritesRel p₀ dp (shm.append mo) ws ws') {τ : Ty}
     (v : Var shared τ) (p : Nat) :
     ∀ (old : P → τ.denote ℝ) (dold : τ.denote ℝ), TyRel p₀ dp τ old dold →
@@ -205,7 +180,7 @@ theorem WritesRel.valueAt (hsh : shm.Wf) {ws : P → List (Write ℝ (shared ++ 
     have e0 := hnil.self_of_nhds
     refine ⟨by rw [e0]; rfl, fun dv _ => ?_, fun hv => ?_⟩
     · exact TyRel.congr (g := old) (hnil.mono fun q hq => by simp only [hq]; rfl) ho
-    · have := TyRel.eventually_const (hsh.full v hv) ho
+    · have := TyRel.eventually_const (hfull v hv) ho
       filter_upwards [hnil, this] with q hq hoq
       rw [hq, e0]; exact hoq
   | @consT σ b db hb i x dx ws rest rest' hcons hx hr ih =>
@@ -335,7 +310,7 @@ theorem WritesRel.valueAt (hsh : shm.Wf) {ws : P → List (Write ℝ (shared ++ 
             simp only [Write.valueAt_cons, a1, a2, Option.getD_some]
             exact ih1
           · exact absurd (hdu.symm.trans hv) (by simp)
-          · have hxc := TyRel.eventually_const (hsh.full u hdu) hx
+          · have hxc := TyRel.eventually_const (hfull u hdu) hx
             filter_upwards [hcons, ih3 hv, hxc] with q hq hr hxq
             rw [hq, e0]
             simp only [Write.valueAt_cons, a1, Option.getD_some]

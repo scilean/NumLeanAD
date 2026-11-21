@@ -6,8 +6,9 @@ import NumLeanADKernel.Fwd.WStmtCorrect
 `WKernel.Lemmas.fwd_stores`: **the theorem of forward mode.** Take a work-group program `k`, the flags of the
 parameters and of the buffers to differentiate, and a family of inputs: parameters and buffers that are functions
 of a point `p` of any normed space. If the inputs of the derivative program `k.fwd` are the inputs at `p₀` and
-their tangents in a direction `dp` (`VMap.Rel`, `VMap.BufsRel` through the maps of the flags), and the launch at
-`p₀` meets no point without a derivative (`WKernel.Smooth`), then the stores of the launch of `k.fwd` are the
+their tangents in a direction `dp`, and the inputs that are not flagged are constant near `p₀` (`VMap.Rel`,
+`VMap.BufsRel` through the maps of the flags), and the launch at
+`p₀` meets no point without a derivative at a value that is differentiated (`WKernel.Smooth`), then the stores of the launch of `k.fwd` are the
 stores of the launch of `k` at `p₀`, each followed by the store of its tangent (`WritesRel`).
 
 `WritesRel.run` reads this at an output: the output of reals `b` of `k` after the launch, as a function of `p`,
@@ -34,17 +35,42 @@ theorem Wf.id_nil : (VMap.id : VMap [] []).Wf where
   prim_inj v := by cases v
   tan_ne_prim v := by cases v
   tan_inj v := by cases v
-  full v := by cases v
 
 theorem Wf.cons {m : VMap Γ Γ'} (h : m.Wf) (τ : Ty) : (m.cons (allActive 0 && τ.isDiff) τ).Wf := by
   cases hτ : τ.isDiff with
   | true => exact h.dual τ
-  | false => exact h.keep hτ
+  | false => exact h.keep τ
 
 /-- With every position marked, the map is well formed. -/
 theorem Wf.ofMask_allActive : ∀ Γ : List Ty, (VMap.ofMask allActive Γ).Wf
   | [] => Wf.id_nil
   | τ :: Γ => (Wf.ofMask_allActive Γ).cons τ
+
+theorem Full.dual {m : VMap Γ Γ'} (h : m.Full) (σ : Ty) : (m.dual σ).Full := by
+  intro τ v e
+  cases v with
+  | here => simp [VMap.dual] at e
+  | there v =>
+    simp only [VMap.dual, Option.map_eq_none_iff] at e
+    exact h v e
+
+theorem Full.keep {m : VMap Γ Γ'} (h : m.Full) {σ : Ty} (hσ : σ.isDiff = false) : (m.keep σ).Full := by
+  intro τ v e
+  cases v with
+  | here => exact hσ
+  | there v =>
+    simp only [VMap.keep, Option.map_eq_none_iff] at e
+    exact h v e
+
+theorem Full.cons {m : VMap Γ Γ'} (h : m.Full) (τ : Ty) : (m.cons (allActive 0 && τ.isDiff) τ).Full := by
+  cases hτ : τ.isDiff with
+  | true => exact h.dual τ
+  | false => exact h.keep hτ
+
+/-- With every position marked, every entry of a type that carries a derivative has a tangent. -/
+theorem Full.ofMask_allActive : ∀ Γ : List Ty, (VMap.ofMask allActive Γ).Full
+  | [] => fun v _ => by cases v
+  | τ :: Γ => Full.cons (Full.ofMask_allActive Γ) τ
 
 theorem counters_ty : ∀ {n : Nat} {τ : Ty}, Var (counters n) τ → τ.isDiff = false
   | _ + 1, _, .here => rfl
@@ -55,12 +81,11 @@ theorem Wf.id_counters (n : Nat) : (VMap.id : VMap (counters n) (counters n)).Wf
   prim_inj _ _ e := e
   tan_ne_prim _ _ _ e := by simp [VMap.id] at e
   tan_inj _ _ _ _ e := by simp [VMap.id] at e
-  full v _ := counters_ty v
 
 /-- An environment that does not depend on the point. -/
 theorem Rel.id_const (ρ : Env ℝ Γ) : (VMap.id : VMap Γ Γ).Rel p₀ dp (fun _ => ρ) ρ where
   prim _ := rfl
-  tan _ := TyRel.const _
+  tan _ := Eventually.of_forall fun _ => rfl
 
 variable {m : VMap Γ Γ'} {B : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
 
@@ -103,7 +128,7 @@ theorem BufsRel.dual (h : m.BufsRel p₀ dp B B') {τ : Ty} {bv : P → BufView 
     | here => exact htan j hj
     | there b =>
       have := h.tan b j hj
-      unfold tanBuf at this ⊢
+      unfold TanBufRel at this ⊢
       simp only [VMap.dual]
       cases ht : m.tan b with
       | some db => rw [ht] at this; exact this
@@ -133,10 +158,10 @@ theorem BufsRel.keep_const (h : m.BufsRel p₀ dp B B') {τ : Ty} (bv : BufView 
       exact h.tsize b u hu
   tan b j hj := by
     cases b with
-    | here => exact TyRel.const (p₀ := p₀) (dp := dp) (bv.get j)
+    | here => exact Eventually.of_forall fun _ => rfl
     | there b =>
       have := h.tan b j hj
-      unfold tanBuf at this ⊢
+      unfold TanBufRel at this ⊢
       simp only [VMap.keep]
       cases ht : m.tan b with
       | some db => rw [ht] at this; exact this
@@ -327,7 +352,8 @@ variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) {params : P �
 /-- The stores of one group. -/
 theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat) (g : Nat)
-    (hs : k.body.Smooth (S := k.asig) rules k.lsize (k.gparams (params p₀) gdims g) (bufs p₀) g () k.initState) :
+    (hs : k.body.Smooth (k.amap pa ba rules) (VMap.ofMask allActive k.shared) k.lsize
+      (k.gparams (params p₀) gdims g) (bufs p₀) g VMap.id () k.initState) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.evalGroup (params q) (bufs q) gdims g)
       ((k.fwd pa ba rules).evalGroup params' bufs' gdims g) := by
   have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
@@ -337,15 +363,12 @@ theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (mask
     { sh := VMap.BufsRel.zerosN k.shared k.ssize
       pv := fun _ => VMap.Rel.id_const _
       outs := .nil (.of_forall fun _ => rfl) }
-  exact (WStmt.fwd_correct (S := k.asig)
-    (σ := { params := VMap.pre (counters k.laxes.length) (VMap.ofMask (maskOf pa) k.sig.params)
-            bufs := VMap.ofMask (maskOf ba) k.sig.bufs
-            outs := VMap.ofMask allActive k.sig.outs
-            rules := rules })
+  exact (WStmt.fwd_correct (S := k.asig) (σ := k.amap pa ba rules)
     (params := fun q => k.gparams (params q) gdims g) (bufs := bufs)
     (params' := (k.fwd pa ba rules).gparams params' gdims g) (bufs' := bufs')
     hr (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb
-    (VMap.Wf.ofMask_allActive k.shared) k.lsize g k.body VMap.id (VMap.Wf.id_counters _) ()
+    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) k.lsize g k.body VMap.id
+    (VMap.Wf.id_counters _) (fun v _ => .inr (VMap.counters_ty v)) ()
     (fun _ => k.initState) _ hinit hs).outs
 
 /-- **The derivative program computes the derivative.** Along a family of inputs whose values at `p₀` and
@@ -354,7 +377,7 @@ derivative, the stores of the launch of `k.fwd` are the stores of the launch of 
 its tangent. -/
 theorem fwd_stores (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
-    (hs : k.Smooth (params p₀) (bufs p₀) gdims rules) :
+    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.stores (params q) (bufs q) gdims)
       ((k.fwd pa ba rules).stores params' bufs' gdims) :=
   WritesRel.flatMap _ _ _ fun g hg => fwd_evalGroup k pa ba rules hr hp hb gdims g (hs g (List.mem_range.mp hg))
@@ -366,7 +389,7 @@ function of the point, has a derivative at `p₀` whose value in the direction `
 `db` of `k.fwd`. -/
 theorem fwd_run (hr : ∀ r ∈ rules, r.Correct) (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
-    (hs : k.Smooth (params p₀) (bufs p₀) gdims rules) (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules).sig.outs .real)
+    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules) (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules).sig.outs .real)
     (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) (m : Nat) (f : P → Nat → ℝ) (df : Nat → ℝ)
     (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (j : Nat) :
     Stores.run m ((k.fwd pa ba rules).outStores params' bufs' gdims ((VMap.ofMask allActive k.sig.outs).prim b).idx)

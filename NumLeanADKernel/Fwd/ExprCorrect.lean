@@ -156,30 +156,37 @@ theorem BufsRel.read_prim (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ)
   · simp only [hin, and_self, ite_true, h.prim b _ hin.2]
   · simp only [hin, ite_false]
 
-/-- A read at an index that is constant near the point. -/
+/-- A read at an index that is constant near the point: the tangent is read from the tangent buffer; a buffer
+without one is constant near the point, and so is the read. -/
 theorem BufsRel.read_tan (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) {i : P → Int}
     (hi : ∀ᶠ p in 𝓝 p₀, i p = i p₀) :
-    TyRel p₀ dp τ (fun p => ((B p).get b).read (i p))
-      (match m.tan b with
-        | some db => (B'.get db).read (i p₀)
-        | none => τ.zero) := by
+    match m.tan b with
+    | some db => TyRel p₀ dp τ (fun p => ((B p).get b).read (i p)) ((B'.get db).read (i p₀))
+    | none => ∀ᶠ p in 𝓝 p₀, ((B p).get b).read (i p) = ((B p₀).get b).read (i p₀) := by
   by_cases hin : 0 ≤ i p₀ ∧ (i p₀).toNat < (B'.get (m.prim b)).size
   · have ev : (fun p => ((B p).get b).read (i p)) =ᶠ[𝓝 p₀] fun p => ((B p).get b).get (i p₀).toNat :=
       (hi.and (h.size b)).mono fun p hp => by simp only [BufView.read, hp.1, hp.2, hin, and_self, ite_true]
-    refine TyRel.congr ev ?_
     have := h.tan b (i p₀).toNat hin.2
-    unfold tanBuf at this
+    unfold TanBufRel at this
     cases hb : m.tan b with
-    | none => simpa [hb] using this
+    | none =>
+      rw [hb] at this
+      filter_upwards [ev, this] with p hp1 hp2
+      rw [hp1, hp2]
+      exact ev.self_of_nhds.symm
     | some db =>
-      simp only [hb] at this ⊢
+      rw [hb] at this
+      refine TyRel.congr ev ?_
       simpa only [BufView.read, h.tsize b db hb, hin, and_self, ite_true] using this
   · have ev : (fun p => ((B p).get b).read (i p)) =ᶠ[𝓝 p₀] fun _ => τ.zero :=
       (hi.and (h.size b)).mono fun p hp => by simp only [BufView.read, hp.1, hp.2, hin, ite_false]
-    refine TyRel.congr ev ?_
     cases hb : m.tan b with
-    | none => exact TyRel.const _
+    | none =>
+      filter_upwards [ev] with p hp
+      rw [hp]
+      exact ev.self_of_nhds.symm
     | some db =>
+      refine TyRel.congr ev ?_
       simp only [BufView.read, h.tsize b db hb, hin, ite_false]
       exact TyRel.const _
 
@@ -316,171 +323,272 @@ def PrimRule.Correct (r : PrimRule) : Prop :=
 
 /-! ### The theorem -/
 
-/-- **The tangent expression computes the tangent**: along a family of runs that the derivative program follows,
-and when the evaluation at the point meets no point without a derivative, the value of `e.tan` is the tangent of
-the family of values of `e`. -/
-theorem Expr.tan_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ')
-    {τ : Ty} (e : Expr S Γ τ) (hs : e.Smooth σ.rules (c p₀) (ρ p₀)) :
-    TyRel p₀ dp τ (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') := by
+/-- **The tangent expression computes the tangent, and an expression that is not active is constant near the
+point**: along a family of runs that the derivative program follows, and when the evaluation at the point meets
+no point without a derivative at an active operand. The two are proved together: a comparison of values that are
+not active keeps its value because they are constant, and the tangent of an operation on such values is zero. -/
+theorem Expr.tan_correct' (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ')
+    {τ : Ty} (e : Expr S Γ τ) (hs : e.Smooth σ m (c p₀) (ρ p₀)) :
+    TyRel p₀ dp τ (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') ∧
+    (e.active σ m = false → ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀)) := by
+  -- a value of a type without a derivative: constant near the point
+  have disc : ∀ {τ : Ty} {f : P → τ.denote ℝ} {dv : τ.denote ℝ} {b : Bool}, τ.isDiff = false →
+      (∀ᶠ p in 𝓝 p₀, f p = f p₀) →
+      TyRel p₀ dp τ f dv ∧ (b = false → ∀ᶠ p in 𝓝 p₀, f p = f p₀) :=
+    fun hτ h => ⟨TyRel.of_eventually_const' hτ h, fun _ => h⟩
   induction e with
   | var v =>
     have := hρ.tan v
-    unfold VMap.tanVal at this
-    simp only [Expr.tan]
+    unfold VMap.TanRel at this
+    simp only [Expr.tan, Expr.active]
     cases h : m.tan v with
-    | some dv => rw [h] at this; exact this
-    | none => rw [h] at this; exact this.zeroOr c' ρ' _
+    | some dv => rw [h] at this; exact ⟨this, fun h' => by simp at h'⟩
+    | none => rw [h] at this; exact ⟨(TyRel.of_eventually_const this).zeroOr c' ρ' _, fun _ => this⟩
   | param v =>
     have := hc.params.tan v
-    unfold VMap.tanVal at this
-    simp only [Expr.tan]
+    unfold VMap.TanRel at this
+    simp only [Expr.tan, Expr.active]
     cases h : σ.params.tan v with
-    | some dv => rw [h] at this; exact this
-    | none => rw [h] at this; exact this.zeroOr c' ρ' _
-  | gid => exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.gid p, hc.gid p₀])
+    | some dv => rw [h] at this; exact ⟨this, fun h' => by simp at h'⟩
+    | none => rw [h] at this; exact ⟨(TyRel.of_eventually_const this).zeroOr c' ρ' _, fun _ => this⟩
+  | gid => exact disc rfl (.of_forall fun p => by simp only [Expr.eval, hc.gid p, hc.gid p₀])
   | len b =>
-    exact .of_eventually_const' rfl
-      ((hc.bufs.size b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.size b).self_of_nhds])
+    exact disc rfl ((hc.bufs.size b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.size b).self_of_nhds])
   | dim b k =>
-    exact .of_eventually_const' rfl
-      ((hc.bufs.dims b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.dims b).self_of_nhds])
-  | odim k => exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.odims p, hc.odims p₀])
+    exact disc rfl ((hc.bufs.dims b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.dims b).self_of_nhds])
+  | odim k => exact disc rfl (.of_forall fun p => by simp only [Expr.eval, hc.odims p, hc.odims p₀])
   | gaxis r k =>
-    exact .of_eventually_const' rfl
-      (.of_forall fun p => by simp only [Expr.eval, hc.odims p, hc.odims p₀, hc.gid p, hc.gid p₀])
+    exact disc rfl (.of_forall fun p => by simp only [Expr.eval, hc.odims p, hc.odims p₀, hc.gid p, hc.gid p₀])
   | load b i ih =>
-    have hi := TyRel.eventually_const rfl (ih hs)
+    have hi := TyRel.eventually_const rfl (ih hs).1
     have := hc.bufs.read_tan b hi
-    simp only [Expr.tan]
-    cases h : σ.bufs.tan b with
-    | some db => rw [h] at this; simpa only [Expr.eval, Expr.prim_eval hc hρ.prim] using this
-    | none => rw [h] at this; exact this.zeroOr c' ρ' _
-  | loadv b n i ih =>
-    have hi := TyRel.eventually_const rfl (ih hs)
-    intro k
-    have := hc.bufs.read_tan b (i := fun p => (n : Int) * i.eval (c p) (ρ p) + (k.val : Int))
-      (hi.mono fun p hp => by simp only [hp])
-    simp only [Expr.tan, Expr.eval, SmallTensor.Lemmas.getFlat_ofFlat]
+    simp only [Expr.tan, Expr.active]
     cases h : σ.bufs.tan b with
     | some db =>
+      rw [h] at this
+      exact ⟨by simpa only [Expr.eval, Expr.prim_eval hc hρ.prim] using this, fun h' => by simp at h'⟩
+    | none => rw [h] at this; exact ⟨(TyRel.of_eventually_const this).zeroOr c' ρ' _, fun _ => this⟩
+  | loadv b n i ih =>
+    have hi := TyRel.eventually_const rfl (ih hs).1
+    have hk := fun k : Fin n => hc.bufs.read_tan b (i := fun p => (n : Int) * i.eval (c p) (ρ p) + (k.val : Int))
+      (hi.mono fun p hp => by simp only [hp])
+    simp only [Expr.tan, Expr.active]
+    cases h : σ.bufs.tan b with
+    | some db =>
+      refine ⟨fun k => ?_, fun h' => by simp at h'⟩
+      have := hk k
       rw [h] at this
       simp only [Expr.eval, Expr.prim_eval hc hρ.prim, SmallTensor.Lemmas.getFlat_ofFlat]
       exact this
     | none =>
-      rw [h] at this
-      simp only [Expr.eval, Lemmas.getFlat_const]
-      exact this
-  | litInt n => exact .of_eventually_const' rfl (.of_forall fun _ => rfl)
-  | litNat n => exact HasTan.const _
-  | litSci a s e => exact HasTan.const _
-  | litBool b => exact .of_eventually_const' rfl (.of_forall fun _ => rfl)
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.loadv b n i).eval (c p) (ρ p) = (Expr.loadv b n i).eval (c p₀) (ρ p₀) :=
+        (eventually_all.mpr fun k => by have := hk k; rw [h] at this; exact this).mono fun p hp => by
+          simp only [Expr.eval]
+          congr 1
+          funext k
+          exact hp k
+      exact ⟨(TyRel.of_eventually_const ev).zeroOr c' ρ' (.vconst (.litNat 0)), fun _ => ev⟩
+  | litInt n => exact disc rfl (.of_forall fun _ => rfl)
+  | litNat n => exact ⟨HasTan.const _, fun _ => .of_forall fun _ => rfl⟩
+  | litSci a s e => exact ⟨HasTan.const _, fun _ => .of_forall fun _ => rfl⟩
+  | litBool b => exact disc rfl (.of_forall fun _ => rfl)
   | runa op a ih =>
-    have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := ih hs.1
-    have := op.hasTan ha hs.2
-    show HasTan p₀ dp _ ((op.tan (a.prim σ m) (a.tan σ m)).eval c' ρ')
-    rw [RUn.eval_tan, Expr.prim_eval hc hρ.prim]
-    exact this
+    cases hact : a.active σ m with
+    | true =>
+      have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := (ih hs.1).1
+      have := op.hasTan ha (hs.2 hact)
+      refine ⟨?_, fun h' => by simp [Expr.active, hact] at h'⟩
+      simp only [Expr.tan, hact]
+      show HasTan p₀ dp _ ((op.tan (a.prim σ m) (a.tan σ m)).eval c' ρ')
+      rw [RUn.eval_tan, Expr.prim_eval hc hρ.prim]
+      exact this
+    | false =>
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.runa op a).eval (c p) (ρ p) = (Expr.runa op a).eval (c p₀) (ρ p₀) :=
+        ((ih hs.1).2 hact).mono fun p hp => by simp only [Expr.eval, hp]
+      refine ⟨?_, fun _ => ev⟩
+      simp only [Expr.tan, hact]
+      exact HasTan.of_eventually_const ev
   | rbin op a b iha ihb =>
-    have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := iha hs.1
-    have hb : HasTan p₀ dp (fun p => b.eval (c p) (ρ p)) ((b.tan σ m).eval c' ρ') := ihb hs.2.1
-    have := op.hasTan ha hb hs.2.2
-    show HasTan p₀ dp _ ((op.tan (a.prim σ m) (b.prim σ m) (a.tan σ m) (b.tan σ m)).eval c' ρ')
-    rw [RBin.eval_tan, Expr.prim_eval hc hρ.prim, Expr.prim_eval hc hρ.prim]
-    exact this
+    cases hact : (a.active σ m || b.active σ m) with
+    | true =>
+      have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := (iha hs.1).1
+      have hb : HasTan p₀ dp (fun p => b.eval (c p) (ρ p)) ((b.tan σ m).eval c' ρ') := (ihb hs.2.1).1
+      have := op.hasTan ha hb (hs.2.2 hact)
+      refine ⟨?_, fun h' => by simp [Expr.active, hact] at h'⟩
+      simp only [Expr.tan, hact]
+      show HasTan p₀ dp _ ((op.tan (a.prim σ m) (b.prim σ m) (a.tan σ m) (b.tan σ m)).eval c' ρ')
+      rw [RBin.eval_tan, Expr.prim_eval hc hρ.prim, Expr.prim_eval hc hρ.prim]
+      exact this
+    | false =>
+      obtain ⟨ha, hb⟩ := Bool.or_eq_false_iff.mp hact
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.rbin op a b).eval (c p) (ρ p) = (Expr.rbin op a b).eval (c p₀) (ρ p₀) :=
+        (((iha hs.1).2 ha).and ((ihb hs.2.1).2 hb)).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2]
+      refine ⟨?_, fun _ => ev⟩
+      simp only [Expr.tan, hact]
+      exact HasTan.of_eventually_const ev
   | ineg a ih =>
-    have ha := TyRel.eventually_const rfl (ih hs)
-    exact .of_eventually_const' rfl (ha.mono fun p hp => by simp only [Expr.eval, hp])
+    have ha := TyRel.eventually_const rfl (ih hs).1
+    exact disc rfl (ha.mono fun p hp => by simp only [Expr.eval, hp])
   | ibin op a b iha ihb =>
-    have ha := TyRel.eventually_const rfl (iha hs.1)
-    have hb := TyRel.eventually_const rfl (ihb hs.2)
-    exact .of_eventually_const' rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
+    have ha := TyRel.eventually_const rfl (iha hs.1).1
+    have hb := TyRel.eventually_const rfl (ihb hs.2).1
+    exact disc rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
   | rcmp op a b iha ihb =>
-    exact .of_eventually_const' rfl (op.eventually_const (iha hs.1) (ihb hs.2.1) hs.2.2)
+    cases hact : (a.active σ m || b.active σ m) with
+    | true => exact disc rfl (op.eventually_const (iha hs.1).1 (ihb hs.2.1).1 (hs.2.2 hact))
+    | false =>
+      obtain ⟨ha, hb⟩ := Bool.or_eq_false_iff.mp hact
+      exact disc rfl ((((iha hs.1).2 ha).and ((ihb hs.2.1).2 hb)).mono fun p hp => by
+        simp only [Expr.eval, hp.1, hp.2])
   | icmp op a b iha ihb =>
-    have ha := TyRel.eventually_const rfl (iha hs.1)
-    have hb := TyRel.eventually_const rfl (ihb hs.2)
-    exact .of_eventually_const' rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
+    have ha := TyRel.eventually_const rfl (iha hs.1).1
+    have hb := TyRel.eventually_const rfl (ihb hs.2).1
+    exact disc rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
   | not a ih =>
-    have ha := TyRel.eventually_const rfl (ih hs)
-    exact .of_eventually_const' rfl (ha.mono fun p hp => by simp only [Expr.eval, hp])
+    have ha := TyRel.eventually_const rfl (ih hs).1
+    exact disc rfl (ha.mono fun p hp => by simp only [Expr.eval, hp])
   | and a b iha ihb =>
-    have ha := TyRel.eventually_const rfl (iha hs.1)
-    have hb := TyRel.eventually_const rfl (ihb hs.2)
-    exact .of_eventually_const' rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
+    have ha := TyRel.eventually_const rfl (iha hs.1).1
+    have hb := TyRel.eventually_const rfl (ihb hs.2).1
+    exact disc rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
   | or a b iha ihb =>
-    have ha := TyRel.eventually_const rfl (iha hs.1)
-    have hb := TyRel.eventually_const rfl (ihb hs.2)
-    exact .of_eventually_const' rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
+    have ha := TyRel.eventually_const rfl (iha hs.1).1
+    have hb := TyRel.eventually_const rfl (ihb hs.2).1
+    exact disc rfl ((ha.and hb).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2])
   | select k a b ihk iha ihb =>
-    have hk := TyRel.eventually_const rfl (ihk hs.1)
-    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim]
+    have hk := TyRel.eventually_const rfl (ihk hs.1).1
+    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim, Expr.active, Bool.or_eq_false_iff]
     cases hkv : k.eval (c p₀) (ρ p₀) with
     | true =>
-      exact TyRel.congr (hk.mono fun p hp => by simp only [hp, hkv, Bool.cond_true]) (iha (hs.2.1 hkv))
+      have ev : (fun p => bif k.eval (c p) (ρ p) then a.eval (c p) (ρ p) else b.eval (c p) (ρ p)) =ᶠ[𝓝 p₀]
+          fun p => a.eval (c p) (ρ p) := hk.mono fun p hp => by simp only [hp, hkv, Bool.cond_true]
+      refine ⟨TyRel.congr ev (iha (hs.2.1 hkv)).1, fun h => ?_⟩
+      filter_upwards [ev, (iha (hs.2.1 hkv)).2 h.1] with p hp1 hp2
+      rw [hp1, hp2]
+      rfl
     | false =>
-      exact TyRel.congr (hk.mono fun p hp => by simp only [hp, hkv, Bool.cond_false]) (ihb (hs.2.2 hkv))
+      have ev : (fun p => bif k.eval (c p) (ρ p) then a.eval (c p) (ρ p) else b.eval (c p) (ρ p)) =ᶠ[𝓝 p₀]
+          fun p => b.eval (c p) (ρ p) := hk.mono fun p hp => by simp only [hp, hkv, Bool.cond_false]
+      refine ⟨TyRel.congr ev (ihb (hs.2.2 hkv)).1, fun h => ?_⟩
+      filter_upwards [ev, (ihb (hs.2.2 hkv)).2 h.2] with p hp1 hp2
+      rw [hp1, hp2]
+      rfl
   | toReal a ih =>
-    have ha := TyRel.eventually_const rfl (ih hs)
-    exact HasTan.of_eventually_const (ha.mono fun p hp => by simp only [Expr.eval, hp])
+    have ha := TyRel.eventually_const rfl (ih hs).1
+    have ev : ∀ᶠ p in 𝓝 p₀, (Expr.toReal a).eval (c p) (ρ p) = (Expr.toReal a).eval (c p₀) (ρ p₀) :=
+      ha.mono fun p hp => by simp only [Expr.eval, hp]
+    exact ⟨HasTan.of_eventually_const ev, fun _ => ev⟩
   | vofFn f ih =>
-    intro k
-    simp only [Expr.tan, Expr.eval, SmallTensor.Lemmas.getFlat_ofFlat]
-    exact ih k (hs k)
+    refine ⟨fun k => ?_, fun h => ?_⟩
+    · simp only [Expr.tan, Expr.eval, SmallTensor.Lemmas.getFlat_ofFlat]
+      exact (ih k (hs k)).1
+    · simp only [Expr.active, List.any_eq_false, List.mem_finRange, forall_const, Bool.not_eq_true] at h
+      refine (eventually_all.mpr fun j => (ih j (hs j)).2 (h j)).mono fun p hp => ?_
+      simp only [Expr.eval]
+      congr 1
+      funext j
+      exact hp j
   | vconst a ih =>
-    intro k
-    simp only [Expr.tan, Expr.eval, Lemmas.getFlat_const]
-    exact ih hs
+    refine ⟨fun k => ?_, fun h => ?_⟩
+    · simp only [Expr.tan, Expr.eval, Lemmas.getFlat_const]
+      exact (ih hs).1
+    · exact ((ih hs).2 h).mono fun p hp => by simp only [Expr.eval, hp]
   | vuna op a ih =>
-    intro k
-    have ha := ih hs.1 k
-    have := op.hasTan ha (hs.2 k)
-    simp only [Expr.eval, Lemmas.getFlat_vmap]
-    cases op <;>
-      simpa only [Expr.tan, Expr.eval, Lemmas.getFlat_vmap, SmallTensor.Lemmas.getFlat_ofFlat, RUn.eval_tan,
-        Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RUn.tanVal, RUn.eval] using this
+    cases hact : a.active σ m with
+    | true =>
+      refine ⟨fun k => ?_, fun h' => by simp [Expr.active, hact] at h'⟩
+      have ha := (ih hs.1).1 k
+      have := op.hasTan ha (hs.2 hact k)
+      simp only [Expr.eval, Lemmas.getFlat_vmap]
+      cases op <;>
+        simpa only [Expr.tan, hact, Expr.eval, Lemmas.getFlat_vmap, SmallTensor.Lemmas.getFlat_ofFlat,
+          RUn.eval_tan, Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RUn.tanVal,
+          RUn.eval] using this
+    | false =>
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.vuna op a).eval (c p) (ρ p) = (Expr.vuna op a).eval (c p₀) (ρ p₀) :=
+        ((ih hs.1).2 hact).mono fun p hp => by simp only [Expr.eval, hp]
+      refine ⟨?_, fun _ => ev⟩
+      simp only [Expr.tan, hact]
+      exact (TyRel.of_eventually_const ev).zeroOr c' ρ' (.vconst (.litNat 0))
   | vbin op a b iha ihb =>
-    intro k
-    have ha := iha hs.1 k
-    have hb := ihb hs.2.1 k
-    have := op.hasTan ha hb (hs.2.2 k)
-    simp only [Expr.eval, Lemmas.getFlat_vzip]
-    cases op <;>
-      simpa only [Expr.tan, Expr.eval, Lemmas.getFlat_vzip, SmallTensor.Lemmas.getFlat_ofFlat, RBin.eval_tan,
-        Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RBin.tanVal, RBin.eval] using this
+    cases hact : (a.active σ m || b.active σ m) with
+    | true =>
+      refine ⟨fun k => ?_, fun h' => by simp [Expr.active, hact] at h'⟩
+      have ha := (iha hs.1).1 k
+      have hb := (ihb hs.2.1).1 k
+      have := op.hasTan ha hb (hs.2.2 hact k)
+      simp only [Expr.eval, Lemmas.getFlat_vzip]
+      cases op <;>
+        simpa only [Expr.tan, hact, Expr.eval, Lemmas.getFlat_vzip, SmallTensor.Lemmas.getFlat_ofFlat,
+          RBin.eval_tan, Expr.prim_eval hc hρ.prim, Lemmas.vcomp_natCast _ _ k.isLt, Fin.eta, RBin.tanVal,
+          RBin.eval] using this
+    | false =>
+      obtain ⟨ha, hb⟩ := Bool.or_eq_false_iff.mp hact
+      have ev : ∀ᶠ p in 𝓝 p₀, (Expr.vbin op a b).eval (c p) (ρ p) = (Expr.vbin op a b).eval (c p₀) (ρ p₀) :=
+        (((iha hs.1).2 ha).and ((ihb hs.2.1).2 hb)).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2]
+      refine ⟨?_, fun _ => ev⟩
+      simp only [Expr.tan, hact]
+      exact (TyRel.of_eventually_const ev).zeroOr c' ρ' (.vconst (.litNat 0))
   | @comp r s a k iha ihk =>
-    have hk := TyRel.eventually_const rfl (ihk hs.2)
-    show HasTan p₀ dp _ _
-    simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim]
-    by_cases hin : 0 ≤ k.eval (c p₀) (ρ p₀) ∧ (k.eval (c p₀) (ρ p₀)).toNat < s.numel
-    · refine HasTan.congr (g := fun p => (a.eval (c p) (ρ p)).getFlat ⟨_, hin.2⟩)
-        (hk.mono fun p hp => by simp only [vcomp, hp, hin, and_self, dite_true]) ?_
-      simpa only [vcomp, hin, and_self, dite_true] using iha hs.1 ⟨_, hin.2⟩
-    · refine HasTan.congr (g := fun _ => 0) (hk.mono fun p hp => by simp only [vcomp, hp, hin, dite_false]) ?_
-      simpa only [vcomp, hin, dite_false] using HasTan.const 0
-  | call f xs ih =>
+    have hk := TyRel.eventually_const rfl (ihk hs.2).1
+    refine ⟨?_, fun h => ?_⟩
+    · show HasTan p₀ dp _ _
+      simp only [Expr.tan, Expr.eval, Expr.prim_eval hc hρ.prim]
+      by_cases hin : 0 ≤ k.eval (c p₀) (ρ p₀) ∧ (k.eval (c p₀) (ρ p₀)).toNat < s.numel
+      · refine HasTan.congr (g := fun p => (a.eval (c p) (ρ p)).getFlat ⟨_, hin.2⟩)
+          (hk.mono fun p hp => by simp only [vcomp, hp, hin, and_self, dite_true]) ?_
+        simpa only [vcomp, hin, and_self, dite_true] using (iha hs.1).1 ⟨_, hin.2⟩
+      · refine HasTan.congr (g := fun _ => 0) (hk.mono fun p hp => by simp only [vcomp, hp, hin, dite_false]) ?_
+        simpa only [vcomp, hin, dite_false] using HasTan.const 0
+    · exact (hk.and ((iha hs.1).2 h)).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2]
+  | @call args ret f xs ih =>
     obtain ⟨hs1, hs2⟩ := hs
-    cases hfind : PrimRule.find σ.rules f.name with
-    | none =>
-      rw [hfind] at hs2
-      have hx : ∀ i, ∀ᶠ p in 𝓝 p₀, (xs i).eval (c p) (ρ p) = (xs i).eval (c p₀) (ρ p₀) :=
-        fun i => TyRel.eventually_const (hs2 i) (ih i (hs1 i))
+    cases hact : ((List.finRange _).any fun i => (args.get i).isDiff && (xs i).active σ m) with
+    | false =>
+      have hall : ∀ i, ((args.get i).isDiff && (xs i).active σ m) = false := by
+        simpa only [List.any_eq_false, List.mem_finRange, forall_const, Bool.not_eq_true] using hact
+      have hx : ∀ i, ∀ᶠ p in 𝓝 p₀, (xs i).eval (c p) (ρ p) = (xs i).eval (c p₀) (ρ p₀) := fun i => by
+        rcases Bool.and_eq_false_iff.mp (hall i) with h | h
+        · exact TyRel.eventually_const h (ih i (hs1 i)).1
+        · exact (ih i (hs1 i)).2 h
       have ev : ∀ᶠ p in 𝓝 p₀, (Expr.call f xs).eval (c p) (ρ p) = (Expr.call f xs).eval (c p₀) (ρ p₀) :=
         (eventually_all.mpr hx).mono fun p hp => by
           simp only [Expr.eval]
           rw [show (fun i => (xs i).eval (c p) (ρ p)) = fun i => (xs i).eval (c p₀) (ρ p₀) from funext hp]
-      simp only [Expr.tan, hfind]
+      refine ⟨?_, fun _ => ev⟩
+      simp only [Expr.tan, hact]
       exact (TyRel.of_eventually_const ev).zeroOr c' ρ' _
-    | some r =>
-      rw [hfind] at hs2
-      simp only [Expr.tan, hfind]
-      exact hr r (List.mem_of_find?_eq_some hfind) P p₀ dp c' ρ' _ _ f _ _ _
-        (fun i p => (xs i).eval (c p) (ρ p)) (fun i => Expr.prim_eval hc hρ.prim (xs i))
-        (fun i => ih i (hs1 i)) hs2
+    | true =>
+      have hs2 := hs2 hact
+      refine ⟨?_, fun h' => by simp only [Expr.active, hact] at h'; cases h'⟩
+      cases hfind : PrimRule.find σ.rules f.name with
+      | none => rw [hfind] at hs2; exact hs2.elim
+      | some r =>
+        rw [hfind] at hs2
+        simp only [Expr.tan, hact, hfind]
+        exact hr r (List.mem_of_find?_eq_some hfind) P p₀ dp c' ρ' _ _ f _ _ _
+          (fun i p => (xs i).eval (c p) (ρ p)) (fun i => Expr.prim_eval hc hρ.prim (xs i))
+          (fun i => (ih i (hs1 i)).1) hs2
   | dot a b iha ihb =>
-    have h := Lemmas.hasTan_sumFn _ _ _ fun k => (iha hs.1 k).mul (ihb hs.2 k)
-    show HasTan p₀ dp _ _
-    simp only [Expr.tan, Expr.eval, RBin.eval, vdot, Expr.prim_eval hc hρ.prim]
-    rw [← Lemmas.sumFn_add]
-    exact h
+    refine ⟨?_, fun h => ?_⟩
+    · have h := Lemmas.hasTan_sumFn _ _ _ fun k => ((iha hs.1).1 k).mul ((ihb hs.2).1 k)
+      show HasTan p₀ dp _ _
+      simp only [Expr.tan, Expr.eval, RBin.eval, vdot, Expr.prim_eval hc hρ.prim]
+      rw [← Lemmas.sumFn_add]
+      exact h
+    · obtain ⟨ha, hb⟩ := Bool.or_eq_false_iff.mp h
+      exact (((iha hs.1).2 ha).and ((ihb hs.2).2 hb)).mono fun p hp => by simp only [Expr.eval, hp.1, hp.2]
+
+/-- **The tangent expression computes the tangent.** -/
+theorem Expr.tan_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ ρ')
+    {τ : Ty} (e : Expr S Γ τ) (hs : e.Smooth σ m (c p₀) (ρ p₀)) :
+    TyRel p₀ dp τ (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') :=
+  (Expr.tan_correct' hr hc hρ e hs).1
+
+/-- **An expression that is not active is constant near the point.** -/
+theorem Expr.eventually_const_of_inactive (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c')
+    (hρ : m.Rel p₀ dp ρ ρ') {τ : Ty} (e : Expr S Γ τ) (hs : e.Smooth σ m (c p₀) (ρ p₀))
+    (ha : e.active σ m = false) : ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀) :=
+  (Expr.tan_correct' hr hc hρ e hs).2 ha
 
 end KernelLang

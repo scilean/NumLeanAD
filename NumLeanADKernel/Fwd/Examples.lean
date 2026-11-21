@@ -45,37 +45,63 @@ variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
 
 /-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. -/
 theorem axpy_smooth (l : Nat) (params : Env ℝ (axpy l).sig.params) (bufs : Bufs ℝ (axpy l).sig.bufs)
-    (gdims : List Nat) : (axpy l).Smooth params bufs gdims :=
-  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _
+    (gdims : List Nat) (pa ba : List Bool) : (axpy l).Smooth params bufs gdims pa ba :=
+  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
 theorem groupDot_smooth (l : Nat) (params : Env ℝ (groupDot l).sig.params) (bufs : Bufs ℝ (groupDot l).sig.bufs)
-    (gdims : List Nat) : (groupDot l).Smooth params bufs gdims :=
-  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _
+    (gdims : List Nat) (pa ba : List Bool) : (groupDot l).Smooth params bufs gdims pa ba :=
+  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
 /-- `z = x / sqrt(x x + eps)`: a square root and a division. -/
 def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] items l =>
   if gid < n then
     z[gid] := x[gid] / sqrt(x[gid] * x[gid] + eps)
 
-/-- The proposition of `rsqrt` is two conditions on the inputs, at every work item that stores: the argument of
-the square root is not zero, and the divisor is not zero. Both hold when `eps` is positive. -/
+/-- Differentiated in `x`, the proposition of `rsqrt` is two conditions on the inputs, at every work item that
+stores: the argument of the square root is not zero, and the divisor is not zero. Both hold when `eps` is
+positive. -/
 theorem rsqrt_smooth (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) (heps : 0 < eps) :
-    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims := by
+    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims [] [true] := by
   intro g _
   refine ⟨fun lid => ?_, trivial⟩
   simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
   intro _
   have h : 0 < x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
-      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps := add_pos_of_nonneg_of_pos (mul_self_nonneg _) heps
-  exact ⟨h.ne', (Real.sqrt_pos.mpr h).ne'⟩
+      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps :=
+    add_pos_of_nonneg_of_pos (mul_self_nonneg _) heps
+  exact ⟨fun _ => h.ne', fun _ => (Real.sqrt_pos.mpr h).ne'⟩
+
+/-- **What is not differentiated asks for nothing.** With no flag, the same program is smooth at every input,
+`eps = 0` and `x = 0` included: its operands are not active, so the square root and the division are constant
+near the point. -/
+theorem rsqrt_smooth_inactive (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims := by
+  intro g _
+  refine ⟨fun lid => ?_, trivial⟩
+  simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
+  exact fun _ => ⟨fun h => (Bool.false_ne_true h).elim, fun h => (Bool.false_ne_true h).elim⟩
+
+/-- `z = x` or `2 x`, by a comparison of a parameter with a constant. -/
+def gate (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] items l =>
+  if gid < n then
+    z[gid] := select(h < 0.5, x[gid], 2.0 * x[gid])
+
+/-- **A comparison of values that are not differentiated is free**: differentiated in `x`, the program is smooth
+for every `h`, the threshold `h = 0.5` included. (Differentiated in `h`, it would ask for `h ≠ 0.5`.) -/
+theorem gate_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+    (gate l).Smooth (h, n, ()) (x, ()) gdims [] [true] := by
+  intro g _
+  refine ⟨fun lid => ?_, trivial⟩
+  simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RBin.SmoothAt, true_and, and_true, implies_true]
+  exact fun _ hact => (Bool.false_ne_true hact).elim
 
 /-- **The tiled matrix product is smooth at every input**, with the rule of `fma`: its only real operation is the
 fused multiply-add, and the proposition of the rule (the primitive `fma` of the program is the fused multiply-add)
 is `rfl`. -/
 theorem gemmTiled_smooth (ts : Nat) (params : Env ℝ (gemmTiled ts).sig.params)
-    (bufs : Bufs ℝ (gemmTiled ts).sig.bufs) (gdims : List Nat) :
-    (gemmTiled ts).Smooth params bufs gdims fwd_rules% :=
-  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _
+    (bufs : Bufs ℝ (gemmTiled ts).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
+    (gemmTiled ts).Smooth params bufs gdims pa ba fwd_rules% :=
+  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba
 
 /-- The registered rules, and the proof that they are right. -/
 example : fwd_rules% = [fmaRule] := rfl
@@ -97,7 +123,7 @@ theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims :
   have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : ℝ) (fun _ : ℝ => ((x, y, ()) : Bufs ℝ _))
       ((x, y, ()) : Bufs ℝ _) :=
     ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
-  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] (by simp) hp hb gdims (axpy_smooth l _ _ gdims) .here (.there .here) rfl m
+  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] (by simp) hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
 
 /-! ### The derivative programs at `Float64`
