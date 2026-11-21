@@ -25,3 +25,4 @@ import NumLeanADKernel.Fwd.CommandExample
 import NumLeanADKernel.Rev.Local
 import NumLeanADKernel.Rev.Diagonal
 import NumLeanADKernel.Rev.Map
+import NumLeanADKernel.Rev.Example

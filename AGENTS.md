@@ -106,6 +106,21 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Tests/NumLeanADKernelDevice.lean` (library `NumLeanADKernelDevice`, not a default target: needs an OpenCL
   device at build time) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
   `CL Float64` against the host, equal bit for bit.
+- `Rev/` — reverse mode, the first access pattern (**own index**); design in `ai/notes/kernel_reverse_design.md`.
+  - `Rev/Local.lean` — `WKernel.localAt k act`: no shared array, the buffers `act` marks are loaded at `gid`
+    only, stores at `gid`; `CtxAgree`, `Expr.eval_localAt`, `Stmt.eval_localAt`, `WStmt.Lemmas.eval_localAt`,
+    `WKernel.Lemmas.mem_stores_localAt` (the stores to a destination depend on the marked buffers there only; every
+    model); `Bufs.AgreeAt` built along the tuple (`nilL`, `cons_sameL`, `cons_atL`).
+  - `Rev/Diagonal.lean` — `NumLeanAD.hasRevFDeriv_of_local`: a function `R^[n] → R^[n]` with a local forward
+    derivative has the pullback `w ↦ (tangent in the direction of ones) ⊙ w` (no kernels in it).
+  - `Rev/Map.lean` — `run_outStores_localAt`, `runAll_snd_local`, `hasRevFDeriv_run_local` (the theorem for a
+    launch), `AnyBuf.Lemmas.view_ofTensor_read`.
+  - `Rev/Example.lean` — `kernel_rev` end to end: `axpyV`, `rsqrtV` (under `0 < eps`), `autodiff … (rules := rev)`
+    on a caller, a refusal.
+  - The command `kernel_rev foo in x` is in `Fwd/Command.lean` (it does `kernel_fwd` and then: `foo.fwdKernel_local`,
+    `foo.fwdDeriv_local`, `foo.revDeriv`, `foo.arg_x.HasRevFDeriv_uncurried`, the `HasRevFDeriv` and
+    `HasRevFDerivUpdate` rules). One tensor argument of the size of the output. The pullback is one launch of the
+    derivative program on the ones and a host loop for the product: **not yet an adjoint program**.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,

@@ -463,4 +463,21 @@ theorem Bufs.AgreeAt.cons_at {Γ : List Ty} {act : Nat → Bool} {i₀ : Nat} {B
     | there b => exact h.inact b hb i
   own b := by cases b with | here => exact hr | there b => exact h.own b
 
+/-- `Bufs.AgreeAt.nil` for a list of flags. -/
+theorem Bufs.AgreeAt.nilL (i₀ : Nat) : Bufs.AgreeAt (R := R) (Rt := Rt) (Γ := []) (maskOf []) i₀ () () :=
+  Bufs.AgreeAt.nil _ _
+
+/-- `Bufs.AgreeAt.cons_same` for a list of flags. -/
+theorem Bufs.AgreeAt.cons_sameL {Γ : List Ty} {L : List Bool} {i₀ : Nat} {B₁ B₂ : Bufs R Γ}
+    (h : Bufs.AgreeAt (maskOf L) i₀ B₁ B₂) (a : Bool) {τ : Ty} (bv : BufView R τ) :
+    Bufs.AgreeAt (Γ := τ :: Γ) (maskOf (a :: L)) i₀ (bv, B₁) (bv, B₂) :=
+  Bufs.AgreeAt.cons_same (act := maskOf (a :: L)) h bv
+
+/-- `Bufs.AgreeAt.cons_at` for a list of flags. -/
+theorem Bufs.AgreeAt.cons_atL {Γ : List Ty} {L : List Bool} {i₀ : Nat} {B₁ B₂ : Bufs R Γ}
+    (h : Bufs.AgreeAt (maskOf L) i₀ B₁ B₂) {τ : Ty} (bv₁ bv₂ : BufView R τ)
+    (hs : bv₁.size = bv₂.size) (hd : bv₁.dims = bv₂.dims) (hr : bv₁.read (i₀ : Int) = bv₂.read (i₀ : Int)) :
+    Bufs.AgreeAt (Γ := τ :: Γ) (maskOf (true :: L)) i₀ (bv₁, B₁) (bv₂, B₂) :=
+  Bufs.AgreeAt.cons_at (act := maskOf (true :: L)) h bv₁ bv₂ rfl hs hd hr
+
 end KernelLang

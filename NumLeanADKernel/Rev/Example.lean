@@ -1,0 +1,106 @@
+import NumLeanADKernel.Fwd.CommandExample
+
+/-!
+# `kernel_rev` end to end: the own-index access pattern
+
+`kernel_rev foo in x` for a launch whose program reads `x` at the work item's own index: the reverse derivative
+`foo.revDeriv` (the value and the pullback), its rules, and NumLeanAD's engine and `autodiff` on functions that
+call the launch. The pullback is `w ↦ (the tangent in the direction of all ones) ⊙ w`: one launch of the
+derivative program (which also gives the value) and a product, entry by entry.
+
+* `axpyV`: `a x + y` in `x`; the gradient of `⟪a (x + x) + y, x⟫` through `autodiff`, at `Float64`;
+* `rsqrtV`: `x / sqrt(x x + eps)`, under the condition `0 < eps`; the gradient of the sum of squares against
+  the exact derivative;
+* a program that reads `x` at another index is refused.
+-/
+
+open KernelLang NumLean NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel
+
+namespace NumLeanADKernel.RevExample
+
+variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+  [WKernelOps R] {n : Nat}
+
+/-- `a x + y` by a launch of `axpy` in groups of 64. -/
+def axpyV (a : R) (x y : R^[n]) : R^[n] :=
+  (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] 0 (axpy_independent 64 _ _ _ n)
+
+kernel_rev axpyV in x
+
+-- the pullback of `x ↦ 2 x + y` at the cotangent `(10, 20, 30)`
+/-- info: [20.000000,40.000000,60.000000] -/
+#guard_msgs in
+#eval (axpyV.revDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3]) (⊞ _ => (100 : Float))).2
+  (⊞ i => (10 * (i.val.toFloat + 1) : Float))
+
+section Engine
+
+variable [ToReal R] [LawfulRealModelOps R]
+
+-- the engine on a function that calls the launch
+/--
+info: fun x =>
+  let y₁ := x + x;
+  let x_1 := axpyV.revDeriv a y₁ y;
+  let w := x_1.1;
+  let dF := x_1.2;
+  let y₁ := w.dot x;
+  (y₁, fun dy =>
+    let dz := dy • w;
+    let dy := dy • x;
+    let da := dF dy;
+    let dx := dz + da;
+    let dx := dx + da;
+    dx)
+-/
+#guard_msgs in
+example (a : R) (y : R^[n]) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => (axpyV a (x + x) y).dot x) f' := ⟨_, by data_synth_trace⟩
+
+end Engine
+
+/-- `⟪a (x + x) + y, x⟫`. -/
+def energyV (a : R) (x y : R^[n]) : R := (axpyV a (x + x) y).dot x
+
+autodiff energyV in x (rules := rev)
+
+-- at `x = (1, 2, 3)`, `a = 2`, `y = 100`: the gradient of `Σ (4 xᵢ + 100) xᵢ` is `8 xᵢ + 100`
+/-- info: [108.000000,116.000000,124.000000] -/
+#guard_msgs in
+#eval (energyV.revDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3]) (⊞ _ => (100 : Float))).2 1
+
+/-! ### Under a condition on the inputs -/
+
+/-- `x / sqrt(x x + eps)`, entry by entry, by one launch. -/
+def rsqrtV (eps : R) (x : R^[n]) : R^[n] :=
+  (rsqrt 64).run (eps, (n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (CommandExample.rsqrt_independent 64 _ _ _ n)
+
+kernel_rev rsqrtV in x (assuming := (heps : 0 < eps)) (smooth := rsqrt_smooth 64 eps _ _ _ heps _ _)
+
+-- the pullback at the cotangent of all ones is the derivative itself, `eps / (x x + eps)^(3/2)`
+/-- info: [0.707107,0.178885,0.028534,0.008886] -/
+#guard_msgs in
+#eval (rsqrtV.revDeriv (0.25 : Float64) (⊞ i => (#[0.5, -1.0, 2.0, 3.0].getD i.val 0 : Float) : Float64^[4])).2
+  (⊞ _ => (1 : Float))
+
+/-! ### What is refused -/
+
+/-- `z[gid] := x[gid + 1]`: the program reads `x` at another index than its own. -/
+def shiftK (l : Nat) : WKernel := workgroup% (n : int) [x] -> [z] items l =>
+  if gid < n then
+    z[gid] := x[gid + 1]
+
+derive_steps shiftK
+map_independent shiftK
+
+/-- A launch of `shiftK`. -/
+def shiftV (x : R^[n]) : R^[n] :=
+  (shiftK 64).run ((n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (shiftK_independent 64 _ _ _ n)
+
+/--
+error: kernel_rev: the program of shiftV does not read `x` at the index `gid` of the work item only, or it does not store at `gid`, or it has shared arrays (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
+-/
+#guard_msgs in
+kernel_rev shiftV in x
+
+end NumLeanADKernel.RevExample

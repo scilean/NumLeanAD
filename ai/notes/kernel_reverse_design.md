@@ -19,6 +19,15 @@ the command `kernel_fwd`); this note says what reverse mode has to decide and wh
 
 D1 (the adjoint identity as the contract), D4 (recompute the primal) and D5 (the pullback accumulates) stand.
 
+## State (2026-11-24, later)
+
+Done, for the own-index pattern and one tensor argument: the contract and its proof (`Rev/Local.lean`,
+`Rev/Diagonal.lean`, `Rev/Map.lean`) and the command `kernel_rev` (`Rev/Example.lean`). The pattern is recognised
+on the derivative program by a check (`WKernel.localAt`), so the existing programs (`axpy`, `rsqrt`) need no new
+front end. The pullback is computed as `(tangent in the direction of ones) ⊙ w`: one launch of the derivative
+program and a product on the host. Not done: the adjoint program (one launch that reads `w` and stores
+`dx₀[gid] + w[gid] * c`), several arguments, scalar parameters (a reduction), the patterns with slots.
+
 ## What is already there
 
 **NumLeanAD.** `HasRevFDeriv K f f'` is: `(f' x).1 = f x`, a Fréchet derivative `df x`, and
