@@ -1,0 +1,125 @@
+# Reverse mode of work-group programs: design, before any code
+
+Written 2026-11-24 on `exp/kernel-ad`. Nothing here is implemented. Forward mode is done (`NumLeanADKernel/Fwd/`,
+the command `kernel_fwd`); this note says what reverse mode has to decide and what I recommend.
+
+## What is already there
+
+**NumLeanAD.** `HasRevFDeriv K f f'` is: `(f' x).1 = f x`, a Fréchet derivative `df x`, and
+`HasAdjoint K (df x) (f' x).2`. `HasRevFDerivUpdate` is the same with the pullback accumulating into a cotangent
+(`dx + df' x dy`). So a reverse rule of a launch is **the derivative (which forward mode already gives, proved)
+plus one adjoint identity** `⟪df x dx, dy⟫ = ⟪dx, pullback dy⟫`.
+
+**NumLeanKernel `main`.** Three ways to write to many locations, each with theorems:
+
+* *relations with their transpose* (`Scatter/Relation.lean`): an index map given in both directions (`Rel.shiftN`
+  for stencils, `Rel.table` for a connectivity with its CSR transpose, checked once). The adjoint of a gather is
+  then a gather again. Proved pairs: `gridMul`/`gridMulAdj`, `tableMul`/`tableMulAdj`, each with
+  `⟪A u, w⟫ = ⟪u, Aᵀ w⟫` over the reals. These pairs are written by hand.
+* *store kernels with certified disjoint footprints* (`Scatter/Store.lean`), and updates in place.
+* *scatter-add by colours* (`Scatter/Colour.lean`, `Accumulate.lean`): one in-place launch per colour class, no
+  atomics, the colouring certified.
+
+These are per-element or store kernels, not `WKernel`. A `WKernel` stores, it does not add into a location that
+another work item also writes; a work item can read an input buffer but not an output.
+
+## The problem in one paragraph
+
+In a work-group program a work item *loads* inputs at indices it computes and *stores* outputs at indices it
+computes. Reversed, every store becomes a load of the output cotangent (harmless) and **every load `x[i]` becomes
+`dx[i] += …`**, an accumulation at a computed index. Two work items that loaded the same `x[i]` now add into the
+same `dx[i]`: a race, and not expressible as a store. Shared arrays have the same problem inside a group. And the
+reverse sweep of a work item needs the values of its forward sweep.
+
+## Decisions, with my recommendation
+
+### D1. What is the contract? **The adjoint identity against the forward derivative.**
+
+Reverse mode is stated as: a second program `kᵀ` and the identity
+
+    ⟪tangent output of k.fwd at (x, dx), w⟫  =  ⟪dx, output of kᵀ at (x, w)⟫     for all dx, w.
+
+Then `HasRevFDeriv` of the launch follows from the forward theorem (already proved, any model, side conditions
+and all) and this identity. Reasons: it is exactly NumLeanAD's definition; it is how NumLeanKernel already proves
+its pairs; the calculus is not redone (the identity is algebra about sums, no limits); and it separates *who
+produces `kᵀ`* from *why it is right*.
+
+The alternative, a direct proof that a reverse transform computes the adjoint of the derivative, repeats the
+whole forward proof in a harder form. I would not do it.
+
+### D2. Who produces `kᵀ`? **Both: registered by hand first, generated for a class second.**
+
+* **By hand, with the identity as the obligation.** `kernel_rev foo in x (adjoint := fooAdj) (identity := proof)`
+  takes a launch `fooAdj` and the proof of the identity and generates the reverse rule. This is cheap (a theorem
+  and a command, on top of `kernel_fwd`), it covers every kernel immediately, including the pairs NumLeanKernel
+  already has, and it is the escape hatch for whatever the generator below does not cover.
+* **Generated, by transposing the tangent program.** For fixed primal inputs the derivative program is *linear* in
+  the tangents. Transposing a linear program is much simpler than reverse AD of the original: the primal part is
+  recomputed as it is, and only the linear part (sums, products with primal coefficients, loads of tangent
+  buffers, stores of tangent outputs) is reversed. The identity is then a theorem about the transposition, proved
+  once per class.
+
+### D3. In which order are the classes of programs covered?
+
+1. **Maps**: every active load is at the work item's own index (`x[gid]`), one store at its own index. The
+   transpose is again a map: no race, no scatter. This covers `axpy`, `rsqrt`, `gate`, `shade`, the pointwise
+   layers. First target.
+2. **Parameters.** The cotangent of a scalar parameter is a sum over all work items: a reduction. Either the
+   adjoint launch writes one contribution per work item and a second launch sums them (`sumPartials` exists), or
+   the function returns the tensor of contributions and NumLeanAD sums. I recommend the first.
+3. **Gathers through a relation with its transpose** (stencils, tables): the transpose is the gather over the
+   transposed relation, as in NumLeanKernel's pairs. This needs relation loops in `WKernel` (today they are in
+   the per-element kernels) or stays in the by-hand route of D2.
+4. **Shared arrays and barriers** (reductions, the tiled product): a read of a shared array reverses to an
+   accumulation into the shared cotangent inside the group. It is a store only when each location is read once
+   in a step; otherwise it needs an add. I would leave this to the by-hand route until 1 to 3 are solid. Note that
+   the tiled product's adjoint is two tiled products (`dA = W Bᵀ`, `dB = Aᵀ W`), which is a by-hand pair with a
+   short identity, not something a transposer should rediscover.
+5. **General gathers** (an index read from a buffer, no transpose given): scatter-add by colours, or atomics.
+   Last, and only if a use needs it.
+
+### D4. Where do the primal values of the reverse sweep come from? **Recomputed inside the adjoint program.**
+
+The adjoint work item first runs the forward computation of its own item (the same statements), then the reverse
+of the linear part. One launch, no tape buffers, nothing between the two launches to keep consistent. It costs
+the primal twice (once in the value launch, once in the adjoint launch); for the kernels above that is cheap.
+A loop that overwrites a variable needs its values per iteration: a private small array (`real[n]`, exists in the
+IR) or recomputation. A taped form (an augmented primal launch that also stores intermediate values in buffers)
+is the alternative when the primal is expensive; NumLeanAD has the tape form of a primitive, so it can come
+later without changing the contract.
+
+### D5. Does the pullback accumulate? **Yes: `HasRevFDerivUpdate`, with a plain `HasRevFDeriv` derived from it.**
+
+The adjoint launch takes the cotangent buffers as its initial outputs and adds into them (`dx[gid] := dx₀[gid] +
+…`, with `dx₀` also passed as an input buffer, as `axpyIn` does). That is what a kernel does naturally (no
+temporary, no extra add), and NumLeanAD's engine prefers the `Update` form for all arguments but the first.
+
+### D6. What does this need from NumLeanKernel?
+
+* For 1 and 2: nothing new. Several outputs per launch (`runAll`) and a buffer that is both input and initial
+  output are there.
+* A work item cannot read an output buffer. With `dx₀` passed as an input this is not needed for correctness, but
+  on a device `WKernel.run` copies a buffer that is shared between an input and the output. An in-place launch
+  for the case "a work item reads only the location it stores" would remove that copy. It exists for store
+  kernels (`runInPlace`, `InPlace`), not for `WKernel`. Worth asking for, not blocking.
+* For 3: relation loops in work-group programs.
+
+## What I would build first, if the recommendations stand
+
+1. `IsAdjointLaunch`: the identity as a proposition about two launches, and the theorem
+   `HasRevFDerivUpdate` of a launch from `hasFwdFDeriv_run` and the identity. (Small.)
+2. `kernel_rev foo in x (adjoint := …) (identity := …)`: the by-hand route, as a command on top of `kernel_fwd`.
+   Tested on `axpy` with a hand-written adjoint, then on NumLeanKernel's tiled product with the two transposed
+   products.
+3. The transposer for maps (`WKernel.transposeMap` on the tangent program), its identity proved once, and
+   `kernel_rev foo in x` without options for that class.
+
+## Questions for the owner
+
+* **Q1.** D1 and D2: the identity as the contract, by-hand registration first and a generator for maps second.
+  Agreed?
+* **Q2.** D3: is the order right for what you want to differentiate? If stencils or the mesh gathers matter more
+  than pointwise maps, the relation loops move up, and that is NumLeanKernel work.
+* **Q3.** D4: recompute, or do you already know that the primal of your kernels is too expensive to run twice?
+* **Q4.** D2/D3.4: is "the adjoint of the tiled product is registered by hand" acceptable, or do you want the
+  generator to reach shared arrays?
