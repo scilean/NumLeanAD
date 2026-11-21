@@ -8,7 +8,7 @@
    "name": "NumLean",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
-   "dir": "../NumLean-kp-stable",
+   "dir": "../NumLean-kp-stable2",
    "configFile": "lakefile.lean"
   },
   {

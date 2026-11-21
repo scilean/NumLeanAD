@@ -28,3 +28,8 @@ import NumLeanADKernel.Rev.Map
 import NumLeanADKernel.Rev.Parts
 import NumLeanADKernel.Rev.Shift
 import NumLeanADKernel.Rev.Example
+import NumLeanADKernel.Rev.Pattern
+import NumLeanADKernel.Rev.PatternEval
+import NumLeanADKernel.Rev.PatternRun
+import NumLeanADKernel.Rev.PatternDeriv
+import NumLeanADKernel.Rev.PatternRev

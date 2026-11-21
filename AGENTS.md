@@ -25,7 +25,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 ## `NumLeanADKernel/` — forward mode of work-group programs (experiment)
 
 Everything is in the namespace `NumLean.KernelLang`, about the `Kernel` of NumLean's kernel language (branch
-`kernel-port` of NumLean; NumLean is a path dependency on `../NumLean-kp-stable` until that branch is merged).
+`kernel-port` of NumLean; NumLean is a path dependency on `../NumLean-kp-stable2` until that branch is merged).
 **The launch grid**: a program reads the position of its group from its context (`Expr.gid`, `Expr.gaxis`,
 `Expr.odim`: constants for differentiation), there is no `group` parameter, and `Prog.eval`, `RaceFree`, `wctx`,
 `uctx` and everything stated with them take the extents `gdims` of the grid. The index of the work item `lid` of a

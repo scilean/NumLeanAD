@@ -12,7 +12,7 @@ require mathlib from git
 -- repository NumLeanKernel), as a path dependency on a local checkout. The pin to a commit
 -- (`require NumLean from git "git@github.com:scilean/NumLean.git" @ "<commit>"`) returns when NumLean's
 -- `kernel-port` is merged.
-require NumLean from "../NumLean-kp-stable"
+require NumLean from "../NumLean-kp-stable2"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
