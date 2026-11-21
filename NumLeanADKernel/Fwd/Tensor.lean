@@ -35,16 +35,6 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
 variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ : P}
 
-/-- The contents of a tensor, by position (zero beyond it). -/
-def initOf {m : Nat} (t : R^[m]) : Nat → R := fun i => if h : i < m then t[(⟨i, h⟩ : Fin m)] else 0
-
-/-- **The output number `j` of a launch on tensors**: the stores of the launch to that output, from the contents
-`init`. The reference semantics. -/
-def WKernel.evalTensorAt (k : WKernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
-    (gdims : List Nat) (j : Nat) {m : Nat} (init : R^[m]) : R^[m] :=
-  Tensor.ofFn fun i : Fin m =>
-    Stores.run m (k.outStores params (Ins.views k.sig.bufs ins) gdims j) (initOf init) i.val
-
 omit [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 theorem Lemmas.ofFn_getElem {m : Nat} (t : R^[m]) : Tensor.ofFn (fun i : Fin m => t[i]) = t :=
   Tensor.Lemmas.ext fun i => Tensor.Lemmas.getElem_ofFn _ i
@@ -67,18 +57,13 @@ theorem Stores.run_congr {α : Type} (m : Nat) (ws : List (Int × α)) :
     · exact h i hi
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
-/-- **The output number `0` is NumLeanKernel's launch on tensors.** -/
-theorem WKernel.Lemmas.evalTensorAt_zero (k : WKernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
-    (gdims : List Nat) {m : Nat} (init : R^[m]) :
-    k.evalTensorAt params ins gdims 0 init = k.evalTensor params ins gdims init := by
-  unfold WKernel.evalTensorAt WKernel.evalTensor
-  congr 1
-  funext j
-  rw [Stores.Lemmas.runArray_getD]
-  have hsz : (Array.ofFn fun j : Fin m => init[j]).size = m := Array.size_ofFn
-  rw [hsz]
-  refine Stores.run_congr m _ (fun i hi => ?_) j.val j.isLt
-  simp [initOf, hi, Array.getD]
+/-- The output number `j` of a launch on tensors (NumLeanKernel's `WKernel.evalTensorAt`), entry by entry: the
+stores of the launch to that output, from the contents `init`. -/
+theorem WKernel.Lemmas.evalTensorAt_eq (k : WKernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+    (gdims : List Nat) (j : Nat) {m : Nat} (init : R^[m]) :
+    k.evalTensorAt params ins gdims j init =
+      Tensor.ofFn fun i : Fin m => Stores.run m (k.outStores params (Ins.views k.sig.bufs ins) gdims j) (initFn init) i.val :=
+  Tensor.Lemmas.ext fun i => by rw [getElem_evalTensorAt, Tensor.Lemmas.getElem_ofFn]
 
 /-- A function with a tangent in every direction has its Fréchet derivative, and the tangents are its values. -/
 theorem HasTan.fderiv_eq {f : P → R} {d : P → R} (h : ∀ dp, HasTan p₀ dp f (d dp)) :
@@ -115,10 +100,10 @@ theorem Lemmas.hasFDerivAt_tensor {m : Nat} {F : P → R^[m]} {D : P → R^[m]}
 /-! ### The launch -/
 
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
-theorem Lemmas.hasTan_initOf {m : Nat} {init : P → R^[m]} {dinit : R^[m]} {dp : P}
+theorem Lemmas.hasTan_initFn {m : Nat} {init : P → R^[m]} {dinit : R^[m]} {dp : P}
     (h : ∀ i : Fin m, HasTan p₀ dp (fun q => (init q)[i]) (dinit[i])) (j : Nat) :
-    HasTan p₀ dp (fun q => initOf (init q) j) (initOf dinit j) := by
-  unfold initOf
+    HasTan p₀ dp (fun q => initFn (init q) j) (initFn dinit j) := by
+  unfold initFn
   by_cases hj : j < m
   · simpa only [hj, dite_true] using h ⟨j, hj⟩
   · simpa only [hj, dite_false] using HasTan.const (p₀ := p₀) (dp := dp) 0
@@ -141,13 +126,13 @@ theorem hasFDerivAt_outputs (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa
     letI := NumLeanAD.rclikeOfOps R
     ∃ F' : P →L[R] R^[m],
       HasFDerivAt (fun q => (Tensor.ofFn fun i : Fin m =>
-        Stores.run m (k.outStores (params q) (bufs q) gdims b.idx) (initOf (init q)) i.val : R^[m])) F' p₀ ∧
+        Stores.run m (k.outStores (params q) (bufs q) gdims b.idx) (initFn (init q)) i.val : R^[m])) F' p₀ ∧
       ∀ dp, F' dp = Tensor.ofFn fun i : Fin m =>
-        Stores.run m ((k.fwd pa ba rules acts).outStores (params' dp) (bufs' dp) gdims db.idx) (initOf (dinit dp))
+        Stores.run m ((k.fwd pa ba rules acts).outStores (params' dp) (bufs' dp) gdims db.idx) (initFn (dinit dp))
           i.val := by
   refine Lemmas.hasFDerivAt_tensor fun dp i => ?_
-  have := (fwd_run k pa ba rules acts hr hcl (hp dp) (hb dp) gdims hs b db hdb m (fun q => initOf (init q))
-    (initOf (dinit dp)) (fun j => Lemmas.hasTan_initOf (hinit dp) j) i.val).2
+  have := (fwd_run k pa ba rules acts hr hcl (hp dp) (hb dp) gdims hs b db hdb m (fun q => initFn (init q))
+    (initFn (dinit dp)) (fun j => Lemmas.hasTan_initFn (hinit dp) j) i.val).2
   simpa only [Tensor.Lemmas.getElem_ofFn] using this
 
 end WKernel.Lemmas
@@ -221,6 +206,7 @@ theorem hasFwdFDeriv_evalTensorAt (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Clo
         (k.evalTensorAt (params x) (ins x) gdims b.idx (init x),
           (k.fwd pa ba rules acts).evalTensorAt (params' x dx) (ins' x dx) gdims db.idx (init' x dx).2)) := by
   let := rclikeOfOps R
+  simp only [evalTensorAt_eq]
   have key := fun x : X => hasFDerivAt_outputs (p₀ := x) k pa ba rules acts hr hcl (hp x) (hb x) gdims (hs x) b db
     hdb init (fun dx => (init' x dx).2) (fun dx i => (HasTan.of_hasFwdFDeriv_tensor hinit x dx).2 i)
   exact hasFwdFDeriv_from_hasFDerivAt (df := fun x => Classical.choose (key x))

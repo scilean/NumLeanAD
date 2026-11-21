@@ -43,7 +43,9 @@ theorem evalTensor_selectOut (k : WKernel) (j : Var k.sig.outs .real) (params : 
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : R^[m]) :
     (k.selectOut j).evalTensor params ins gdims init = k.evalTensorAt params ins gdims j.idx init := by
   refine (evalTensorAt_zero (k.selectOut j) params ins gdims init).symm.trans ?_
-  exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initOf init) i.val : R^[m]))
+  refine (evalTensorAt_eq (k.selectOut j) params ins gdims 0 init).trans (Eq.trans ?_
+    (evalTensorAt_eq k params ins gdims j.idx init).symm)
+  exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initFn init) i.val : R^[m]))
     (outStores_selectOut k j params (Ins.views k.sig.bufs ins) gdims)
 
 variable {X : Type} [NormedAddCommGroup X] [NormedSpace R X] [WKernelOps R]

@@ -198,11 +198,22 @@ theorem axpy_hasFwdFDeriv (l n : Nat) (a : R) (N : Int) (y init : R^[n]) (gdims 
       fun dp => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : R^[n] => q) fun i =>
         ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i x,
           NumLeanAD.Tensor.getElemCLM_apply i dp⟩
-    exact WKernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl) hp hb gdims
-      (axpy_smooth l _ _ gdims [] [true]) .here (.there .here) rfl (fun _ => init) (fun _ => 0)
+    obtain ⟨F', h1, h2⟩ := WKernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl)
+      hp hb gdims (axpy_smooth l _ _ gdims [] [true]) .here (.there .here) rfl (fun _ => init) (fun _ => 0)
       (fun _ i => by
         rw [show (0 : R^[n])[i] = 0 from Tensor.Lemmas.getElem_zero i]
         exact HasTan.const _)
+    refine ⟨F', ?_, fun dx => ?_⟩
+    · have e : (fun x : R^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init) = _ :=
+        funext fun q => WKernel.Lemmas.evalTensorAt_eq (axpy l) ((a, N, ()) : Env R (axpy l).sig.params)
+          ((AnyBuf.ofTensor q, AnyBuf.ofTensor y, ()) : Ins R (axpy l).sig.bufs) gdims 0 init
+      rw [e]
+      exact h1
+    · rw [h2 dx]
+      exact (WKernel.Lemmas.evalTensorAt_eq ((axpy l).fwd (bufs := [true]))
+        ((a, N, ()) : Env R ((axpy l).fwd (bufs := [true])).sig.params)
+        ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) :
+          Ins R ((axpy l).fwd (bufs := [true])).sig.bufs) gdims 1 (0 : R^[n])).symm
   exact NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun x => Classical.choose (key x))
     (fun x => (Classical.choose_spec (key x)).1) fun x dx => by rw [(Classical.choose_spec (key x)).2 dx]
 

@@ -13,7 +13,7 @@ require NumLean from git
 
 -- Experiment (branch `exp/kernel-ad`): NumLeanKernel `main`. It pins NumLeanOpenCL, which pins the same NumLean.
 require NumLeanKernel from git
-  "git@github.com:scilean/NumLeanKernel.git" @ "41c60cb915be96023522a4324dda963fea1addb6"
+  "git@github.com:scilean/NumLeanKernel.git" @ "e1a7af5cfccf8c42d7381178bffeb1868e6878c7"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
