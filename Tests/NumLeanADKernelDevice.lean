@@ -11,7 +11,8 @@ tensors (the interpreter of the launch): the results are equal bit for bit.
 * `axpyR.fwd`: `a x + y`, no shared array;
 * `dotPartials.fwdDeriv`: the lanes of the dot product (an accumulator, `fma`, a shared array with its tangent
   array, barriers, the halving tree);
-* `gemmD.fwdDeriv`: the tiled matrix product on matrices (two shared tile arrays, a barrier in a loop).
+* `gemmD.fwdDeriv`: the tiled matrix product on matrices (two shared tile arrays, a barrier in a loop);
+* `rsqrtD.revDeriv`: reverse mode, the pullback of a pointwise launch.
 
 It needs a device at build time, so it is not a default target: `lake build NumLeanADKernelDevice`.
 (`CL Float64` has no `RealModelOps`, so the functions stated with the bundle do not run on it yet.)
@@ -69,6 +70,34 @@ def gemmDev : (CL Float64)^[9 * 10] × (CL Float64)^[9 * 10] :=
 #guard_msgs in
 #eval ((Tensor.toHost gemmDev.1 : Float64^[9 * 10]).data.toArray == gemmHost.1.data.toArray,
   (Tensor.toHost gemmDev.2 : Float64^[9 * 10]).data.toArray == gemmHost.2.data.toArray)
+
+section Rev
+
+variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
+  [ArrayType Rs R] [WKernelOps R]
+
+/-- `x / sqrt(x x + eps)`, entry by entry (stated with the separate classes, so that it runs on the device). -/
+def rsqrtD {n : Nat} (eps : R) (x zero : R^[n]) : R^[n] :=
+  (NumLeanADKernel.rsqrt 64).run (eps, (n : Int), ()) (↑x, ()) [(n + 63) / 64] zero
+    (NumLeanADKernel.CommandExample.rsqrt_independent 64 _ _ _ n)
+
+end Rev
+
+kernel_rev rsqrtD in x (assuming := (heps : 0 < eps))
+  (smooth := NumLeanADKernel.rsqrt_smooth 64 eps _ _ _ heps _ _)
+
+def wh : Float64^[1000] := Tensor.ofFn fun i => (Float.ofNat ((i.val * 7) % 13) - 6 : Float)
+
+def revHost := (rsqrtD.revDeriv (0.25 : Float64) xh (Tensor.replicate 0)).2 wh
+
+def revDev : (CL Float64)^[1000] :=
+  (rsqrtD.revDeriv (0.25 : CL Float64) (Tensor.ofHost xh) (Tensor.ofHost (Tensor.replicate 0 : Float64^[1000]))).2
+    (Tensor.ofHost wh)
+
+-- reverse mode: the pullback of `rsqrtD` is one device launch; device = host
+/-- info: true -/
+#guard_msgs in
+#eval (Tensor.toHost revDev : Float64^[1000]).data.toArray == revHost.data.toArray
 
 -- the partial dot products of four groups and their tangents, on the host
 /--

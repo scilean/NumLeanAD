@@ -119,8 +119,9 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
     on a caller, a refusal.
   - The command `kernel_rev foo in x` is in `Fwd/Command.lean` (it does `kernel_fwd` and then: `foo.fwdKernel_local`,
     `foo.fwdDeriv_local`, `foo.revDeriv`, `foo.arg_x.HasRevFDeriv_uncurried`, the `HasRevFDeriv` and
-    `HasRevFDerivUpdate` rules). One tensor argument of the size of the output. The pullback is one launch of the
-    derivative program on the ones and a host loop for the product: **not yet an adjoint program**.
+    `HasRevFDerivUpdate` rules). One tensor argument of the size of the output. A local derivative is diagonal,
+    so its own adjoint (`hasRevFDeriv_of_local_self`): the pullback at `w` is **one launch of the derivative
+    program with `w` as the tangent input**; no adjoint program is needed for this pattern.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,

@@ -552,19 +552,17 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
                   $(← indepAt d₁) $(← indepAt d₂) $iI hag.size hag.dims hag.inact hag.own rfl))
               s!"The entry `i` of the tangent of `{foo}` depends on the direction at the entry `i` only \
                 (`kernel_rev`)."
-          -- the program: the value and the pullback, from one launch of the derivative program on the ones
+          -- the program: the value, and the pullback as one launch of the derivative program at the cotangent
           let revName := foo ++ `revDeriv
-          let FDones ← exprToSyntax (mkAppN (mkConst fwdName lvls) (xs ++ #[← instantiateMVars (← do
-            let e ← elabTerm (← `((NumLean.Tensor.replicate 1 : $TS))) none
-            synthesizeSyntheticMVarsNoPostponing
-            pure e)]))
-          let revVal ← elabTerm (← `(
-            let r := $FDones
-            (r.1, fun (w : $TS) => (NumLean.Tensor.ofFn fun (i : Fin $mS) => r.2[i] * w[i] : $TS)))) none
+          let fooApp ← exprToSyntax (mkAppN (mkConst foo lvls) xs)
+          let FDw ← withLocalDeclD `w T fun w => do
+            exprToSyntax (← mkLambdaFVars #[w] (mkAppN (mkConst fwdName lvls) (xs ++ #[w])))
+          let revVal ← elabTerm (← `(($fooApp, fun (w : $TS) => ($FDw w).2))) none
           synthesizeSyntheticMVarsNoPostponing
-          addDefinition revName xs (← instantiateMVars revVal)
-            s!"The reverse derivative of the launch `{foo}` in `{xName}` (`kernel_rev`): the value and the \
-              pullback, from one launch of the derivative program in the direction of all ones." (inline := false)
+          addDefinition revName xs (← Core.betaReduce (← instantiateMVars revVal))
+            s!"The reverse derivative of the launch `{foo}` in `{xName}` (`kernel_rev`): the value, and the \
+              pullback as one launch of the derivative program with the cotangent in the place of the tangent \
+              (the derivative is diagonal, so it is its own adjoint)." (inline := false)
           let RD ← exprToSyntax (← mkLambdaFVars #[x] (mkAppN (mkConst revName lvls) xs))
           let FDl ← withLocalDeclD `dx T fun d => do
             exprToSyntax (← mkLambdaFVars #[x, d] (mkAppN (mkConst fwdName lvls) (xs ++ #[d])))
@@ -581,10 +579,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
                 NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => ContinuousLinearMap.id $RS _)
                   (fun x => hasFDerivAt_id x) (fun _ _ => rfl)
               have hf : NumLeanAD.HasFwdFDeriv $RS $F $FDl := $fwdRule _ hid
-              have h := NumLeanAD.hasRevFDeriv_of_local hf (fun x dx dx' i hi => $LOC x dx dx' i hi)
-              refine NumLeanAD.hasRevFDeriv_from_hasRevFDeriv h ?_
-              funext x
-              exact Prod.ext (hf.val x _) rfl))
+              exact NumLeanAD.hasRevFDeriv_of_local_self hf (fun x dx dx' i hi => $LOC x dx dx' i hi)))
             s!"`{revName}` is the reverse derivative of `{foo}` in `{xName}` (`kernel_rev`)."
           let unc ← exprToSyntax (mkAppN (mkConst uncName lvls) (others ++ zs ++ hyps))
           let revRuleName := foo ++ suffix ++ `HasRevFDeriv_rule
@@ -670,8 +665,9 @@ syntax (name := kernelFwdCmd) "kernel_fwd " ident " in " ident+ (kernelFwdAssumi
 
 /-- `kernel_rev foo in x`: as `kernel_fwd foo in x`, and also reverse mode: `foo.revDeriv` (the value and the
 pullback) with its `HasRevFDeriv` rule. For one tensor argument that the program reads at the work item's own
-index (the own-index access pattern, checked on the derivative program by `WKernel.localAt`). The pullback is
-the tangent in the direction of all ones times the cotangent: one launch of the derivative program. -/
+index (the own-index access pattern, checked on the derivative program by `WKernel.localAt`). The derivative is
+then diagonal, so it is its own adjoint: the pullback is one launch of the derivative program with the cotangent
+in the place of the tangent input. -/
 syntax (name := kernelRevCmd) "kernel_rev " ident " in " ident+ (kernelFwdAssuming)? (kernelFwdSmooth)? : command
 
 @[command_elab kernelRevCmd] def elabKernelRevCmd : CommandElab := fun stx => do

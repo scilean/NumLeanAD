@@ -5,8 +5,8 @@ import NumLeanADKernel.Fwd.CommandExample
 
 `kernel_rev foo in x` for a launch whose program reads `x` at the work item's own index: the reverse derivative
 `foo.revDeriv` (the value and the pullback), its rules, and NumLeanAD's engine and `autodiff` on functions that
-call the launch. The pullback is `w ↦ (the tangent in the direction of all ones) ⊙ w`: one launch of the
-derivative program (which also gives the value) and a product, entry by entry.
+call the launch. The derivative of such a launch is diagonal, so it is its own adjoint: the pullback at `w` is
+**one launch of the derivative program with `w` in the place of the tangent input**.
 
 * `axpyV`: `a x + y` in `x`; the gradient of `⟪a (x + x) + y, x⟫` through `autodiff`, at `Float64`;
 * `rsqrtV`: `x / sqrt(x x + eps)`, under the condition `0 < eps`; the gradient of the sum of squares against

@@ -24,9 +24,12 @@ D1 (the adjoint identity as the contract), D4 (recompute the primal) and D5 (the
 Done, for the own-index pattern and one tensor argument: the contract and its proof (`Rev/Local.lean`,
 `Rev/Diagonal.lean`, `Rev/Map.lean`) and the command `kernel_rev` (`Rev/Example.lean`). The pattern is recognised
 on the derivative program by a check (`WKernel.localAt`), so the existing programs (`axpy`, `rsqrt`) need no new
-front end. The pullback is computed as `(tangent in the direction of ones) ⊙ w`: one launch of the derivative
-program and a product on the host. Not done: the adjoint program (one launch that reads `w` and stores
-`dx₀[gid] + w[gid] * c`), several arguments, scalar parameters (a reduction), the patterns with slots.
+front end. The derivative of such a launch is diagonal, hence its own adjoint: the pullback at `w` is one launch
+of the derivative program with `w` in the place of the tangent input (`hasRevFDeriv_of_local_self`); device =
+host in `Tests/NumLeanADKernelDevice.lean`. No adjoint program is needed for this pattern. Not done: several
+arguments (the Jacobian is then block-diagonal, not self-adjoint: the pullback of `x_b` is the tangent with `w`
+in the place of `dx_b` and zero elsewhere, one launch per argument or an adjoint program), scalar parameters (a
+reduction), the patterns with slots.
 
 ## What is already there
 
