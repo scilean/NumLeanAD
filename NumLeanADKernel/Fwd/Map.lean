@@ -1,0 +1,134 @@
+import NumLeanKernel
+
+/-!
+# Variable maps with tangents
+
+Forward mode keeps every variable of the program and gives some of them a second variable, the tangent. A
+`VMap Γ Γ'` says where a variable of the context `Γ` is in the context `Γ'` of the derivative program (`prim`), and
+where its tangent is (`tan`; `none`: the variable is not differentiated, its tangent is zero).
+
+The same structure serves the private variables, the parameters, the buffers and the outputs, so everything about
+contexts is in this file and the transformation never computes with a context:
+
+* `VMap.keep`, `VMap.dual`, `VMap.weaken`: under a binder without and with a tangent, and under a binder of the
+  derivative program only;
+* `dualList a Γ`, `VMap.ofMask a Γ`: **the activity mask**. `a i` says whether the entry number `i` of `Γ` is
+  differentiated; an active entry of a type that carries a derivative (`Ty.isDiff`: `real` and the small arrays of
+  reals) is followed by its tangent, of the same type;
+* `VMap.pre`, `VMap.append`: a prefix that is kept, and two maps side by side (the loop counters before the
+  parameters; the shared arrays before the buffers).
+-/
+
+namespace KernelLang
+
+/-- The types that carry a derivative: `real` and the small arrays of reals. -/
+def Ty.isDiff : Ty → Bool
+  | .real | .arr _ => true
+  | _ => false
+
+/-- Where the variables of `Γ` and their tangents are in `Γ'`. -/
+structure VMap (Γ Γ' : List Ty) where
+  /-- The variable itself. -/
+  prim : {τ : Ty} → Var Γ τ → Var Γ' τ
+  /-- Its tangent; `none` when the variable is not differentiated. -/
+  tan : {τ : Ty} → Var Γ τ → Option (Var Γ' τ)
+
+/-- The context with a tangent after the head (`b`) or not. -/
+def dualCons (b : Bool) (τ : Ty) (Δ : List Ty) : List Ty :=
+  match b with
+  | true => τ :: τ :: Δ
+  | false => τ :: Δ
+
+/-- **The context of the derivative program**: every entry of `Γ` that the mask `a` (by position) marks and whose
+type carries a derivative is followed by its tangent. -/
+def dualList : (Nat → Bool) → List Ty → List Ty
+  | _, [] => []
+  | a, τ :: Γ => dualCons (a 0 && τ.isDiff) τ (dualList (fun i => a (i + 1)) Γ)
+
+/-- The sizes of the shared arrays of the derivative program: a tangent array has the size of its array. -/
+def dualSizes : (Nat → Bool) → List Ty → List Nat → List Nat
+  | _, [], _ => []
+  | a, τ :: Γ, ss =>
+    bif a 0 && τ.isDiff then ss.headD 0 :: ss.headD 0 :: dualSizes (fun i => a (i + 1)) Γ ss.tail
+    else ss.headD 0 :: dualSizes (fun i => a (i + 1)) Γ ss.tail
+
+/-- A list of flags as a mask by position (`false` beyond the list). -/
+def maskOf (l : List Bool) : Nat → Bool := fun i => l.getD i false
+
+namespace Var
+
+/-- A variable of the first of two lists. -/
+def inl : {Γ Δ : List Ty} → {τ : Ty} → Var Γ τ → Var (Γ ++ Δ) τ
+  | _ :: _, _, _, .here => .here
+  | _ :: _, _, _, .there v => .there (inl v)
+
+/-- A variable of the second of two lists. -/
+def inr : (Γ : List Ty) → {Δ : List Ty} → {τ : Ty} → Var Δ τ → Var (Γ ++ Δ) τ
+  | [], _, _, v => v
+  | _ :: Γ, _, _, v => .there (inr Γ v)
+
+end Var
+
+namespace VMap
+
+variable {Γ Γ' Δ Δ' : List Ty}
+
+/-- Nothing is differentiated. -/
+protected def id : VMap Γ Γ := ⟨fun v => v, fun _ => none⟩
+
+/-- Under a binder without a tangent. -/
+def keep (m : VMap Γ Γ') (σ : Ty) : VMap (σ :: Γ) (σ :: Γ') where
+  prim v := match v with
+    | .here => .here
+    | .there v => .there (m.prim v)
+  tan v := match v with
+    | .here => none
+    | .there v => (m.tan v).map .there
+
+/-- Under a binder with a tangent: the variable is the innermost, its tangent the next. -/
+def dual (m : VMap Γ Γ') (σ : Ty) : VMap (σ :: Γ) (σ :: σ :: Γ') where
+  prim v := match v with
+    | .here => .here
+    | .there v => .there (.there (m.prim v))
+  tan v := match v with
+    | .here => some (.there .here)
+    | .there v => (m.tan v).map fun u => .there (.there u)
+
+/-- Under a binder of the derivative program only. -/
+def weaken (m : VMap Γ Γ') (σ : Ty) : VMap Γ (σ :: Γ') :=
+  ⟨fun v => .there (m.prim v), fun v => (m.tan v).map .there⟩
+
+/-- Under a binder, with a tangent (`b`) or not. -/
+def cons (m : VMap Γ Γ') (b : Bool) (τ : Ty) : VMap (τ :: Γ) (dualCons b τ Γ') :=
+  match b with
+  | true => m.dual τ
+  | false => m.keep τ
+
+/-- **The map of an activity mask.** -/
+def ofMask : (a : Nat → Bool) → (Γ : List Ty) → VMap Γ (dualList a Γ)
+  | _, [] => VMap.id
+  | a, τ :: Γ => (ofMask (fun i => a (i + 1)) Γ).cons (a 0 && τ.isDiff) τ
+
+/-- A prefix that is kept. -/
+def pre : (Δ : List Ty) → VMap Γ Γ' → VMap (Δ ++ Γ) (Δ ++ Γ')
+  | [], m => m
+  | τ :: Δ, m => (pre Δ m).keep τ
+
+/-- Two maps side by side. -/
+def append (m₁ : VMap Γ Γ') (m₂ : VMap Δ Δ') : VMap (Γ ++ Δ) (Γ' ++ Δ') where
+  prim v := match Var.split Γ v with
+    | .inl u => Var.inl (m₁.prim u)
+    | .inr u => Var.inr Γ' (m₂.prim u)
+  tan v := match Var.split Γ v with
+    | .inl u => (m₁.tan u).map Var.inl
+    | .inr u => (m₂.tan u).map (Var.inr Γ')
+
+end VMap
+
+/-- The maps of a signature: the parameters, the buffers and the outputs. -/
+structure SMap (S S' : Sig) where
+  params : VMap S.params S'.params
+  bufs : VMap S.bufs S'.bufs
+  outs : VMap S.outs S'.outs
+
+end KernelLang
