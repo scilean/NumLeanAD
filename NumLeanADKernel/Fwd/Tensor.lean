@@ -15,7 +15,11 @@ NumLeanAD's rules have.
 * `VMap.BufsRel.tensor`: an input tensor that is differentiated, its tensor at the point and the tensor of its
   tangents, as the buffers of `k` and `k.fwd`.
 
-`Fwd/Examples.lean` has `axpy` in this form (`axpy_hasFwdFDeriv`).
+* `WKernel.Lemmas.hasFwdFDeriv_evalTensorAt`: the same as `HasFwdFDeriv R` of the launch as a function of a
+  variable, the inputs being functions of it: the form of a rule of NumLeanAD. `HasTan.of_hasFwdFDeriv` and
+  `HasTan.of_hasFwdFDeriv_tensor` turn the premise of an input into its tangents.
+
+`Fwd/Examples.lean` has `axpy` in this form (`axpyT`, a `data_synth` rule).
 -/
 
 open Filter Topology
@@ -162,5 +166,70 @@ theorem VMap.BufsRel.tensor {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B : P → Bufs
     show HasTan p₀ dp (fun q => (AnyBuf.ofTensor (x q)).view.get j) ((AnyBuf.ofTensor dx).view.get j)
     simp only [e]
     exact hx ⟨j, hj⟩
+
+/-! ### In the form of a rule of NumLeanAD
+
+The inputs of a launch are functions of a variable `x : X`, each with its forward derivative (`HasFwdFDeriv`), as
+the premises of a `data_synth` rule are. -/
+
+section Rule
+
+open NumLeanAD
+
+variable {X : Type} [NormedAddCommGroup X] [NormedSpace R X]
+
+/-- The value and the tangent of a scalar input from its forward derivative. -/
+theorem HasTan.of_hasFwdFDeriv {a : X → R} {a' : X → X → R × R}
+    (h : letI := rclikeOfOps R; HasFwdFDeriv R a a') (x dx : X) :
+    (a' x dx).1 = a x ∧ HasTan x dx a (a' x dx).2 := by
+  let := rclikeOfOps R
+  obtain ⟨hv, df, hd, hd'⟩ := h
+  exact ⟨hv x dx, df x, hd x, hd' x dx⟩
+
+/-- The value and the tangents of the entries of a tensor input from its forward derivative. -/
+theorem HasTan.of_hasFwdFDeriv_tensor {n : Nat} {t : X → R^[n]} {t' : X → X → R^[n] × R^[n]}
+    (h : letI := rclikeOfOps R; HasFwdFDeriv R t t') (x dx : X) :
+    (t' x dx).1 = t x ∧ ∀ i : Fin n, HasTan x dx (fun q => (t q)[i]) ((t' x dx).2[i]) := by
+  let := rclikeOfOps R
+  obtain ⟨hv, df, hd, hd'⟩ := h
+  refine ⟨hv x dx, fun i => ⟨(NumLeanAD.Tensor.getElemCLM (R := R) i).comp (df x),
+    (NumLeanAD.Tensor.hasFDerivAt_getElem i (t x)).comp x (hd x), ?_⟩⟩
+  show NumLeanAD.Tensor.getElemCLM (R := R) i (df x dx) = _
+  rw [NumLeanAD.Tensor.getElemCLM_apply, hd' x dx]
+
+namespace WKernel.Lemmas
+
+variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+
+/-- **The launch as a function of a variable has the forward derivative given by the derivative program.** The
+inputs are functions of `x`; the inputs of `k.fwd` are functions of `x` and the direction `dx`, and follow them
+(`hp`, `hb`); the launch is smooth at every `x`. The form of a rule of NumLeanAD: `HasFwdFDeriv R`. -/
+theorem hasFwdFDeriv_evalTensorAt (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
+    {params : X → Env R k.sig.params} {ins : X → Ins R k.sig.bufs}
+    {params' : X → X → Env R (k.fwd pa ba rules acts).sig.params}
+    {ins' : X → X → Ins R (k.fwd pa ba rules acts).sig.bufs}
+    (hp : ∀ x dx, (VMap.ofMask (maskOf pa) k.sig.params).Rel x dx params (params' x dx))
+    (hb : ∀ x dx, (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel x dx (fun q => Ins.views _ (ins q))
+      (Ins.views _ (ins' x dx)))
+    (gdims : List Nat) (hs : ∀ x, k.Smooth (params x) (Ins.views _ (ins x)) gdims pa ba rules acts)
+    (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules acts).sig.outs .real)
+    (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) {m : Nat} {init : X → R^[m]}
+    {init' : X → X → R^[m] × R^[m]} (hinit : letI := rclikeOfOps R; HasFwdFDeriv R init init') :
+    letI := rclikeOfOps R
+    HasFwdFDeriv R (fun x => k.evalTensorAt (params x) (ins x) gdims b.idx (init x))
+      (fun x dx =>
+        (k.evalTensorAt (params x) (ins x) gdims b.idx (init x),
+          (k.fwd pa ba rules acts).evalTensorAt (params' x dx) (ins' x dx) gdims db.idx (init' x dx).2)) := by
+  let := rclikeOfOps R
+  have key := fun x : X => hasFDerivAt_outputs (p₀ := x) k pa ba rules acts hr hcl (hp x) (hb x) gdims (hs x) b db
+    hdb init (fun dx => (init' x dx).2) (fun dx i => (HasTan.of_hasFwdFDeriv_tensor hinit x dx).2 i)
+  exact hasFwdFDeriv_from_hasFDerivAt (df := fun x => Classical.choose (key x))
+    (fun x => (Classical.choose_spec (key x)).1) fun x dx => by
+      rw [(Classical.choose_spec (key x)).2 dx]
+      rfl
+
+end WKernel.Lemmas
+
+end Rule
 
 end KernelLang

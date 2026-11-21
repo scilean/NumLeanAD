@@ -65,7 +65,12 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Fwd/Tensor.lean` — on NumLean tensors `R^[n]`: `WKernel.evalTensorAt` (the output number `j` of a launch;
   `evalTensorAt_zero`: number `0` is NumLeanKernel's `evalTensor`), `WKernel.Lemmas.hasFDerivAt_outputs` (the
   output as a tensor-valued function has a Fréchet derivative, its value in a direction is the tangent output of
-  `k.fwd`), `VMap.BufsRel.tensor` (an input tensor that is differentiated).
+  `k.fwd`), `VMap.BufsRel.tensor` (an input tensor that is differentiated); `hasFwdFDeriv_evalTensorAt`: the same as
+  `HasFwdFDeriv R` with the inputs functions of a variable, the form of a rule (`HasTan.of_hasFwdFDeriv`,
+  `HasTan.of_hasFwdFDeriv_tensor` for the premises).
+- `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
+  rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
+  flags, another derivative program), and the engine's output on functions that call it, pinned.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
   `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
   `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.
