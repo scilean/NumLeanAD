@@ -336,7 +336,7 @@ example [WKernelOps R] : letI := rclikeOfOps R
 -- one launch at `Float64` (the interpreter): the value and the tangent of `2 x + y` in the direction `dx`
 /-- info: ([102.000000,104.000000,106.000000], [20.000000,40.000000,60.000000]) -/
 #guard_msgs in
-#eval axpyR.fwd (2 : Float64) (⊞ i : Fin 3 => (i.val.toFloat + 1 : Float)) (⊞ i : Fin 3 => (10 * (i.val.toFloat + 1) : Float))
-  (⊞ _ : Fin 3 => (100 : Float)) 0
+#eval axpyR.fwd (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])
+  (⊞ i => (10 * (i.val.toFloat + 1) : Float) : Float64^[3]) (⊞ _ => (100 : Float) : Float64^[3]) 0
 
 end NumLeanADKernel
