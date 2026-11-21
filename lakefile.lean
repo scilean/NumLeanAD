@@ -11,11 +11,21 @@ require mathlib from git
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "fd77f9cb93a0daec4689c08a7b2b1d2896dd0ab0"
 
+-- Experiment (branch `exp/kernel-ad`): NumLeanKernel `main`. It pins NumLeanOpenCL, which pins the same NumLean.
+require NumLeanKernel from git
+  "git@github.com:scilean/NumLeanKernel.git" @ "abdca8a85e1ac69cb1f0a210ce816b78c00b1120"
+
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
 @[default_target] lean_lib «NumLeanAD» where
   roots := #[`NumLeanAD]
   globs := #[Glob.one `NumLeanAD]
+
+/-- Experiment: forward and reverse AD of NumLeanKernel kernels. Imports `NumLeanAD` and `NumLeanKernel` (the
+core, not the OpenCL backend). -/
+@[default_target] lean_lib «NumLeanADKernel» where
+  roots := #[`NumLeanADKernel]
+  globs := #[Glob.andSubmodules `NumLeanADKernel]
 
 @[default_target] lean_lib «NumLeanADTests» where
   srcDir := "Tests"

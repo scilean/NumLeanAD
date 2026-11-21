@@ -11,6 +11,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | target | kind | root | holds |
 |---|---|---|---|
 | `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | everything: the engine (relations, generic rules, `data_synth`, the simprocs, `assuming`), the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`, the notation |
+| `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | experiment (branch `exp/kernel-ad`): AD of NumLeanKernel kernels; imports `NumLeanAD` and `NumLeanKernel` (pinned at its `main`), files are not `module`s |
 | `NumLeanADTests` | `lean_lib` (default) | `Tests/NumLeanADTests.lean` | the engine's tests and benchmark harness |
 | `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
 | `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
