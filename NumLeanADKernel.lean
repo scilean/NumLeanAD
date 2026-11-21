@@ -7,3 +7,4 @@ import NumLeanADKernel.Fwd.ExprCorrect
 import NumLeanADKernel.Fwd.StmtCorrect
 import NumLeanADKernel.Fwd.SmoothFree
 import NumLeanADKernel.Fwd.Shared
+import NumLeanADKernel.Fwd.WStmtCorrect
