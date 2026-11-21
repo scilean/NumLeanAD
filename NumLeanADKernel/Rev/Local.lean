@@ -6,7 +6,7 @@ import NumLean.Kernel.Run.Internal.GroupState
 
 The first access pattern of reverse mode: **own index**. The index of a work item is `gid * l + lid`: `gid` is the
 position of its group in the grid of groups, `l` the number of work items of a group and `lid` its position in
-its group (`Expr.isOwn`, `Ctx.own`). `Kernel.localAt k act` is a check of the program: it has no shared array,
+its group (`Expr.isOwn`, `Ctx.own`); a program with one work item per group may write `gid` for it. `Kernel.localAt k act` is a check of the program: it has no shared array,
 every load of a buffer that `act` marks (by position) is at the index of the work item, no such buffer is read
 in a uniform expression (a loop bound of the group), and every store is at the index of the work item.
 
@@ -26,9 +26,11 @@ variable {S : Sig} {Γ : List Ty}
 /-! ### The check -/
 
 /-- The expression is `gid * l + lid`, the index of the work item `lid` of the group `gid` of groups of `l` work
-items: `lid` is the first parameter of a step (`wsig`). -/
+items: `lid` is the first parameter of a step (`wsig`). When a group has one work item (`l = 1`, the programs of
+per-element kernels), `gid` alone is the index of the work item. -/
 def Expr.isOwn (l : Nat) : {τ : Ty} → Expr S Γ τ → Bool
   | _, .ibin .add (.ibin .mul .gid (.litInt m)) (.param v) => m == (l : Int) && v.idx == 0
+  | _, .gid => l == 1
   | _, _ => false
 
 /-- Every load of a buffer that `act` marks is at the index of the work item (`own`), or there is none
@@ -106,6 +108,8 @@ structure CtxAgree (act : Nat → Bool) (l : Nat) (own : Bool) (c₁ c₂ : Ctx 
   dims : ∀ {τ : Ty} (b : Var S.bufs τ), (c₁.bufs.get b).dims = (c₂.bufs.get b).dims
   inact : ∀ {τ : Ty} (b : Var S.bufs τ), act b.idx = false →
     ∀ i : Int, (c₁.bufs.get b).read i = (c₂.bufs.get b).read i
+  /-- The only work item of a group of one has the local index `0`. -/
+  lid : own = true → l = 1 → Env.headInt c₁.params = 0
   own : own = true → ∀ {τ : Ty} (b : Var S.bufs τ),
     (c₁.bufs.get b).read (c₁.own l) = (c₂.bufs.get b).read (c₁.own l)
 
@@ -121,9 +125,10 @@ theorem Env.get_of_idx_zero : ∀ {Γ : List Ty} (v : Var Γ .int) (ρ : Env R �
   | _, .here, _, _ => rfl
   | _, .there _, _, h => by simp [Var.idx] at h
 
-/-- An expression that is the index of the work item evaluates to it. -/
-theorem Expr.eval_of_isOwn (c : Ctx R S) (ρ : Env R Γ) (e : Expr S Γ .int) (h : e.isOwn l = true) :
-    e.eval c ρ = c.own l := by
+/-- An expression that is the index of the work item evaluates to it; in a group of one work item, whose local
+index is `0`. -/
+theorem Expr.eval_of_isOwn (c : Ctx R S) (ρ : Env R Γ) (e : Expr S Γ .int) (h : e.isOwn l = true)
+    (hlid : l = 1 → Env.headInt c.params = 0) : e.eval c ρ = c.own l := by
   unfold Expr.isOwn at h
   split at h
   · rename_i m v _
@@ -131,6 +136,10 @@ theorem Expr.eval_of_isOwn (c : Ctx R S) (ρ : Env R Γ) (e : Expr S Γ .int) (h
     show (c.gid : Int) * m + c.params.get v = c.own l
     rw [h.1, Env.get_of_idx_zero v c.params h.2]
     rfl
+  · have h1 : l = 1 := by simpa using h
+    show (c.gid : Int) = (c.gid : Int) * (l : Int) + Env.headInt c.params
+    rw [hlid h1, h1]
+    simp
   · cases h
 
 theorem Expr.eval_localAt (h : CtxAgree act l own c₁ c₂) (ρ : Env R Γ) {τ : Ty} (e : Expr S Γ τ)
@@ -148,7 +157,7 @@ theorem Expr.eval_localAt (h : CtxAgree act l own c₁ c₂) (ρ : Env R Γ) {τ
     simp only [Expr.eval, ih he.1]
     rcases he.2 with hb | hg
     · exact h.inact b hb _
-    · rw [Expr.eval_of_isOwn c₂ ρ i hg.2, ← h.own_eq]
+    · rw [Expr.eval_of_isOwn c₂ ρ i hg.2 (h.params ▸ h.lid hg.1), ← h.own_eq]
       exact h.own hg.1 b
   | loadv b n i ih =>
     simp only [Expr.localAt, Bool.and_eq_true, Bool.not_eq_true'] at he
@@ -250,10 +259,12 @@ theorem Stmt.eval_localAt (h : CtxAgree act l true c₁ c₂) {Γ : List Ty} (s 
     intro ρ
     simp only [Stmt.localAt, Bool.and_eq_true] at hs
     refine ⟨rfl, ?_⟩
-    simp only [Stmt.writes, Expr.eval_of_isOwn _ ρ i hs.1, h.own_eq, Expr.eval_localAt h ρ e hs.2]
+    simp only [Stmt.writes, Expr.eval_of_isOwn c₁ ρ i hs.1 (h.lid rfl),
+      Expr.eval_of_isOwn c₂ ρ i hs.1 (h.params ▸ h.lid rfl), h.own_eq, Expr.eval_localAt h ρ e hs.2]
 
 /-- Every store of such a statement is at the index of the work item. -/
-theorem Stmt.idx_of_localAt (c : Ctx R S) {Γ : List Ty} (s : Stmt S Γ) (hs : s.localAt act l = true) :
+theorem Stmt.idx_of_localAt (c : Ctx R S) (hlid : l = 1 → Env.headInt c.params = 0) {Γ : List Ty} (s : Stmt S Γ)
+    (hs : s.localAt act l = true) :
     ∀ ρ : Env R Γ, ∀ w ∈ s.writes c ρ, w.idx = c.own l := by
   induction s with
   | skip => intro ρ w hw; cases hw
@@ -297,7 +308,7 @@ theorem Stmt.idx_of_localAt (c : Ctx R S) {Γ : List Ty} (s : Stmt S Γ) (hs : s
     simp only [Stmt.localAt, Bool.and_eq_true] at hs
     simp only [Stmt.writes, List.mem_singleton] at hw
     rw [hw]
-    exact Expr.eval_of_isOwn c ρ i hs.1
+    exact Expr.eval_of_isOwn c ρ i hs.1 hlid
 
 /-! ### The group -/
 
@@ -319,7 +330,8 @@ theorem CtxAgree.wctx (hsize : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).s
     (hdims : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).dims = (B₂.get b).dims)
     (hin : ∀ {τ : Ty} (b : Var S.bufs τ), act b.idx = false → ∀ i : Int, (B₁.get b).read i = (B₂.get b).read i)
     (hown : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).read (i₀ : Int) = (B₂.get b).read (i₀ : Int))
-    {d : Nat} (δ : Env R (counters d)) (sh₁ sh₂ : Bufs R ([] : List Ty)) (lid : Nat) (hl : g * lsize + lid = i₀) :
+    {d : Nat} (δ : Env R (counters d)) (sh₁ sh₂ : Bufs R ([] : List Ty)) (lid : Nat) (hlt : lid < lsize)
+    (hl : g * lsize + lid = i₀) :
     CtxAgree (S := wsig S [] d) act lsize true (NumLean.KernelLang.wctx gdims params B₁ g δ sh₁ lid)
       (NumLean.KernelLang.wctx gdims params B₂ g δ sh₂ lid) where
   params := rfl
@@ -328,6 +340,11 @@ theorem CtxAgree.wctx (hsize : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).s
   size b := hsize b
   dims b := hdims b
   inact b hb i := hin b hb i
+  lid := fun _ h1 => by
+    show (lid : Int) = 0
+    have : lid = 0 := by omega
+    rw [this]
+    rfl
   own := fun _ {τ} b => by
     have e : (g : Int) * (lsize : Int) + (lid : Int) = (i₀ : Int) := by exact_mod_cast hl
     show (B₁.get b).read ((g : Int) * (lsize : Int) + (lid : Int)) =
@@ -364,7 +381,7 @@ theorem Prog.Lemmas.eval_localAt
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt] at hw
     have hctx := fun (lid : Fin lsize) (hl : g * lsize + lid.val = i₀) =>
-      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val hl
+      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
     refine ⟨fun lid hl => ?_, fun x hx hi => ?_⟩
     · rw [Prog.Lemmas.pv_step, Prog.Lemmas.pv_step, hpv lid hl]
       exact (Stmt.eval_localAt (hctx lid hl) s hw _).1
@@ -374,7 +391,12 @@ theorem Prog.Lemmas.eval_localAt
       · exact List.mem_append_left _ (hout x h1 hi)
       · obtain ⟨lid, _, hx'⟩ := List.mem_flatMap.mp h2
         obtain ⟨y, hy, hyi⟩ := Write.mem_toOuts hx'
-        have hg := Stmt.idx_of_localAt (NumLean.KernelLang.wctx gdims params B₁ g δ st₁.sh lid.val) s hw _ y hy
+        have hg := Stmt.idx_of_localAt (NumLean.KernelLang.wctx gdims params B₁ g δ st₁.sh lid.val)
+          (fun h1 => by
+            show (lid.val : Int) = 0
+            have : lid.val = 0 := by have := lid.isLt; omega
+            rw [this]
+            rfl) s hw _ y hy
         have hl : g * lsize + lid.val = i₀ := by
           have e : (g : Int) * (lsize : Int) + (lid.val : Int) = (i₀ : Int) := hg.symm.trans (hyi.trans hi)
           exact_mod_cast e
@@ -385,7 +407,7 @@ theorem Prog.Lemmas.eval_localAt
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt, Bool.and_eq_true] at hw
     have hctx := fun (lid : Fin lsize) (hl : g * lsize + lid.val = i₀) =>
-      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val hl
+      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
     have h3 := ih hw.2 δ
       { st₁ with pv := Vector.ofFn fun lid : Fin lsize =>
         (e.eval (wctx gdims params B₁ g δ st₁.sh lid.val) st₁.pv[lid], st₁.pv[lid]) }
@@ -405,7 +427,8 @@ theorem Prog.Lemmas.eval_localAt
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt, Bool.and_eq_true] at hw
     have hu : CtxAgree act lsize false (uctx gdims params B₁ g δ) (uctx gdims params B₂ g δ) :=
-      ⟨rfl, rfl, rfl, fun b => hsize b, fun b => hdims b, fun b hb i => hin b hb i, fun h => by cases h⟩
+      ⟨rfl, rfl, rfl, fun b => hsize b, fun b => hdims b, fun b hb i => hin b hb i, (fun h => nomatch h),
+        (fun h => nomatch h)⟩
     have el := Expr.eval_localAt hu () lo hw.1.1
     have eh := Expr.eval_localAt hu () hi hw.1.2
     have key : ∀ n : Nat,

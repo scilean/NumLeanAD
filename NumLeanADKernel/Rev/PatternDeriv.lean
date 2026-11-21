@@ -1,6 +1,7 @@
 import NumLeanADKernel.Rev.PatternEval
 import NumLeanADKernel.Fwd.StmtCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
+import NumLeanADKernel.Fwd.SmoothFree
 
 /-!
 # Launch A computes the derivative of the local function
@@ -8,6 +9,8 @@ import NumLeanADKernel.Fwd.KernelCorrect
 For a `PatternKernel` `K` and a scalar `R` with the lawful classes. `K.localFn c` is the local function of an
 item as a function of its slot values, `(Fin slots → R) → R`.
 
+* `PatternKernel.smoothCheck`, `Lemmas.smoothAt_of_check`: the check of the program that gives `SmoothAt` at
+  every input;
 * `PatternKernel.SmoothAt`, `PatternKernel.closed`: the two conditions of forward mode, for the statement of
   the local function: its run at the slot values of the item meets no point without a derivative
   (`Stmt.Smooth`), and the choice of the active locals is closed (`Stmt.Closed`, a check of the program);
@@ -47,7 +50,18 @@ that does not assign to its parameters, which no local function can. -/
 def closed (rules : List PrimRule := []) (acts : Nat → Bool := allActive) : Bool :=
   K.localStmt.Closed (K.tanSMap rules) acts K.tanMap
 
+/-- **The check that the local function is smooth at every input**: its statement has no operation without a
+derivative at an active operand (`Stmt.smoothCheck`). A check of the program, by evaluation. -/
+def smoothCheck (rules : List PrimRule := []) (acts : Nat → Bool := allActive) : Bool :=
+  K.localStmt.smoothCheck (K.tanSMap rules) acts K.tanMap
+
 namespace Lemmas
+
+omit [ToReal R] [LawfulROps R] in
+/-- A local function that passes the check is smooth at all slot values. -/
+theorem smoothAt_of_check (rules : List PrimRule) (acts : Nat → Bool) (h : K.smoothCheck rules acts = true)
+    (c : Ctx R K.base) (V : SmallTensor R h(K.pat.slots)) : K.SmoothAt rules acts c V :=
+  fun _ _ _ => Stmt.Lemmas.smooth_of_smoothCheck (K.tanSMap rules) acts c K.localStmt K.tanMap h _
 
 omit [ToReal R] [LawfulROps R] in
 /-- The statement of the local function assigns its value at the slot values to the result. -/

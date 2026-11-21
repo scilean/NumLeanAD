@@ -14,6 +14,7 @@ call the launch. The derivative of such a launch is diagonal, so it is its own a
 * `rsqrtV`: `x / sqrt(x x + eps)`, under the condition `0 < eps`; the gradient of the sum of squares against
   the exact derivative;
 * `stencilLoss`: a nonlinear stencil as shifts (`Rev/Shift.lean`) and an own-index kernel, its gradient;
+* `sqV`: the program of a per-element kernel, one work item per group, whose index is `gid`;
 * a program that reads `x` at another index is refused.
 -/
 
@@ -145,6 +146,24 @@ autodiff stencilLoss in x (rules := rev)
   let r := stencilLoss.revDeriv (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[4]) (⊞ _ => (1 : Float))
   (r.1, r.2 1)
 
+/-! ### One work item per group: `gid` is the index of the work item -/
+
+/-- `x²`, entry by entry, as a per-element kernel: its program has one work item per group and reads and stores
+at `gid`. -/
+def sqE : ElemKernel .real := kernel% [x] =>
+  return x[gid] * x[gid]
+
+/-- A launch of the program of `sqE`. -/
+def sqV (x : R^[n]) : R^[n] :=
+  sqE.toKernel.run () (↑x, ()) [n] 0 (ElemKernel.Lemmas.independent_toKernel sqE _ _ _ _)
+
+kernel_rev sqV in x
+
+-- the pullback of `x ↦ x²` at `x = (1, 2, 3)` and the cotangent `(10, 20, 30)`: `2 x w`
+/-- info: [20.000000,80.000000,180.000000] -/
+#guard_msgs in
+#eval (sqV.revDeriv (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])).2 (⊞ i => (10 * (i.val.toFloat + 1) : Float))
+
 /-! ### What is refused -/
 
 /-- `z[i] := x[i + 1]` at the index `i = gid * l + lid` of the work item: the program reads `x` at another index
@@ -161,7 +180,7 @@ def shiftV (x : R^[n]) : R^[n] :=
   (shiftK 64).run ((n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (shiftK_independent 64 _ _ _ n)
 
 /--
-error: kernel_rev: the program of shiftV does not read its named tensors at the index `gid * l + lid` of the work item only, or it does not store at it, or it has shared arrays (`Kernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
+error: kernel_rev: the program of shiftV does not read its named tensors at the index of the work item only (`gid * l + lid`; `gid` when a group has one work item), or it does not store at it, or it has shared arrays (`Kernel.localAt` of its derivative program). Reverse mode of a work-group program covers the own-index access pattern; a kernel that reads other entries (a stencil, a gather through a table) is written as an access pattern and a local function (`PatternKernel`), and differentiated by `kernel_rev foo in x (computes := h)`
 -/
 #guard_msgs in
 kernel_rev shiftV in x

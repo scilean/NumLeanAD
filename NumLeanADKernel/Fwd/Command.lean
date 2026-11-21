@@ -122,6 +122,11 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs _ => do
     let body := (info.value.instantiateLevelParams info.levelParams lvls).beta xs
+    if body.isAppOf `NumLean.KernelLang.PatternKernel.run then
+      throwError "{if rev then "kernel_rev" else "kernel_fwd"}: {.ofConstName foo} is the launch of a kernel given \
+        as an access pattern and a local function (`PatternKernel.run`). Its reverse mode needs the proof that the \
+        pattern computes a relation with its transpose: `kernel_rev {foo} in x (computes := h)` \
+        (`Rev/PatternCommand.lean`); forward mode of such a launch is not generated"
     unless body.isAppOf ``NumLean.KernelLang.Kernel.run && body.getAppNumArgs ≥ 9 do
       throwError "kernel_fwd: the body of {.ofConstName foo} is not an application of `Kernel.run`:{indentExpr body}"
     let args := body.getAppArgs
@@ -376,7 +381,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         let tanAt (x : Lean.Expr) : TermElabM Term := `(($(fs'[idx x]!) $w $dw).2)
         let mut psQ : Array Term := #[]
         let mut psW : Array Term := #[]
-        let mut hp : Term ← `(VMap.Rel.id_const (Γ := []) ())
+        let mut hp : Term ← `(VMap.Rel.id_const (R := $RS) (Γ := []) ())
         for e in pEntries do
           psQ := psQ.push (← at_ q e)
           psW := psW.push (← at_ w e)
@@ -507,9 +512,11 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
             let actE ← instantiateMVars (← elabTerm actS none)
             unless ← evalBool (mkAppN (mkConst ``NumLean.KernelLang.Kernel.localAt) #[mkConst kernName, actE]) do
               throwError "kernel_rev: the program of {.ofConstName foo} does not read its named tensors at the index \
-                `gid * l + lid` of the work item only, or it does not store at it, or it has shared arrays \
-                (`Kernel.localAt` of its derivative program): reverse mode covers the own-index access pattern \
-                only so far"
+                of the work item only (`gid * l + lid`; `gid` when a group has one work item), or it does not \
+                store at it, or it has shared arrays (`Kernel.localAt` of its derivative program). Reverse mode of \
+                a work-group program covers the own-index access pattern; a kernel that reads other entries (a \
+                stencil, a gather through a table) is written as an access pattern and a local function \
+                (`PatternKernel`), and differentiated by `kernel_rev foo in x (computes := h)`"
             addTheorem localName #[] (← `(Kernel.localAt $kern $actS = true)) (← `(by kernel_rfl))
               s!"The derivative program of `{foo}` reads its tangent buffers at the work item's own index only \
                 (`kernel_rev`)."
