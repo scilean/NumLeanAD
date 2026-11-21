@@ -22,3 +22,4 @@ import NumLeanADKernel.Fwd.Examples
 import NumLeanADKernel.Fwd.RuleExample
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Fwd.CommandExample
+import NumLeanADKernel.Rev.Local
