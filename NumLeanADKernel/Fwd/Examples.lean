@@ -1,5 +1,5 @@
 import NumLeanADKernel.Basic
-import NumLeanADKernel.Fwd.Rules
+import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.SmoothFree
 
 /-!
@@ -11,7 +11,7 @@ import NumLeanADKernel.Fwd.SmoothFree
   values that are not differentiated), and reduced to conditions on the inputs (`rsqrt`: a square root and a
   division); what is not differentiated asks for nothing (`rsqrt_smooth_inactive`, `gate_smooth`);
 * `axpy_hasDerivAt`: the theorem of forward mode at a concrete program and a concrete choice of what is
-  differentiated;
+  differentiated; `axpy_hasFwdFDeriv`: the same on tensors, in the form of NumLeanAD (`HasFwdFDeriv`);
 * the derivative programs run at `Float64` against the exact derivatives.
 -/
 
@@ -156,6 +156,37 @@ theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims :
     ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
   exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] _ (by simp) rfl hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
+
+set_option maxHeartbeats 1000000 in
+/-- **`axpy` on tensors, in NumLeanAD's form.** The launch as a function of the tensor `x` has the forward
+derivative whose tangent is the tangent output (the output number `1`) of the launch of the derivative program on
+`(x, dx, y)`. -/
+theorem axpy_hasFwdFDeriv (l n : Nat) (a : ℝ) (N : Int) (y init : ℝ^[n]) (gdims : List Nat) :
+    NumLeanAD.HasFwdFDeriv ℝ
+      (fun x : ℝ^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init)
+      (fun x dx => ((axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init,
+        ((axpy l).fwd (bufs := [true])).evalTensorAt (a, N, ()) (↑x, ↑dx, ↑y, ()) gdims 1 0)) := by
+  have key : ∀ x : ℝ^[n], ∃ F' : ℝ^[n] →L[ℝ] ℝ^[n],
+      HasFDerivAt (fun x : ℝ^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init) F' x ∧
+      ∀ dx, F' dx = ((axpy l).fwd (bufs := [true])).evalTensorAt (a, N, ()) (↑x, ↑dx, ↑y, ()) gdims 1 0 :=
+    by
+    intro x
+    have hp : ∀ dp : ℝ^[n], (VMap.ofMask (maskOf []) (axpy l).sig.params).Rel x dp
+        (fun _ : ℝ^[n] => ((a, N, ()) : Env ℝ _)) ((a, N, ()) : Env ℝ _) :=
+      fun _ => ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) N).keep_const (τ := .real) a
+    have hb : ∀ dp : ℝ^[n], (VMap.ofMask (maskOf [true]) (axpy l).sig.bufs).BufsRel x dp
+        (fun q : ℝ^[n] => (((AnyBuf.ofTensor q).view, (AnyBuf.ofTensor y).view, ()) : Bufs ℝ _))
+        (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor dp).view, (AnyBuf.ofTensor y).view, ()) : Bufs ℝ _) :=
+      fun dp => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : ℝ^[n] => q) fun i =>
+        ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i x,
+          NumLeanAD.Tensor.getElemCLM_apply i dp⟩
+    exact WKernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl) hp hb gdims
+      (axpy_smooth l _ _ gdims [] [true]) .here (.there .here) rfl (fun _ => init) (fun _ => 0)
+      (fun _ i => by
+        rw [show (0 : ℝ^[n])[i] = 0 from Tensor.Lemmas.getElem_zero i]
+        exact HasTan.const _)
+  exact NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun x => Classical.choose (key x))
+    (fun x => (Classical.choose_spec (key x)).1) fun x dx => by rw [(Classical.choose_spec (key x)).2 dx]
 
 /-! ### The derivative programs at `Float64`
 

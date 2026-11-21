@@ -11,4 +11,5 @@ import NumLeanADKernel.Fwd.WStmtCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
 import NumLeanADKernel.Fwd.RuleAttr
 import NumLeanADKernel.Fwd.Rules
+import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Examples

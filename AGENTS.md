@@ -55,9 +55,13 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
   `fmaRule_correct`. Every theorem takes `∀ r ∈ rules, r.Correct`.
 - `Fwd/RuleAttr.lean` — `@[kernel_fwd_rule]` on a theorem `r.Correct` registers the rule; `fwd_rules%` (the list
   of the registered rules, `k.fwd (rules := fwd_rules%)`) and `fwd_rules_correct%` (the proof for the theorems).
+- `Fwd/Tensor.lean` — on NumLean tensors over `ℝ`: `WKernel.evalTensorAt` (the output number `j` of a launch;
+  `evalTensorAt_zero`: number `0` is NumLeanKernel's `evalTensor`), `WKernel.Lemmas.hasFDerivAt_outputs` (the
+  output as a tensor-valued function has a Fréchet derivative, its value in a direction is the tangent output of
+  `k.fwd`), `VMap.BufsRel.tensor` (an input tensor that is differentiated).
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
-  `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`), `axpy_hasDerivAt`, and runs at `Float64` against
-  exact derivatives.
+  `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
+  `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.
 
 ## `NumLeanAD/` — the engine (the modules below do not use NumLean; nothing enforces it)
 
