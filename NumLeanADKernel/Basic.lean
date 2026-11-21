@@ -19,6 +19,8 @@ def axpy (l : Nat) : WKernel := workgroup% (a : real) (n : int) [x, y] -> [z] it
   if gid < n then
     z[gid] := a * x[gid] + y[gid]
 
+derive_steps axpy
+
 /-- The staged dot product of a group: every work item stores its product in shared memory, then the first one
 sums the group and stores the partial sum. The smallest program with a step boundary. -/
 def groupDot (l : Nat) : WKernel := workgroup% (n : int) [x, y] -> [r] shared [s[l]] items l =>

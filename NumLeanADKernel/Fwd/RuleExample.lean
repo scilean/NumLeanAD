@@ -1,4 +1,5 @@
 import NumLeanADKernel.Fwd.Examples
+import NumLeanADKernel.Fwd.Launch
 import NumLeanADNumLeanTests.DataSynthTrace
 
 /-!
@@ -124,6 +125,138 @@ theorem axpyT.arg_a1a2.HasFwdFDeriv_rule (a : R) :
   show (axpyT a (x' w dw).1 (y' w dw).1, axpyT.fwdXY a (x' w dw).1 (x' w dw).2 (y' w dw).1 (y' w dw).2) = _
   rw [ex, ey]
   rfl
+
+/-! ### The launch itself: `WKernel.run`
+
+The same on the launch of every backend, `WKernel.run` over `[WKernelOps R]`. A launch takes its proof of
+independence: `axpy_independent` for the program, and `WKernel.Lemmas.fwd_independent` for the program of the
+tangent. -/
+
+section Run
+
+omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
+  [LawfulTensorRingOps Rs R] in
+/-- The stores of a group of `axpy` to the output: at most one per work item, at its own index. -/
+theorem axpy_outKeys (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
+    (gdims : List Nat) (g : Nat) :
+    ∃ (c : Fin l → Bool) (v : Fin l → R),
+      ((axpy l).evalGroup params bufs gdims g).filterMap (Write.realAt 0) =
+        (List.finRange l).flatMap fun lid : Fin l => bif c lid then [(((g * l + lid.val : Nat) : Int), v lid)] else [] := by
+  obtain ⟨K, E, hs⟩ : ∃ K E, axpy.step0 l = Stmt.ite K (Stmt.store Var.here Expr.gid E) Stmt.skip := ⟨_, _, rfl⟩
+  have h0 : (axpy l).evalGroup params bufs gdims g =
+      ([] : List (Write R (axpy l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
+        Write.toOuts (S := (axpy l).asig) ((axpy.step0 l).writes
+          (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g () (axpy l).initState.sh lid.val)
+          ((axpy l).initState (R := R)).pv[lid]) :=
+    WStmt.Lemmas.out_eval_step (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g (axpy.step0 l) ()
+      (axpy l).initState
+  refine ⟨fun lid => K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid],
+    fun lid => E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid], ?_⟩
+  rw [h0, List.nil_append, List.filterMap_flatMap]
+  congr 1
+  funext lid
+  rw [hs]
+  show List.filterMap (Write.realAt 0) (Write.toOuts (S := (axpy l).asig) (shared := [])
+      (bif K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] then
+        [{ target := Var.here, idx := ((g * l + lid.val : Nat) : Int), val := E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] }]
+      else [])) =
+    bif K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] then
+      [(((g * l + lid.val : Nat) : Int), E.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid])]
+    else []
+  cases K.eval (wctx (S := (axpy l).asig) l ((axpy l).gparams params gdims g) bufs g ()
+      (axpy l).initState.sh lid.val) ((axpy l).initState (R := R)).pv[lid] <;> rfl
+
+omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
+  [LawfulTensorRingOps Rs R] in
+/-- **The launch of `axpy` is independent**, for every input, group size, grid and output size. -/
+theorem axpy_independent (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
+    (gdims : List Nat) (m : Nat) : (axpy l).Independent params bufs gdims m := by
+  refine ⟨fun g _ => WStmt.Lemmas.raceFree_of_allSteps (S := (axpy l).asig) (axpy l).lsize
+    ((axpy l).gparams params gdims g) bufs g (axpy l).body ?_ () (axpy l).initState, ?_⟩
+  · show WStmt.AllSteps _ ((WStmt.step (axpy.step0 l)).seq WStmt.skip)
+    exact ⟨WStmt.Lemmas.stepSafe_of_noShared _ _ _ _ _ rfl, trivial⟩
+  · unfold WKernel.outStores WKernel.stores
+    rw [List.filterMap_flatMap]
+    choose c v hcv using fun g => axpy_outKeys l params bufs gdims g
+    rw [show (fun g => ((axpy l).evalGroup params bufs gdims g).filterMap (Write.realAt 0)) = _ from funext hcv,
+      Lemmas.flatMap_flatMap_product]
+    rw [show (fun p : Nat × Fin l => bif c p.1 p.2 then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else []) =
+      fun p => if c p.1 p.2 = true then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else [] from
+        funext fun p => by cases c p.1 p.2 <;> rfl]
+    refine Stores.Lemmas.independent_flatMap_ite _ (List.nodup_range.product (List.nodup_finRange l)) _ _ _
+      (fun p _ q _ _ _ h => ?_)
+    have h' : p.1 * l + p.2.val = q.1 * l + q.2.val := by exact_mod_cast h
+    have hlt1 := p.2.isLt
+    have hlt2 := q.2.isLt
+    have e2 : p.2.val = q.2.val := by
+      have h1 : (p.1 * l + p.2.val) % l = p.2.val := by
+        rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt1]
+      have h2 : (q.1 * l + q.2.val) % l = q.2.val := by
+        rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt2]
+      rw [← h1, ← h2, h']
+    have e1 : p.1 = q.1 := Nat.eq_of_mul_eq_mul_right (by omega : 0 < l) (by omega)
+    exact Prod.ext e1 (Fin.ext e2)
+
+variable [WKernelOps R]
+
+/-- `a x + y` by a launch of `axpy` in groups of 64, on the tensors of any backend. -/
+def axpyR (a : R) (x y : R^[n]) : R^[n] :=
+  (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] 0 (axpy_independent 64 _ _ _ n)
+
+/-- The program of the tangent of `axpy` in `x`: one output, the tangent. (`axpy` has no private variable of
+reals, so no variable is active.) -/
+def axpyR.fwdKernel : WKernel :=
+  (axpy 64).fwdTan [] [true] [] (fun _ => false) (.there .here)
+
+set_option maxHeartbeats 1000000 in
+/-- **The launch `axpyR` as a function of `x` has the forward derivative whose tangent is one launch of the
+program of the tangent**, on `(x, dx, y)`; that launch is independent. On a device both are device launches. -/
+theorem axpyR_hasFwdFDeriv (a : R) (y : R^[n]) :
+    letI := rclikeOfOps R
+    ∃ hI' : ∀ x dx : R^[n], axpyR.fwdKernel.Independent (R := R)
+        ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+        (Ins.views _ ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) :
+          Ins R axpyR.fwdKernel.sig.bufs)) [(n + 63) / 64] n,
+      HasFwdFDeriv R (fun x : R^[n] => axpyR a x y)
+        (fun x dx => (axpyR a x y,
+          axpyR.fwdKernel.run ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+            ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) : Ins R axpyR.fwdKernel.sig.bufs)
+            [(n + 63) / 64] (0 : R^[n]) (hI' x dx))) := by
+  let := rclikeOfOps R
+  have hp : ∀ w dw : R^[n], (VMap.ofMask (maskOf []) (axpy 64).sig.params).Rel w dw
+      (fun _ : R^[n] => ((a, (n : Int), ()) : Env R _)) ((a, (n : Int), ()) : Env R _) :=
+    fun w dw => ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) (n : Int)).keep_const (τ := .real) a
+  have hb : ∀ w dw : R^[n], (VMap.ofMask (maskOf [true]) (axpy 64).sig.bufs).BufsRel w dw
+      (fun q : R^[n] => (((AnyBuf.ofTensor q).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _))
+      (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor dw).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) :=
+    fun w dw => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : R^[n] => q) fun i =>
+      ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i w,
+        NumLeanAD.Tensor.getElemCLM_apply i dw⟩
+  have hs := fun w : R^[n] => WKernel.Lemmas.smooth_of_smoothFree (R := R) (axpy 64) [] (by kernel_smooth_free)
+    ((a, (n : Int), ()) : Env R _) (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _)
+    [(n + 63) / 64] [] [true] (fun _ => false)
+  have hI := fun w : R^[n] => axpy_independent (R := R) 64 ((a, (n : Int), ()) : Env R _)
+    (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) [(n + 63) / 64] n
+  have hI' := fun w dw : R^[n] => WKernel.Lemmas.fwd_independent (axpy 64) [] [true] [] (fun _ => false) (by simp)
+    (by kernel_rfl)
+    (hp w dw) (hb w dw) [(n + 63) / 64] (hs w) .here (.there .here) rfl n (hI w).1 (hI w).2
+  have h0 : HasFwdFDeriv R (fun _ : R^[n] => (0 : R^[n])) (fun _ _ => (0, 0)) :=
+    hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun w => hasFDerivAt_const 0 w) (fun _ _ => rfl)
+  exact ⟨hI', WKernel.Lemmas.hasFwdFDeriv_run (axpy 64) [] [true] [] (fun _ => false) (by simp) (by kernel_rfl)
+    (params := fun _ : R^[n] => ((a, (n : Int), ()) : Env R _))
+    (ins := fun q : R^[n] => ((AnyBuf.ofTensor q, AnyBuf.ofTensor y, ()) : Ins R (axpy 64).sig.bufs))
+    (params' := fun _ _ : R^[n] => ((a, (n : Int), ()) : Env R _))
+    (ins' := fun w dw : R^[n] => ((AnyBuf.ofTensor w, AnyBuf.ofTensor dw, AnyBuf.ofTensor y, ()) :
+      Ins R ((axpy 64).fwd [] [true] [] (fun _ => false)).sig.bufs))
+    hp hb [(n + 63) / 64] hs .here rfl (.there .here) rfl h0 hI hI'⟩
+
+end Run
 
 /-! ### The engine on functions that call the launch -/
 
