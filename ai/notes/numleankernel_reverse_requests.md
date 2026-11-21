@@ -228,3 +228,58 @@ for users, a public lemma file should list them.
 
 **Still open from above:** the OpenCL backend for `Kernel` (the device tests of the AD side do not build), and
 with it the check that `runInPlace` makes no copy.
+
+## N7. After the use of N6 (2026-11-22, NumLean `kernel-port` at `0b834e61`)
+
+N6.1 to N6.6 are all used (`AccessPattern.lift` in every assembled program, the hosted flat instances with
+`Computes.onIndex` and `shift2_computes_toFin`, `Subst.atItemOf` in the one-launch adjoint, `Expr.inst` to
+inline lets, `ElemKernel.runInPlace` for launch B, the public lemma files). Nothing below blocks; each is
+written on the AD side today and is better placed in NumLean.
+
+**N7.1 Tuples of inputs, one after the other** (`Rev/PatternEval.lean`):
+
+    def Ins.append : {Γ Δ : List Ty} → Ins R Γ → Ins R Δ → Ins R (Γ ++ Δ)
+    theorem Ins.Lemmas.views_append (a : Ins R Γ) (b : Ins R Δ) :
+        Ins.views (Γ ++ Δ) (Ins.append a b) = Bufs.append (Ins.views Γ a) (Ins.views Δ b)
+    theorem Ins.Lemmas.get_append_inr (Γ) (v : Var Δ τ) (a : Ins R Γ) (b : Ins R Δ) :
+        (Ins.append a b).get (Var.inr Γ v) = b.get v
+    def Bufs.dropFront, theorem Bufs.Lemmas.get_dropFront      -- `Rev/PatternOne.lean`
+
+**N7.2 The view of a tensor over any index type** (`Rev/PatternRev.lean`; `read_ofTensor` is for `Fin n`):
+
+    theorem AnyBuf.Lemmas.read_ofTensor_toFin (x : Tensor R I) (i : I) :
+        (AnyBuf.ofTensor x).view.read (((IndexType.toFin i).val : Nat) : Int) = x[i]
+    theorem AnyBuf.Lemmas.read_ofTensor_cases (j : Int) :
+        (∀ x : Tensor R I, (AnyBuf.ofTensor x).view.read j = 0) ∨
+          ∃ i : I, ∀ x : Tensor R I, (AnyBuf.ofTensor x).view.read j = x[i]
+
+**N7.3 The storage of a launch of small arrays over an index type** (`Rev/PatternRun.lean`): the launch with
+`w` scalars per item as a tensor over `O` with `nI * w = nO` (`R^[n, w]` without a copy):
+
+    theorem ElemKernel.Lemmas.getElem_runFlat_reindex (k : ElemKernel out) (params) (ins) (gdims : List Nat)
+        (O : Type) [IndexType O nO] (h : axesSize gdims * out.outWidth = nO) (o : O) :
+        ((k.runFlat params ins gdims).reindex (J := O) h)[o]
+          = out.scalar (k.evalAt params (Ins.views k.sig.bufs ins) ((IndexType.toFin o).val / out.outWidth) gdims)
+              ((IndexType.toFin o).val % out.outWidth)
+
+A per-element kernel with **several output buffers** (a `runAll` of `ElemKernel`s that share a body) would give
+the outputs of a pattern kernel as a tuple of tensors; today they are interleaved.
+
+**N7.4 Bodies** (`Rev/Pattern.lean`, `Rev/PatternSweep.lean`): `Body.mapRet` with `Body.Lemmas.eval_mapRet`;
+`Body.inline? : Body S Γ τ → Option (Expr S Γ τ)` (the lets replaced by their expressions, `none` at a
+`Body.seq`) with `Body.Lemmas.eval_inline`.
+
+**N7.5 The broadcast pattern** (`Rev/PatternBroadcast.lean`): `Rel.broadcast m : Rel (Fin m) (Fin 1)`,
+`AccessPattern.broadcast S m`, `broadcast_computes`: a scalar that every item reads.
+
+**N7.6 Loads that do not depend on the stores issued** (`Rev/PatternOne.lean`):
+`Stmt.Lemmas.loads_ws_irrel` and `Write.Lemmas.list_eq_of_outs_nil` (a statement of a signature without outputs
+issues no store), used to prove `InPlace` of a per-element kernel whose body has loops.
+
+**N7.7 `(h(n)).numel` and `n`** are still two forms of one number in the types of slot arrays
+(`Fin (h(K.slots)).numel`): `rw` with a hypothesis `k < K.slots` does not find `k < (h(K.slots)).numel`. The
+`@[simp]` lemmas of N6.5 are used; an `abbrev`-level identification (or `Ty.vec n` with `Fin n` components in
+`Expr.vofFn`) would remove the casts-by-`show`.
+
+**Still open:** the OpenCL backend for `Kernel` (no device run of any launch of the AD side; `runInPlace`
+without a copy is unchecked).

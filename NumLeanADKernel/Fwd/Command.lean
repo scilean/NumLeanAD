@@ -124,9 +124,8 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     let body := (info.value.instantiateLevelParams info.levelParams lvls).beta xs
     if body.isAppOf `NumLean.KernelLang.PatternKernel.run then
       throwError "{if rev then "kernel_rev" else "kernel_fwd"}: {.ofConstName foo} is the launch of a kernel given \
-        as an access pattern and a local function (`PatternKernel.run`). Its reverse mode needs the proof that the \
-        pattern computes a relation with its transpose: `kernel_rev {foo} in x (computes := h)` \
-        (`Rev/PatternCommand.lean`); forward mode of such a launch is not generated"
+        as access patterns and a local function (`PatternKernel.run`): import `NumLeanADKernel.Rev.PatternCommand`, \
+        whose `kernel_fwd foo in x …` and `kernel_rev foo in x … (computes := h, …)` differentiate it"
     unless body.isAppOf ``NumLean.KernelLang.Kernel.run && body.getAppNumArgs ≥ 9 do
       throwError "kernel_fwd: the body of {.ofConstName foo} is not an application of `Kernel.run`:{indentExpr body}"
     let args := body.getAppArgs

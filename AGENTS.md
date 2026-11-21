@@ -114,9 +114,10 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   device at build time; **it does not build on the branch `kernel-port`**: the OpenCL backend of the kernel language,
   the old `NumLeanKernelOpenCL`, is not ported to NumLean yet, and the file still imports it) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
   `CL Float64` against the host, equal bit for bit.
-- `Rev/` — reverse mode: the **own index** access pattern of a work-group program, and **kernels given as an
-  access pattern and a local function** (`Rev/Pattern*.lean`: stencils, tables, patterns of the user); design and
-  state in `ai/notes/kernel_reverse_design.md`.
+- `Rev/` — reverse mode: the **own index** access pattern of a work-group program, and **kernels given as
+  access patterns and a local function** (`Rev/Pattern*.lean`: stencils, tables, patterns of the user, several
+  differentiated inputs and outputs, tensors over any index types; forward and reverse mode); design and state
+  in `ai/notes/kernel_reverse_design.md`.
   - `Rev/Local.lean` — `Kernel.localAt k act`: no shared array, the buffers `act` marks are loaded at the index
     `gid * l + lid` of the work item only (`Expr.isOwn`, `Ctx.own`; `l = k.lsize`; plain `gid` when `l = 1`: the
     program of a per-element kernel), stores at it; `Expr.loads_of_localAt`, `Stmt.loads_of_localAt` (the check as
@@ -143,40 +144,66 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
     and a dot product). A local derivative is diagonal,
     so its own adjoint (`hasRevFDeriv_of_local_self`): the pullback at `w` is **one launch of the derivative
     program with `w` as the tangent input**; no adjoint program is needed for this pattern.
-  - `Rev/Pattern.lean` — `PatternKernel` (`params`, `bufs`, `pat : AccessPattern`, `fn`: the local function, a
-    body whose first parameter is the small array of the slot values) and the three programs assembled from it:
-    `forward` (a per-element kernel over `x :: bufs`), `slotCot` (**launch A**, a per-element kernel of small
-    arrays over `w :: x :: bufs`: for every slot the derivative statement `tanStmt` = `Stmt.fwd` of the statement
-    of the local function, in the direction `w[i]` at that slot), `gatherT` (**launch B**, a `StoreKernel` over
-    `a :: dx :: bufs`: `dx[j] + ∑ a[bwd(j, k')]` stored at `j`). The pattern and the local function are moved
-    into the signatures by NumLean's `Subst` (`wk`, `wkB`, `fnSubst`, `localSubst`).
-  - `Rev/PatternEval.lean` — every model: `slotVals`, `localVal`, `Lemmas.forward_evalAt`, `gatherT_valAt`
-    (`accSum`), `gatherT_independent`, `gatherT_inPlace` (for every pattern: the launch in place needs no proof
-    from the caller).
-  - `Rev/PatternRun.lean` — the launches on tensors `R^[n]`, `R^[m]`: `PatternKernel.run`, `slotBuf`, `pullback`
-    (launch A, then launch B by `StoreKernel.runInPlace` into `dx`); `Lemmas.getElem_run`, `read_slotBuf`,
-    `getElem_pullback`.
-  - `Rev/PatternDeriv.lean` — lawful scalars: `localFn`, `SmoothAt`, `closed`, `smoothCheck`;
+  - `Rev/Pattern.lean` — `PatternKernel` (`params`, `bufs`, `pats`: one `AccessPattern` per differentiated input,
+    `outs`: the number of outputs of an item, `fn`: the local function, a body whose first parameters are the
+    small arrays of the slot values, one per input, and whose value is a small array of the outputs;
+    `PatternKernel.ofReal` for one output from a body of reals: `Body.vec1`, `Body.mapRet`) and the programs
+    assembled from it. The slot values of all the inputs are one small array of `K.slots` reals (the input `a`
+    starts at `K.off a`; `K.inputs`, `K.patAt a`), of which the arrays of the local function are slices
+    (`sliceE`). `forward` (a per-element kernel over `xs ++ bufs`), `tanK` (**forward mode**: the slots and the
+    slots of the tangents, one run of `tanStmt` = `Stmt.fwd` of the statement of the local function; over
+    `xs ++ dxs ++ bufs`), `slotCot` (**launch A**, a per-element kernel of small arrays over `w :: xs ++ bufs`:
+    per slot one run of `tanStmt` in the direction of the slot, dotted with the cotangents `w[i, ·]` of the
+    outputs), `gatherT p off` (**launch B** of one input, a per-element kernel over `a :: dx :: bufs`:
+    `dx[j] + ∑ a[pos(bwd(j, k'))]`, `slotPosE`). The patterns are moved into the signatures by NumLean's
+    `AccessPattern.lift` (`wk`), the local function by `Subst` (`fnSubst`, `localSubst`), the derivative
+    statement by `Stmt.subst` (`tanStmtIn`).
+  - `Rev/PatternEval.lean` — every model: lists of blocks (`getD_blocks`, `blocks_cases`), `Ins.append`,
+    `Body.Lemmas.eval_mapRet`, `AccessPattern.slotVal` with `eval_slotE`, `slotVal_eq` (the forward term of the
+    relation), `eval_lift_fcount/fwd/bcount/bwd`, `sliceEnv`, `PatternKernel.slotVals`, `localVal`,
+    `Lemmas.slotVals_block`, `slot_cases`, `forward_evalAt`, `gatherT_evalAt` (`accSum` of the backward terms),
+    `gatherT_inPlace` (for every pattern: the launch in place needs no proof from the caller).
+  - `Rev/PatternRun.lean` — the launches on tensors over any index types (the items are the indices of `I`, the
+    outputs a tensor over `O` with `nI * K.outs = nO`: `O = I` for one output, `O = I × Fin outs`; the tactic
+    `pattern_out`): `PatternKernel.run`, `tanRun`, `slotBuf`, `gather` (launch B by `ElemKernel.runInPlace` into
+    `dx`); `ElemKernel.Lemmas.getElem_runFlat_reindex`, `Lemmas.getElem_run`, `getElem_tanRun`, `read_slotBuf`,
+    `getElem_gather`.
+  - `Rev/PatternDeriv.lean` — lawful scalars: `localFn`, `SmoothAt`, `SmoothRun`, `closed`, `smoothCheck`;
     `Lemmas.tanStmt_correct` (`Stmt.fwd_correct` for the family of runs over the slot values),
-    `localFn_hasFDerivAt`, `slotCot_evalAt` (**the item of launch A returns the derivative of the local function
-    in the direction `w[i]` at each slot**).
-  - `Rev/PatternRev.lean` — **the theorem**: `Lemmas.hasRevFDeriv_run`, `hasRevFDerivUpdate_run` (the pullback in
-    place), for every pattern with `AccessPattern.Computes r Fin.val Fin.val`; `slotVals_getFlat`,
-    `getElem_pullback_bterm` (the two launches against the relation, every model). The adjoint identity is
-    `Rel.Lemmas.Transposed.sum_eq`.
-  - `Rev/PatternInstances.lean` — patterns on flat tensors: `Rel.relabel`, `Computes.relabel`; `Rel.shift1D` with
-    `shift1D_computes` (a stencil on a line), `Rel.shift2Flat` with `shift2Flat_computes` (a grid with two axes,
-    row-major), `table_computes_of_slots`; `AccessPattern.block`, `Rel.block`, `block_computes` (a pattern written
-    from its four expressions).
-  - `Rev/PatternCommand.lean` — `kernel_rev foo in x (computes := h) (assuming := …) (smooth := …)` for a function
-    that is `PatternKernel.run`: `foo.revRules`, `foo.revKernel_closed`, `foo.revKernel_smooth`, `foo.revDeriv`,
-    `foo.pullbackInto`, `foo.arg_x.HasRevFDeriv_uncurried`, `foo.arg_x.HasRevFDerivUpdate_inPlace`, and the
-    `HasRevFDeriv`/`HasRevFDerivUpdate` rules. A second elaborator of the syntax `kernel_rev` (its own syntax
-    kind, with the clause `computes`).
-  - `Rev/PatternExample.lean` — end to end with checks at `Float64`: a stencil on a line (`quad1`, with `autodiff`
-    on a caller), the Laplace operator on a line and on a grid (`lap1`, `lap2`), a nonlinear stencil (`flux2`), a
-    P1 mesh energy through a table (`p1Energy`), a matrix in ELL form in the vector and in the values (`ellMulX`,
-    `ellMulVal`), the identity pattern, the refusals.
+    `localFn_hasFDerivAt`, `tanK_evalAt` (the item of the tangent program returns the derivative of the local
+    function at the slot values of the tangents), `slotCot_evalAt` (the item of launch A returns, per slot, the
+    derivatives of the outputs in the direction of the slot times the cotangents of the outputs).
+  - `Rev/PatternRev.lean` — **the theorems**: `InsTan` (the tangents of a tuple of inputs; `nil`, `cons_tensor`,
+    `cons_const`), `InsOnly`/`InsZero` (the tangent in one input alone); `Lemmas.hasFwdFDeriv_run` (**forward
+    mode**: one launch of the tangent program, the inputs functions of a variable); `PatternKernel.cotOf` and
+    `Lemmas.hasAdjoint_tanRun_of_cot` (**the adjoint of the tangent launch in one input, from the entries of any
+    pullback**: the adjoint identity is `Rel.Lemmas.Transposed.sum_eq`), `hasAdjoint_tanRun` (launch A then
+    launch B of that input), `getElem_gather_sum`, `gather_add` (launch B accumulates). For every pattern with
+    `AccessPattern.Computes r` at the numberings `toFin`.
+  - `Rev/PatternCommand.lean` — `kernel_fwd foo in x y` and `kernel_rev foo in x y (computes := hx, hy)
+    (assuming := …) (smooth := …)` for a function that is `PatternKernel.run` with the inputs `(↑x, ↑y, ())`:
+    `foo.fwdRules`, `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`, `foo.fwdDeriv` (one `tanRun`),
+    `foo.arg_xy.HasFwdFDeriv_rule`; `foo.revDeriv` (launch A once, launch B per named input),
+    `foo.pullbackInto`, `foo.arg_xy.HasRevFDeriv_uncurried` (from the forward rule and
+    `HasAdjoint.prod_parts` over `hasAdjoint_tanRun`), `foo.arg_xy.HasRevFDerivUpdate_inPlace`, and the
+    `HasRevFDeriv`/`HasRevFDerivUpdate` rules. Second elaborators of the syntax of `kernel_fwd` and `kernel_rev`
+    (they leave a `Kernel.run` to `Fwd/Command.lean`).
+  - `Rev/PatternExample.lean` — end to end with checks at `Float64` (finite differences, the dot-product test
+    of the pullback against the tangent): stencils on a line (`quad1`, `lap1`, `slope1` under a condition), on a
+    matrix `R^[ny, nx]` (`lap2`, `flux2`) and on `R^[nz, ny, nx]` (`lap3`), a P1 mesh energy through a table
+    (`p1Energy`), a matrix in ELL form in the vector and the values at once (`ellMul`), a stencil next to an
+    own-index input (`react`), two outputs (`grad1`), forward mode alone, the refusals.
+  - `Rev/PatternSweep.lean`, `Rev/PatternSweepExample.lean` — **launch A by one reverse sweep** for a
+    straight-line local function: `Body.inline?`, `PatternKernel.withFn`, `sweepE` (reverse mode of an expression
+    tree, no tape), `sweepBody?`, `sweepK`, `slotBufSweep`; `Lemmas.sweepE_spec` (the identity against
+    `Expr.tan`, pure algebra), `sweepK_evalAt`, `hasAdjoint_tanRun_sweep`. Not wired into `kernel_rev`.
+  - `Rev/PatternOne.lean`, `Rev/PatternOneExample.lean` — **the one-launch adjoint**: `oneK` (the work item of a
+    source recomputes the cotangent of every slot that reads it, at the item of the slot: `Subst.atItemOf`),
+    `pullOne`; `Lemmas.oneK_inPlace`, `getElem_pullOne_sum`, `pullOne_add`, `hasAdjoint_tanRun_one`. Not wired
+    into `kernel_rev`.
+  - `Rev/PatternBroadcast.lean`, `Rev/PatternBroadcastExample.lean` — a scalar input: `Rel.broadcast`,
+    `AccessPattern.broadcast` (every item reads the one entry of an `R^[1]`), `broadcast_computes_toFin`;
+    `diffuse` (a stencil and a scalar coefficient), `autodiff` on a caller with the coefficient a scalar `a : R`.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,

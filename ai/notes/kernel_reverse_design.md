@@ -99,6 +99,77 @@ Not done, and why:
   minimal activity analysis for the local function (every local is active), sharing between the `slots` runs.
 * **A device**: the OpenCL backend is not ported to NumLean's `kernel-port`; the launches run by the interpreter.
 
+## State (2026-11-21, later, on NumLean `kernel-port` at `0b834e61`): several inputs and outputs, index types, forward mode
+
+What the section above lists as not done, and what became of it. The files are `Rev/Pattern*.lean`; the map is in
+`AGENTS.md`.
+
+* **The kernel** is now *a list of patterns + a local function with several outputs*: `PatternKernel` has
+  `pats` (one `AccessPattern` per differentiated input), `outs`, and `fn`, whose first parameters are the slot
+  arrays of the inputs (`(xv : real[3]) (av : real[3]) …`) and whose value is `real[outs]`
+  (`PatternKernel.ofReal` for a body of reals). Inside the assembled programs the slot values are one small
+  array of `K.slots` reals (the input `a` at `K.off a`); the arrays of the local function are slices of it.
+* **Tensors over any index types** (`R^[ny, nx]`, `R^[nz, ny, nx]`): the items of a launch are the indices of an
+  index type `I` (the launch runs over the axes of `I`), an input is a tensor over any index type, the outputs
+  are a tensor over `O` with `nI * outs = nO` (`O = I`, or `O = I × Fin outs`: the outputs of an item are a
+  row). The patterns are stated at the numberings `IndexType.toFin` (`shift2_computes_toFin`,
+  `Computes.onIndex`). Launch B stores into the storage of the cotangent (`ElemKernel.runInPlace`, N6.4) and the
+  result is reindexed (no copy).
+* **Forward mode** (`kernel_fwd foo in x y`): `PatternKernel.tanK`, one launch: the item loads its slots and the
+  slots of the tangents of the inputs and runs the derivative statement once. `Lemmas.hasFwdFDeriv_run`, with the
+  inputs functions of a variable (`InsTan`).
+* **Reverse mode in several inputs** (`kernel_rev foo in x y (computes := hx, hy)`): the theorem is per input,
+  `Lemmas.hasAdjoint_tanRun`: the tangent launch in a tangent of the input `a` alone has the adjoint *launch A,
+  then launch B of that input*; the command assembles the product with `HasAdjoint.prod_parts` and the forward
+  rule (`hasRevFDeriv_of_hasAdjoint`), as `kernel_rev` does for the own-index case. **Launch A is one launch for
+  all the inputs** (one slot buffer, `K.slots` entries per item); **launch B is one launch per input**, over the
+  entries of that input. One launch for all the cotangents (`KernelOps.runAllInPlace`) was not taken: the
+  launches B run over different grids (the entries of each input), and one grid for all would be a launch over
+  the largest with a guard per output; the proof is the same sum per input either way.
+* **Several outputs**: launch A dots the tangent of the outputs with the cotangents `w[i, ·]` (`Expr.dot` with
+  `Expr.loadv`), per slot. Several outputs as a tuple of tensors are not offered: a per-element kernel has one
+  output buffer, so the outputs of an item are interleaved (`R^[n, outs]`).
+* **An own-index input** is an input with `AccessPattern.identity`; **a scalar input** is an input `R^[1]` with
+  the broadcast pattern (`Rev/PatternBroadcast.lean`): launch B over its one entry is one work item that sums
+  over the items, in their order (a serial reduction; `sumPartials` is not used). A scalar *parameter* of the
+  kernel (an entry of `params`) is not a differentiated input of a pattern kernel.
+* **The core of the proof is now independent of how the pullback is computed**:
+  `Lemmas.hasAdjoint_tanRun_of_cot` takes any function whose entry `j` is the sum over the backward slots of `j`
+  of `K.cotOf` (the cotangent of a slot: the derivatives of the outputs in the direction of the slot times the
+  cotangents of the outputs). The two launches, the one launch and the reverse sweep are instances.
+
+* **One reverse sweep of the local function** (`Rev/PatternSweep.lean`): for a **straight-line** local function (a
+  chain of `let`s ending in the returned small array; no `Body.seq`, so no loops, branches or assignments;
+  `select` is allowed) the lets are inlined (`Body.inline?`, NumLean's `Expr.inst`) and every output is swept in
+  reverse over its expression tree (`PatternKernel.sweepE`): at a slot component `v[k]` the cotangent is added to
+  the accumulator, at an operation the cotangents of the operands are the factors of `RUn.tan`/`RBin.tan`
+  (`RBin.cotL`, `cotR`; the division in the form that needs no `≠ 0`). Active positions admit the unary and
+  binary real operations, `select`, and components of slot arrays with a literal index; anything else there
+  (vector operations, `dot`, `call`) makes `K.sweepBody?` return `none`, and launch A by forward mode remains.
+  Proved: `sweepE_spec` (the identity `⟨dV, A'⟩ = ⟨dV, A⟩ + ct * tangent(dV)`, pure algebra, no smoothness),
+  `sweepK_evalAt` (the item returns what `slotCot_evalAt` says launch A returns), `hasAdjoint_tanRun_sweep`
+  (the adjoint with `K.slotBufSweep` in the place of `K.slotBuf`). The extra hypothesis is the smoothness of the
+  kernel with the inlined body (`(K.withFn e).SmoothRun`, by the same check). **There is no tape**: a primal
+  subexpression is recomputed in every cotangent that needs it, and inlining copies a `let` to each use; the
+  cost is the size of the tree times its depth in the worst case, against `K.slots` forward runs. The sweep with
+  the lets kept as the tape, loops and branches, and a minimal-activity analysis beyond `Expr.active` are not
+  done. It is not offered by `kernel_rev` yet (the theorems and the launch are there; the command generates
+  launch A by forward mode).
+* **The one-launch variant** (`Rev/PatternOne.lean`): `PatternKernel.oneK p off r`, a launch over the sources of
+  one input: the work item of `j` goes through its backward slots, and for the pair `(i, k)` that a slot names
+  it loads the slots of the item `i`, runs the derivative statement in the direction of the slot `k` and adds
+  the dot product with `w[i, ·]`; no slot buffer. The trees of the item are placed at `i` with
+  `Subst.atItemOf` (N6.3), the extents of the launch over the items read from the buffer of `w`
+  (`hO`: the first axes of `O` are those of `I`; `rfl` for `O = I` and `O = I × Fin outs`). Proved for every
+  pattern with `Computes` (not only the shifts): `oneK_inPlace` (every model), `getElem_pullOne_sum`,
+  `pullOne_add`, `hasAdjoint_tanRun_one`. On `Float64` it gives exactly the cotangents of the two launches in
+  the examples. Its value is proved over the lawful scalars only (a slot that names nothing is skipped by an
+  `ite`, where launch B adds a zero). Not offered by `kernel_rev` yet.
+
+Not done: the wiring of the sweep and of the one launch into `kernel_rev` (a choice of the adjoint); the sweep
+with a tape; a scalar parameter as a differentiated input; several outputs as a tuple of tensors; the device
+(the OpenCL backend of `Kernel` is not in NumLean's `kernel-port`).
+
 ## How the slot patterns are done (2026-11-25): the pattern is a launch of its own
 
 A kernel that reads `x[ρ(i, k)]` is split into **the access pattern as a linear launch** (a gather with no

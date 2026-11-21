@@ -35,3 +35,9 @@ import NumLeanADKernel.Rev.PatternDeriv
 import NumLeanADKernel.Rev.PatternRev
 import NumLeanADKernel.Rev.PatternCommand
 import NumLeanADKernel.Rev.PatternExample
+import NumLeanADKernel.Rev.PatternBroadcast
+import NumLeanADKernel.Rev.PatternBroadcastExample
+import NumLeanADKernel.Rev.PatternOne
+import NumLeanADKernel.Rev.PatternOneExample
+import NumLeanADKernel.Rev.PatternSweep
+import NumLeanADKernel.Rev.PatternSweepExample
