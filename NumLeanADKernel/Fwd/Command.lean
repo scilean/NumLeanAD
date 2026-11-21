@@ -26,7 +26,8 @@ the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for
 
 What `foo` has to be (the command says which condition fails): its body is `WKernel.run` applied to a closed
 program; a named argument is an entry of the tuple of parameters (a scalar) or an entry `↑x` of the tuple of
-buffers (a tensor of reals of any index type: `R^[n]`, `R^[m, n]`), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
+buffers (a tensor of reals of any index type: `R^[n]`, `R^[m, n]`), or the initial output (an update in
+place), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
 is `WKernel.SmoothFree`.
 -/
 
@@ -140,7 +141,11 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
     let dep (e : Lean.Expr) : Bool := e.hasAnyFVar fun f => named.any (·.fvarId! == f)
     if k.hasFVar || k.hasLevelParam then
       throwError "kernel_fwd: the program must be a closed term; it depends on a variable:{indentExpr k}"
-    for (e, what) in [(gdims, "the grid"), (init, "the initial output"), (m, "the size of the output")] do
+    -- the initial output may be a named argument itself (an update in place: its tangent is the initial tangent)
+    let initNamed := isNamed init
+    if dep init && !initNamed then
+      throwError "kernel_fwd: the initial output depends on a named argument and is not one:{indentExpr init}"
+    for (e, what) in [(gdims, "the grid"), (m, "the size of the output")] do
       if dep e then throwError "kernel_fwd: {what} depends on a named argument:{indentExpr e}"
     for y in others do
       if dep (← inferType y) then throwError "kernel_fwd: the binder `{y}` depends on a named argument"
@@ -171,8 +176,8 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
         throwError "kernel_fwd: a buffer of the launch depends on a named argument and is not `↑x`:{indentExpr e}"
       else bFlags := bFlags.push false
     for x in named do
-      unless pEntries.contains x || bEntries.any (bufVar? · == some x) do
-        throwError "kernel_fwd: the named argument `{x}` is not a parameter or a buffer of the launch"
+      unless pEntries.contains x || bEntries.any (bufVar? · == some x) || (initNamed && x == init) do
+        throwError "kernel_fwd: the named argument `{x}` is not a parameter, a buffer or the initial output of the launch"
     let scalarArg (x : Lean.Expr) : Bool := pEntries.contains x
     -- the derivative program
     let pa := toExpr pFlags.toList
@@ -296,7 +301,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
       let value ← elabTerm (← `(
         let r := WKernel.runAll $kern ($params'S : Env $RS (WKernel.sig $kern).params)
           ($ins'S : Ins $RS (WKernel.sig $kern).bufs) $gdimsS (ms := [$mS, $mS])
-          ($initS, $zeroS, ()) $indep
+          ($initS, $(← if initNamed then exprToSyntax (tanOf init) else pure zeroS), ()) $indep
         (r.1, r.2.1))) none
       synthesizeSyntheticMVarsNoPostponing
       addDefinition fwdName (xs ++ dxs) (← instantiateMVars value)
@@ -419,10 +424,13 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name) : TermElabM Unit := do
               (fun $q : $V => ($(← tupleStx vsQ) : Bufs $RS (WKernel.sig $kS).bufs)) ($(← tupleStx vsW) : Bufs $RS (WKernel.sig $kern).bufs) :=
             fun $w $dw => $hb))
         tacs := tacs.push (← `(tactic| have hs := fun $w : $V => $hsW))
-        tacs := tacs.push (← `(tactic|
-          have h0 : NumLeanAD.HasFwdFDeriv $RS (fun _ : $V => $initS) (fun _ _ => ($initS, $zeroS)) :=
-            NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun $w => hasFDerivAt_const _ $w)
-              (fun _ _ => rfl)))
+        if initNamed then
+          tacs := tacs.push (← `(tactic| have h0 := $(hfs[idx init]!)))
+        else
+          tacs := tacs.push (← `(tactic|
+            have h0 : NumLeanAD.HasFwdFDeriv $RS (fun _ : $V => $initS) (fun _ _ => ($initS, $zeroS)) :=
+              NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun $w => hasFDerivAt_const _ $w)
+                (fun _ _ => rfl)))
         tacs := tacs.push (← `(tactic|
           have h := WKernel.Lemmas.hasFwdFDeriv_run $kS $paS $baS $rulesS $actsS
             (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r)

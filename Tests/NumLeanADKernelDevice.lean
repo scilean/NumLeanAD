@@ -10,7 +10,8 @@ tensors (the interpreter of the launch): the results are equal bit for bit.
 
 * `axpyR.fwd`: `a x + y`, no shared array;
 * `dotPartials.fwdDeriv`: the lanes of the dot product (an accumulator, `fma`, a shared array with its tangent
-  array, barriers, the halving tree).
+  array, barriers, the halving tree);
+* `gemmD.fwdDeriv`: the tiled matrix product on matrices (two shared tile arrays, a barrier in a loop).
 
 It needs a device at build time, so it is not a default target: `lake build NumLeanADKernelDevice`.
 (`CL Float64` has no `RealModelOps`, so the functions stated with the bundle do not run on it yet.)
@@ -36,6 +37,38 @@ def axpyHost := NumLeanADKernel.axpyR.fwd (2 : Float64) xh dxh yh dyh
 def axpyDev : (CL Float64)^[1000] × (CL Float64)^[1000] :=
   NumLeanADKernel.axpyR.fwd (2 : CL Float64) (Tensor.ofHost xh) (Tensor.ofHost dxh) (Tensor.ofHost yh)
     (Tensor.ofHost dyh)
+
+section Gemm
+
+variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
+  [ArrayType Rs R] [WKernelOps R]
+
+/-- `A B`, row-major, by one launch of the tiled product with tiles of 4 (stated with the separate classes, so
+that it runs on the device). -/
+def gemmD {I J K : Nat} (A : R^[I, K]) (B : R^[K, J]) (zero : R^[I * J]) : R^[I * J] :=
+  (gemmTiled 4).run ((I : Int), (J : Int), (K : Int), ()) (↑A, ↑B, ()) [(I + 3) / 4, (J + 3) / 4] zero
+    (Gemm.Lemmas.independent 4 I J K _ _ _ _ (I * J))
+
+end Gemm
+
+kernel_fwd gemmD in A B
+
+def Ah : Float64^[9, 7] := ⊞ (i : Fin 9) (j : Fin 7) => ((i.val * 7 + j.val * 3) % 11).toFloat * 0.25 - 1
+def Bh : Float64^[7, 10] := ⊞ (i : Fin 7) (j : Fin 10) => ((i.val * 5 + j.val * 2) % 13).toFloat * 0.125 - 0.5
+def dAh : Float64^[9, 7] := ⊞ (i : Fin 9) (j : Fin 7) => (if (i.val + j.val) % 2 = 0 then 1 else -0.5 : Float)
+def dBh : Float64^[7, 10] := ⊞ (i : Fin 7) (_ : Fin 10) => (i.val.toFloat * 0.1 : Float)
+
+def gemmHost := gemmD.fwdDeriv Ah Bh (Tensor.replicate 0) dAh dBh
+
+def gemmDev : (CL Float64)^[9 * 10] × (CL Float64)^[9 * 10] :=
+  gemmD.fwdDeriv (Tensor.ofHost Ah : (CL Float64)^[9, 7]) (Tensor.ofHost Bh : (CL Float64)^[7, 10])
+    (Tensor.ofHost (Tensor.replicate 0 : Float64^[9 * 10])) (Tensor.ofHost dAh) (Tensor.ofHost dBh)
+
+-- the tiled matrix product (9 x 7 times 7 x 10, three by three groups): device = host, the value and the tangent
+/-- info: (true, true) -/
+#guard_msgs in
+#eval ((Tensor.toHost gemmDev.1 : Float64^[9 * 10]).data.toArray == gemmHost.1.data.toArray,
+  (Tensor.toHost gemmDev.2 : Float64^[9 * 10]).data.toArray == gemmHost.2.data.toArray)
 
 -- the partial dot products of four groups and their tangents, on the host
 /--

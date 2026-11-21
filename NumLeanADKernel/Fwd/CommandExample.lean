@@ -99,6 +99,23 @@ kernel_fwd axpyL' in a x
 #eval axpyL'.fwdDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])
   (⊞ _ => (100 : Float) : Float64^[3]) 1 0
 
+/-! ### An update in place
+
+The initial output of the launch may be a named argument: its tangent is the initial tangent output. Here it is
+also a buffer of the launch (`y := a x + y`). -/
+
+/-- `y := a x + y`: the launch stores into `y`. -/
+def axpyIn (a : R) (x y : R^[n]) : R^[n] :=
+  (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] y (axpy_independent 64 _ _ _ n)
+
+kernel_fwd axpyIn in x y
+
+-- the tangent `a dx + dy = 2 · 1 + 0.5`
+/-- info: ([102.000000,104.000000,106.000000], [2.500000,2.500000,2.500000]) -/
+#guard_msgs in
+#eval axpyIn.fwdDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])
+  (⊞ _ => (100 : Float) : Float64^[3]) (⊞ _ => (1 : Float) : Float64^[3]) (⊞ _ => (0.5 : Float) : Float64^[3])
+
 /-! ### The reductions of NumLeanKernel
 
 `KernelLang.sumPartials` and `KernelLang.dotPartials` are launches of NumLeanKernel's library: lanes with an
