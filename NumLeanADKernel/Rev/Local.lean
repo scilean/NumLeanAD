@@ -1,5 +1,6 @@
 import NumLeanADKernel.Fwd.ProgCorrect
 import NumLean.Kernel.Run.Internal.GroupState
+import NumLean.Kernel.IR.LoadsLemmas
 
 /-!
 # Programs that read some buffers only at the work item's own index
@@ -14,6 +15,10 @@ Then what the work item `i` stores depends on the marked buffers only through th
 (`Kernel.Lemmas.mem_stores_localAt`): two launches whose marked buffers agree at `i`, and whose other inputs are
 the same, issue the same stores to the destination `i`. Nothing here is about derivatives; it holds in every
 model.
+
+The check is turned into NumLean's proposition about loads (`Expr.loads_of_localAt`, `Stmt.loads_of_localAt`:
+`Expr.Loads`, `Stmt.Loads` of `IR/Loads.lean`), and the congruence of a statement is NumLean's
+(`Stmt.Lemmas.congr_of_loads`, for the contexts of `CtxAgree.agreeOn`).
 -/
 
 namespace NumLean.KernelLang
@@ -142,125 +147,90 @@ theorem Expr.eval_of_isOwn (c : Ctx R S) (ρ : Env R Γ) (e : Expr S Γ .int) (h
     simp
   · cases h
 
-theorem Expr.eval_localAt (h : CtxAgree act l own c₁ c₂) (ρ : Env R Γ) {τ : Ty} (e : Expr S Γ τ)
-    (he : e.localAt act l own = true) : e.eval c₁ ρ = e.eval c₂ ρ := by
+/-- An expression that is the index of the work item performs no load. -/
+theorem Expr.loads_of_isOwn (P : {σ : Ty} → Var S.bufs σ → Int → Prop) (c : Ctx R S) (ρ : Env R Γ)
+    (e : Expr S Γ .int) (h : e.isOwn l = true) : e.Loads P c ρ := by
+  unfold Expr.isOwn at h
+  split at h
+  · exact ⟨⟨trivial, trivial⟩, trivial⟩
+  · trivial
+  · cases h
+
+/-- **The loads of an expression that passes the check** (`Expr.Loads`, NumLean's `IR/Loads.lean`): a load of a
+marked buffer is at the index of the work item. -/
+theorem Expr.loads_of_localAt (c : Ctx R S) (hlid : own = true → l = 1 → Env.headInt c.params = 0) (ρ : Env R Γ)
+    {τ : Ty} (e : Expr S Γ τ) (he : e.localAt act l own = true) :
+    e.Loads (fun {_} b i => act b.idx = false ∨ (own = true ∧ i = c.own l)) c ρ := by
   induction e with
-  | var | litInt | litNat | litSci | litBool => rfl
-  | param v => simp only [Expr.eval, h.params]
-  | gid => simp only [Expr.eval, h.gid]
-  | len b => simp only [Expr.eval, h.size b]
-  | dim b k => simp only [Expr.eval, h.dims b]
-  | odim k => simp only [Expr.eval, h.odims]
-  | gaxis r k => simp only [Expr.eval, h.odims, h.gid]
   | load b i ih =>
     simp only [Expr.localAt, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at he
-    simp only [Expr.eval, ih he.1]
-    rcases he.2 with hb | hg
-    · exact h.inact b hb _
-    · rw [Expr.eval_of_isOwn c₂ ρ i hg.2 (h.params ▸ h.lid hg.1), ← h.own_eq]
-      exact h.own hg.1 b
+    exact ⟨ih he.1, he.2.imp_right fun hg => ⟨hg.1, Expr.eval_of_isOwn c ρ i hg.2 (hlid hg.1)⟩⟩
   | loadv b n i ih =>
     simp only [Expr.localAt, Bool.and_eq_true, Bool.not_eq_true'] at he
-    simp only [Expr.eval, ih he.1, h.inact b he.2]
-  | runa op a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
-  | rbin op a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | ineg a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
-  | ibin op a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | rcmp op a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | icmp op a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | not a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
-  | and a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | or a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | select k a b ihk iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he
-    simp only [Expr.eval, ihk he.1.1, iha he.1.2, ihb he.2]
-  | toReal a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
+    exact ⟨ih he.1, fun _ => .inl he.2⟩
   | vofFn f ih =>
     simp only [Expr.localAt, List.all_eq_true] at he
-    have e : (fun j => (f j).eval c₁ ρ) = fun j => (f j).eval c₂ ρ :=
-      funext fun j => ih j (he j (List.mem_finRange j))
-    simp only [Expr.eval, e]
-  | vconst a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
-  | vuna op a ih => simp only [Expr.localAt] at he; simp only [Expr.eval, ih he]
-  | vbin op a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
-  | @comp r s a k iha ihk =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihk he.2]
+    exact fun j => ih j (he j (List.mem_finRange j))
   | call f xs ih =>
     simp only [Expr.localAt, List.all_eq_true] at he
-    have e : (fun i => (xs i).eval c₁ ρ) = fun i => (xs i).eval c₂ ρ :=
-      funext fun i => ih i (he i (List.mem_finRange i))
-    simp only [Expr.eval, e]
-  | dot a b iha ihb =>
-    simp only [Expr.localAt, Bool.and_eq_true] at he; simp only [Expr.eval, iha he.1, ihb he.2]
+    exact fun j => ih j (he j (List.mem_finRange j))
+  | _ => simp_all [Expr.localAt, Expr.Loads]
+
+/-- **The loads of a statement that passes the check** (`Stmt.Loads`): a load of a marked buffer is at the index
+of the work item. -/
+theorem Stmt.loads_of_localAt (c : Ctx R S) (hlid : l = 1 → Env.headInt c.params = 0) {Γ : List Ty} (s : Stmt S Γ)
+    (hs : s.localAt act l = true) :
+    ∀ (ρ : Env R Γ) (ws : List (Write R S.outs)),
+      s.Loads (fun _ {_} b i => act b.idx = false ∨ (true = true ∧ i = c.own l)) c ρ ws := by
+  have he : ∀ {Γ : List Ty} (ρ : Env R Γ) {τ : Ty} (e : Expr S Γ τ), e.localAt act l true = true →
+      e.Loads (fun {_} b i => act b.idx = false ∨ (true = true ∧ i = c.own l)) c ρ :=
+    fun ρ _ e h => Expr.loads_of_localAt c (fun _ => hlid) ρ e h
+  induction s with
+  | skip => exact fun _ _ => trivial
+  | seq a b iha ihb =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    exact fun ρ ws => ⟨iha hs.1 ρ ws, ihb hs.2 _ _⟩
+  | assign v e => exact fun ρ _ => he ρ e hs
+  | setComp v k e =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    exact fun ρ _ => ⟨he ρ k hs.1, he ρ e hs.2⟩
+  | letMut e rest ih =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    exact fun ρ ws => ⟨he ρ e hs.1, ih hs.2 _ ws⟩
+  | ite k t e iht ihe =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    intro ρ ws
+    refine ⟨he ρ k hs.1.1, ?_⟩
+    cases k.eval c ρ
+    · exact ihe hs.2 ρ ws
+    · exact iht hs.1.2 ρ ws
+  | forRange lo hi body ih =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    exact fun ρ ws => ⟨he ρ lo hs.1.1, he ρ hi hs.1.2, fun _ _ => ih hs.2 _ _⟩
+  | store b i e =>
+    simp only [Stmt.localAt, Bool.and_eq_true] at hs
+    exact fun ρ _ => ⟨Expr.loads_of_isOwn _ c ρ i hs.1, he ρ e hs.2⟩
+
+/-- The contexts of `CtxAgree` agree on the loads of a program that passes the check (`Ctx.AgreeOn`). -/
+theorem CtxAgree.agreeOn (h : CtxAgree act l own c₁ c₂) :
+    Ctx.AgreeOn (fun {_} b i => act b.idx = false ∨ (own = true ∧ i = c₁.own l)) c₁ c₂ :=
+  ⟨h.params.symm, h.gid.symm, h.odims.symm, fun b => (h.size b).symm, fun b => (h.dims b).symm, fun b i hP => by
+    rcases hP with hb | ⟨ho, rfl⟩
+    · exact (h.inact b hb i).symm
+    · exact (h.own ho b).symm⟩
+
+/-- An expression that passes the check has the same value in two contexts that agree where it looks: the
+congruence of NumLean's `IR/LoadsLemmas.lean` for its loads. -/
+theorem Expr.eval_localAt (h : CtxAgree act l own c₁ c₂) (ρ : Env R Γ) {τ : Ty} (e : Expr S Γ τ)
+    (he : e.localAt act l own = true) : e.eval c₁ ρ = e.eval c₂ ρ :=
+  (Expr.Lemmas.eval_congr_of_loads h.agreeOn ρ e (Expr.loads_of_localAt c₁ h.lid ρ e he)).symm
 
 /-- **A statement that looks at the marked buffers at the index of the work item only leaves the same variables
-and issues the same stores** in two contexts that agree there. -/
-theorem Stmt.eval_localAt (h : CtxAgree act l true c₁ c₂) {Γ : List Ty} (s : Stmt S Γ) (hs : s.localAt act l = true) :
-    ∀ ρ : Env R Γ, s.eval c₁ ρ = s.eval c₂ ρ ∧ s.writes c₁ ρ = s.writes c₂ ρ := by
-  induction s with
-  | skip => exact fun _ => ⟨rfl, rfl⟩
-  | seq a b iha ihb =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    obtain ⟨e1, w1⟩ := iha hs.1 ρ
-    obtain ⟨e2, w2⟩ := ihb hs.2 (a.eval c₂ ρ)
-    refine ⟨?_, ?_⟩ <;> simp only [Stmt.eval, Stmt.writes, e1, w1, e2, w2]
-  | assign v e =>
-    intro ρ
-    simp only [Stmt.localAt] at hs
-    refine ⟨?_, rfl⟩
-    simp only [Stmt.eval, Expr.eval_localAt h ρ e hs]
-  | setComp v k e =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    refine ⟨?_, rfl⟩
-    simp only [Stmt.eval, Expr.eval_localAt h ρ k hs.1, Expr.eval_localAt h ρ e hs.2]
-  | letMut e rest ih =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    obtain ⟨e1, w1⟩ := ih hs.2 (e.eval c₂ ρ, ρ)
-    refine ⟨?_, ?_⟩ <;> simp only [Stmt.eval, Stmt.writes, Expr.eval_localAt h ρ e hs.1, e1, w1]
-  | ite k t e iht ihe =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    refine ⟨?_, ?_⟩ <;>
-      simp only [Stmt.eval, Stmt.writes, Expr.eval_localAt h ρ k hs.1.1, (iht hs.1.2 ρ).1, (iht hs.1.2 ρ).2,
-        (ihe hs.2 ρ).1, (ihe hs.2 ρ).2]
-  | forRange lo hi body ih =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    have el := Expr.eval_localAt h ρ lo hs.1.1
-    have eh := Expr.eval_localAt h ρ hi hs.1.2
-    have hf : (fun (i : Int) (ρ' : Env R _) => (body.eval c₁ (i, ρ')).2) = fun i ρ' => (body.eval c₂ (i, ρ')).2 :=
-      funext fun i => funext fun ρ' => by rw [(ih hs.2 (i, ρ')).1]
-    have hg : (fun (i : Int) (st : Env R _ × List (Write R S.outs)) =>
-          ((body.eval c₁ (i, st.1)).2, st.2 ++ body.writes c₁ (i, st.1))) =
-        fun i st => ((body.eval c₂ (i, st.1)).2, st.2 ++ body.writes c₂ (i, st.1)) :=
-      funext fun i => funext fun st => by rw [(ih hs.2 (i, st.1)).1, (ih hs.2 (i, st.1)).2]
-    refine ⟨?_, ?_⟩
-    · show forLoop (lo.eval c₁ ρ) (hi.eval c₁ ρ - lo.eval c₁ ρ).toNat (fun i ρ' => (body.eval c₁ (i, ρ')).2) ρ =
-        forLoop (lo.eval c₂ ρ) (hi.eval c₂ ρ - lo.eval c₂ ρ).toNat (fun i ρ' => (body.eval c₂ (i, ρ')).2) ρ
-      rw [el, eh, hf]
-    · show (forLoop (lo.eval c₁ ρ) (hi.eval c₁ ρ - lo.eval c₁ ρ).toNat
-          (fun i (st : Env R _ × List (Write R S.outs)) =>
-            ((body.eval c₁ (i, st.1)).2, st.2 ++ body.writes c₁ (i, st.1))) (ρ, [])).2 =
-        (forLoop (lo.eval c₂ ρ) (hi.eval c₂ ρ - lo.eval c₂ ρ).toNat
-          (fun i (st : Env R _ × List (Write R S.outs)) =>
-            ((body.eval c₂ (i, st.1)).2, st.2 ++ body.writes c₂ (i, st.1))) (ρ, [])).2
-      rw [el, eh, hg]
-  | store b i e =>
-    intro ρ
-    simp only [Stmt.localAt, Bool.and_eq_true] at hs
-    refine ⟨rfl, ?_⟩
-    simp only [Stmt.writes, Expr.eval_of_isOwn c₁ ρ i hs.1 (h.lid rfl),
-      Expr.eval_of_isOwn c₂ ρ i hs.1 (h.params ▸ h.lid rfl), h.own_eq, Expr.eval_localAt h ρ e hs.2]
+and issues the same stores** in two contexts that agree there (`Stmt.Lemmas.congr_of_loads`). -/
+theorem Stmt.eval_localAt (h : CtxAgree act l true c₁ c₂) {Γ : List Ty} (s : Stmt S Γ) (hs : s.localAt act l = true)
+    (ρ : Env R Γ) : s.eval c₁ ρ = s.eval c₂ ρ ∧ s.writes c₁ ρ = s.writes c₂ ρ :=
+  have r := Stmt.Lemmas.congr_of_loads (fun _ => h.agreeOn) s ρ [] (Stmt.loads_of_localAt c₁ (h.lid rfl) s hs ρ [])
+  ⟨r.1.symm, r.2.symm⟩
 
 /-- Every store of such a statement is at the index of the work item. -/
 theorem Stmt.idx_of_localAt (c : Ctx R S) (hlid : l = 1 → Env.headInt c.params = 0) {Γ : List Ty} (s : Stmt S Γ)

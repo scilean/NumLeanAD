@@ -324,7 +324,7 @@ theorem WritesSh.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : Li
     simp only [List.flatMap_cons, List.map_append]
     rw [ih]
     by_cases hcb : c.idx = b.idx
-    · obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+    · obtain ⟨hty, e⟩ := Var.Lemmas.eq_of_idx c b hcb
       cases hty
       subst e
       obtain rfl : dc = db := Option.some.inj (hc.symm.trans hdb)
@@ -339,7 +339,7 @@ theorem WritesSh.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : Li
       rfl
   | @consN σ c hc i x rest rest' hr ih =>
     have hcb : c.idx ≠ b.idx := fun hcb => by
-      obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+      obtain ⟨hty, e⟩ := Var.Lemmas.eq_of_idx c b hcb
       cases hty
       subst e
       exact absurd (hc.symm.trans hdb) (by simp)

@@ -555,8 +555,8 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
                       agree ← `(Bufs.AgreeAt.cons_atL $agree
                         (AnyBuf.view $(← exprToSyntax (e.replaceFVar y ds[j]!)))
                         (AnyBuf.view $(← exprToSyntax (e.replaceFVar y d'))) rfl rfl
-                        ((AnyBuf.Lemmas.view_ofTensor_read _ $iI).trans
-                          (($hiI).trans (AnyBuf.Lemmas.view_ofTensor_read _ $iI).symm)))
+                        ((AnyBuf.Lemmas.read_ofTensor _ $iI).trans
+                          (($hiI).trans (AnyBuf.Lemmas.read_ofTensor _ $iI).symm)))
                     else
                       agree ← `(Bufs.AgreeAt.cons_sameL $agree true
                         (AnyBuf.view $(← exprToSyntax (e.replaceFVar y (tan ds y)))))

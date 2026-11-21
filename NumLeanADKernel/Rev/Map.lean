@@ -109,17 +109,6 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
   [TensorRingOps Rs R] [LawfulTensorRingOps Rs R]
 variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [KernelOps R]
 
-omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [KernelOps R] in
-/-- A read of the buffer of a tensor inside it: the entry. -/
-theorem AnyBuf.Lemmas.view_ofTensor_read {n : Nat} (t : R^[n]) (i : Fin n) :
-    (AnyBuf.ofTensor t).view.read (i.val : Int) = t[i] := by
-  unfold BufView.read
-  split
-  · rw [Int.toNat_natCast]
-    exact AnyBuf.Lemmas.view_ofTensor_get t i
-  · rename_i h
-    exact absurd ⟨Int.natCast_nonneg _, by rw [Int.toNat_natCast]; exact i.isLt⟩ h
-
 namespace Kernel.Lemmas
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in

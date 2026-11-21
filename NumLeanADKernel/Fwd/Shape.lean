@@ -41,18 +41,18 @@ theorem PrimEq.set (hw : m.Wf) (h : m.PrimEq ρ ρ') {τ : Ty} (v : Var Γ τ) (
     m.PrimEq (ρ.set v x) (ρ'.set (m.prim v) x) := by
   refine ⟨fun {σ} w => ?_⟩
   by_cases e : v.idx = w.idx
-  · obtain ⟨hty, e'⟩ := Var.eq_of_idx v w e
+  · obtain ⟨hty, e'⟩ := Var.Lemmas.eq_of_idx v w e
     cases hty
     subst e'
-    rw [Env.get_set_self, Env.get_set_self]
-  · rw [Env.get_set_ne _ _ _ _ e, Env.get_set_ne _ _ _ _ (fun e' => e (hw.prim_inj _ _ e')), h.get]
+    rw [Env.Lemmas.get_set_self, Env.Lemmas.get_set_self]
+  · rw [Env.Lemmas.get_set_ne _ _ _ _ e, Env.Lemmas.get_set_ne _ _ _ _ (fun e' => e (hw.prim_inj _ _ e')), h.get]
 
 omit [ROps R] in
 /-- An assignment to a tangent changes no value of the program. -/
 theorem PrimEq.set_tan (hw : m.Wf) (h : m.PrimEq ρ ρ') {τ : Ty} (v : Var Γ τ) (dv : Var Γ' τ)
     (ht : m.tan v = some dv) (y : τ.denote R) : m.PrimEq ρ (ρ'.set dv y) := by
   refine ⟨fun {σ} w => ?_⟩
-  rw [Env.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.get]
+  rw [Env.Lemmas.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.get]
 
 omit [ROps R] in
 theorem PrimEq.dual (h : m.PrimEq ρ ρ') {τ : Ty} (x dx : τ.denote R) :
@@ -305,7 +305,7 @@ theorem scalarsAt_prim (hmo : mo.Wf) {ws : List (Write R O)} {ws' : List (Write 
     ws'.flatMap (Write.scalarsAt (mo.prim b).idx) = ws.flatMap (Write.scalarsAt b.idx) := by
   have key : ∀ {σ : Ty} (c : Var O σ), (mo.prim c).idx = (mo.prim b).idx ↔ c.idx = b.idx := fun c =>
     ⟨fun e => hmo.prim_inj c b e, fun hcb => by
-      obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+      obtain ⟨hty, e⟩ := Var.Lemmas.eq_of_idx c b hcb
       cases hty
       subst e
       rfl⟩
@@ -496,7 +496,7 @@ theorem WritesSh.valueAt (hsh : shm.Wf) {ws : List (Write R (shared ++ S.outs))}
       obtain ⟨du, hdu, rfl⟩ := Option.map_eq_some_iff.mp hb
       by_cases hip : i = (p : Int)
       · by_cases huv : u.idx = v.idx
-        · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
+        · obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx u v huv
           have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y :=
             fun y => by simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
           have a2 : ∀ y : σ.denote R, Write.at? (S := S') (shm.prim u) p
@@ -548,7 +548,7 @@ theorem WritesSh.valueAt (hsh : shm.Wf) {ws : List (Write R (shared ++ S.outs))}
     rcases Var.split_spec shared b with ⟨u, rfl⟩ | ⟨u, rfl⟩
     · by_cases hip : i = (p : Int)
       · by_cases huv : u.idx = v.idx
-        · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
+        · obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx u v huv
           have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y :=
             fun y => by simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
           have a2 : ∀ y : σ.denote R, Write.at? (S := S') (shm.prim u) p

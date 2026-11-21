@@ -140,3 +140,91 @@ expressions) with its evaluation lemma. Either is fine.
 2. Stencil shifts: N3 for `shiftN`, N4.
 3. Tables: N2, N3 for `table`.
 4. Families with a declared transpose: nothing new.
+
+## N6. After the first use of N1 to N4 (2026-11-21, NumLean `kernel-port` at `76eecb4c`)
+
+What `NumLeanADKernel/Rev/Pattern*.lean` used: N1 as `StoreKernel.runInPlace` with
+`StoreKernel.Lemmas.inPlace_of_own`; N2 for the tables; N3 as it is (`Computes`, `read_fwd`, `read_bwd`,
+`slot_lt`, `Rel.Lemmas.Transposed.sum_eq`, `Lemmas.accSum_eq_sum`); N4 as `Body.toAssign` with the slot values a
+parameter of the local function (`SubstAt` is not used yet: launch A runs the local function at its own item).
+The requests below are what was written on the AD side for lack of them, or what blocks the next step. None
+blocks what is done.
+
+**N6.1 A pattern in a signature with more buffers.** `p : AccessPattern S` is used in three signatures (the
+forward program, launch A, launch B: `S` with one or two buffers in front). Today every expression is moved
+separately: `(p.fwd .gid (.litInt k)).subst σ`, with the argument expressions chosen before the move, because
+a pattern cannot be moved as a whole (its fields take argument expressions of the target). Needed:
+
+    def AccessPattern.lift (p : AccessPattern S) (σ : Subst S S' []) : AccessPattern S'
+    theorem AccessPattern.Lemmas.Computes.lift (h : p.Computes r encI encJ c) (ha : σ.Agree c c' ()) :
+        (p.lift σ).Computes r encI encJ c'
+    theorem AccessPattern.Lemmas.ReadsOnly.lift (h : p.ReadsOnly bufs) :
+        (p.lift σ).ReadsOnly (the positions of `σ.buf` of `bufs`)
+
+It needs the instantiation of a local of an expression by an expression (the argument), which `Subst` does not
+have.
+
+**N6.2 Patterns on flat tensors.** Proved on the AD side (`Rev/PatternInstances.lean`), better placed in
+`Scatter/AccessPatternLemmas.lean`:
+
+    def Rel.relabel (r : Rel I' J') (eI : I ≃ I') (eJ : J ≃ J') : Rel I J
+    theorem Rel.Lemmas.relabel_transposed (h : r.Transposed) : (r.relabel eI eJ).Transposed
+    theorem AccessPattern.Lemmas.Computes.relabel (h : p.Computes r encI' encJ' c) (eI) (eJ) (encI) (encJ)
+        (hI : ∀ i, encI i = encI' (eI i)) (hJ : ∀ j, encJ j = encJ' (eJ j)) :
+        p.Computes (r.relabel eI eJ) encI encJ c
+    -- the stencil on a line, between `Fin n` and `Fin m` numbered by themselves
+    theorem AccessPattern.Lemmas.shift1D_computes … :
+        (shiftN (d := 1) (fun _ => nE) (fun _ => mE) s (fun q _ => offE q)).Computes
+          (Rel.shift1D n m s off) Fin.val Fin.val c
+    -- two axes on row-major positions `Fin (ny * nx)`, `Fin (my * mx)`
+    theorem AccessPattern.Lemmas.shift2Flat_computes … :
+        (shift2 nyE nxE myE mxE s dyE dxE).Computes (Rel.shift2Flat ny nx my mx s off) Fin.val Fin.val c
+    -- a checked table whose number of slots is a number of the program
+    theorem AccessPattern.Lemmas.table_computes_of_slots (t : Table) (h : t.check = true) (s : Nat)
+        (hs : t.s = s) … : (table s mE nE conn ptr items).Computes (Rel.table t.m s t.n …) Fin.val Fin.val c
+    -- the block pattern: the item `i` reads `i * s + k`
+    def AccessPattern.block (S : Sig) (s : Nat) : AccessPattern S
+    theorem AccessPattern.Lemmas.block_computes (m s : Nat) (c : Ctx R S) :
+        (block S s).Computes (Rel.block m s) Fin.val Fin.val c
+
+And for tensors `R^[ny, nx]` (not done on the AD side): `Rel.encPt nx i = (IndexType.toFin i).val` for
+`i : Fin ny × Fin nx`, and `ElemKernel.run … (Fin ny × Fin nx)` with `sh.toList = [ny, nx]`.
+
+**N6.3 A tree placed at an item of another launch.** `Subst.atItem σ g` keeps `odim k` of the launch the tree is
+placed in. The one-launch adjoint places the local function, written for the launch over the items, in the
+launch over the sources, whose extents are other numbers. Needed:
+
+    def Subst.atItemOf (σ : Subst S S' Δ) (g : Expr S' Δ .int) (od : Nat → Expr S' Δ .int) : SubstAt S S' Δ
+    theorem SubstAt.Lemmas.agree_atItemOf … (hg : g.eval c' δ = (c.gid : Int))
+        (ho : ∀ k, (od k).eval c' δ = ((c.odims.getD k 1 : Nat) : Int)) : (σ.atItemOf g od).Agree c c' δ
+
+with `gaxis r k` computed from `g` and `od`.
+
+**N6.4 A per-element kernel in place.** Launch B is one value per work item, stored at the position of the work
+item: a per-element kernel. It is written as a `StoreKernel` (count `1`, destination `gid`) only because the
+launch in place and its rule exist there. Needed:
+
+    def ElemKernel.runInPlace (k : ElemKernel .real) (params) (ins) (j : Var k.sig.bufs .real) (h : …) :
+        Tensor R (Fin (ins.get j).size)
+    theorem ElemKernel.Lemmas.inPlace_of_own (k : ElemKernel .real) … (j : Nat)
+        (h : ∀ c : Ctx R k.sig, k.body.Loads (fun {_} b p => b.idx = j → p = (c.gid : Int)) c ()) :
+        k.toKernel.InPlace params bufs gdims j m
+    theorem ElemKernel.Lemmas.getElem_runInPlace … :
+        (k.runInPlace params ins j h)[i] = k.evalAt params (Ins.views _ ins) i.val gdims
+
+**N6.5 The slot buffer as the storage of a launch of small arrays.** Used as it is
+(`ElemKernel.runFlat`, `getElem_runFlat`: the scalar `w g + c`); the type of the result is
+`Tensor R (Fin (axesSize gdims * out.outWidth))`, and `(Ty.vec s).outWidth`, `(h(s)).numel` and `s` are equal by
+`rfl` only: `simp` and `rw` stop at them (a `Fin (h(s)).numel` where a `Fin s` is expected is "not type-correct
+at the transparency of instances"). A `@[simp]` lemma `(h(n)).numel = n` and `Ty.outWidth (.vec n) = n` would
+do; on the AD side every statement is written with `Fin (h(K.pat.slots)).numel`.
+
+**N6.6 Local copies removed.** `Var.Lemmas.eq_of_idx`, `Env.Lemmas.get_set_self`, `Env.Lemmas.get_set_ne`
+(`Run/Internal/SharedLemmas.lean`) and `AnyBuf.Lemmas.read_ofTensor` replace the copies of
+`Fwd/StmtCorrect.lean` and `Rev/Map.lean`. The first three are in an `Internal/` module that the AD side
+imports, as are `Expr.Lemmas.eval_subst`, `Body.Lemmas.eval_toAssign_nil`, `Expr.Lemmas.loads_subst`
+(`IR/Internal/SubstLemmas.lean`, `SubstLoadsLemmas.lean`) and `Bufs.Lemmas.get_append_inr`: if they are meant
+for users, a public lemma file should list them.
+
+**Still open from above:** the OpenCL backend for `Kernel` (the device tests of the AD side do not build), and
+with it the check that `runInPlace` makes no copy.

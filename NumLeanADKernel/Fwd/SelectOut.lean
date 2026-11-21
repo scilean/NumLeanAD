@@ -391,7 +391,7 @@ theorem Write.Lemmas.scalarsAt_only {O : List Ty} {σ : Ty} (j : Var O σ) (w : 
     (Write.sel (fun v => Var.only j v) w).toList.flatMap (Write.scalarsAt 0) = Write.scalarsAt j.idx w := by
   obtain ⟨t, i, v⟩ := w
   by_cases h : j.idx = t.idx
-  · obtain ⟨hty, e⟩ := Var.eq_of_idx j t h
+  · obtain ⟨hty, e⟩ := Var.Lemmas.eq_of_idx j t h
     cases hty
     subst e
     simp only [Write.sel, Var.only_self, Option.map_some, Option.toList_some, List.flatMap_cons, List.flatMap_nil,

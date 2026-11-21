@@ -22,7 +22,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`Tests/NumLeanADNumLeanTests/Tape*.lean`) against the closure form on the `llsq`, `ode`, `kmeans`, `lse`, `gmm` and `lstm` reference inputs, the by-reference tapes as a variant column |
 | `finindexbench` | `lean_exe` | `Benchmarks/FinIndexBench.lean` | NumLean's index paths (`Fin`, `Nat`, `Idx64` loops and reads, `ofFn` over a product, `setElem`) against raw `USize` loops; imports `NumLean` only |
 
-## `NumLeanADKernel/` — forward mode of work-group programs (experiment)
+## `NumLeanADKernel/` — forward and reverse mode of work-group programs (experiment)
 
 Everything is in the namespace `NumLean.KernelLang`, about the `Kernel` of NumLean's kernel language (branch
 `kernel-port` of NumLean; NumLean is a path dependency on `../NumLean-kp-stable2` until that branch is merged).
@@ -114,15 +114,20 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   device at build time; **it does not build on the branch `kernel-port`**: the OpenCL backend of the kernel language,
   the old `NumLeanKernelOpenCL`, is not ported to NumLean yet, and the file still imports it) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
   `CL Float64` against the host, equal bit for bit.
-- `Rev/` — reverse mode, the first access pattern (**own index**); design in `ai/notes/kernel_reverse_design.md`.
+- `Rev/` — reverse mode: the **own index** access pattern of a work-group program, and **kernels given as an
+  access pattern and a local function** (`Rev/Pattern*.lean`: stencils, tables, patterns of the user); design and
+  state in `ai/notes/kernel_reverse_design.md`.
   - `Rev/Local.lean` — `Kernel.localAt k act`: no shared array, the buffers `act` marks are loaded at the index
-    `gid * l + lid` of the work item only (`Expr.isOwn`, `Ctx.own`; `l = k.lsize`), stores at it; `CtxAgree`, `Expr.eval_localAt`, `Stmt.eval_localAt`, `Prog.Lemmas.eval_localAt`,
+    `gid * l + lid` of the work item only (`Expr.isOwn`, `Ctx.own`; `l = k.lsize`; plain `gid` when `l = 1`: the
+    program of a per-element kernel), stores at it; `Expr.loads_of_localAt`, `Stmt.loads_of_localAt` (the check as
+    NumLean's `Expr.Loads`/`Stmt.Loads`), `CtxAgree`, `CtxAgree.agreeOn`, `Expr.eval_localAt`,
+    `Stmt.eval_localAt` (NumLean's `congr_of_loads`), `Prog.Lemmas.eval_localAt`,
     `Kernel.Lemmas.mem_stores_localAt` (the stores to a destination depend on the marked buffers there only; every
     model); `Bufs.AgreeAt` built along the tuple (`nilL`, `cons_sameL`, `cons_atL`).
   - `Rev/Diagonal.lean` — `NumLeanAD.hasRevFDeriv_of_local`: a function `R^[n] → R^[n]` with a local forward
     derivative has the pullback `w ↦ (tangent in the direction of ones) ⊙ w` (no kernels in it).
   - `Rev/Map.lean` — `run_outStores_localAt`, `runAll_snd_local` (for an output of reals: `k.sig.outs[j]? = some .real`),
-    `hasRevFDeriv_run_local` (the theorem for a launch), `AnyBuf.Lemmas.view_ofTensor_read`.
+    `hasRevFDeriv_run_local` (the theorem for a launch).
   - `Rev/Parts.lean` — the adjoint of a derivative on a product, argument by argument: `HasAdjoint.prod_parts`,
     `IsLinearMap.restrict_fst/_snd`, `hasAdjoint_of_local` (an own-index tensor), `hasAdjoint_scalar_dot` (a
     scalar parameter: `w ↦ ⟪Λ 1, w⟫`), `hasRevFDeriv_of_hasAdjoint`.
@@ -138,6 +143,40 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
     and a dot product). A local derivative is diagonal,
     so its own adjoint (`hasRevFDeriv_of_local_self`): the pullback at `w` is **one launch of the derivative
     program with `w` as the tangent input**; no adjoint program is needed for this pattern.
+  - `Rev/Pattern.lean` — `PatternKernel` (`params`, `bufs`, `pat : AccessPattern`, `fn`: the local function, a
+    body whose first parameter is the small array of the slot values) and the three programs assembled from it:
+    `forward` (a per-element kernel over `x :: bufs`), `slotCot` (**launch A**, a per-element kernel of small
+    arrays over `w :: x :: bufs`: for every slot the derivative statement `tanStmt` = `Stmt.fwd` of the statement
+    of the local function, in the direction `w[i]` at that slot), `gatherT` (**launch B**, a `StoreKernel` over
+    `a :: dx :: bufs`: `dx[j] + ∑ a[bwd(j, k')]` stored at `j`). The pattern and the local function are moved
+    into the signatures by NumLean's `Subst` (`wk`, `wkB`, `fnSubst`, `localSubst`).
+  - `Rev/PatternEval.lean` — every model: `slotVals`, `localVal`, `Lemmas.forward_evalAt`, `gatherT_valAt`
+    (`accSum`), `gatherT_independent`, `gatherT_inPlace` (for every pattern: the launch in place needs no proof
+    from the caller).
+  - `Rev/PatternRun.lean` — the launches on tensors `R^[n]`, `R^[m]`: `PatternKernel.run`, `slotBuf`, `pullback`
+    (launch A, then launch B by `StoreKernel.runInPlace` into `dx`); `Lemmas.getElem_run`, `read_slotBuf`,
+    `getElem_pullback`.
+  - `Rev/PatternDeriv.lean` — lawful scalars: `localFn`, `SmoothAt`, `closed`, `smoothCheck`;
+    `Lemmas.tanStmt_correct` (`Stmt.fwd_correct` for the family of runs over the slot values),
+    `localFn_hasFDerivAt`, `slotCot_evalAt` (**the item of launch A returns the derivative of the local function
+    in the direction `w[i]` at each slot**).
+  - `Rev/PatternRev.lean` — **the theorem**: `Lemmas.hasRevFDeriv_run`, `hasRevFDerivUpdate_run` (the pullback in
+    place), for every pattern with `AccessPattern.Computes r Fin.val Fin.val`; `slotVals_getFlat`,
+    `getElem_pullback_bterm` (the two launches against the relation, every model). The adjoint identity is
+    `Rel.Lemmas.Transposed.sum_eq`.
+  - `Rev/PatternInstances.lean` — patterns on flat tensors: `Rel.relabel`, `Computes.relabel`; `Rel.shift1D` with
+    `shift1D_computes` (a stencil on a line), `Rel.shift2Flat` with `shift2Flat_computes` (a grid with two axes,
+    row-major), `table_computes_of_slots`; `AccessPattern.block`, `Rel.block`, `block_computes` (a pattern written
+    from its four expressions).
+  - `Rev/PatternCommand.lean` — `kernel_rev foo in x (computes := h) (assuming := …) (smooth := …)` for a function
+    that is `PatternKernel.run`: `foo.revRules`, `foo.revKernel_closed`, `foo.revKernel_smooth`, `foo.revDeriv`,
+    `foo.pullbackInto`, `foo.arg_x.HasRevFDeriv_uncurried`, `foo.arg_x.HasRevFDerivUpdate_inPlace`, and the
+    `HasRevFDeriv`/`HasRevFDerivUpdate` rules. A second elaborator of the syntax `kernel_rev` (its own syntax
+    kind, with the clause `computes`).
+  - `Rev/PatternExample.lean` — end to end with checks at `Float64`: a stencil on a line (`quad1`, with `autodiff`
+    on a caller), the Laplace operator on a line and on a grid (`lap1`, `lap2`), a nonlinear stencil (`flux2`), a
+    P1 mesh energy through a table (`p1Energy`), a matrix in ELL form in the vector and in the values (`ellMulX`,
+    `ellMulVal`), the identity pattern, the refusals.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,

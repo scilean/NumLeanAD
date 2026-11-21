@@ -1,4 +1,5 @@
 import NumLeanADKernel.Fwd.ExprCorrect
+import NumLean.Kernel.Run.Internal.SharedLemmas
 
 /-!
 # The derivative of a statement
@@ -26,28 +27,10 @@ variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
 variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {S S' : Sig} {Γ Γ' : List Ty}
 
-/-! ### Environments -/
+/-! ### Environments
 
-theorem Var.eq_of_idx : ∀ {Γ : List Ty} {τ σ : Ty} (v : Var Γ τ) (w : Var Γ σ), v.idx = w.idx → ∃ h : τ = σ, h ▸ v = w
-  | _, _, _, .here, .here, _ => ⟨rfl, rfl⟩
-  | _, _, _, .here, .there _, h => by simp [Var.idx] at h
-  | _, _, _, .there _, .here, h => by simp [Var.idx] at h
-  | _, _, _, .there v, .there w, h => by
-    obtain ⟨rfl, rfl⟩ := Var.eq_of_idx v w (Nat.succ.inj h)
-    exact ⟨rfl, rfl⟩
-
-omit [ROps R] [ToReal R] [LawfulROps R] in
-theorem Env.get_set_self : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (x : τ.denote R) (ρ : Env R Γ), (ρ.set v x).get v = x
-  | _, _, .here, _, _ => rfl
-  | _, _, .there v, x, ρ => Env.get_set_self v x ρ.2
-
-omit [ROps R] [ToReal R] [LawfulROps R] in
-theorem Env.get_set_ne : ∀ {Γ : List Ty} {τ σ : Ty} (v : Var Γ τ) (w : Var Γ σ) (x : τ.denote R) (ρ : Env R Γ),
-    v.idx ≠ w.idx → (ρ.set v x).get w = ρ.get w
-  | _, _, _, .here, .here, _, _, h => absurd rfl h
-  | _, _, _, .here, .there _, _, _, _ => rfl
-  | _, _, _, .there _, .here, _, _, _ => rfl
-  | _, _, _, .there v, .there w, x, ρ, h => Env.get_set_ne v w x ρ.2 fun e => h (congrArg Nat.succ e)
+`Var.Lemmas.eq_of_idx`, `Env.Lemmas.get_set_self` and `Env.Lemmas.get_set_ne` are NumLean's
+(`Kernel/Run/Internal/SharedLemmas.lean`). -/
 
 namespace VMap
 
@@ -150,14 +133,14 @@ theorem setDual_get_of_ne (ρ' : Env R Γ') {τ σ : Ty} (v : Var Γ τ) (x dx :
     (m.setDual ρ' v x dx).get u = ρ'.get u := by
   unfold setDual
   cases ht : m.tan v with
-  | some dv => simp only; rw [Env.get_set_ne _ _ _ _ h1, Env.get_set_ne _ _ _ _ (h2 dv ht)]
-  | none => simp only; rw [Env.get_set_ne _ _ _ _ h1]
+  | some dv => simp only; rw [Env.Lemmas.get_set_ne _ _ _ _ h1, Env.Lemmas.get_set_ne _ _ _ _ (h2 dv ht)]
+  | none => simp only; rw [Env.Lemmas.get_set_ne _ _ _ _ h1]
 
 omit [ROps R] [ToReal R] [LawfulROps R] in
 theorem setDual_get_prim (ρ' : Env R Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote R) :
     (m.setDual ρ' v x dx).get (m.prim v) = x := by
   unfold setDual
-  cases ht : m.tan v <;> simp only <;> rw [Env.get_set_self]
+  cases ht : m.tan v <;> simp only <;> rw [Env.Lemmas.get_set_self]
 
 variable {ρ : P → Env R Γ} {ρ' : Env R Γ'}
 
@@ -182,24 +165,24 @@ theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ)
     m.Rel p₀ dp (fun p => (ρ p).set v (x p)) (m.setDual ρ' v (x p₀) dx) where
   prim w := by
     by_cases hvw : v.idx = w.idx
-    · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx v w hvw
-      rw [setDual_get_prim, Env.get_set_self]
+    · obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx v w hvw
+      rw [setDual_get_prim, Env.Lemmas.get_set_self]
     · rw [setDual_get_of_ne _ _ _ _ _ (fun e => hvw (hw.prim_inj v w e)) (fun dv hdv => hw.tan_ne_prim v dv w hdv),
-        Env.get_set_ne _ _ _ _ hvw, h.prim]
+        Env.Lemmas.get_set_ne _ _ _ _ hvw, h.prim]
   tan w := by
     by_cases hvw : v.idx = w.idx
-    · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx v w hvw
-      have e : (fun p => ((ρ p).set v (x p)).get v) = x := funext fun p => Env.get_set_self _ _ _
+    · obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx v w hvw
+      have e : (fun p => ((ρ p).set v (x p)).get v) = x := funext fun p => Env.Lemmas.get_set_self _ _ _
       rw [e]
       unfold TanRel
       cases ht : m.tan v with
       | some dv =>
         simp only [setDual, ht]
-        rw [Env.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv v ht).symm, Env.get_set_self]
+        rw [Env.Lemmas.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv v ht).symm, Env.Lemmas.get_set_self]
         exact hx
       | none => exact hx0 ht
     · have e : (fun p => ((ρ p).set v (x p)).get w) = fun p => (ρ p).get w :=
-        funext fun p => Env.get_set_ne _ _ _ _ hvw
+        funext fun p => Env.Lemmas.get_set_ne _ _ _ _ hvw
       rw [e]
       have hwt := h.tan w
       unfold TanRel at hwt ⊢
@@ -373,7 +356,7 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       | some dv =>
         simp only [Stmt.eval, Stmt.writes, List.append_nil, and_true]
         rw [Expr.prim_eval hc (ρ₀ := ρ p₀) fun w => by
-          rw [Env.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.prim]]
+          rw [Env.Lemmas.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.prim]]
       | none =>
         simp only [Stmt.eval, Stmt.writes, and_true]
         rw [Expr.prim_eval hc h.prim]
@@ -407,7 +390,7 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       have hag : ∀ {τ : Ty} (w : Var _ τ),
           (ρ'.set dv (vset (ρ'.get dv) (k.eval (c p₀) (ρ p₀)) ((e.tan σ m).eval c' ρ'))).get (m.prim w) =
             (ρ p₀).get w := fun w => by
-        rw [Env.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.prim]
+        rw [Env.Lemmas.get_set_ne _ _ _ _ (hw.tan_ne_prim v dv w ht), h.prim]
       have hev : ((Stmt.setComp v k e).fwd σ acts m).eval c' ρ' =
             m.setDual ρ' v (vset ((ρ p₀).get v) (k.eval (c p₀) (ρ p₀)) (e.eval (c p₀) (ρ p₀)))
               (vset (ρ'.get dv) (k.eval (c p₀) (ρ p₀)) ((e.tan σ m).eval c' ρ')) ∧

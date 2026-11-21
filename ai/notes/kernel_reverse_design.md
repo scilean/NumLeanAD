@@ -30,7 +30,74 @@ host in `Tests/NumLeanADKernelDevice.lean`. No adjoint program is needed for thi
 arguments and scalar parameters are done (`Rev/Parts.lean`): the pullback of the tensor `x_b` is the tangent with
 `w` in the place of `dx_b` and zero elsewhere, the pullback of a scalar is the tangent in the direction `1` dotted
 with `w`; that is **one launch of the derivative program per named argument**. One adjoint program with an
-output per argument would do it in one launch. Not done: that program, the patterns with slots.
+output per argument would do it in one launch. Not done: that program. The patterns with slots: the next
+section (the fused form), and the split form after it.
+
+## State (2026-11-21, on NumLean `kernel-port` at `76eecb4c`): the fused form, two launches
+
+Done, for **one tensor read through an access pattern, one output**: the kernel is *pattern + local function*
+(`PatternKernel`, `Rev/Pattern.lean`), and the two-launch scheme of the owner's decision is built and proved for
+**every pattern with `AccessPattern.Computes`** (NumLean's N3), the identity, the grid shifts and the tables
+among them.
+
+* **The kernel.** `PatternKernel` has the parameters and buffers that are not differentiated, the pattern, and
+  the local function: the body of a per-element kernel whose first parameter is the small array of the slot
+  values (`kernel% (v : real[3]) … => …`, N4 in the form "the slots are a parameter"). The differentiated tensor
+  is not in its signature, so the local function cannot read it past the pattern.
+* **The forward launch** (`PatternKernel.run`, `K.forward`): one per-element launch, the item loads its slots
+  (zero for nothing and beyond its number of slots) and runs the local function. This is the fused forward
+  launch that the split form of 2026-11-25 lacked.
+* **Launch A** (`K.slotCot`, `PatternKernel.slotBuf`): a per-element kernel with a small array as its element:
+  the item `i` loads its slots once and returns the cotangents of its slots; the flat storage of the launch is the
+  slot buffer, `i * slots + k`. **The local function is not differentiated in reverse**: its statement is
+  differentiated by forward mode (`Stmt.fwd`, with nothing of the signature active and the slot values a local),
+  and launch A runs that derivative statement once per slot, in the direction `w[i]` at the slot. Over the reals
+  this is the cotangent of the slot (the derivative is linear); the proof is `Stmt.fwd_correct` for the family
+  of runs over the slot values and the uniqueness of the derivative (`Lemmas.slotCot_evalAt`). So D4 (recompute
+  the primal) holds, and no tape and no reverse transformation of the IR exist. Cost per item: one load per
+  slot, and `slots` runs of the derivative statement (a reverse sweep would be one).
+* **Launch B** (`K.gatherT`, `PatternKernel.pullback`): a store kernel, the item `j` stores
+  `dx[j] + ∑ a[bwd(j, k')]` at `j`, by `StoreKernel.runInPlace` into the buffer of `dx` (N1). Independence and
+  the in-place proposition are proved once for every pattern (`gatherT_independent`, `gatherT_inPlace`): the
+  pattern loads the buffers of the kernel, which are behind `a` and `dx`.
+* **The theorem** (`Rev/PatternRev.lean`): `hasRevFDeriv_run` and `hasRevFDerivUpdate_run` (D5: the pullback
+  accumulates, here in place), over a scalar with the lawful classes, under `K.closed` (a check), `K.SmoothAt`
+  at the slot values of every item (the hypotheses of forward mode, for the local function alone) and `Computes`
+  of the pattern for a relation between `Fin m` and `Fin n`. D1 is how it is proved: the derivative of the
+  launch is the derivative of the local function after the slot gather (linear), and the adjoint identity is
+  `Rel.Lemmas.Transposed.sum_eq`.
+* **The command**: `kernel_rev foo in x (computes := h) (assuming := …) (smooth := …)` (`Rev/PatternCommand.lean`),
+  the rules for the engine, and `foo.pullbackInto` (launch B into a given cotangent). The rules of the engine
+  call `foo.revDeriv`, whose launch B starts from a tensor of zeros: the engine's rule of a function of one
+  argument has no place for the cotangent that exists already. `foo.arg_x.HasRevFDerivUpdate_inPlace` is the
+  theorem of the in-place form, for a caller that has it.
+* **Examples with checks at `Float64`** (`Rev/PatternExample.lean`): stencils on a line and on a grid, the
+  Laplace operator in one and two dimensions, a local function under a condition, a P1 mesh energy through a
+  table, a matrix in ELL form in the vector (a table) and in the values (a pattern written by hand).
+* The own-index check accepts `gid` for a program with one work item per group (`Rev/Local.lean`), and its
+  congruence is NumLean's `Stmt.Lemmas.congr_of_loads`.
+
+Not done, and why:
+
+* **The one-launch variant** (the item of the source `j` recomputes the local function of every item that reads
+  `j`). Its program is launch B with the load of the slot buffer replaced by launch A's body placed at the item
+  `bwd(j, k') / slots` (`Body.toAssignAt`, `Subst.atItem`, N4), and its theorem is the same adjoint identity
+  with another `hPB`. Two things are in the way: `Subst.atItem` keeps the extents of the launch it is placed
+  in, which is the launch over the sources and not over the items (request N6.3), and the proof of the body is
+  a loop with a branch and the derivative statement inside. Nothing in the two-launch proof has to change.
+* **Several differentiated inputs through patterns in one kernel, several outputs, a scalar parameter or an
+  own-index tensor differentiated next to the pattern input.** `PatternKernel` has one slot array. The
+  generalisation is a list of patterns with one slot array each (launch A then stores one slot buffer per
+  input, launch B runs once per input); the proofs of `Rev/PatternDeriv.lean` and `Rev/PatternRev.lean` are
+  written for one. What works today: one pattern kernel per differentiated input for the same function
+  (`ellMulX`, `ellMulVal`), which are two functions for the engine.
+* **Tensors over other index types than `Fin n`** (`R^[ny, nx]`): the launches and the theorem are flat; a
+  relation over another index type is moved by `Rel.relabel` (`Rev/PatternInstances.lean`).
+* **Forward mode of a pattern launch** as a command (`kernel_fwd` refuses a `PatternKernel.run`); its derivative
+  exists in the proof (`hasRevFDeriv_run` constructs it) but no forward launch is generated.
+* **Reverse mode of the local function inside the IR** (one reverse sweep instead of `slots` forward runs), a
+  minimal activity analysis for the local function (every local is active), sharing between the `slots` runs.
+* **A device**: the OpenCL backend is not ported to NumLean's `kernel-port`; the launches run by the interpreter.
 
 ## How the slot patterns are done (2026-11-25): the pattern is a launch of its own
 

@@ -12,6 +12,8 @@ theorem (the rules, and the engine on a caller where it is used) and a check at 
 * `quad1`: **a stencil on a line**, `zᵢ = xᵢ² + xᵢ₋₁ xᵢ₊₁`: the gradient of `⟪z, y⟫` through `autodiff`, equal
   to the gradient of the same function written as shifts and an own-index kernel (`Rev/Example.lean`);
 * `lap1`: the Laplace operator on a line, `⟪A v, w⟫ = ⟪v, Aᵀ w⟫`, and the pullback in place;
+* `slope1`: a local function with a square root and a division, under `0 < eps`: `(assuming := …)` and
+  `(smooth := …)`;
 * `lap2`: **the Laplace operator on a grid with two axes** (five points), the same test, and its symmetry;
 * `flux2`: a nonlinear stencil on the grid, `(1 + u²) Δu`, against central finite differences;
 * `p1Energy`: **a mesh gather through a table**: the energy of every triangle of a mesh from the values at its
@@ -201,6 +203,71 @@ kernel_rev lap1 in x
   let rhs := dotF v g
   (decide (Float.abs (lhs - rhs) < 1e-12),
     decide (maxDiff (lap1.pullbackInto x w dx) (Tensor.ofFn fun i => dx[i] + g[i]) < 1e-15))
+
+/-! ### Under a condition on the inputs -/
+
+/-- `(v₂ - v₀) / sqrt(v₁² + eps)`: a square root and a division at slot values. -/
+def slopeFn : ElemKernel .real := kernel% (v : real[3]) (eps : real) (n : int) [] =>
+  return (v[2] - v[0]) / sqrt(v[1] * v[1] + eps)
+
+/-- `(xᵢ₊₁ - xᵢ₋₁) / sqrt(xᵢ² + eps)` on a line of `n` points. -/
+def slopeK : PatternKernel where
+  params := [.real, .int]
+  bufs := []
+  pat := AccessPattern.shiftN (d := 1) (fun _ {_} => .param (.there .here)) (fun _ {_} => .param (.there .here)) 3
+    (fun q _ {_} => .litInt ((q.val : Int) - 1))
+  fn := slopeFn.body
+
+/-- The local function of `slopeK` is smooth at all slot values when `eps` is positive: the argument of the
+square root and the divisor are not zero. -/
+theorem slopeK_smooth {R : Type} [ROps R] [ToReal R] [LawfulROps R] {Rt : {r : Rank} → Shape r → Type}
+    [SmallTensorOps R Rt] (rules : List PrimRule) (c : Ctx R slopeK.base) (heps : 0 < c.params.1)
+    (V : SmallTensor R h(3)) : slopeK.SmoothAt rules allActive c V := by
+  intro k d o
+  show Stmt.Smooth (slopeK.tanSMap rules) allActive c slopeK.tanMap
+    (slopeFn.body.toAssign slopeK.localSubst (.there .here)) _
+  simp only [slopeFn, Body.toAssign, Stmt.Smooth, Expr.subst, Expr.Smooth, RUn.SmoothAt, RBin.SmoothAt]
+  have h : 0 < toReal (vcomp V 1 * vcomp V 1 + c.params.1) := by
+    rw [LawfulRCOps.toReal_add (K := R), LawfulROps.toReal_mul]
+    have he : 0 < toReal c.params.1 := by
+      have := (Lemmas.lt_iff_toReal 0 c.params.1).mp heps
+      rwa [Lemmas.toReal_zero] at this
+    exact add_pos_of_nonneg_of_pos (mul_self_nonneg _) he
+  refine ⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, fun _ => trivial⟩,
+    ⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, fun _ => trivial⟩, trivial, fun _ => trivial⟩,
+      fun _ => NumLeanAD.Scalar.ne_zero_of_toReal_pos h⟩,
+    fun _ => NumLeanAD.Scalar.ne_zero_of_toReal_pos (by
+      show 0 < toReal (ROps.sqrt (vcomp V 1 * vcomp V 1 + c.params.1))
+      rw [LawfulROps.toReal_sqrt]
+      exact Real.sqrt_pos.mpr h)⟩
+
+/-- The forward launch. -/
+def slope1 (eps : R) (x : R^[n]) : R^[n] := slopeK.run (eps, (n : Int), ()) () x n
+
+kernel_rev slope1 in x
+  (computes := fun _ _ => AccessPattern.Lemmas.shift1D_computes _ _ 3 _ n n (fun k => (k : Int) - 1) _
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ => rfl))
+  (assuming := (heps : 0 < eps)) (smooth := fun _ => slopeK_smooth _ _ heps _)
+
+/--
+info: NumLeanADKernel.PatternExample.slope1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
+  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} (eps : R) [inst : ToReal R]
+  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] (heps : 0 < eps) :
+  HasRevFDeriv R (fun x => slope1 eps x) fun x => slope1.revDeriv eps x
+-/
+#guard_msgs in
+#check slope1.arg_x.HasRevFDeriv_uncurried
+
+-- against central finite differences
+/-- info: true -/
+#guard_msgs in
+#eval
+  let x := data 43 29
+  let v := data 47 29
+  let w := data 53 29
+  let lhs := dotF (fdDir (fun x => slope1 0.25 x) x v 1e-5) w
+  let rhs := dotF v ((slope1.revDeriv 0.25 x).2 w)
+  decide (Float.abs (lhs - rhs) < 1e-8)
 
 /-! ### The Laplace operator on a grid with two axes -/
 

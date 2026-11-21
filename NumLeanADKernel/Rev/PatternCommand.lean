@@ -49,7 +49,6 @@ the pullback: launch A and launch B), `foo.pullbackInto` (launch B in place), th
 syntax (name := kernelRevPatCmd) "kernel_rev " ident " in " ident kernelRevComputes (kernelFwdAssuming)?
   (kernelFwdSmooth)? : command
 
-set_option maxRecDepth 8000 in
 /-- `kernel_rev foo in x (computes := h)`. -/
 def elabKernelRevPattern (foo : Name) (xName : Name) (computes : Term)
     (assumed : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]) (smooth? : Option Term := none) :

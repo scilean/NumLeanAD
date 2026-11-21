@@ -231,7 +231,7 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
       by_cases hip : i = (p : Int)
       · by_cases huv : u.idx = v.idx
         · -- the store goes to the position: the value and its tangent
-          obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
+          obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx u v huv
           obtain ⟨ih1, ih2, ih3⟩ := ih x dx hx
           have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
             simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
@@ -307,7 +307,7 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
       have hdu : shm.tan u = none := by simpa using hb
       by_cases hip : i = (p : Int)
       · by_cases huv : u.idx = v.idx
-        · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
+        · obtain ⟨rfl, rfl⟩ := Var.Lemmas.eq_of_idx u v huv
           obtain ⟨ih1, ih2, ih3⟩ := ih x dx hx
           have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
             simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
