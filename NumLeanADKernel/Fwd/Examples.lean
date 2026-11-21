@@ -1,0 +1,129 @@
+import NumLeanADKernel.Basic
+import NumLeanADKernel.Fwd.KernelCorrect
+import NumLeanADKernel.Fwd.SmoothFree
+
+/-!
+# Forward mode of work-group programs: examples
+
+* the derivative programs of `axpy` and `groupDot`, as OpenCL C;
+* `WKernel.Smooth` discharged by evaluating a check of the program (`axpy`, `groupDot`: no operation that may
+  fail to have a derivative), and reduced to conditions on the inputs (`rsqrt`: a square root and a division);
+* `axpy_hasDerivAt`: the theorem of forward mode at a concrete program and a concrete choice of what is
+  differentiated;
+* the derivative programs run at `Float64` against the exact derivatives.
+-/
+
+open KernelLang NumLean NumLean.Tensor
+
+namespace NumLeanADKernel
+
+/-! ### The derivative programs -/
+
+/-- `z = a x + y` differentiated in `a` and in `x`: the parameters are `(a, da, n)`, the buffers `[x, dx, y]` and
+the outputs `[z, dz]`. -/
+def axpyFwd (l : Nat) : WKernel := (axpy l).fwd (params := [true]) (bufs := [true])
+
+example (l : Nat) : (axpyFwd l).sig.params = [.real, .real, .int] := rfl
+example (l : Nat) : (axpyFwd l).sig.bufs = [.real, .real, .real] := rfl
+example (l : Nat) : (axpyFwd l).sig.outs = [.real, .real] := rfl
+
+/-- The dot product of a group differentiated in both vectors: the shared array has a tangent array, and the
+barrier is where it was. -/
+def groupDotFwd (l : Nat) : WKernel := (groupDot l).fwd (bufs := [true, true])
+
+example (l : Nat) : (groupDotFwd l).sig.bufs = [.real, .real, .real, .real] := rfl
+example (l : Nat) : (groupDotFwd l).shared = [.real, .real] := rfl
+example (l : Nat) : (groupDotFwd l).ssize = [l, l] := rfl
+
+example : String := (axpyFwd 64).toOpenCL .f64 .i32
+example : String := (groupDotFwd 64).toOpenCL .f64 .i32
+
+/-! ### The proposition, discharged -/
+
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+
+/-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. The check is
+evaluated. -/
+theorem axpy_smooth (l : Nat) (params : Env ℝ (axpy l).sig.params) (bufs : Bufs ℝ (axpy l).sig.bufs)
+    (gdims : List Nat) : (axpy l).Smooth params bufs gdims :=
+  WKernel.Lemmas.smooth_of_smoothFree _ rfl _ _ _
+
+theorem groupDot_smooth (l : Nat) (params : Env ℝ (groupDot l).sig.params) (bufs : Bufs ℝ (groupDot l).sig.bufs)
+    (gdims : List Nat) : (groupDot l).Smooth params bufs gdims :=
+  WKernel.Lemmas.smooth_of_smoothFree _ rfl _ _ _
+
+/-- `z = x / sqrt(x x + eps)`: a square root and a division. -/
+def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] items l =>
+  if gid < n then
+    z[gid] := x[gid] / sqrt(x[gid] * x[gid] + eps)
+
+example (l : Nat) : (rsqrt l).smoothFree = false := rfl
+
+/-- The proposition of `rsqrt` is two conditions on the inputs, at every work item that stores: the argument of
+the square root is not zero, and the divisor is not zero. Both hold when `eps` is positive. -/
+theorem rsqrt_smooth (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) (heps : 0 < eps) :
+    (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims := by
+  intro g _
+  refine ⟨fun lid => ?_, trivial⟩
+  simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
+  intro _
+  have h : 0 < x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
+      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps := add_pos_of_nonneg_of_pos (mul_self_nonneg _) heps
+  exact ⟨h.ne', (Real.sqrt_pos.mpr h).ne'⟩
+
+/-! ### The theorem at a program -/
+
+/-- **The derivative of `axpy` in `a`.** The entry `j` of the output of the launch, as a function of `a`, has the
+derivative that the launch of the derivative program stores in its tangent output (the output number `1`), when it
+is given the tangent `1` for `a`. -/
+theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims : List Nat) (init : Nat → ℝ) (a : ℝ)
+    (j : Nat) :
+    HasDerivAt (fun a => Stores.run m ((axpy l).outStores (a, n, ()) (x, y, ()) gdims 0) init j)
+      (Stores.run m (((axpy l).fwd (params := [true])).outStores (a, 1, n, ()) (x, y, ()) gdims 1) (fun _ => 0) j)
+      a := by
+  have hp : (VMap.ofMask (maskOf [true]) (axpy l).sig.params).Rel a (1 : ℝ) (fun a : ℝ => ((a, n, ()) : Env ℝ _))
+      ((a, 1, n, ()) : Env ℝ _) :=
+    ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) n).dual (τ := .real) (HasTan.self a 1)
+  have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : ℝ) (fun _ : ℝ => ((x, y, ()) : Bufs ℝ _))
+      ((x, y, ()) : Bufs ℝ _) :=
+    ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
+  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] hp hb gdims (axpy_smooth l _ _ gdims) .here (.there .here) rfl m
+    (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
+
+/-! ### The derivative programs at `Float64`
+
+The derivative program is an ordinary work-group program, so it runs in every model. Here on the host, against
+the exact derivative. -/
+
+/-- The inputs `x = (0.5, -1, 2, 3)`. -/
+def xs : BufView Float64 .real := { size := 4, get := fun j => #[0.5, -1.0, 2.0, 3.0].getD j 0 }
+
+/-- The inputs `y = (1, 2, 3, 4)`. -/
+def ys : BufView Float64 .real := { size := 4, get := fun j => #[1.0, 2.0, 3.0, 4.0].getD j 0 }
+
+/-- The tangents `c` of every element. -/
+def tangents (c : Float64) : BufView Float64 .real := { size := 4, get := fun _ => c }
+
+/-- The tangent output of `rsqrt` differentiated in `x`, in the direction `dx = (1, 1, 1, 1)`. -/
+def rsqrtTangent : List (Int × Float64) :=
+  ((rsqrt 4).fwd (bufs := [true])).outStores ((0.25 : Float64), (4 : Int), ()) (xs, tangents 1, ()) [1] 1
+
+/-- info: [(0, 0.707107), (1, 0.178885), (2, 0.028534), (3, 0.008886)] -/
+#guard_msgs in
+#eval rsqrtTangent
+
+-- the exact derivative `eps / (x x + eps)^(3/2)`
+/-- info: #[0.707107, 0.178885, 0.028534, 0.008886] -/
+#guard_msgs in
+#eval (#[0.5, -1.0, 2.0, 3.0] : Array Float).map fun x => 0.25 / ((x * x + 0.25) * Float.sqrt (x * x + 0.25))
+
+-- `groupDot` differentiated in both vectors, in the direction `dx = 1`, `dy = 0.5`: the value `x · y = 16.5` and
+-- the tangent `dx · y + x · dy = 10 + 2.25`
+/-- info: ([(0, 16.500000)], [(0, 12.250000)]) -/
+#guard_msgs in
+#eval
+  let k := (groupDot 4).fwd (bufs := [true, true])
+  let ins : Bufs Float64 k.sig.bufs := (xs, tangents 1, ys, tangents 0.5, ())
+  (k.outStores (R := Float64) ((4 : Int), ()) ins [1] 0, k.outStores (R := Float64) ((4 : Int), ()) ins [1] 1)
+
+end NumLeanADKernel

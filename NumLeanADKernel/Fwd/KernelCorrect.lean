@@ -64,33 +64,43 @@ theorem Rel.id_const (ρ : Env ℝ Γ) : (VMap.id : VMap Γ Γ).Rel p₀ dp (fun
 
 variable {m : VMap Γ Γ'} {B : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
 
-/-- A shared array of zeros and its tangent array of zeros, before the others. -/
-theorem BufsRel.dual_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
-    (m.dual τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
-      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ),
-        ({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') where
+/-- No buffers. -/
+theorem BufsRel.nil : (VMap.id : VMap [] []).BufsRel p₀ dp (fun _ => ()) () where
+  size b := by cases b
+  dims b := by cases b
+  prim b := by cases b
+  tsize b := by cases b
+  tan b := by cases b
+
+/-- **A buffer that is differentiated**, before the others: the family of views `bv`, its view `bv'` at the
+point and the view `dbv'` of the tangents of its elements. -/
+theorem BufsRel.dual (h : m.BufsRel p₀ dp B B') {τ : Ty} {bv : P → BufView ℝ τ} {bv' dbv' : BufView ℝ τ}
+    (hsize : ∀ᶠ p in 𝓝 p₀, (bv p).size = bv'.size) (hdims : ∀ᶠ p in 𝓝 p₀, (bv p).dims = bv'.dims)
+    (hprim : ∀ j, j < bv'.size → bv'.get j = (bv p₀).get j) (htsize : dbv'.size = bv'.size)
+    (htan : ∀ j, j < bv'.size → TyRel p₀ dp τ (fun p => (bv p).get j) (dbv'.get j)) :
+    (m.dual τ).BufsRel p₀ dp (fun p => (bv p, B p)) (bv', dbv', B') where
   size b := by
     cases b with
-    | here => exact .of_forall fun _ => rfl
+    | here => exact hsize
     | there b => exact h.size b
   dims b := by
     cases b with
-    | here => exact .of_forall fun _ => rfl
+    | here => exact hdims
     | there b => exact h.dims b
   prim b j hj := by
     cases b with
-    | here => rfl
+    | here => exact hprim j hj
     | there b => exact h.prim b j hj
   tsize b db hb := by
     cases b with
-    | here => simp only [VMap.dual, Option.some.injEq] at hb; subst hb; rfl
+    | here => simp only [VMap.dual, Option.some.injEq] at hb; subst hb; exact htsize
     | there b =>
       simp only [VMap.dual, Option.map_eq_some_iff] at hb
       obtain ⟨u, hu, rfl⟩ := hb
       exact h.tsize b u hu
   tan b j hj := by
     cases b with
-    | here => exact TyRel.const _
+    | here => exact htan j hj
     | there b =>
       have := h.tan b j hj
       unfold tanBuf at this ⊢
@@ -99,10 +109,9 @@ theorem BufsRel.dual_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
       | some db => rw [ht] at this; exact this
       | none => rw [ht] at this; exact this
 
-/-- A shared array of zeros without a tangent array, before the others. -/
-theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
-    (m.keep τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
-      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') where
+/-- **A buffer that is not differentiated**, before the others: it does not depend on the point. -/
+theorem BufsRel.keep_const (h : m.BufsRel p₀ dp B B') {τ : Ty} (bv : BufView ℝ τ) :
+    (m.keep τ).BufsRel p₀ dp (fun p => (bv, B p)) (bv, B') where
   size b := by
     cases b with
     | here => exact .of_forall fun _ => rfl
@@ -124,7 +133,7 @@ theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
       exact h.tsize b u hu
   tan b j hj := by
     cases b with
-    | here => exact TyRel.const _
+    | here => exact TyRel.const (p₀ := p₀) (dp := dp) (bv.get j)
     | there b =>
       have := h.tan b j hj
       unfold tanBuf at this ⊢
@@ -132,6 +141,19 @@ theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
       cases ht : m.tan b with
       | some db => rw [ht] at this; exact this
       | none => rw [ht] at this; exact this
+
+/-- A shared array of zeros and its tangent array of zeros, before the others. -/
+theorem BufsRel.dual_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
+    (m.dual τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
+      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ),
+        ({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') :=
+  h.dual (.of_forall fun _ => rfl) (.of_forall fun _ => rfl) (fun _ _ => rfl) rfl (fun _ _ => TyRel.const _)
+
+/-- A shared array of zeros without a tangent array, before the others. -/
+theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
+    (m.keep τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
+      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') :=
+  h.keep_const _
 
 /-- **The shared arrays before the first step**: zeros, and zeros for their tangents. -/
 theorem BufsRel.zerosN : ∀ (shared : List Ty) (ssize : List Nat),
@@ -248,10 +270,12 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
           exact ih2
       · refine miss (fun y => ?_) (fun y => ?_) (fun y => ?_) (fun y => ?_) (fun y => ?_)
         · simp only [Write.realAt_real, hcb, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans (if_neg fun e => hcb (hmo.prim_inj c b e))
+        · exact (Write.realAt_real _ _ _ _).trans
+            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.prim_inj c b e)))
         · simp only [Write.realAt_real, hmo.tan_ne_prim c dc b hc, ite_false]
         · simp only [Write.realAt_real, (hmo.tan_ne_prim b db c hdb).symm, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans (if_neg fun e => hcb (hmo.tan_inj c dc b db hc hdb e))
+        · exact (Write.realAt_real _ _ _ _).trans
+            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.tan_inj c dc b db hc hdb e)))
     · exact miss (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
         (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
         (fun y => Write.realAt_of_ne _ hσ _ _ _)
@@ -286,7 +310,8 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
         exact absurd (hc.symm.trans hdb) (by simp)
       · refine miss (fun y => ?_) (fun y => ?_) (fun y => ?_)
         · simp only [Write.realAt_real, hcb, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans (if_neg fun e => hcb (hmo.prim_inj c b e))
+        · exact (Write.realAt_real _ _ _ _).trans
+            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.prim_inj c b e)))
         · simp only [Write.realAt_real, (hmo.tan_ne_prim b db c hdb).symm, ite_false]
     · exact miss (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
         (fun y => Write.realAt_of_ne _ hσ _ _ _)
@@ -349,5 +374,20 @@ theorem fwd_run (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params 
   (fwd_stores k pa ba hp hb gdims hs).run (VMap.Wf.ofMask_allActive _) b db hdb m f df hf j
 
 end WKernel.Lemmas
+
+/-! ### Derivatives of a real variable -/
+
+/-- The variable itself has the tangent `dp`. -/
+theorem HasTan.id {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P} (f : P →L[ℝ] ℝ) :
+    HasTan p₀ dp (fun p => f p) (f dp) := ⟨f, f.hasFDerivAt, rfl⟩
+
+/-- A real variable has the tangent `dp`. -/
+theorem HasTan.self (a da : ℝ) : HasTan a da (fun a : ℝ => a) da :=
+  ⟨ContinuousLinearMap.id ℝ ℝ, hasFDerivAt_id a, rfl⟩
+
+/-- Along the real line in the direction `1`, a tangent is the derivative. -/
+theorem HasTan.hasDerivAt {f : ℝ → ℝ} {a dv : ℝ} (h : HasTan a 1 f dv) : HasDerivAt f dv a := by
+  obtain ⟨f', hf, rfl⟩ := h
+  exact hf.hasDerivAt
 
 end KernelLang

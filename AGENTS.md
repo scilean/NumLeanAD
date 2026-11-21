@@ -11,7 +11,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | target | kind | root | holds |
 |---|---|---|---|
 | `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | everything: the engine (relations, generic rules, `data_synth`, the simprocs, `assuming`), the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`, the notation |
-| `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | experiment (branch `exp/kernel-ad`): AD of NumLeanKernel kernels; imports `NumLeanAD` and `NumLeanKernel` (pinned at its `main`), files are not `module`s |
+| `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | experiment (branch `exp/kernel-ad`): AD of NumLeanKernel work-group programs (`WKernel`); imports `NumLeanAD` and `NumLeanKernel` (pinned at its `main`), files are not `module`s; the map is the section `NumLeanADKernel/` below |
 | `NumLeanADTests` | `lean_lib` (default) | `Tests/NumLeanADTests.lean` | the engine's tests and benchmark harness |
 | `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
 | `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
@@ -21,6 +21,29 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `microbench` | `lean_exe` | `Benchmarks/NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`Tests/NumLeanADNumLeanTests/Tape*.lean`) against the closure form on the `llsq`, `ode`, `kmeans`, `lse`, `gmm` and `lstm` reference inputs, the by-reference tapes as a variant column |
 | `finindexbench` | `lean_exe` | `Benchmarks/FinIndexBench.lean` | NumLean's index paths (`Fin`, `Nat`, `Idx64` loops and reads, `ofFn` over a product, `setElem`) against raw `USize` loops; imports `NumLean` only |
+
+## `NumLeanADKernel/` — forward mode of work-group programs (experiment)
+
+Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, over the reals (`ROps ℝ`).
+
+- `Basic.lean` — the two example programs `axpy` and `groupDot`.
+- `Fwd/Map.lean` — `VMap Γ Γ'` (where a variable and its tangent are in the derivative program), `dualList` and
+  `VMap.ofMask` (the activity mask by position), `VMap.keep`/`dual`/`weaken`/`pre`/`append`, `SMap`.
+- `Fwd/Transform.lean` — the transformation: `Expr.prim`, `Expr.tan`, `Stmt.fwd`, `WStmt.fwd` and
+  `WKernel.fwd k (params := …) (bufs := …)` (lists of flags by position); total.
+- `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `WStmt.Smooth`, `WKernel.Smooth`
+  (the run meets no point where an operation has no derivative).
+- `Fwd/SmoothFree.lean` — `WKernel.smoothFree` (a check of the program) and `smooth_of_smoothFree`.
+- `Fwd/Tangent.lean` — `HasTan` (a Fréchet derivative and its value in a direction), `TyRel`, `VMap.Rel`,
+  `VMap.BufsRel`, `CtxRel`: a family of runs over a normed space and the run of the derivative program.
+- `Fwd/ExprCorrect.lean` — `Expr.prim_eval`, `Expr.tan_correct`.
+- `Fwd/StmtCorrect.lean` — `VMap.Wf`, `WritesRel`, `Stmt.fwd_correct`.
+- `Fwd/Shared.lean` — `WritesRel.valueAt` (a shared array and its tangent array after the stores of a step).
+- `Fwd/WStmtCorrect.lean` — `StRel`, `WStmt.fwd_correct` (steps, private variables, uniform loops).
+- `Fwd/KernelCorrect.lean` — `WKernel.Lemmas.fwd_stores` (the theorem), `WritesRel.run` and
+  `WKernel.Lemmas.fwd_run` (an output and its tangent output), `VMap.BufsRel.dual`/`keep_const` (the inputs).
+- `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
+  `rsqrt_smooth`), `axpy_hasDerivAt`, and runs at `Float64` against exact derivatives.
 
 ## `NumLeanAD/` — the engine (the modules below do not use NumLean; nothing enforces it)
 
