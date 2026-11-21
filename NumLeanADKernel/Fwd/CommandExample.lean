@@ -99,6 +99,54 @@ kernel_fwd axpyL' in a x
 #eval axpyL'.fwdDeriv (2 : Float64) (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3])
   (⊞ _ => (100 : Float) : Float64^[3]) 1 0
 
+/-! ### The reductions of NumLeanKernel
+
+`KernelLang.sumPartials` and `KernelLang.dotPartials` are launches of NumLeanKernel's library: lanes with an
+accumulator (an active private variable), `fma` (a primitive, differentiated by its registered rule), a shared
+array, barriers and a halving tree. The command differentiates them as they are; their definitions are stated
+with the separate classes (`[ROps R] [ArrayType Rs R] …`), so the rules take the tensor operations of the
+caller. -/
+
+kernel_fwd KernelLang.sumPartials in x
+kernel_fwd KernelLang.dotPartials in x y
+
+-- the active private variables of the lanes of the dot product: the accumulator
+/-- info: [false, false, true, false] -/
+#guard_msgs in
+#eval (List.range 4).map KernelLang.dotPartials.fwdKernel_acts
+
+/-- The dot product by two launches: the partial dot products of `G` groups, then their sum. -/
+def dotK (G : Nat) (x y : R^[n]) : R^[1] := sumPartials 1 (dotPartials G x y 0) 0
+
+autodiff dotK in x y (rules := fwd)
+
+-- the derivative is two launches too, each of a derivative program
+/--
+info: @[irreducible] def NumLeanADKernel.CommandExample.dotK.fwdDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {Rt : {r : Rank} → Shape r → Type} →
+      [inst_1 : SmallTensorOps R fun {r} => Rt] →
+        [WKernelOps R] → {n : ℕ} → ℕ → R^[n] → R^[n] → R^[n] × R^[n] → R^[1] × R^[1] :=
+fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [WKernelOps R] {n} G x y p' =>
+  have y₂ := p'.1;
+  have y₂_1 := p'.2;
+  have y₁ := x;
+  have y₁_1 := y;
+  have y := dotPartials.fwdDeriv G y₁ y₁_1 0 y₂ y₂_1;
+  have xv := y.1;
+  have dx := y.2;
+  have y := sumPartials.fwdDeriv 1 xv 0 dx;
+  y
+-/
+#guard_msgs in
+#print dotK.fwdDeriv
+
+-- `x = (1, …, 5)`, `y = 2`: `x · y = 30`, and in the direction `dx = 1`, `dy = 0.5`: `dx · y + x · dy = 17.5`
+/-- info: ([30.000000], [17.500000]) -/
+#guard_msgs in
+#eval dotK.fwdDeriv 2 (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[5]) (⊞ _ => (2 : Float) : Float64^[5])
+  ((⊞ _ => (1 : Float) : Float64^[5]), (⊞ _ => (0.5 : Float) : Float64^[5]))
+
 -- what the command refuses: a function that is not a launch, and an argument the launch does not take as such
 /--
 error: kernel_fwd: the body of energy is not an application of `WKernel.run`:

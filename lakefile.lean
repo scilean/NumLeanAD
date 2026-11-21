@@ -27,6 +27,11 @@ core, not the OpenCL backend). -/
   roots := #[`NumLeanADKernel]
   globs := #[Glob.andSubmodules `NumLeanADKernel]
 
+/-- Experiment: the derivative launches on an OpenCL device against the host (`lake build NumLeanADKernelDevice`
+runs them: it needs a device). Not a default target. -/
+lean_lib «NumLeanADKernelDevice» where
+  srcDir := "Tests"
+
 @[default_target] lean_lib «NumLeanADTests» where
   srcDir := "Tests"
   roots := #[`NumLeanADTests]

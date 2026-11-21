@@ -68,7 +68,16 @@ def withClasses (cs : List Term) (k : Array Lean.Expr → TermElabM α) (acc : A
     let ty ← elabType c
     synthesizeSyntheticMVarsNoPostponing
     let ty ← instantiateMVars ty
-    if (← synthInstance? ty).isSome then withClasses cs k acc
+    -- an instance from the context: a local one, or a parent of a local one (`RealModelOps.toTensorRingOps`).
+    -- A global default (NumLean's host `TensorRingOps` of any `ArrayType`) is not one: the statement must hold
+    -- for the instance of the caller, so it is a binder.
+    let fromContext (i : Lean.Expr) : Bool :=
+      match i.getAppFn with
+      | .fvar _ => true
+      | .const n _ => (match n with | .str _ s => s.startsWith "to" | _ => false) && i.hasFVar
+      | _ => false
+    let found? ← synthInstance? ty
+    if found?.any fromContext then withClasses cs k acc
     else
       withLocalDecl `inst .instImplicit ty fun x =>
         withNewLocalInstances #[x] 0 <| withClasses cs k (acc.push x)

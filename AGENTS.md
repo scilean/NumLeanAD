@@ -93,6 +93,11 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   (cut the rule's proof after some steps, to find a slow one).
 - `Fwd/CommandExample.lean` — `kernel_fwd` end to end with `[RealModelOps R Rs]`: the rule pinned, the engine on a
   caller, `autodiff energy in x` on a function that calls the launch, runs at `Float64`, the rejections.
+  Also NumLeanKernel's reductions `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,
+  barriers) and `autodiff dotK in x y` over both. A rule takes `[TensorRingOps Rs R]` of the caller as a binder
+  when the function's own context only has NumLean's host default (`withClasses`).
+- `Tests/NumLeanADKernelDevice.lean` (library `NumLeanADKernelDevice`, not a default target: needs an OpenCL
+  device at build time) — the derivative launches on `CL Float64` against the host, equal bit for bit.
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,
