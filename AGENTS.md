@@ -360,6 +360,13 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `autodiff_command.md` — `autodiff foo in x y`: syntax, what is generated, the assumption invariant, the rule shape, the planned attribute and tape forms, the limits met.
 - `domain_restricted_ad.md` — derivatives restricted to a domain (`HasRevFDerivOn K D f f'`): rules carrying their domain, the `ite` on a value condition, what `autodiff` would expose, the engine changes and cost; the hypotheses form of ba and ht as its special case. Not implemented.
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
+- `kernel_reverse_design.md` — reverse mode of work-group programs: the decisions (the adjoint identity as the
+  contract, access patterns outside the IR, two launches or one), the state (own index; the split form with
+  `shiftT`; **the fused form of 2026-11-21: `PatternKernel`, launch A and launch B, what is not done**).
+- `numleankernel_requests.md`, `numleankernel_reverse_requests.md` — what the AD of kernels asks of NumLean's
+  kernel language: forward mode; reverse mode N1 to N5 (delivered on NumLean's `kernel-port`) and N6 (after
+  their first use: a pattern in a larger signature, patterns on flat tensors, a tree at an item of another
+  launch, a per-element kernel in place).
 - `overnight_decisions.md`, `overnight_report.md` — the overnight run: choices with reasons, the running report.
 - `data_synth_fast_plan.md` — the plan of the fast `data_synth` (the engine in the tree); `data_synth_symm_plan.md` — the plan of the `SymM`-based design, kept as a record; `data_synth_retention.md` — baseline and retention inventory.
 - `HasFwdDeriv.md`, `FwdDerivTacticPlan.md`, `FwdDerivTacticPlanNew.md`, `FwdDerivSymMRedesign.md`, `FwdDerivBenchmarks.md` — the forward-derivative design records and benchmarks that preceded the engine.
