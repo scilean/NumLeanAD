@@ -15,19 +15,24 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P}
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {S S' : Sig} {shared shared' : List Ty}
 
 /-! ### The stores to the outputs -/
 
-theorem Write.toOuts_cons_inl {σ : Ty} (u : Var shared σ) (i : Int) (y : σ.denote ℝ)
-    (l : List (Write ℝ (shared ++ S.outs))) :
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Write.toOuts_cons_inl {σ : Ty} (u : Var shared σ) (i : Int) (y : σ.denote R)
+    (l : List (Write R (shared ++ S.outs))) :
     Write.toOuts (S := S) ({ target := Var.inl u, idx := i, val := y } :: l) = Write.toOuts (S := S) l := by
   simp only [Write.toOuts, List.filterMap_cons, Var.split_inl_eq]
 
-theorem Write.toOuts_cons_inr {σ : Ty} (u : Var S.outs σ) (i : Int) (y : σ.denote ℝ)
-    (l : List (Write ℝ (shared ++ S.outs))) :
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Write.toOuts_cons_inr {σ : Ty} (u : Var S.outs σ) (i : Int) (y : σ.denote R)
+    (l : List (Write R (shared ++ S.outs))) :
     Write.toOuts (S := S) ({ target := Var.inr shared u, idx := i, val := y } :: l) =
       { target := u, idx := i, val := y } :: Write.toOuts (S := S) l := by
   simp only [Write.toOuts, List.filterMap_cons, Var.split_inr_eq]
@@ -37,7 +42,7 @@ namespace WritesRel
 variable {shm : VMap shared shared'} {mo : VMap S.outs S'.outs}
 
 /-- The stores to the outputs of the launch, among the stores of a step. -/
-theorem toOuts {ws : P → List (Write ℝ (shared ++ S.outs))} {ws' : List (Write ℝ (shared' ++ S'.outs))}
+theorem toOuts {ws : P → List (Write R (shared ++ S.outs))} {ws' : List (Write R (shared' ++ S'.outs))}
     (h : WritesRel p₀ dp (shm.append mo) ws ws') :
     WritesRel p₀ dp mo (fun q => Write.toOuts (S := S) (ws q)) (Write.toOuts (S := S') ws') := by
   induction h with
@@ -62,8 +67,8 @@ theorem toOuts {ws : P → List (Write ℝ (shared ++ S.outs))} {ws' : List (Wri
       exact .consN u hdu i x dx (hcons.mono fun q hq => by simp only [hq, Write.toOuts_cons_inr]) hx ih
 
 /-- The stores of the elements of a list, one after the other. -/
-theorem flatMap {O O' : List Ty} {mo : VMap O O'} {ι : Type} (l : List ι) (f : ι → P → List (Write ℝ O))
-    (f' : ι → List (Write ℝ O')) (h : ∀ i ∈ l, WritesRel p₀ dp mo (f i) (f' i)) :
+theorem flatMap {O O' : List Ty} {mo : VMap O O'} {ι : Type} (l : List ι) (f : ι → P → List (Write R O))
+    (f' : ι → List (Write R O')) (h : ∀ i ∈ l, WritesRel p₀ dp mo (f i) (f' i)) :
     WritesRel p₀ dp mo (fun q => l.flatMap fun i => f i q) (l.flatMap f') := by
   induction l with
   | nil => exact .nil (.of_forall fun _ => rfl)
@@ -75,8 +80,9 @@ end WritesRel
 
 /-! ### The extents of the shared arrays -/
 
-theorem Bufs.dims_set_write : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v : Var Γ τ) (sh : Bufs ℝ Γ) (i : Int)
-    (x : σ.denote ℝ), (Bufs.get v (Bufs.set u ((Bufs.get u sh).write i x) sh)).dims = (Bufs.get v sh).dims
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Bufs.dims_set_write : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v : Var Γ τ) (sh : Bufs R Γ) (i : Int)
+    (x : σ.denote R), (Bufs.get v (Bufs.set u ((Bufs.get u sh).write i x) sh)).dims = (Bufs.get v sh).dims
   | _, _, _, .here, .here, sh, i, x => by
     show (BufView.write sh.1 i x).dims = sh.1.dims
     unfold BufView.write
@@ -85,8 +91,9 @@ theorem Bufs.dims_set_write : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v
   | _, _, _, .there _, .here, _, _, _ => rfl
   | _, _, _, .there u, .there v, sh, i, x => Bufs.dims_set_write u v sh.2 i x
 
+omit [ROps R] [ToReal R] [LawfulROps R] in
 theorem Bufs.dims_applyShared {τ : Ty} (v : Var shared τ) :
-    ∀ (ws : List (Write ℝ (shared ++ S.outs))) (sh : Bufs ℝ shared),
+    ∀ (ws : List (Write R (shared ++ S.outs))) (sh : Bufs R shared),
       (Bufs.get v (Write.applyShared sh ws)).dims = (Bufs.get v sh).dims := by
   intro ws
   induction ws with
@@ -104,14 +111,16 @@ theorem Bufs.dims_applyShared {τ : Ty} (v : Var shared τ) :
       rw [e1, ih]
       exact Bufs.dims_set_write u v sh w.idx w.val
 
-theorem Bufs.dims_freeze : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (sh : Bufs ℝ Γ),
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Bufs.dims_freeze : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (sh : Bufs R Γ),
     (Bufs.get v sh.freeze).dims = (Bufs.get v sh).dims
   | _, _, .here, _ => rfl
   | _, _, .there v, sh => Bufs.dims_freeze v sh.2
 
-theorem WStmt.Lemmas.dims_sh_step (lsize : Nat) (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat)
-    {d : Nat} {Γ : List Ty} (s : Stmt (wsig S shared d) Γ) (δ : Env ℝ (counters d))
-    (st : WState ℝ shared S.outs lsize Γ) {τ : Ty} (v : Var shared τ) :
+omit [ToReal R] [LawfulROps R] in
+theorem WStmt.Lemmas.dims_sh_step (lsize : Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat)
+    {d : Nat} {Γ : List Ty} (s : Stmt (wsig S shared d) Γ) (δ : Env R (counters d))
+    (st : WState R shared S.outs lsize Γ) {τ : Ty} (v : Var shared τ) :
     (Bufs.get v ((WStmt.step s).eval lsize params bufs g δ st).sh).dims = (Bufs.get v st.sh).dims := by
   show (Bufs.get v (List.foldl _ st.sh (List.finRange lsize)).freeze).dims = _
   rw [Bufs.dims_freeze, WStmt.Lemmas.foldl_applyShared (fun lid : Fin lsize =>
@@ -120,8 +129,8 @@ theorem WStmt.Lemmas.dims_sh_step (lsize : Nat) (params : Env ℝ S.params) (buf
 
 /-! ### The state of a group -/
 
-theorem VMap.TanBufRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B' : Bufs ℝ Γ'} {τ : Ty} {b : Var Γ τ} {j : Nat}
-    {f g : P → τ.denote ℝ} (he : f =ᶠ[𝓝 p₀] g) (h : m.TanBufRel p₀ dp B' b j g) : m.TanBufRel p₀ dp B' b j f := by
+theorem VMap.TanBufRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B' : Bufs R Γ'} {τ : Ty} {b : Var Γ τ} {j : Nat}
+    {f g : P → τ.denote R} (he : f =ᶠ[𝓝 p₀] g) (h : m.TanBufRel p₀ dp B' b j g) : m.TanBufRel p₀ dp B' b j f := by
   unfold VMap.TanBufRel at h ⊢
   cases ht : m.tan b with
   | some db => rw [ht] at h; exact TyRel.congr he h
@@ -130,7 +139,7 @@ theorem VMap.TanBufRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B' : Bufs ℝ
     filter_upwards [he, h] with p hp1 hp2
     rw [hp1, hp2, he.self_of_nhds]
 
-theorem VMap.BufsRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B B₂ : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
+theorem VMap.BufsRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B B₂ : P → Bufs R Γ} {B' : Bufs R Γ'}
     (he : B =ᶠ[𝓝 p₀] B₂) (h : m.BufsRel p₀ dp B₂ B') : m.BufsRel p₀ dp B B' where
   size b := (he.and (h.size b)).mono fun q hq => by rw [hq.1, hq.2]
   dims b := (he.and (h.dims b)).mono fun q hq => by rw [hq.1, hq.2]
@@ -140,25 +149,25 @@ theorem VMap.BufsRel.congr {Γ Γ' : List Ty} {m : VMap Γ Γ'} {B B₂ : P → 
 
 /-- **The state of a group of the derivative program follows a family of states of the group.** -/
 structure StRel {O O' Γ Γ' : List Ty} {lsize : Nat} (p₀ dp : P) (shm : VMap shared shared') (mo : VMap O O')
-    (m : VMap Γ Γ') (st : P → WState ℝ shared O lsize Γ) (st' : WState ℝ shared' O' lsize Γ') : Prop where
+    (m : VMap Γ Γ') (st : P → WState R shared O lsize Γ) (st' : WState R shared' O' lsize Γ') : Prop where
   sh : shm.BufsRel p₀ dp (fun q => (st q).sh) st'.sh
   pv : ∀ lid : Fin lsize, m.Rel p₀ dp (fun q => (st q).pv[lid]) st'.pv[lid]
   outs : WritesRel p₀ dp mo (fun q => (st q).out) st'.out
 
 theorem StRel.congr {O O' Γ Γ' : List Ty} {lsize : Nat} {shm : VMap shared shared'} {mo : VMap O O'}
-    {m : VMap Γ Γ'} {st st₂ : P → WState ℝ shared O lsize Γ} {st' : WState ℝ shared' O' lsize Γ'}
+    {m : VMap Γ Γ'} {st st₂ : P → WState R shared O lsize Γ} {st' : WState R shared' O' lsize Γ'}
     (he : st =ᶠ[𝓝 p₀] st₂) (h : StRel p₀ dp shm mo m st₂ st') : StRel p₀ dp shm mo m st st' where
   sh := h.sh.congr (he.mono fun q hq => by simp only [hq])
   pv lid := (h.pv lid).congr (he.mono fun q hq => by simp only [hq])
   outs := h.outs.congr (he.mono fun q hq => by simp only [hq])
 
-variable {σ : SMap S S'} {shm : VMap shared shared'} {params : P → Env ℝ S.params} {params' : Env ℝ S'.params}
-  {bufs : P → Bufs ℝ S.bufs} {bufs' : Bufs ℝ S'.bufs}
+variable {σ : SMap S S'} {shm : VMap shared shared'} {params : P → Env R S.params} {params' : Env R S'.params}
+  {bufs : P → Bufs R S.bufs} {bufs' : Bufs R S'.bufs}
 
 /-- What a work item sees in the derivative program follows what it sees along the family. -/
 theorem CtxRel.wctx (hp : σ.params.Rel p₀ dp params params') (hb : σ.bufs.BufsRel p₀ dp bufs bufs')
-    {sh : P → Bufs ℝ shared} {sh' : Bufs ℝ shared'} (hs : shm.BufsRel p₀ dp sh sh') (lsize g : Nat) {d : Nat}
-    (δ : Env ℝ (counters d)) (lid : Nat) :
+    {sh : P → Bufs R shared} {sh' : Bufs R shared'} (hs : shm.BufsRel p₀ dp sh sh') (lsize g : Nat) {d : Nat}
+    (δ : Env R (counters d)) (lid : Nat) :
     CtxRel p₀ dp (σ.work shm d) (fun q => KernelLang.wctx lsize (params q) (bufs q) g δ (sh q) lid)
       (KernelLang.wctx lsize params' bufs' g δ sh' lid) where
   params := ((hp.pre (counters d) δ).keep_const (τ := .int) (g : Int)).keep_const (τ := .int) (lid : Int)
@@ -168,7 +177,7 @@ theorem CtxRel.wctx (hp : σ.params.Rel p₀ dp params params') (hb : σ.bufs.Bu
 
 /-- What a uniform expression sees. -/
 theorem CtxRel.uctx (hp : σ.params.Rel p₀ dp params params') (hb : σ.bufs.BufsRel p₀ dp bufs bufs')
-    (lsize g : Nat) {d : Nat} (δ : Env ℝ (counters d)) :
+    (lsize g : Nat) {d : Nat} (δ : Env R (counters d)) :
     CtxRel p₀ dp (σ.uniform d) (fun q => KernelLang.uctx lsize (params q) (bufs q) g δ)
       (KernelLang.uctx lsize params' bufs' g δ) where
   params := (hp.pre (counters d) δ).keep_const (τ := .int) (g : Int)
@@ -180,8 +189,9 @@ theorem CtxRel.uctx (hp : σ.params.Rel p₀ dp params params') (hb : σ.bufs.Bu
 
 set_option linter.getElemSetElemLhs false
 
-theorem WStmt.Lemmas.pv_step (lsize : Nat) (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat) {d : Nat}
-    {Γ : List Ty} (s : Stmt (wsig S shared d) Γ) (δ : Env ℝ (counters d)) (st : WState ℝ shared S.outs lsize Γ)
+omit [ToReal R] [LawfulROps R] in
+theorem WStmt.Lemmas.pv_step (lsize : Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat}
+    {Γ : List Ty} (s : Stmt (wsig S shared d) Γ) (δ : Env R (counters d)) (st : WState R shared S.outs lsize Γ)
     (lid : Fin lsize) :
     ((WStmt.step s).eval lsize params bufs g δ st).pv[lid]
       = s.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid] :=
@@ -192,8 +202,8 @@ them follows the family of states of the group. -/
 theorem WStmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.params.Rel p₀ dp params params')
     (hb : σ.bufs.BufsRel p₀ dp bufs bufs') (hsh : shm.Wf) (hfull : shm.Full) (acts : Nat → Bool) (lsize g : Nat)
     {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : w.Closed σ acts shm m = true) (δ : Env ℝ (counters d))
-      (st : P → WState ℝ shared S.outs lsize Γ) (st' : WState ℝ shared' S'.outs lsize Γ'),
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : w.Closed σ acts shm m = true) (δ : Env R (counters d))
+      (st : P → WState R shared S.outs lsize Γ) (st' : WState R shared' S'.outs lsize Γ'),
       StRel p₀ dp shm σ.outs m st st' →
       w.Smooth σ acts shm lsize (params p₀) (bufs p₀) g m δ (st p₀) →
       StRel p₀ dp shm σ.outs m (fun q => w.eval lsize (params q) (bufs q) g δ (st q))
@@ -352,7 +362,7 @@ theorem WStmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.params.R
     intro Γ' m hw hcov δ st st' h hs
     obtain ⟨hlo, hhi, hbody⟩ := hs
     have hu := CtxRel.uctx (σ := σ) hp hb lsize g δ
-    have hre : (VMap.id : VMap [] []).Rel p₀ dp (fun _ : P => ()) () := 
+    have hre : VMap.Rel (R := R) (Rt := Rt) p₀ dp (VMap.id : VMap [] []) (fun _ : P => ()) () :=
       { prim := fun v => by cases v
         tan := fun v => by cases v }
     have hl := TyRel.eventually_const rfl (Expr.tan_correct (σ := σ.uniform d) hr hu hre lo hlo)

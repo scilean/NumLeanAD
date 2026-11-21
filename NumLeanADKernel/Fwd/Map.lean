@@ -134,15 +134,15 @@ primitive (`PrimRule.find`).
   returns `fb` at argument and result types it does not know.
 * `ok args ret f v` is the proposition under which `tan` is the tangent of a call of `f` at the values `v`: that
   `f` **is** the function the rule is about (its `spec`, an equation proved by `rfl`), and that this function has
-  a derivative at `v`. It is `False` at types the rule does not know. It becomes part of `WKernel.Smooth`.
+  a derivative at `v`. It is stated in every model `R`. It is `False` at types the rule does not know. It becomes part of `WKernel.Smooth`.
 
 That the rule is right is `PrimRule.Correct` (`Fwd/ExprCorrect.lean`), a proof given with the rule. -/
 structure PrimRule : Type 2 where
   name : String
   tan : {S : Sig} → {Γ : List Ty} → (args : List Ty) → (ret : Ty) →
     (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) → (fb : Expr S Γ ret) → Expr S Γ ret
-  ok : {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps ℝ Rt] → (args : List Ty) → (ret : Ty) →
-    FnSpec args ret → Env ℝ args → Prop
+  ok : {R : Type} → [ROps R] → {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps R Rt] → (args : List Ty) →
+    (ret : Ty) → FnSpec args ret → Env R args → Prop
 
 /-- The rule of the primitive with the name `name`: the first one of the list. -/
 def PrimRule.find (rules : List PrimRule) (name : String) : Option PrimRule :=

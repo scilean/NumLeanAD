@@ -42,14 +42,19 @@ example : String := (groupDotFwd 64).toOpenCL .f64 .i32
 
 /-! ### The proposition, discharged -/
 
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
 
+variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
+  [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+omit [ToReal R] [LawfulROps R] in
 /-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. -/
-theorem axpy_smooth (l : Nat) (params : Env ℝ (axpy l).sig.params) (bufs : Bufs ℝ (axpy l).sig.bufs)
+theorem axpy_smooth (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
     (gdims : List Nat) (pa ba : List Bool) : (axpy l).Smooth params bufs gdims pa ba :=
   WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
-theorem groupDot_smooth (l : Nat) (params : Env ℝ (groupDot l).sig.params) (bufs : Bufs ℝ (groupDot l).sig.bufs)
+omit [ToReal R] [LawfulROps R] in
+theorem groupDot_smooth (l : Nat) (params : Env R (groupDot l).sig.params) (bufs : Bufs R (groupDot l).sig.bufs)
     (gdims : List Nat) (pa ba : List Bool) : (groupDot l).Smooth params bufs gdims pa ba :=
   WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
@@ -61,21 +66,29 @@ def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] it
 /-- Differentiated in `x`, the proposition of `rsqrt` is two conditions on the inputs, at every work item that
 stores: the argument of the square root is not zero, and the divisor is not zero. Both hold when `eps` is
 positive. -/
-theorem rsqrt_smooth (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) (heps : 0 < eps) :
+theorem rsqrt_smooth (l : Nat) (eps : R) (n : Int) (x : BufView R .real) (gdims : List Nat) (heps : 0 < eps) :
     (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims [] [true] := by
   intro g _
   refine ⟨fun lid => ?_, trivial⟩
   simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
   intro _
-  have h : 0 < x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
-      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps :=
-    add_pos_of_nonneg_of_pos (mul_self_nonneg _) heps
-  exact ⟨fun _ => h.ne', fun _ => (Real.sqrt_pos.mpr h).ne'⟩
+  have h : 0 < toReal (x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
+      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps) := by
+    rw [LawfulRCOps.toReal_add (K := R), LawfulROps.toReal_mul]
+    have he : 0 < toReal eps := by
+      have := (Lemmas.lt_iff_toReal 0 eps).mp heps
+      rwa [Lemmas.toReal_zero] at this
+    exact add_pos_of_nonneg_of_pos (mul_self_nonneg _) he
+  exact ⟨fun _ => NumLeanAD.Scalar.ne_zero_of_toReal_pos h, fun _ => NumLeanAD.Scalar.ne_zero_of_toReal_pos (by
+    show 0 < toReal (ROps.sqrt _)
+    rw [LawfulROps.toReal_sqrt]
+    exact Real.sqrt_pos.mpr h)⟩
 
+omit [ToReal R] [LawfulROps R] in
 /-- **What is not differentiated asks for nothing.** With no flag, the same program is smooth at every input,
 `eps = 0` and `x = 0` included: its operands are not active, so the square root and the division are constant
 near the point. -/
-theorem rsqrt_smooth_inactive (l : Nat) (eps : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+theorem rsqrt_smooth_inactive (l : Nat) (eps : R) (n : Int) (x : BufView R .real) (gdims : List Nat) :
     (rsqrt l).Smooth (eps, n, ()) (x, ()) gdims := by
   intro g _
   refine ⟨fun lid => ?_, trivial⟩
@@ -87,9 +100,10 @@ def gate (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] items
   if gid < n then
     z[gid] := select(h < 0.5, x[gid], 2.0 * x[gid])
 
+omit [ToReal R] [LawfulROps R] in
 /-- **A comparison of values that are not differentiated is free**: differentiated in `x`, the program is smooth
 for every `h`, the threshold `h = 0.5` included. (Differentiated in `h`, it would ask for `h ≠ 0.5`.) -/
-theorem gate_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+theorem gate_smooth (l : Nat) (h : R) (n : Int) (x : BufView R .real) (gdims : List Nat) :
     (gate l).Smooth (h, n, ()) (x, ()) gdims [] [true] := by
   intro g _
   refine ⟨fun lid => ?_, trivial⟩
@@ -116,9 +130,10 @@ def shade (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] item
 example (l : Nat) : (shade l).Closed [] [true] = true := by kernel_rfl
 example (ts : Nat) : (gemmTiled ts).Closed [] [true, true] fwd_rules% = true := by kernel_rfl
 
+omit [ToReal R] [LawfulROps R] in
 /-- **Differentiated in `x`, `shade` is smooth at every input**: the comparison `s < 0` is of values that are
 not differentiated, so nothing is asked of it (not `s ≠ 0`). The check for the flags is evaluated. -/
-theorem shade_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdims : List Nat) :
+theorem shade_smooth (l : Nat) (h : R) (n : Int) (x : BufView R .real) (gdims : List Nat) :
     (shade l).Smooth (h, n, ()) (x, ()) gdims [] [true] :=
   WKernel.Lemmas.smooth_of_smoothCheck _ [] [true] [] _ (by kernel_rfl) _ _ _
 
@@ -126,11 +141,12 @@ theorem shade_smooth (l : Nat) (h : ℝ) (n : Int) (x : BufView ℝ .real) (gdim
 `s ≠ 0` at every work item. -/
 example : (shade 8).smoothCheck [true] [true] = false := by kernel_rfl
 
+omit [ToReal R] [LawfulROps R] in
 /-- **The tiled matrix product is smooth at every input**, with the rule of `fma`: its only real operation is the
 fused multiply-add, and the proposition of the rule (the primitive `fma` of the program is the fused multiply-add)
 is `rfl`. -/
-theorem gemmTiled_smooth (ts : Nat) (params : Env ℝ (gemmTiled ts).sig.params)
-    (bufs : Bufs ℝ (gemmTiled ts).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
+theorem gemmTiled_smooth (ts : Nat) (params : Env R (gemmTiled ts).sig.params)
+    (bufs : Bufs R (gemmTiled ts).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
     (gemmTiled ts).Smooth params bufs gdims pa ba fwd_rules% :=
   WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba
 
@@ -143,17 +159,17 @@ example : ∀ r ∈ fwd_rules%, r.Correct := fwd_rules_correct%
 /-- **The derivative of `axpy` in `a`.** The entry `j` of the output of the launch, as a function of `a`, has the
 derivative that the launch of the derivative program stores in its tangent output (the output number `1`), when it
 is given the tangent `1` for `a`. -/
-theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView ℝ .real) (gdims : List Nat) (init : Nat → ℝ) (a : ℝ)
+theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView R .real) (gdims : List Nat) (init : Nat → R) (a : R)
     (j : Nat) :
     HasDerivAt (fun a => Stores.run m ((axpy l).outStores (a, n, ()) (x, y, ()) gdims 0) init j)
       (Stores.run m (((axpy l).fwd (params := [true])).outStores (a, 1, n, ()) (x, y, ()) gdims 1) (fun _ => 0) j)
       a := by
-  have hp : (VMap.ofMask (maskOf [true]) (axpy l).sig.params).Rel a (1 : ℝ) (fun a : ℝ => ((a, n, ()) : Env ℝ _))
-      ((a, 1, n, ()) : Env ℝ _) :=
+  have hp : (VMap.ofMask (maskOf [true]) (axpy l).sig.params).Rel a (1 : R) (fun a : R => ((a, n, ()) : Env R _))
+      ((a, 1, n, ()) : Env R _) :=
     ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) n).dual (τ := .real) (HasTan.self a 1)
-  have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : ℝ) (fun _ : ℝ => ((x, y, ()) : Bufs ℝ _))
-      ((x, y, ()) : Bufs ℝ _) :=
-    ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : ℝ))).keep_const y).keep_const x
+  have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : R) (fun _ : R => ((x, y, ()) : Bufs R _))
+      ((x, y, ()) : Bufs R _) :=
+    ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : R))).keep_const y).keep_const x
   exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] _ (by simp) rfl hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
 
@@ -161,29 +177,31 @@ set_option maxHeartbeats 1000000 in
 /-- **`axpy` on tensors, in NumLeanAD's form.** The launch as a function of the tensor `x` has the forward
 derivative whose tangent is the tangent output (the output number `1`) of the launch of the derivative program on
 `(x, dx, y)`. -/
-theorem axpy_hasFwdFDeriv (l n : Nat) (a : ℝ) (N : Int) (y init : ℝ^[n]) (gdims : List Nat) :
-    NumLeanAD.HasFwdFDeriv ℝ
-      (fun x : ℝ^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init)
+theorem axpy_hasFwdFDeriv (l n : Nat) (a : R) (N : Int) (y init : R^[n]) (gdims : List Nat) :
+    letI := NumLeanAD.rclikeOfOps R
+    NumLeanAD.HasFwdFDeriv R
+      (fun x : R^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init)
       (fun x dx => ((axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init,
         ((axpy l).fwd (bufs := [true])).evalTensorAt (a, N, ()) (↑x, ↑dx, ↑y, ()) gdims 1 0)) := by
-  have key : ∀ x : ℝ^[n], ∃ F' : ℝ^[n] →L[ℝ] ℝ^[n],
-      HasFDerivAt (fun x : ℝ^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init) F' x ∧
+  let := NumLeanAD.rclikeOfOps R
+  have key : ∀ x : R^[n], ∃ F' : R^[n] →L[R] R^[n],
+      HasFDerivAt (fun x : R^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init) F' x ∧
       ∀ dx, F' dx = ((axpy l).fwd (bufs := [true])).evalTensorAt (a, N, ()) (↑x, ↑dx, ↑y, ()) gdims 1 0 :=
     by
     intro x
-    have hp : ∀ dp : ℝ^[n], (VMap.ofMask (maskOf []) (axpy l).sig.params).Rel x dp
-        (fun _ : ℝ^[n] => ((a, N, ()) : Env ℝ _)) ((a, N, ()) : Env ℝ _) :=
+    have hp : ∀ dp : R^[n], (VMap.ofMask (maskOf []) (axpy l).sig.params).Rel x dp
+        (fun _ : R^[n] => ((a, N, ()) : Env R _)) ((a, N, ()) : Env R _) :=
       fun _ => ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) N).keep_const (τ := .real) a
-    have hb : ∀ dp : ℝ^[n], (VMap.ofMask (maskOf [true]) (axpy l).sig.bufs).BufsRel x dp
-        (fun q : ℝ^[n] => (((AnyBuf.ofTensor q).view, (AnyBuf.ofTensor y).view, ()) : Bufs ℝ _))
-        (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor dp).view, (AnyBuf.ofTensor y).view, ()) : Bufs ℝ _) :=
-      fun dp => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : ℝ^[n] => q) fun i =>
+    have hb : ∀ dp : R^[n], (VMap.ofMask (maskOf [true]) (axpy l).sig.bufs).BufsRel x dp
+        (fun q : R^[n] => (((AnyBuf.ofTensor q).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _))
+        (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor dp).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) :=
+      fun dp => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : R^[n] => q) fun i =>
         ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i x,
           NumLeanAD.Tensor.getElemCLM_apply i dp⟩
     exact WKernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl) hp hb gdims
       (axpy_smooth l _ _ gdims [] [true]) .here (.there .here) rfl (fun _ => init) (fun _ => 0)
       (fun _ i => by
-        rw [show (0 : ℝ^[n])[i] = 0 from Tensor.Lemmas.getElem_zero i]
+        rw [show (0 : R^[n])[i] = 0 from Tensor.Lemmas.getElem_zero i]
         exact HasTan.const _)
   exact NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun x => Classical.choose (key x))
     (fun x => (Classical.choose_spec (key x)).1) fun x dx => by rw [(Classical.choose_spec (key x)).2 dx]

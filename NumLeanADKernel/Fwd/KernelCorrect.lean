@@ -3,7 +3,8 @@ import NumLeanADKernel.Fwd.WStmtCorrect
 /-!
 # The derivative program computes the derivative
 
-`WKernel.Lemmas.fwd_stores`: **the theorem of forward mode.** Take a work-group program `k`, the flags of the
+`WKernel.Lemmas.fwd_stores`: **the theorem of forward mode**, in every model `R` with the lawful classes (`ROps R`,
+`ToReal R`, `LawfulROps R`). Take a work-group program `k`, the flags of the
 parameters and of the buffers to differentiate, and a family of inputs: parameters and buffers that are functions
 of a point `p` of any normed space. If the inputs of the derivative program `k.fwd` are the inputs at `p₀` and
 their tangents in a direction `dp`, and the inputs that are not flagged are constant near `p₀` (`VMap.Rel`,
@@ -22,8 +23,11 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P}
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 
 /-! ### The maps of the flags are well formed -/
 
@@ -83,14 +87,14 @@ theorem Wf.id_counters (n : Nat) : (VMap.id : VMap (counters n) (counters n)).Wf
   tan_inj _ _ _ _ e := by simp [VMap.id] at e
 
 /-- An environment that does not depend on the point. -/
-theorem Rel.id_const (ρ : Env ℝ Γ) : (VMap.id : VMap Γ Γ).Rel p₀ dp (fun _ => ρ) ρ where
+theorem Rel.id_const (ρ : Env R Γ) : (VMap.id : VMap Γ Γ).Rel p₀ dp (fun _ => ρ) ρ where
   prim _ := rfl
   tan _ := Eventually.of_forall fun _ => rfl
 
-variable {m : VMap Γ Γ'} {B : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
+variable {m : VMap Γ Γ'} {B : P → Bufs R Γ} {B' : Bufs R Γ'}
 
 /-- No buffers. -/
-theorem BufsRel.nil : (VMap.id : VMap [] []).BufsRel p₀ dp (fun _ => ()) () where
+theorem BufsRel.nil : VMap.BufsRel (R := R) (Rt := Rt) p₀ dp (VMap.id : VMap [] []) (fun _ => ()) () where
   size b := by cases b
   dims b := by cases b
   prim b := by cases b
@@ -99,7 +103,7 @@ theorem BufsRel.nil : (VMap.id : VMap [] []).BufsRel p₀ dp (fun _ => ()) () wh
 
 /-- **A buffer that is differentiated**, before the others: the family of views `bv`, its view `bv'` at the
 point and the view `dbv'` of the tangents of its elements. -/
-theorem BufsRel.dual (h : m.BufsRel p₀ dp B B') {τ : Ty} {bv : P → BufView ℝ τ} {bv' dbv' : BufView ℝ τ}
+theorem BufsRel.dual (h : m.BufsRel p₀ dp B B') {τ : Ty} {bv : P → BufView R τ} {bv' dbv' : BufView R τ}
     (hsize : ∀ᶠ p in 𝓝 p₀, (bv p).size = bv'.size) (hdims : ∀ᶠ p in 𝓝 p₀, (bv p).dims = bv'.dims)
     (hprim : ∀ j, j < bv'.size → bv'.get j = (bv p₀).get j) (htsize : dbv'.size = bv'.size)
     (htan : ∀ j, j < bv'.size → TyRel p₀ dp τ (fun p => (bv p).get j) (dbv'.get j)) :
@@ -135,7 +139,7 @@ theorem BufsRel.dual (h : m.BufsRel p₀ dp B B') {τ : Ty} {bv : P → BufView 
       | none => rw [ht] at this; exact this
 
 /-- **A buffer that is not differentiated**, before the others: it does not depend on the point. -/
-theorem BufsRel.keep_const (h : m.BufsRel p₀ dp B B') {τ : Ty} (bv : BufView ℝ τ) :
+theorem BufsRel.keep_const (h : m.BufsRel p₀ dp B B') {τ : Ty} (bv : BufView R τ) :
     (m.keep τ).BufsRel p₀ dp (fun p => (bv, B p)) (bv, B') where
   size b := by
     cases b with
@@ -169,20 +173,20 @@ theorem BufsRel.keep_const (h : m.BufsRel p₀ dp B B') {τ : Ty} (bv : BufView 
 
 /-- A shared array of zeros and its tangent array of zeros, before the others. -/
 theorem BufsRel.dual_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
-    (m.dual τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
-      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ),
-        ({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') :=
+    (m.dual τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView R τ), B p))
+      (({ size := n, get := fun _ => τ.zero } : BufView R τ),
+        ({ size := n, get := fun _ => τ.zero } : BufView R τ), B') :=
   h.dual (.of_forall fun _ => rfl) (.of_forall fun _ => rfl) (fun _ _ => rfl) rfl (fun _ _ => TyRel.const _)
 
 /-- A shared array of zeros without a tangent array, before the others. -/
 theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
-    (m.keep τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B p))
-      (({ size := n, get := fun _ => τ.zero } : BufView ℝ τ), B') :=
+    (m.keep τ).BufsRel p₀ dp (fun p => (({ size := n, get := fun _ => τ.zero } : BufView R τ), B p))
+      (({ size := n, get := fun _ => τ.zero } : BufView R τ), B') :=
   h.keep_const _
 
 /-- **The shared arrays before the first step**: zeros, and zeros for their tangents. -/
 theorem BufsRel.zerosN : ∀ (shared : List Ty) (ssize : List Nat),
-    (VMap.ofMask allActive shared).BufsRel p₀ dp (fun _ => (Bufs.zerosN shared ssize : Bufs ℝ shared))
+    (VMap.ofMask allActive shared).BufsRel p₀ dp (fun _ => (Bufs.zerosN shared ssize : Bufs R shared))
       (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared ssize))
   | [], _ =>
     { size := fun b => by cases b
@@ -192,7 +196,7 @@ theorem BufsRel.zerosN : ∀ (shared : List Ty) (ssize : List Nat),
       tan := fun b => by cases b }
   | τ :: shared, ssize => by
     have ih : (VMap.ofMask allActive shared).BufsRel p₀ dp
-        (fun _ => (Bufs.zerosN shared ssize.tail : Bufs ℝ shared))
+        (fun _ => (Bufs.zerosN shared ssize.tail : Bufs R shared))
         (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared ssize.tail)) :=
       BufsRel.zerosN shared ssize.tail
     cases τ with
@@ -207,19 +211,21 @@ end VMap
 
 /-! ### An output after the stores -/
 
-theorem Write.realAt_real {O : List Ty} (j : Nat) (t : Var O .real) (i : Int) (v : ℝ) :
-    Write.realAt j ({ target := t, idx := i, val := v } : Write ℝ O) = if t.idx = j then some (i, v) else none := rfl
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Write.realAt_real {O : List Ty} (j : Nat) (t : Var O .real) (i : Int) (v : R) :
+    Write.realAt j ({ target := t, idx := i, val := v } : Write R O) = if t.idx = j then some (i, v) else none := rfl
 
+omit [ROps R] [ToReal R] [LawfulROps R] in
 theorem Write.realAt_of_ne {O : List Ty} (j : Nat) {σ : Ty} (hσ : σ ≠ .real) (t : Var O σ) (i : Int)
-    (v : σ.denote ℝ) : Write.realAt j ({ target := t, idx := i, val := v } : Write ℝ O) = none := by
+    (v : σ.denote R) : Write.realAt j ({ target := t, idx := i, val := v } : Write R O) = none := by
   cases σ <;> first | rfl | exact absurd rfl hσ
 
 theorem Stores.run_cons {α : Type} (m : Nat) (w : Int × α) (ws : List (Int × α)) (f : Nat → α) :
     Stores.run m (w :: ws) f = Stores.run m ws (Stores.store m f w) := rfl
 
 /-- One store and the store of its tangent. -/
-theorem HasTan.store {f : P → Nat → ℝ} {df : Nat → ℝ} (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (m : Nat)
-    (i : Int) {x : P → ℝ} {dx : ℝ} (hx : HasTan p₀ dp x dx) (j : Nat) :
+theorem HasTan.store {f : P → Nat → R} {df : Nat → R} (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (m : Nat)
+    (i : Int) {x : P → R} {dx : R} (hx : HasTan p₀ dp x dx) (j : Nat) :
     HasTan p₀ dp (fun q => Stores.store m (f q) (i, x q) j) (Stores.store m df (i, dx) j) := by
   unfold Stores.store
   by_cases hin : Stores.InB m i
@@ -233,10 +239,10 @@ theorem HasTan.store {f : P → Nat → ℝ} {df : Nat → ℝ} (hf : ∀ j, Has
 stores of the derivative program follow, and from initial contents with their tangents: the output `b` of the
 derivative program holds the output of the family at the point, and its tangent output `db` holds, in every
 entry, the derivative of that entry in the direction `dp`. -/
-theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P → List (Write ℝ O)}
-    {ws' : List (Write ℝ O')} (h : WritesRel p₀ dp mo ws ws') (b : Var O .real) (db : Var O' .real)
+theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P → List (Write R O)}
+    {ws' : List (Write R O')} (h : WritesRel p₀ dp mo ws ws') (b : Var O .real) (db : Var O' .real)
     (hdb : mo.tan b = some db) (m : Nat) :
-    ∀ (f : P → Nat → ℝ) (df : Nat → ℝ), (∀ j, HasTan p₀ dp (fun q => f q j) (df j)) → ∀ j,
+    ∀ (f : P → Nat → R) (df : Nat → R), (∀ j, HasTan p₀ dp (fun q => f q j) (df j)) → ∀ j,
       Stores.run m (ws'.filterMap (Write.realAt (mo.prim b).idx)) (f p₀) j =
         Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
       HasTan p₀ dp (fun q => Stores.run m ((ws q).filterMap (Write.realAt b.idx)) (f q) j)
@@ -250,12 +256,12 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
   | @consT σ c dc hc i x dx ws rest rest' hcons hx hr ih =>
     intro f df hf j
     have e0 := hcons.self_of_nhds
-    have miss : (∀ y : σ.denote ℝ, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write ℝ O) = none) →
-        (∀ y : σ.denote ℝ,
-          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write ℝ O') = none) →
-        (∀ y : σ.denote ℝ, Write.realAt (mo.prim b).idx ({ target := dc, idx := i, val := y } : Write ℝ O') = none) →
-        (∀ y : σ.denote ℝ, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write ℝ O') = none) →
-        (∀ y : σ.denote ℝ, Write.realAt db.idx ({ target := dc, idx := i, val := y } : Write ℝ O') = none) →
+    have miss : (∀ y : σ.denote R, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write R O) = none) →
+        (∀ y : σ.denote R,
+          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
+        (∀ y : σ.denote R, Write.realAt (mo.prim b).idx ({ target := dc, idx := i, val := y } : Write R O') = none) →
+        (∀ y : σ.denote R, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
+        (∀ y : σ.denote R, Write.realAt db.idx ({ target := dc, idx := i, val := y } : Write R O') = none) →
         (Stores.run m (List.filterMap (Write.realAt (mo.prim b).idx)
             ({ target := mo.prim c, idx := i, val := x p₀ } :: { target := dc, idx := i, val := dx } :: rest'))
             (f p₀) j = Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
@@ -307,10 +313,10 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
   | @consN σ c hc i x dx ws rest rest' hcons hx hr ih =>
     intro f df hf j
     have e0 := hcons.self_of_nhds
-    have miss : (∀ y : σ.denote ℝ, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write ℝ O) = none) →
-        (∀ y : σ.denote ℝ,
-          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write ℝ O') = none) →
-        (∀ y : σ.denote ℝ, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write ℝ O') = none) →
+    have miss : (∀ y : σ.denote R, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write R O) = none) →
+        (∀ y : σ.denote R,
+          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
+        (∀ y : σ.denote R, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
         (Stores.run m (List.filterMap (Write.realAt (mo.prim b).idx)
             ({ target := mo.prim c, idx := i, val := x p₀ } :: rest'))
             (f p₀) j = Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
@@ -346,8 +352,8 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
 namespace WKernel.Lemmas
 
 variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
-  {params : P → Env ℝ k.sig.params} {bufs : P → Bufs ℝ k.sig.bufs}
-  {params' : Env ℝ (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs ℝ (k.fwd pa ba rules acts).sig.bufs}
+  {params : P → Env R k.sig.params} {bufs : P → Bufs R k.sig.bufs}
+  {params' : Env R (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs R (k.fwd pa ba rules acts).sig.bufs}
 
 /-- The stores of one group. -/
 theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
@@ -359,8 +365,8 @@ theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba ru
       ((k.fwd pa ba rules acts).evalGroup params' bufs' gdims g) := by
   have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
       (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
-      (fun _ : P => (k.initState : WState ℝ k.shared k.sig.outs k.lsize _))
-      ((k.fwd pa ba rules acts).initState : WState ℝ (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
+      (fun _ : P => (k.initState : WState R k.shared k.sig.outs k.lsize _))
+      ((k.fwd pa ba rules acts).initState : WState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
     { sh := VMap.BufsRel.zerosN k.shared k.ssize
       pv := fun _ => VMap.Rel.id_const _
       outs := .nil (.of_forall fun _ => rfl) }
@@ -393,7 +399,7 @@ theorem fwd_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules ac
     (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
     (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules acts) (b : Var k.sig.outs .real) (db : Var (k.fwd pa ba rules acts).sig.outs .real)
-    (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) (m : Nat) (f : P → Nat → ℝ) (df : Nat → ℝ)
+    (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) (m : Nat) (f : P → Nat → R) (df : Nat → R)
     (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (j : Nat) :
     Stores.run m ((k.fwd pa ba rules acts).outStores params' bufs' gdims ((VMap.ofMask allActive k.sig.outs).prim b).idx)
         (f p₀) j = Stores.run m (k.outStores (params p₀) (bufs p₀) gdims b.idx) (f p₀) j ∧
@@ -406,15 +412,15 @@ end WKernel.Lemmas
 /-! ### Derivatives of a real variable -/
 
 /-- The variable itself has the tangent `dp`. -/
-theorem HasTan.id {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P} (f : P →L[ℝ] ℝ) :
+theorem HasTan.id {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P} (f : P →L[R] R) :
     HasTan p₀ dp (fun p => f p) (f dp) := ⟨f, f.hasFDerivAt, rfl⟩
 
 /-- A real variable has the tangent `dp`. -/
-theorem HasTan.self (a da : ℝ) : HasTan a da (fun a : ℝ => a) da :=
-  ⟨ContinuousLinearMap.id ℝ ℝ, hasFDerivAt_id a, rfl⟩
+theorem HasTan.self (a da : R) : HasTan a da (fun a : R => a) da :=
+  ⟨ContinuousLinearMap.id R R, hasFDerivAt_id a, rfl⟩
 
 /-- Along the real line in the direction `1`, a tangent is the derivative. -/
-theorem HasTan.hasDerivAt {f : ℝ → ℝ} {a dv : ℝ} (h : HasTan a 1 f dv) : HasDerivAt f dv a := by
+theorem HasTan.hasDerivAt {f : R → R} {a dv : R} (h : HasTan a 1 f dv) : HasDerivAt f dv a := by
   obtain ⟨f', hf, rfl⟩ := h
   exact hf.hasDerivAt
 

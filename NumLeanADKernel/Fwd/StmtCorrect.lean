@@ -19,8 +19,11 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P}
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {S S' : Sig} {Γ Γ' : List Ty}
 
 /-! ### Environments -/
@@ -33,11 +36,13 @@ theorem Var.eq_of_idx : ∀ {Γ : List Ty} {τ σ : Ty} (v : Var Γ τ) (w : Var
     obtain ⟨rfl, rfl⟩ := Var.eq_of_idx v w (Nat.succ.inj h)
     exact ⟨rfl, rfl⟩
 
-theorem Env.get_set_self : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (x : τ.denote ℝ) (ρ : Env ℝ Γ), (ρ.set v x).get v = x
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Env.get_set_self : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (x : τ.denote R) (ρ : Env R Γ), (ρ.set v x).get v = x
   | _, _, .here, _, _ => rfl
   | _, _, .there v, x, ρ => Env.get_set_self v x ρ.2
 
-theorem Env.get_set_ne : ∀ {Γ : List Ty} {τ σ : Ty} (v : Var Γ τ) (w : Var Γ σ) (x : τ.denote ℝ) (ρ : Env ℝ Γ),
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Env.get_set_ne : ∀ {Γ : List Ty} {τ σ : Ty} (v : Var Γ τ) (w : Var Γ σ) (x : τ.denote R) (ρ : Env R Γ),
     v.idx ≠ w.idx → (ρ.set v x).get w = ρ.get w
   | _, _, _, .here, .here, _, _, h => absurd rfl h
   | _, _, _, .here, .there _, _, _, _ => rfl
@@ -134,12 +139,13 @@ theorem Wf.keep (h : m.Wf) (σ : Ty) : (m.keep σ).Wf where
         exact congrArg Nat.succ (h.tan_inj v u w u' hu hu' (by omega))
 
 /-- The environment of the derivative program after an assignment to `v` and to its tangent. -/
-def setDual (m : VMap Γ Γ') (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote ℝ) : Env ℝ Γ' :=
+def setDual (m : VMap Γ Γ') (ρ' : Env R Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote R) : Env R Γ' :=
   match m.tan v with
   | some dv => (ρ'.set dv dx).set (m.prim v) x
   | none => ρ'.set (m.prim v) x
 
-theorem setDual_get_of_ne (ρ' : Env ℝ Γ') {τ σ : Ty} (v : Var Γ τ) (x dx : τ.denote ℝ) (u : Var Γ' σ)
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem setDual_get_of_ne (ρ' : Env R Γ') {τ σ : Ty} (v : Var Γ τ) (x dx : τ.denote R) (u : Var Γ' σ)
     (h1 : (m.prim v).idx ≠ u.idx) (h2 : ∀ dv, m.tan v = some dv → dv.idx ≠ u.idx) :
     (m.setDual ρ' v x dx).get u = ρ'.get u := by
   unfold setDual
@@ -147,14 +153,15 @@ theorem setDual_get_of_ne (ρ' : Env ℝ Γ') {τ σ : Ty} (v : Var Γ τ) (x dx
   | some dv => simp only; rw [Env.get_set_ne _ _ _ _ h1, Env.get_set_ne _ _ _ _ (h2 dv ht)]
   | none => simp only; rw [Env.get_set_ne _ _ _ _ h1]
 
-theorem setDual_get_prim (ρ' : Env ℝ Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote ℝ) :
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem setDual_get_prim (ρ' : Env R Γ') {τ : Ty} (v : Var Γ τ) (x dx : τ.denote R) :
     (m.setDual ρ' v x dx).get (m.prim v) = x := by
   unfold setDual
   cases ht : m.tan v <;> simp only <;> rw [Env.get_set_self]
 
-variable {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
+variable {ρ : P → Env R Γ} {ρ' : Env R Γ'}
 
-theorem TanRel.congr {τ : Ty} {v : Var Γ τ} {f g : P → τ.denote ℝ} (he : f =ᶠ[𝓝 p₀] g)
+theorem TanRel.congr {τ : Ty} {v : Var Γ τ} {f g : P → τ.denote R} (he : f =ᶠ[𝓝 p₀] g)
     (h : m.TanRel p₀ dp ρ' v g) : m.TanRel p₀ dp ρ' v f := by
   unfold TanRel at h ⊢
   cases ht : m.tan v with
@@ -164,13 +171,13 @@ theorem TanRel.congr {τ : Ty} {v : Var Γ τ} {f g : P → τ.denote ℝ} (he :
     filter_upwards [he, h] with p hp1 hp2
     rw [hp1, hp2, he.self_of_nhds]
 
-theorem Rel.congr {ρ₂ : P → Env ℝ Γ} (he : ρ =ᶠ[𝓝 p₀] ρ₂) (h : m.Rel p₀ dp ρ₂ ρ') : m.Rel p₀ dp ρ ρ' where
+theorem Rel.congr {ρ₂ : P → Env R Γ} (he : ρ =ᶠ[𝓝 p₀] ρ₂) (h : m.Rel p₀ dp ρ₂ ρ') : m.Rel p₀ dp ρ ρ' where
   prim v := by rw [h.prim v, he.self_of_nhds]
   tan v := TanRel.congr (he.mono fun p hp => by simp only [hp]) (h.tan v)
 
 /-- **An assignment**: the variable gets the value and its tangent variable the tangent; a variable without a
 tangent variable gets a value that is constant near the point. -/
-theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ) {x : P → τ.denote ℝ} {dx : τ.denote ℝ}
+theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ) {x : P → τ.denote R} {dx : τ.denote R}
     (hx : TyRel p₀ dp τ x dx) (hx0 : m.tan v = none → ∀ᶠ p in 𝓝 p₀, x p = x p₀) :
     m.Rel p₀ dp (fun p => (ρ p).set v (x p)) (m.setDual ρ' v (x p₀) dx) where
   prim w := by
@@ -206,7 +213,7 @@ theorem Rel.set (hw : m.Wf) (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (v : Var Γ τ)
       | none => rw [ht] at hwt; exact hwt
 
 /-- Under a declaration with a tangent. -/
-theorem Rel.dual (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ} {dx : τ.denote ℝ} (hx : TyRel p₀ dp τ x dx) :
+theorem Rel.dual (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote R} {dx : τ.denote R} (hx : TyRel p₀ dp τ x dx) :
     (m.dual τ).Rel p₀ dp (fun p => (x p, ρ p)) (x p₀, dx, ρ') where
   prim v := by
     cases v with
@@ -224,7 +231,7 @@ theorem Rel.dual (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ} 
       | none => rw [ht] at this; exact this
 
 /-- Under a declaration without a tangent, of a value that is constant near the point. -/
-theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ}
+theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote R}
     (hx : ∀ᶠ p in 𝓝 p₀, x p = x p₀) :
     (m.keep τ).Rel p₀ dp (fun p => (x p, ρ p)) (x p₀, ρ') where
   prim v := by
@@ -243,7 +250,7 @@ theorem Rel.keep (h : m.Rel p₀ dp ρ ρ') {τ : Ty} {x : P → τ.denote ℝ}
       | none => rw [ht] at this; exact this
 
 /-- After the scope of a declaration with a tangent. -/
-theorem Rel.tail_dual {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ :: τ :: Γ')}
+theorem Rel.tail_dual {τ : Ty} {E : P → Env R (τ :: Γ)} {E' : Env R (τ :: τ :: Γ')}
     (h : (m.dual τ).Rel p₀ dp E E') : m.Rel p₀ dp (fun p => (E p).2) E'.2.2 where
   prim v := h.prim (.there v)
   tan v := by
@@ -255,7 +262,7 @@ theorem Rel.tail_dual {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ
     | none => rw [ht] at this; exact this
 
 /-- After the scope of a declaration without a tangent. -/
-theorem Rel.tail_keep {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ :: Γ')}
+theorem Rel.tail_keep {τ : Ty} {E : P → Env R (τ :: Γ)} {E' : Env R (τ :: Γ')}
     (h : (m.keep τ).Rel p₀ dp E E') : m.Rel p₀ dp (fun p => (E p).2) E'.2 where
   prim v := h.prim (.there v)
   tan v := by
@@ -269,8 +276,8 @@ theorem Rel.tail_keep {τ : Ty} {E : P → Env ℝ (τ :: Γ)} {E' : Env ℝ (τ
 end VMap
 
 /-- Setting a component of a small array, at an index that is constant near the point. -/
-theorem TyRel.vset {r : Rank} {s : Shape r} {f : P → SmallTensor ℝ s} {df : SmallTensor ℝ s}
-    (hf : TyRel p₀ dp (.arr s) f df) {k : P → Int} (hk : ∀ᶠ p in 𝓝 p₀, k p = k p₀) {x : P → ℝ} {dx : ℝ}
+theorem TyRel.vset {r : Rank} {s : Shape r} {f : P → SmallTensor R s} {df : SmallTensor R s}
+    (hf : TyRel p₀ dp (.arr s) f df) {k : P → Int} (hk : ∀ᶠ p in 𝓝 p₀, k p = k p₀) {x : P → R} {dx : R}
     (hx : HasTan p₀ dp x dx) :
     TyRel p₀ dp (.arr s) (fun p => vset (f p) (k p) (x p)) (vset df (k p₀) dx) := by
   intro j
@@ -291,16 +298,16 @@ theorem TyRel.vset {r : Rank} {s : Shape r} {f : P → SmallTensor ℝ s} {df : 
 /-- **The stores of the derivative program are the stores of the family, each followed by the store of its
 tangent** (for an output with a tangent). The targets and the indices are constant near the point. -/
 inductive WritesRel {O O' : List Ty} (p₀ dp : P) (mo : VMap O O') :
-    (P → List (Write ℝ O)) → List (Write ℝ O') → Prop where
-  | nil {ws : P → List (Write ℝ O)} (h : ∀ᶠ p in 𝓝 p₀, ws p = []) : WritesRel p₀ dp mo ws []
-  | consT {τ : Ty} (b : Var O τ) (db : Var O' τ) (hb : mo.tan b = some db) (i : Int) (x : P → τ.denote ℝ)
-      (dx : τ.denote ℝ) {ws rest : P → List (Write ℝ O)} {rest' : List (Write ℝ O')}
+    (P → List (Write R O)) → List (Write R O') → Prop where
+  | nil {ws : P → List (Write R O)} (h : ∀ᶠ p in 𝓝 p₀, ws p = []) : WritesRel p₀ dp mo ws []
+  | consT {τ : Ty} (b : Var O τ) (db : Var O' τ) (hb : mo.tan b = some db) (i : Int) (x : P → τ.denote R)
+      (dx : τ.denote R) {ws rest : P → List (Write R O)} {rest' : List (Write R O')}
       (h : ∀ᶠ p in 𝓝 p₀, ws p = { target := b, idx := i, val := x p } :: rest p)
       (hx : TyRel p₀ dp τ x dx) (hr : WritesRel p₀ dp mo rest rest') :
       WritesRel p₀ dp mo ws
         ({ target := mo.prim b, idx := i, val := x p₀ } :: { target := db, idx := i, val := dx } :: rest')
-  | consN {τ : Ty} (b : Var O τ) (hb : mo.tan b = none) (i : Int) (x : P → τ.denote ℝ)
-      (dx : τ.denote ℝ) {ws rest : P → List (Write ℝ O)} {rest' : List (Write ℝ O')}
+  | consN {τ : Ty} (b : Var O τ) (hb : mo.tan b = none) (i : Int) (x : P → τ.denote R)
+      (dx : τ.denote R) {ws rest : P → List (Write R O)} {rest' : List (Write R O')}
       (h : ∀ᶠ p in 𝓝 p₀, ws p = { target := b, idx := i, val := x p } :: rest p)
       (hx : TyRel p₀ dp τ x dx) (hr : WritesRel p₀ dp mo rest rest') :
       WritesRel p₀ dp mo ws ({ target := mo.prim b, idx := i, val := x p₀ } :: rest')
@@ -309,14 +316,14 @@ namespace WritesRel
 
 variable {O O' : List Ty} {mo : VMap O O'}
 
-theorem congr {ws ws₂ : P → List (Write ℝ O)} {l : List (Write ℝ O')} (he : ws =ᶠ[𝓝 p₀] ws₂)
+theorem congr {ws ws₂ : P → List (Write R O)} {l : List (Write R O')} (he : ws =ᶠ[𝓝 p₀] ws₂)
     (h : WritesRel p₀ dp mo ws₂ l) : WritesRel p₀ dp mo ws l := by
   cases h with
   | nil h => exact .nil ((he.and h).mono fun p hp => hp.1.trans hp.2)
   | consT b db hb i x dx h hx hr => exact .consT b db hb i x dx ((he.and h).mono fun p hp => hp.1.trans hp.2) hx hr
   | consN b hb i x dx h hx hr => exact .consN b hb i x dx ((he.and h).mono fun p hp => hp.1.trans hp.2) hx hr
 
-theorem append {a b : P → List (Write ℝ O)} {a' b' : List (Write ℝ O')} (ha : WritesRel p₀ dp mo a a')
+theorem append {a b : P → List (Write R O)} {a' b' : List (Write R O')} (ha : WritesRel p₀ dp mo a a')
     (hb : WritesRel p₀ dp mo b b') : WritesRel p₀ dp mo (fun p => a p ++ b p) (a' ++ b') := by
   induction ha with
   | nil h => exact congr (h.mono fun p hp => by simp only [hp, List.nil_append]) hb
@@ -329,14 +336,14 @@ end WritesRel
 
 /-! ### The theorem -/
 
-variable {σ : SMap S S'} {c : P → Ctx ℝ S} {c' : Ctx ℝ S'}
+variable {σ : SMap S S'} {c : P → Ctx R S} {c' : Ctx R S'}
 
 /-- **The derivative statement computes the derivative of the statement**: it leaves the environment and issues
 the stores that follow the family of runs of the statement. -/
 theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ dp σ c c') (acts : Nat → Bool)
     {Γ : List Ty} (s : Stmt S Γ) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : s.Closed σ acts m = true) (ρ : P → Env ℝ Γ)
-      (ρ' : Env ℝ Γ'), m.Rel p₀ dp ρ ρ' → s.Smooth σ acts (c p₀) m (ρ p₀) →
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : s.Closed σ acts m = true) (ρ : P → Env R Γ)
+      (ρ' : Env R Γ'), m.Rel p₀ dp ρ ρ' → s.Smooth σ acts (c p₀) m (ρ p₀) →
       m.Rel p₀ dp (fun p => s.eval (c p) (ρ p)) ((s.fwd σ acts m).eval c' ρ') ∧
       WritesRel p₀ dp σ.outs (fun p => s.writes (c p) (ρ p)) ((s.fwd σ acts m).writes c' ρ') := by
   induction s with
@@ -467,18 +474,18 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
     have key : ∀ n : Nat, n ≤ (hi.eval (c p₀) (ρ p₀) - lo.eval (c p₀) (ρ p₀)).toNat →
         m.Rel p₀ dp
           (fun p => (forLoop (lo.eval (c p₀) (ρ p₀)) n
-            (fun i (st : Env ℝ _ × List (Write ℝ S.outs)) =>
+            (fun i (st : Env R _ × List (Write R S.outs)) =>
               ((body.eval (c p) (i, st.1)).2, st.2 ++ body.writes (c p) (i, st.1))) (ρ p, [])).1)
           (forLoop (lo.eval (c p₀) (ρ p₀)) n
-            (fun i (st : Env ℝ _ × List (Write ℝ S'.outs)) =>
+            (fun i (st : Env R _ × List (Write R S'.outs)) =>
               (((body.fwd σ acts (m.keep .int)).eval c' (i, st.1)).2,
                 st.2 ++ (body.fwd σ acts (m.keep .int)).writes c' (i, st.1))) (ρ', [])).1 ∧
         WritesRel p₀ dp σ.outs
           (fun p => (forLoop (lo.eval (c p₀) (ρ p₀)) n
-            (fun i (st : Env ℝ _ × List (Write ℝ S.outs)) =>
+            (fun i (st : Env R _ × List (Write R S.outs)) =>
               ((body.eval (c p) (i, st.1)).2, st.2 ++ body.writes (c p) (i, st.1))) (ρ p, [])).2)
           (forLoop (lo.eval (c p₀) (ρ p₀)) n
-            (fun i (st : Env ℝ _ × List (Write ℝ S'.outs)) =>
+            (fun i (st : Env R _ × List (Write R S'.outs)) =>
               (((body.fwd σ acts (m.keep .int)).eval c' (i, st.1)).2,
                 st.2 ++ (body.fwd σ acts (m.keep .int)).writes c' (i, st.1))) (ρ', [])).2 := by
       intro n
@@ -497,12 +504,12 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
     obtain ⟨h1, w1⟩ := key _ (Nat.le_refl _)
     have hev : ((Stmt.forRange lo hi body).fwd σ acts m).eval c' ρ' =
           (forLoop (lo.eval (c p₀) (ρ p₀)) (hi.eval (c p₀) (ρ p₀) - lo.eval (c p₀) (ρ p₀)).toNat
-            (fun i (st : Env ℝ _ × List (Write ℝ S'.outs)) =>
+            (fun i (st : Env R _ × List (Write R S'.outs)) =>
               (((body.fwd σ acts (m.keep .int)).eval c' (i, st.1)).2,
                 st.2 ++ (body.fwd σ acts (m.keep .int)).writes c' (i, st.1))) (ρ', [])).1 ∧
         ((Stmt.forRange lo hi body).fwd σ acts m).writes c' ρ' =
           (forLoop (lo.eval (c p₀) (ρ p₀)) (hi.eval (c p₀) (ρ p₀) - lo.eval (c p₀) (ρ p₀)).toNat
-            (fun i (st : Env ℝ _ × List (Write ℝ S'.outs)) =>
+            (fun i (st : Env R _ × List (Write R S'.outs)) =>
               (((body.fwd σ acts (m.keep .int)).eval c' (i, st.1)).2,
                 st.2 ++ (body.fwd σ acts (m.keep .int)).writes c' (i, st.1))) (ρ', [])).2 := by
       simp only [Stmt.fwd, Stmt.eval, Stmt.writes, Expr.prim_eval hc h.prim]

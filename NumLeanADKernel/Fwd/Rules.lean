@@ -23,7 +23,8 @@ namespace KernelLang
 open NumLean NumLean.Tensor
 
 /-- **The rule of `fma(a, x, y)`**: the tangent `da x + (a dx + dy)`, computed by two fused multiply-adds. It is
-about a primitive whose function over the reals is `a x + y`. -/
+about a primitive whose function is the fused multiply-add of the model, `ROps.fma` (over a lawful scalar:
+`a x + y`). -/
 def fmaRule : PrimRule where
   name := "fma"
   tan args ret xs dxs fb :=
@@ -32,25 +33,36 @@ def fmaRule : PrimRule where
       Lib.fma.call (dxs ⟨0, by decide⟩, xs ⟨1, by decide⟩,
         Lib.fma.call (xs ⟨0, by decide⟩, dxs ⟨1, by decide⟩, dxs ⟨2, by decide⟩, ⟨⟩), ⟨⟩)
     | _, _, _, _, fb => fb
-  ok args ret f _ :=
+  ok := fun {R} [ROps R] {Rt} [SmallTensorOps R Rt] args ret f _ =>
     match args, ret, f with
-    | [.real, .real, .real], .real, f => ∀ w : Env ℝ [.real, .real, .real], f.spec w = w.1 * w.2.1 + w.2.2.1
+    | [.real, .real, .real], .real, f =>
+      ∀ w : Env R [.real, .real, .real], f.spec w = ROps.fma w.1 w.2.1 w.2.2.1
     | _, _, _ => False
 
-theorem Lemmas.fma_hasTan {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P} {x0 x1 x2 : P → ℝ}
-    {d0 d1 d2 : ℝ} (h0 : HasTan p₀ dp x0 d0) (h1 : HasTan p₀ dp x1 d1) (h2 : HasTan p₀ dp x2 d2) :
-    HasTan p₀ dp (fun p => x0 p * x1 p + x2 p) (d0 * x1 p₀ + (x0 p₀ * d1 + d2)) := by
-  rw [← add_assoc]
+attribute [local instance] nnfOfOps
+
+/-- Over a lawful scalar the fused multiply-add is the product followed by the sum. -/
+theorem Lemmas.fma_eq {R : Type} [ROps R] [ToReal R] [LawfulROps R] (a x y : R) : ROps.fma a x y = a * x + y :=
+  LawfulROps.toReal_injective (by
+    rw [LawfulROps.toReal_fma, LawfulRCOps.toReal_add (K := R), LawfulROps.toReal_mul])
+
+theorem Lemmas.fma_hasTan {R : Type} [ROps R] [ToReal R] [LawfulROps R] {P : Type} [NormedAddCommGroup P]
+    [NormedSpace R P] {p₀ dp : P} {x0 x1 x2 : P → R} {d0 d1 d2 : R} (h0 : HasTan p₀ dp x0 d0)
+    (h1 : HasTan p₀ dp x1 d1) (h2 : HasTan p₀ dp x2 d2) :
+    HasTan p₀ dp (fun p => ROps.fma (x0 p) (x1 p) (x2 p)) (ROps.fma d0 (x1 p₀) (ROps.fma (x0 p₀) d1 d2)) := by
+  have e : (fun p => ROps.fma (x0 p) (x1 p) (x2 p)) = fun p => x0 p * x1 p + x2 p :=
+    funext fun p => Lemmas.fma_eq _ _ _
+  rw [e, Lemmas.fma_eq, Lemmas.fma_eq, ← add_assoc]
   exact (h0.mul h1).add h2
 
 @[kernel_fwd_rule]
 theorem fmaRule_correct : fmaRule.Correct := by
-  intro P _ _ p₀ dp Rt _ S Γ c ρ args ret f xs dxs fb X hx hdx hok
+  intro R _ _ _ P _ _ p₀ dp Rt _ S Γ c ρ args ret f xs dxs fb X hx hdx hok
   unfold fmaRule at hok
   simp only at hok
   split at hok
   · rename_i f
-    have key := Lemmas.fma_hasTan (x0 := X ⟨0, by decide⟩) (x1 := X ⟨1, by decide⟩) (x2 := X ⟨2, by decide⟩)
+    have key := Lemmas.fma_hasTan (R := R) (x0 := X ⟨0, by decide⟩) (x1 := X ⟨1, by decide⟩) (x2 := X ⟨2, by decide⟩)
       (hdx ⟨0, by decide⟩) (hdx ⟨1, by decide⟩) (hdx ⟨2, by decide⟩)
     rw [← hx ⟨0, by decide⟩, ← hx ⟨1, by decide⟩] at key
     exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key

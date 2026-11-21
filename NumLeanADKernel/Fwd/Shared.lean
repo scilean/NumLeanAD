@@ -18,8 +18,11 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P}
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 
 /-! ### Two lists side by side -/
 
@@ -42,11 +45,13 @@ theorem split_spec : ∀ (Γ : List Ty) {Δ : List Ty} {τ : Ty} (v : Var (Γ ++
     · exact .inl ⟨.there u, rfl⟩
     · exact .inr ⟨u, rfl⟩
 
-theorem castTo?_self : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (x : τ.denote ℝ), Var.castTo? v v x = some x
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem castTo?_self : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (x : τ.denote R), Var.castTo? v v x = some x
   | _, _, .here, _ => rfl
   | _, _, .there v, x => castTo?_self v x
 
-theorem castTo?_ne : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v : Var Γ τ) (x : σ.denote ℝ), u.idx ≠ v.idx →
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem castTo?_ne : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v : Var Γ τ) (x : σ.denote R), u.idx ≠ v.idx →
     Var.castTo? u v x = none
   | _, _, _, .here, .here, _, h => absurd rfl h
   | _, _, _, .here, .there _, _, _ => rfl
@@ -55,12 +60,14 @@ theorem castTo?_ne : ∀ {Γ : List Ty} {σ τ : Ty} (u : Var Γ σ) (v : Var Γ
 
 end Var
 
-theorem Bufs.get_append_inl : ∀ {Γ Δ : List Ty} {τ : Ty} (v : Var Γ τ) (a : Bufs ℝ Γ) (b : Bufs ℝ Δ),
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Bufs.get_append_inl : ∀ {Γ Δ : List Ty} {τ : Ty} (v : Var Γ τ) (a : Bufs R Γ) (b : Bufs R Δ),
     Bufs.get (Var.inl v) (Bufs.append a b) = Bufs.get v a
   | _ :: _, _, _, .here, _, _ => rfl
   | _ :: _, _, _, .there v, a, b => Bufs.get_append_inl v a.2 b
 
-theorem Bufs.get_append_inr : ∀ (Γ : List Ty) {Δ : List Ty} {τ : Ty} (v : Var Δ τ) (a : Bufs ℝ Γ) (b : Bufs ℝ Δ),
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Bufs.get_append_inr : ∀ (Γ : List Ty) {Δ : List Ty} {τ : Ty} (v : Var Δ τ) (a : Bufs R Γ) (b : Bufs R Δ),
     Bufs.get (Var.inr Γ v) (Bufs.append a b) = Bufs.get v b
   | [], _, _, _, _, _ => rfl
   | _ :: Γ, _, _, v, a, b => Bufs.get_append_inr Γ v a.2 b
@@ -82,22 +89,22 @@ theorem append_tan_inr {τ : Ty} (u : Var Δ τ) :
     (m₁.append m₂).tan (Var.inr Γ u) = (m₂.tan u).map (Var.inr Γ') := by
   simp only [VMap.append, Var.split_inr_eq]
 
-theorem TanBufRel.append_inl (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Γ τ) (j : Nat)
-    (f : P → τ.denote ℝ) :
+theorem TanBufRel.append_inl (A' : Bufs R Γ') (B' : Bufs R Δ') {τ : Ty} (u : Var Γ τ) (j : Nat)
+    (f : P → τ.denote R) :
     (m₁.append m₂).TanBufRel p₀ dp (Bufs.append A' B') (Var.inl u) j f ↔ m₁.TanBufRel p₀ dp A' u j f := by
   unfold TanBufRel
   rw [append_tan_inl]
   cases m₁.tan u <;> simp only [Option.map_some, Option.map_none, Bufs.get_append_inl]
 
-theorem TanBufRel.append_inr (A' : Bufs ℝ Γ') (B' : Bufs ℝ Δ') {τ : Ty} (u : Var Δ τ) (j : Nat)
-    (f : P → τ.denote ℝ) :
+theorem TanBufRel.append_inr (A' : Bufs R Γ') (B' : Bufs R Δ') {τ : Ty} (u : Var Δ τ) (j : Nat)
+    (f : P → τ.denote R) :
     (m₁.append m₂).TanBufRel p₀ dp (Bufs.append A' B') (Var.inr Γ u) j f ↔ m₂.TanBufRel p₀ dp B' u j f := by
   unfold TanBufRel
   rw [append_tan_inr]
   cases m₂.tan u <;> simp only [Option.map_some, Option.map_none, Bufs.get_append_inr]
 
 /-- The shared arrays before the buffers. -/
-theorem BufsRel.append {A : P → Bufs ℝ Γ} {A' : Bufs ℝ Γ'} {B : P → Bufs ℝ Δ} {B' : Bufs ℝ Δ'}
+theorem BufsRel.append {A : P → Bufs R Γ} {A' : Bufs R Γ'} {B : P → Bufs R Δ} {B' : Bufs R Δ'}
     (h₁ : m₁.BufsRel p₀ dp A A') (h₂ : m₂.BufsRel p₀ dp B B') :
     (m₁.append m₂).BufsRel p₀ dp (fun p => Bufs.append (A p) (B p)) (Bufs.append A' B') where
   size b := by
@@ -129,15 +136,15 @@ theorem BufsRel.append {A : P → Bufs ℝ Γ} {A' : Bufs ℝ Γ'} {B : P → Bu
       rw [append_prim_inr, Bufs.get_append_inr] at hj
       exact (TanBufRel.append_inr A' B' u j _).mpr (by simpa only [Bufs.get_append_inr] using h₂.tan u j hj)
 
-variable {m : VMap Γ Γ'} {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
+variable {m : VMap Γ Γ'} {ρ : P → Env R Γ} {ρ' : Env R Γ'}
 
 /-- Under a binder without a tangent, of a value that does not depend on the point. -/
-theorem Rel.keep_const (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (x : τ.denote ℝ) :
+theorem Rel.keep_const (h : m.Rel p₀ dp ρ ρ') {τ : Ty} (x : τ.denote R) :
     (m.keep τ).Rel p₀ dp (fun p => (x, ρ p)) (x, ρ') :=
   h.keep (x := fun _ => x) (.of_forall fun _ => rfl)
 
 /-- A prefix of values that do not depend on the point (the loop counters before the parameters). -/
-theorem Rel.pre (h : m.Rel p₀ dp ρ ρ') : ∀ (Δ : List Ty) (δ : Env ℝ Δ),
+theorem Rel.pre (h : m.Rel p₀ dp ρ ρ') : ∀ (Δ : List Ty) (δ : Env R Δ),
     (VMap.pre Δ m).Rel p₀ dp (fun p => Env.append δ (ρ p)) (Env.append δ ρ')
   | [], _ => h
   | _ :: Δ, δ => (Rel.pre h Δ δ.2).keep_const δ.1
@@ -150,8 +157,9 @@ section Shared
 
 variable {S S' : Sig} {shared shared' : List Ty} {shm : VMap shared shared'} {mo : VMap S.outs S'.outs}
 
+omit [ROps R] [ToReal R] [LawfulROps R] in
 theorem Write.at?_eq {τ σ : Ty} (v : Var shared τ) (p : Nat) (t : Var (shared ++ S.outs) σ) (i : Int)
-    (y : σ.denote ℝ) :
+    (y : σ.denote R) :
     Write.at? (S := S) v p { target := t, idx := i, val := y } =
       match Var.split shared t with
       | .inl u => if i = (p : Int) then Var.castTo? u v y else none
@@ -159,17 +167,18 @@ theorem Write.at?_eq {τ σ : Ty} (v : Var shared τ) (p : Nat) (t : Var (shared
   simp only [Write.at?]
   cases Var.split shared t <;> simp only
 
-theorem Write.valueAt_cons {τ : Ty} (v : Var shared τ) (p : Nat) (old : τ.denote ℝ)
-    (w : Write ℝ (shared ++ S.outs)) (ws : List (Write ℝ (shared ++ S.outs))) :
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Write.valueAt_cons {τ : Ty} (v : Var shared τ) (p : Nat) (old : τ.denote R)
+    (w : Write R (shared ++ S.outs)) (ws : List (Write R (shared ++ S.outs))) :
     Write.valueAt v p old (w :: ws) = Write.valueAt v p ((Write.at? v p w).getD old) ws := rfl
 
 /-- **What a shared array holds after the stores of a step.** Along a family of lists of stores that the stores
 of the derivative program follow: the position `p` of the array `v` of the derivative program holds the value of
 the family at the point, and the position `p` of its tangent array holds the tangent. -/
-theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Write ℝ (shared ++ S.outs))}
-    {ws' : List (Write ℝ (shared' ++ S'.outs))} (h : WritesRel p₀ dp (shm.append mo) ws ws') {τ : Ty}
+theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Write R (shared ++ S.outs))}
+    {ws' : List (Write R (shared' ++ S'.outs))} (h : WritesRel p₀ dp (shm.append mo) ws ws') {τ : Ty}
     (v : Var shared τ) (p : Nat) :
-    ∀ (old : P → τ.denote ℝ) (dold : τ.denote ℝ), TyRel p₀ dp τ old dold →
+    ∀ (old : P → τ.denote R) (dold : τ.denote R), TyRel p₀ dp τ old dold →
       Write.valueAt (shm.prim v) p (old p₀) ws' = Write.valueAt v p (old p₀) (ws p₀) ∧
       (∀ dv, shm.tan v = some dv →
         TyRel p₀ dp τ (fun q => Write.valueAt v p (old q) (ws q)) (Write.valueAt dv p dold ws')) ∧
@@ -187,10 +196,10 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
     intro old dold ho
     have e0 := hcons.self_of_nhds
     -- a store that does not go to the position: all three lists skip it
-    have miss : (∀ y : σ.denote ℝ, Write.at? (S := S) v p { target := b, idx := i, val := y } = none) →
-        (∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim v) p { target := (shm.append mo).prim b, idx := i, val := y } = none) →
-        (∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim v) p { target := db, idx := i, val := y } = none) →
-        (∀ dv, shm.tan v = some dv → ∀ y : σ.denote ℝ,
+    have miss : (∀ y : σ.denote R, Write.at? (S := S) v p { target := b, idx := i, val := y } = none) →
+        (∀ y : σ.denote R, Write.at? (S := S') (shm.prim v) p { target := (shm.append mo).prim b, idx := i, val := y } = none) →
+        (∀ y : σ.denote R, Write.at? (S := S') (shm.prim v) p { target := db, idx := i, val := y } = none) →
+        (∀ dv, shm.tan v = some dv → ∀ y : σ.denote R,
           Write.at? (S := S') dv p { target := (shm.append mo).prim b, idx := i, val := y } = none ∧
           Write.at? (S := S') dv p { target := db, idx := i, val := y } = none) →
         (Write.valueAt (shm.prim v) p (old p₀)
@@ -224,20 +233,20 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
         · -- the store goes to the position: the value and its tangent
           obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
           obtain ⟨ih1, ih2, ih3⟩ := ih x dx hx
-          have a1 : ∀ y : σ.denote ℝ, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
+          have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
             simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
-          have a2 : ∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim u) p
+          have a2 : ∀ y : σ.denote R, Write.at? (S := S') (shm.prim u) p
               { target := (shm.append mo).prim (Var.inl u), idx := i, val := y } = some y := fun y => by
             simp only [VMap.append_prim_inl, Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
-          have a3 : ∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim u) p { target := Var.inl du, idx := i, val := y } = none :=
+          have a3 : ∀ y : σ.denote R, Write.at? (S := S') (shm.prim u) p { target := Var.inl du, idx := i, val := y } = none :=
             fun y => by
               simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true,
                 Var.castTo?_ne _ _ _ (hsh.tan_ne_prim u du u hdu)]
-          have a4 : ∀ y : σ.denote ℝ, Write.at? (S := S') du p
+          have a4 : ∀ y : σ.denote R, Write.at? (S := S') du p
               { target := (shm.append mo).prim (Var.inl u), idx := i, val := y } = none := fun y => by
             simp only [VMap.append_prim_inl, Write.at?_eq, Var.split_inl_eq, hip, ite_true,
               Var.castTo?_ne _ _ _ (hsh.tan_ne_prim u du u hdu).symm]
-          have a5 : ∀ y : σ.denote ℝ, Write.at? (S := S') du p { target := Var.inl du, idx := i, val := y } = some y :=
+          have a5 : ∀ y : σ.denote R, Write.at? (S := S') du p { target := Var.inl du, idx := i, val := y } = some y :=
             fun y => by simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
           refine ⟨?_, fun dv hv => ?_, fun hv => ?_⟩
           · rw [e0]
@@ -268,9 +277,9 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
   | @consN σ b hb i x dx ws rest rest' hcons hx hr ih =>
     intro old dold ho
     have e0 := hcons.self_of_nhds
-    have miss : (∀ y : σ.denote ℝ, Write.at? (S := S) v p { target := b, idx := i, val := y } = none) →
-        (∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim v) p { target := (shm.append mo).prim b, idx := i, val := y } = none) →
-        (∀ dv, shm.tan v = some dv → ∀ y : σ.denote ℝ,
+    have miss : (∀ y : σ.denote R, Write.at? (S := S) v p { target := b, idx := i, val := y } = none) →
+        (∀ y : σ.denote R, Write.at? (S := S') (shm.prim v) p { target := (shm.append mo).prim b, idx := i, val := y } = none) →
+        (∀ dv, shm.tan v = some dv → ∀ y : σ.denote R,
           Write.at? (S := S') dv p { target := (shm.append mo).prim b, idx := i, val := y } = none) →
         (Write.valueAt (shm.prim v) p (old p₀)
             ({ target := (shm.append mo).prim b, idx := i, val := x p₀ } :: rest') =
@@ -300,9 +309,9 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
       · by_cases huv : u.idx = v.idx
         · obtain ⟨rfl, rfl⟩ := Var.eq_of_idx u v huv
           obtain ⟨ih1, ih2, ih3⟩ := ih x dx hx
-          have a1 : ∀ y : σ.denote ℝ, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
+          have a1 : ∀ y : σ.denote R, Write.at? (S := S) u p { target := Var.inl u, idx := i, val := y } = some y := fun y => by
             simp only [Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
-          have a2 : ∀ y : σ.denote ℝ, Write.at? (S := S') (shm.prim u) p
+          have a2 : ∀ y : σ.denote R, Write.at? (S := S') (shm.prim u) p
               { target := (shm.append mo).prim (Var.inl u), idx := i, val := y } = some y := fun y => by
             simp only [VMap.append_prim_inl, Write.at?_eq, Var.split_inl_eq, hip, ite_true, Var.castTo?_self]
           refine ⟨?_, fun dv hv => ?_, fun hv => ?_⟩

@@ -24,7 +24,11 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 ## `NumLeanADKernel/` — forward mode of work-group programs (experiment)
 
-Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, over the reals (`ROps ℝ`).
+Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`. **Every theorem is over a generic
+scalar `R` with the lawful classes** (`[ROps R] [ToReal R] [LawfulROps R]`; on tensors also `[TensorRingOps Rs R]
+[LawfulTensorRingOps Rs R]`), never over `ℝ` alone: the field structure is NumLeanAD's `rclikeOfOps R`, whose normed
+field the files have as the local instance `KernelLang.nnfOfOps` (`attribute [local instance] nnfOfOps`; a
+tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come from the laws through `toReal`.
 
 - `Basic.lean` — the two example programs `axpy` and `groupDot`.
 - `Fwd/Map.lean` — `VMap Γ Γ'` (where a variable and its tangent are in the derivative program), `dualList` and
@@ -55,7 +59,7 @@ Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`, ov
   `fmaRule_correct`. Every theorem takes `∀ r ∈ rules, r.Correct`.
 - `Fwd/RuleAttr.lean` — `@[kernel_fwd_rule]` on a theorem `r.Correct` registers the rule; `fwd_rules%` (the list
   of the registered rules, `k.fwd (rules := fwd_rules%)`) and `fwd_rules_correct%` (the proof for the theorems).
-- `Fwd/Tensor.lean` — on NumLean tensors over `ℝ`: `WKernel.evalTensorAt` (the output number `j` of a launch;
+- `Fwd/Tensor.lean` — on NumLean tensors `R^[n]`: `WKernel.evalTensorAt` (the output number `j` of a launch;
   `evalTensorAt_zero`: number `0` is NumLeanKernel's `evalTensor`), `WKernel.Lemmas.hasFDerivAt_outputs` (the
   output as a tensor-valued function has a Fréchet derivative, its value in a direction is the tangent output of
   `k.fwd`), `VMap.BufsRel.tensor` (an input tensor that is differentiated).

@@ -15,7 +15,7 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt] {S : Sig} {Γ : List Ty}
+variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] {S : Sig} {Γ : List Ty}
 
 /-- The unary operation has a derivative everywhere. -/
 def RUn.smoothFree : RUn → Bool
@@ -52,7 +52,9 @@ def Expr.SmoothFree (rules : List PrimRule) : {τ : Ty} → Expr S Γ τ → Pro
   | _, .call (args := args) (ret := ret) f xs =>
     (∀ i, (xs i).SmoothFree rules) ∧
       match PrimRule.find rules f.name with
-      | some r => ∀ {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt] (v : Env ℝ args), r.ok args ret f v
+      | some r =>
+        ∀ {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (v : Env R args),
+          r.ok args ret f v
       | none => ∀ i : Fin args.length, (args.get i).isDiff = false
   | _, .dot a b => a.SmoothFree rules ∧ b.SmoothFree rules
 
@@ -96,15 +98,15 @@ elab "kernel_rfl" : tactic => do
   g.assign (← mkEqRefl lhs)
   replaceMainGoal []
 
-theorem RUn.Lemmas.smoothAt_of_smoothFree {op : RUn} (h : op.smoothFree = true) (a : ℝ) : op.SmoothAt a := by
+theorem RUn.Lemmas.smoothAt_of_smoothFree {op : RUn} (h : op.smoothFree = true) (a : R) : op.SmoothAt a := by
   cases op <;> trivial
 
-theorem RBin.Lemmas.smoothAt_of_smoothFree {op : RBin} (h : op.smoothFree = true) (a b : ℝ) : op.SmoothAt a b := by
+theorem RBin.Lemmas.smoothAt_of_smoothFree {op : RBin} (h : op.smoothFree = true) (a b : R) : op.SmoothAt a b := by
   cases op <;> trivial
 
 variable {S' : Sig} {Γ' : List Ty}
 
-theorem Expr.Lemmas.smooth_of_smoothFree (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx ℝ S) (ρ : Env ℝ Γ) {τ : Ty}
+theorem Expr.Lemmas.smooth_of_smoothFree (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx R S) (ρ : Env R Γ) {τ : Ty}
     (e : Expr S Γ τ) (h : e.SmoothFree σ.rules) : e.Smooth σ m c ρ := by
   induction e with
   | var | param | gid | len | dim | odim | gaxis | litInt | litNat | litSci | litBool => trivial
@@ -139,9 +141,9 @@ theorem Expr.Lemmas.smooth_of_smoothFree (σ : SMap S S') (m : VMap Γ Γ') (c :
     | some r => rw [hfind] at h2; exact h2 _
   | dot a b iha ihb => exact ⟨iha h.1, ihb h.2⟩
 
-theorem Stmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (c : Ctx ℝ S) {Γ : List Ty}
+theorem Stmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (c : Ctx R S) {Γ : List Ty}
     (s : Stmt S Γ) (h : s.SmoothFree σ.rules) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (ρ : Env ℝ Γ), s.Smooth σ acts c m ρ := by
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (ρ : Env R Γ), s.Smooth σ acts c m ρ := by
   induction s with
   | skip => exact fun _ _ => trivial
   | seq a b iha ihb => exact fun m ρ => ⟨iha h.1 m ρ, ihb h.2 m _⟩
@@ -165,9 +167,9 @@ theorem Stmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) 
 variable {shared' : List Ty}
 
 theorem WStmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat)
-    (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ)
+    (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ)
     (h : w.SmoothFree σ.rules) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env ℝ (counters d)) (st : WState ℝ shared S.outs lsize Γ),
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env R (counters d)) (st : WState R shared S.outs lsize Γ),
       w.Smooth σ acts sh lsize params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ => trivial
@@ -186,7 +188,7 @@ theorem WStmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool)
 /-- **A program without the operations that may fail to have a derivative is smooth at every input**, whatever
 is differentiated and whichever variables are active. -/
 theorem WKernel.Lemmas.smooth_of_smoothFree (k : WKernel) (rules : List PrimRule) (h : k.SmoothFree rules)
-    (params : Env ℝ k.sig.params) (bufs : Bufs ℝ k.sig.bufs) (gdims : List Nat) (pa ba : List Bool)
+    (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims : List Nat) (pa ba : List Bool)
     (acts : Nat → Bool := k.activity pa ba rules) : k.Smooth params bufs gdims pa ba rules acts :=
   fun g _ => WStmt.Lemmas.smooth_of_smoothFree (k.amap pa ba rules) acts _ _ _ _ g k.body h _ _ _
 
@@ -260,16 +262,16 @@ def WKernel.smoothCheck (k : WKernel) (pa ba : List Bool := []) (rules : List Pr
   k.body.smoothCheck (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) VMap.id
 
 theorem RUn.Lemmas.smoothAt_of_check {op : RUn} {b : Bool} (h : (!b || op.smoothFree) = true) (hb : b = true)
-    (a : ℝ) : op.SmoothAt a := by
+    (a : R) : op.SmoothAt a := by
   subst hb
   exact RUn.Lemmas.smoothAt_of_smoothFree (by simpa using h) a
 
 theorem RBin.Lemmas.smoothAt_of_check {op : RBin} {b : Bool} (h : (!b || op.smoothFree) = true) (hb : b = true)
-    (x y : ℝ) : op.SmoothAt x y := by
+    (x y : R) : op.SmoothAt x y := by
   subst hb
   exact RBin.Lemmas.smoothAt_of_smoothFree (by simpa using h) x y
 
-theorem Expr.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx ℝ S) (ρ : Env ℝ Γ) {τ : Ty}
+theorem Expr.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx R S) (ρ : Env R Γ) {τ : Ty}
     (e : Expr S Γ τ) (h : e.smoothCheck σ m = true) : e.Smooth σ m c ρ := by
   induction e with
   | var | param | gid | len | dim | odim | gaxis | litInt | litNat | litSci | litBool => trivial
@@ -322,9 +324,9 @@ theorem Expr.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (m : VMap Γ Γ') (c 
     simp only [Expr.smoothCheck, Bool.and_eq_true] at h
     exact ⟨iha h.1, ihb h.2⟩
 
-theorem Stmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (c : Ctx ℝ S) {Γ : List Ty}
+theorem Stmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (c : Ctx R S) {Γ : List Ty}
     (s : Stmt S Γ) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ'), s.smoothCheck σ acts m = true → ∀ ρ : Env ℝ Γ, s.Smooth σ acts c m ρ := by
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ'), s.smoothCheck σ acts m = true → ∀ ρ : Env R Γ, s.Smooth σ acts c m ρ := by
   induction s with
   | skip => exact fun _ _ _ => trivial
   | seq a b iha ihb =>
@@ -357,10 +359,10 @@ theorem Stmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool)
     exact ⟨Expr.Lemmas.smooth_of_smoothCheck σ m c ρ i h.1, Expr.Lemmas.smooth_of_smoothCheck σ m c ρ e h.2⟩
 
 theorem WStmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared')
-    (lsize : Nat) (params : Env ℝ S.params) (bufs : Bufs ℝ S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
+    (lsize : Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
     (w : WStmt S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ'), w.smoothCheck σ acts sh m = true →
-      ∀ (δ : Env ℝ (counters d)) (st : WState ℝ shared S.outs lsize Γ),
+      ∀ (δ : Env R (counters d)) (st : WState R shared S.outs lsize Γ),
         w.Smooth σ acts sh lsize params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ _ => trivial
@@ -383,8 +385,8 @@ theorem WStmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool
 
 /-- **A program that passes the check for the flags is smooth at every input**, for these flags. -/
 theorem WKernel.Lemmas.smooth_of_smoothCheck (k : WKernel) (pa ba : List Bool) (rules : List PrimRule)
-    (acts : Nat → Bool) (h : k.smoothCheck pa ba rules acts = true) (params : Env ℝ k.sig.params)
-    (bufs : Bufs ℝ k.sig.bufs) (gdims : List Nat) : k.Smooth params bufs gdims pa ba rules acts :=
+    (acts : Nat → Bool) (h : k.smoothCheck pa ba rules acts = true) (params : Env R k.sig.params)
+    (bufs : Bufs R k.sig.bufs) (gdims : List Nat) : k.Smooth params bufs gdims pa ba rules acts :=
   fun g _ => WStmt.Lemmas.smooth_of_smoothCheck (k.amap pa ba rules) acts _ _ _ _ g k.body _ h _ _
 
 end KernelLang

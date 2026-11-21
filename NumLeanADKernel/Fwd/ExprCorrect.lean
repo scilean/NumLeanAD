@@ -18,91 +18,136 @@ namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace ℝ P] {p₀ dp : P}
-variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+attribute [local instance] nnfOfOps
+
+variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
+variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {S S' : Sig} {Γ Γ' : List Ty}
 
 /-! ### The operations -/
 
 /-- The value of the tangent of a unary operation. -/
-noncomputable def RUn.tanVal (op : RUn) (a da : ℝ) : ℝ :=
+def RUn.tanVal (op : RUn) (a da : R) : R :=
   match op with
   | .neg => -da
-  | .abs => if a < 0 then -da else da
-  | .sqrt => da / (2 * Real.sqrt a)
-  | .exp => da * Real.exp a
+  | .abs => bif Cmp.evalReal .lt a (litNatVal 0) then -da else da
+  | .sqrt => da / (litNatVal 2 * ROps.sqrt a)
+  | .exp => da * ROps.exp a
   | .log => da / a
-  | .sin => da * Real.cos a
-  | .cos => -(da * Real.sin a)
+  | .sin => da * ROps.cos a
+  | .cos => -(da * ROps.sin a)
 
 /-- The value of the tangent of a binary operation. -/
-noncomputable def RBin.tanVal (op : RBin) (a b da db : ℝ) : ℝ :=
+def RBin.tanVal (op : RBin) (a b da db : R) : R :=
   match op with
   | .add => da + db
   | .sub => da - db
   | .mul => da * b + a * db
   | .div => (da * b - a * db) / (b * b)
-  | .min => if a ≤ b then da else db
-  | .max => if a ≤ b then db else da
+  | .min => bif Cmp.evalReal .le a b then da else db
+  | .max => bif Cmp.evalReal .le a b then db else da
 
-theorem Lemmas.real_exp (x : ℝ) : ROps.exp x = Real.exp x := rfl
-theorem Lemmas.real_sin (x : ℝ) : ROps.sin x = Real.sin x := rfl
-theorem Lemmas.real_cos (x : ℝ) : ROps.cos x = Real.cos x := rfl
-theorem Lemmas.real_sqrt (x : ℝ) : ROps.sqrt x = Real.sqrt x := rfl
-theorem Lemmas.real_log (x : ℝ) : ROps.log x = Real.log x := rfl
-theorem Lemmas.real_abs (x : ℝ) : ROps.abs x = |x| := rfl
-theorem Lemmas.real_min (x y : ℝ) : ROps.min x y = min x y := rfl
-theorem Lemmas.real_max (x y : ℝ) : ROps.max x y = max x y := rfl
-
-theorem Lemmas.evalReal_lt (x y : ℝ) : Cmp.evalReal .lt x y = true ↔ x < y := by
-  simp [Cmp.evalReal]
-
-theorem RUn.eval_tan (c : Ctx ℝ S) (ρ : Env ℝ Γ) (op : RUn) (a da : Expr S Γ .real) :
+omit [ToReal R] [LawfulROps R] in
+theorem RUn.eval_tan (c : Ctx R S) (ρ : Env R Γ) (op : RUn) (a da : Expr S Γ .real) :
     (op.tan a da).eval c ρ = op.tanVal (a.eval c ρ) (da.eval c ρ) := by
-  cases op with
-  | abs =>
-    simp only [RUn.tan, RUn.tanVal, Expr.eval, RUn.eval]
-    by_cases h : a.eval c ρ < 0
-    · rw [ite_eq_left_of_eq_true _ _ (eq_true h),
-        (Lemmas.evalReal_lt (a.eval c ρ) (litNatVal 0)).mpr h]; rfl
-    · rw [ite_eq_right_of_eq_false _ _ (eq_false h),
-        Bool.eq_false_iff.mpr (mt (Lemmas.evalReal_lt (a.eval c ρ) (litNatVal 0)).mp h)]; rfl
-  | _ =>
-    simp [RUn.tan, RUn.tanVal, Expr.eval, RUn.eval, RBin.eval, litNatVal, Lemmas.real_exp,
-      Lemmas.real_sin, Lemmas.real_cos, Lemmas.real_sqrt]
+  cases op <;> rfl
 
-theorem RBin.eval_tan (c : Ctx ℝ S) (ρ : Env ℝ Γ) (op : RBin) (a b da db : Expr S Γ .real) :
+omit [ToReal R] [LawfulROps R] in
+theorem RBin.eval_tan (c : Ctx R S) (ρ : Env R Γ) (op : RBin) (a b da db : Expr S Γ .real) :
     (op.tan a b da db).eval c ρ = op.tanVal (a.eval c ρ) (b.eval c ρ) (da.eval c ρ) (db.eval c ρ) := by
-  cases op <;> simp [RBin.tan, RBin.tanVal, Expr.eval, RBin.eval, Cmp.evalReal]
+  cases op <;> rfl
 
-theorem RUn.hasTan (op : RUn) {f : P → ℝ} {df : ℝ} (hf : HasTan p₀ dp f df) (hs : op.SmoothAt (f p₀)) :
+/-! The order of a lawful real scalar is the order of its real numbers. -/
+
+theorem Lemmas.le_iff_toReal (a b : R) : a ≤ b ↔ toReal a ≤ toReal b := by
+  show RCOps.le (R := R) (K := R) a b ↔ _
+  rw [LawfulRCOps.le_iff_re_im (K := R), LawfulROps.re_eq, LawfulROps.re_eq, LawfulROps.im_eq_zero,
+    LawfulROps.im_eq_zero]
+  simp
+
+theorem Lemmas.lt_iff_toReal (a b : R) : a < b ↔ toReal a < toReal b := by
+  have h : a < b ↔ a ≤ b ∧ ¬b ≤ a := LawfulRCOps.lt_iff_le_not_ge (K := R) a b
+  have h1 := Lemmas.le_iff_toReal a b
+  have h2 := Lemmas.le_iff_toReal b a
+  constructor
+  · intro hab
+    obtain ⟨x, y⟩ := h.mp hab
+    exact lt_of_le_not_ge (h1.mp x) fun c => y (h2.mpr c)
+  · intro hab
+    exact h.mpr ⟨h1.mpr hab.le, fun c => absurd (h2.mp c) (not_le.mpr hab)⟩
+
+theorem Lemmas.toReal_zero : toReal (0 : R) = 0 := LawfulRCOps.toReal_zero (K := R)
+
+theorem Lemmas.evalReal_lt (x y : R) : Cmp.evalReal .lt x y = true ↔ toReal x < toReal y := by
+  show decide (x < y) = true ↔ _
+  rw [decide_eq_true_iff]
+  exact Lemmas.lt_iff_toReal x y
+
+theorem Lemmas.evalReal_le (x y : R) : Cmp.evalReal .le x y = true ↔ toReal x ≤ toReal y := by
+  show decide (x ≤ y) = true ↔ _
+  rw [decide_eq_true_iff]
+  exact Lemmas.le_iff_toReal x y
+
+theorem Lemmas.toReal_ne {x y : R} (h : x ≠ y) : toReal x ≠ toReal y :=
+  fun e => h (LawfulROps.toReal_injective e)
+
+theorem RUn.hasTan (op : RUn) {f : P → R} {df : R} (hf : HasTan p₀ dp f df) (hs : op.SmoothAt (f p₀)) :
     HasTan p₀ dp (fun p => op.eval (f p)) (op.tanVal (f p₀) df) := by
   cases op with
   | neg => exact hf.neg
   | abs =>
-    have hs : f p₀ ≠ 0 := hs
+    have hs : toReal (f p₀) ≠ 0 := by
+      have := Lemmas.toReal_ne (show f p₀ ≠ 0 from hs)
+      rwa [Lemmas.toReal_zero] at this
+    have hc := Lemmas.continuous_toReal.continuousAt.comp hf.continuousAt
     rcases lt_or_gt_of_ne hs with h | h
-    · have ev : ∀ᶠ p in 𝓝 p₀, f p < 0 := hf.continuousAt.eventually_lt continuousAt_const h
+    · have ev : ∀ᶠ p in 𝓝 p₀, toReal (f p) < 0 := hc.eventually_lt continuousAt_const h
       have : HasTan p₀ dp (fun p => RUn.eval .abs (f p)) (-df) :=
-        HasTan.congr (ev.mono fun p hp => abs_of_neg hp) hf.neg
-      simpa [RUn.tanVal, h] using this
-    · have ev : ∀ᶠ p in 𝓝 p₀, 0 < f p := continuousAt_const.eventually_lt hf.continuousAt h
+        HasTan.congr (ev.mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.abs (f p)) = toReal (-f p)
+          rw [LawfulROps.toReal_abs, LawfulRCOps.toReal_neg (K := R), abs_of_neg hp])) hf.neg
+      have e : Cmp.evalReal .lt (f p₀) (litNatVal 0) = true :=
+        (Lemmas.evalReal_lt _ _).mpr (by rw [show (litNatVal 0 : R) = 0 from rfl, Lemmas.toReal_zero]; exact h)
+      simpa only [RUn.tanVal, e, Bool.cond_true] using this
+    · have ev : ∀ᶠ p in 𝓝 p₀, 0 < toReal (f p) := continuousAt_const.eventually_lt hc h
       have : HasTan p₀ dp (fun p => RUn.eval .abs (f p)) df :=
-        HasTan.congr (ev.mono fun p hp => abs_of_pos hp) hf
-      simpa [RUn.tanVal, not_lt.mpr h.le] using this
+        HasTan.congr (ev.mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.abs (f p)) = toReal (f p)
+          rw [LawfulROps.toReal_abs, abs_of_pos hp])) hf
+      have e : Cmp.evalReal .lt (f p₀) (litNatVal 0) = false :=
+        Bool.eq_false_iff.mpr fun e => by
+          have := (Lemmas.evalReal_lt _ _).mp e
+          rw [show (litNatVal 0 : R) = 0 from rfl, Lemmas.toReal_zero] at this
+          exact absurd this (not_lt.mpr h.le)
+      simpa only [RUn.tanVal, e, Bool.cond_false] using this
   | sqrt =>
-    have : HasTan p₀ dp (fun p => RUn.eval .sqrt (f p)) _ := hf.comp (Real.hasDerivAt_sqrt (show f p₀ ≠ 0 from hs))
-    simpa [RUn.tanVal, div_eq_mul_inv] using this
-  | exp => exact hf.comp (Real.hasDerivAt_exp _)
+    have hs : toReal (f p₀) ≠ 0 := by
+      have := Lemmas.toReal_ne (show f p₀ ≠ 0 from hs)
+      rwa [Lemmas.toReal_zero] at this
+    have : HasTan p₀ dp (fun p => RUn.eval .sqrt (f p)) _ := hf.comp (NumLeanAD.Scalar.hasDerivAt_sqrt (f p₀) hs)
+    have e : df / (litNatVal 2 * ROps.sqrt (f p₀)) = df * (1 / (2 * ROps.sqrt (f p₀))) := by
+      rw [show (litNatVal 2 : R) = ((2 : Nat) : R) from rfl, Nat.cast_ofNat, mul_one_div]
+    show HasTan p₀ dp _ (df / (litNatVal 2 * ROps.sqrt (f p₀)))
+    rw [e]
+    exact this
+  | exp => exact hf.comp (NumLeanAD.Scalar.hasDerivAt_exp (f p₀))
   | log =>
-    have : HasTan p₀ dp (fun p => RUn.eval .log (f p)) _ := hf.comp (Real.hasDerivAt_log (show f p₀ ≠ 0 from hs))
-    simpa [RUn.tanVal, div_eq_mul_inv] using this
-  | sin => exact hf.comp (Real.hasDerivAt_sin _)
+    have hs : toReal (f p₀) ≠ 0 := by
+      have := Lemmas.toReal_ne (show f p₀ ≠ 0 from hs)
+      rwa [Lemmas.toReal_zero] at this
+    have : HasTan p₀ dp (fun p => RUn.eval .log (f p)) _ := hf.comp (NumLeanAD.Scalar.hasDerivAt_log (f p₀) hs)
+    show HasTan p₀ dp _ (df / f p₀)
+    rw [div_eq_mul_inv]
+    exact this
+  | sin => exact hf.comp (NumLeanAD.Scalar.hasDerivAt_sin (f p₀))
   | cos =>
-    have : HasTan p₀ dp (fun p => RUn.eval .cos (f p)) _ := hf.comp (Real.hasDerivAt_cos (f p₀))
-    simpa [RUn.tanVal] using this
+    have : HasTan p₀ dp (fun p => RUn.eval .cos (f p)) _ := hf.comp (NumLeanAD.Scalar.hasDerivAt_cos (f p₀))
+    show HasTan p₀ dp _ (-(df * ROps.sin (f p₀)))
+    rw [← mul_neg]
+    exact this
 
-theorem RBin.hasTan (op : RBin) {f g : P → ℝ} {df dg : ℝ} (hf : HasTan p₀ dp f df) (hg : HasTan p₀ dp g dg)
+theorem RBin.hasTan (op : RBin) {f g : P → R} {df dg : R} (hf : HasTan p₀ dp f df) (hg : HasTan p₀ dp g dg)
     (hs : op.SmoothAt (f p₀) (g p₀)) :
     HasTan p₀ dp (fun p => op.eval (f p) (g p)) (op.tanVal (f p₀) (g p₀) df dg) := by
   cases op with
@@ -111,43 +156,67 @@ theorem RBin.hasTan (op : RBin) {f g : P → ℝ} {df dg : ℝ} (hf : HasTan p�
   | mul => exact hf.mul hg
   | div => exact hf.div hg hs
   | min =>
-    have hs : f p₀ ≠ g p₀ := hs
+    have hs := Lemmas.toReal_ne (show f p₀ ≠ g p₀ from hs)
     rcases lt_or_gt_of_ne hs with h | h
-    · have ev := hf.eventually_lt hg h
-      have : HasTan p₀ dp (fun p => RBin.eval .min (f p) (g p)) df :=
-        HasTan.congr (ev.mono fun p hp => min_eq_left hp.le) hf
-      simpa [RBin.tanVal, h.le] using this
-    · have ev := hg.eventually_lt hf h
-      have : HasTan p₀ dp (fun p => RBin.eval .min (f p) (g p)) dg :=
-        HasTan.congr (ev.mono fun p hp => min_eq_right hp.le) hg
-      simpa [RBin.tanVal, not_le.mpr h] using this
+    · have : HasTan p₀ dp (fun p => RBin.eval .min (f p) (g p)) df :=
+        HasTan.congr ((hf.eventually_lt hg h).mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.min (f p) (g p)) = toReal (f p)
+          rw [LawfulROps.toReal_min, min_eq_left hp.le])) hf
+      have e : Cmp.evalReal .le (f p₀) (g p₀) = true := (Lemmas.evalReal_le _ _).mpr h.le
+      simpa only [RBin.tanVal, e, Bool.cond_true] using this
+    · have : HasTan p₀ dp (fun p => RBin.eval .min (f p) (g p)) dg :=
+        HasTan.congr ((hg.eventually_lt hf h).mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.min (f p) (g p)) = toReal (g p)
+          rw [LawfulROps.toReal_min, min_eq_right hp.le])) hg
+      have e : Cmp.evalReal .le (f p₀) (g p₀) = false :=
+        Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_le _ _).mp e) (not_le.mpr h)
+      simpa only [RBin.tanVal, e, Bool.cond_false] using this
   | max =>
-    have hs : f p₀ ≠ g p₀ := hs
+    have hs := Lemmas.toReal_ne (show f p₀ ≠ g p₀ from hs)
     rcases lt_or_gt_of_ne hs with h | h
-    · have ev := hf.eventually_lt hg h
-      have : HasTan p₀ dp (fun p => RBin.eval .max (f p) (g p)) dg :=
-        HasTan.congr (ev.mono fun p hp => max_eq_right hp.le) hg
-      simpa [RBin.tanVal, h.le] using this
-    · have ev := hg.eventually_lt hf h
-      have : HasTan p₀ dp (fun p => RBin.eval .max (f p) (g p)) df :=
-        HasTan.congr (ev.mono fun p hp => max_eq_left hp.le) hf
-      simpa [RBin.tanVal, not_le.mpr h] using this
+    · have : HasTan p₀ dp (fun p => RBin.eval .max (f p) (g p)) dg :=
+        HasTan.congr ((hf.eventually_lt hg h).mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.max (f p) (g p)) = toReal (g p)
+          rw [LawfulROps.toReal_max, max_eq_right hp.le])) hg
+      have e : Cmp.evalReal .le (f p₀) (g p₀) = true := (Lemmas.evalReal_le _ _).mpr h.le
+      simpa only [RBin.tanVal, e, Bool.cond_true] using this
+    · have : HasTan p₀ dp (fun p => RBin.eval .max (f p) (g p)) df :=
+        HasTan.congr ((hg.eventually_lt hf h).mono fun p hp => LawfulROps.toReal_injective (by
+          show toReal (ROps.max (f p) (g p)) = toReal (f p)
+          rw [LawfulROps.toReal_max, max_eq_left hp.le])) hf
+      have e : Cmp.evalReal .le (f p₀) (g p₀) = false :=
+        Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_le _ _).mp e) (not_le.mpr h)
+      simpa only [RBin.tanVal, e, Bool.cond_false] using this
 
-/-- A comparison of two families of reals that differ at the point is constant near it. -/
-theorem Cmp.eventually_const (op : Cmp) {f g : P → ℝ} {df dg : ℝ} (hf : HasTan p₀ dp f df)
-    (hg : HasTan p₀ dp g dg) (hs : f p₀ ≠ g p₀) :
+/-- A comparison `<` or `≤` of two families of reals that differ at the point is constant near it. -/
+theorem Cmp.eventually_const (op : Cmp) {f g : P → R} {df dg : R} (hf : HasTan p₀ dp f df)
+    (hg : HasTan p₀ dp g dg) (hs : op.SmoothAt (f p₀) (g p₀)) :
     ∀ᶠ p in 𝓝 p₀, op.evalReal (f p) (g p) = op.evalReal (f p₀) (g p₀) := by
-  rcases lt_or_gt_of_ne hs with h | h
-  · refine (hf.eventually_lt hg h).mono fun p hp => ?_
-    cases op <;> simp [Cmp.evalReal, hp, h, hp.le, h.le, hp.ne, h.ne]
-  · refine (hg.eventually_lt hf h).mono fun p hp => ?_
-    cases op <;> simp [Cmp.evalReal, not_lt.mpr hp.le, not_lt.mpr h.le, not_le.mpr hp, not_le.mpr h, hp.ne', h.ne']
+  cases op with
+  | eq => exact hs.elim
+  | ne => exact hs.elim
+  | lt =>
+    have hs := Lemmas.toReal_ne (show f p₀ ≠ g p₀ from hs)
+    rcases lt_or_gt_of_ne hs with h | h
+    · refine (hf.eventually_lt hg h).mono fun p hp => ?_
+      rw [(Lemmas.evalReal_lt _ _).mpr hp, (Lemmas.evalReal_lt _ _).mpr h]
+    · refine (hg.eventually_lt hf h).mono fun p hp => ?_
+      rw [Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_lt _ _).mp e) (not_lt.mpr hp.le),
+        Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_lt _ _).mp e) (not_lt.mpr h.le)]
+  | le =>
+    have hs := Lemmas.toReal_ne (show f p₀ ≠ g p₀ from hs)
+    rcases lt_or_gt_of_ne hs with h | h
+    · refine (hf.eventually_lt hg h).mono fun p hp => ?_
+      rw [(Lemmas.evalReal_le _ _).mpr hp.le, (Lemmas.evalReal_le _ _).mpr h.le]
+    · refine (hg.eventually_lt hf h).mono fun p hp => ?_
+      rw [Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_le _ _).mp e) (not_le.mpr hp),
+        Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_le _ _).mp e) (not_le.mpr h)]
 
 /-! ### Reads -/
 
 namespace VMap
 
-variable {m : VMap Γ Γ'} {B : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
+variable {m : VMap Γ Γ'} {B : P → Bufs R Γ} {B' : Bufs R Γ'}
 
 theorem BufsRel.read_prim (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) (i : Int) :
     (B'.get (m.prim b)).read i = ((B p₀).get b).read i := by
@@ -194,29 +263,30 @@ end VMap
 
 /-! ### Expressions -/
 
-theorem Expr.eval_zeroOr (c : Ctx ℝ S) (ρ : Env ℝ Γ) {τ : Ty} (hτ : τ.isDiff = true) (e : Expr S Γ τ) :
+omit [ToReal R] [LawfulROps R] in
+theorem Expr.eval_zeroOr (c : Ctx R S) (ρ : Env R Γ) {τ : Ty} (hτ : τ.isDiff = true) (e : Expr S Γ τ) :
     (Expr.zeroOr τ e).eval c ρ = τ.zero := by
   cases τ with
   | real => rfl
   | arr s =>
     apply Lemmas.SmallTensor.ext_flat
     intro k
-    show (SmallTensor.const (0 : ℝ) : SmallTensor ℝ s).getFlat k = (0 : SmallTensor ℝ s).getFlat k
+    show (SmallTensor.const (0 : R) : SmallTensor R s).getFlat k = (0 : SmallTensor R s).getFlat k
     simp [SmallTensor.getFlat]
   | _ => simp [Ty.isDiff] at hτ
 
 /-- A tangent that is zero, as the value of `zeroOr`. -/
-theorem TyRel.zeroOr {τ : Ty} {f : P → τ.denote ℝ} (h : TyRel p₀ dp τ f τ.zero) (c : Ctx ℝ S) (ρ : Env ℝ Γ)
+theorem TyRel.zeroOr {τ : Ty} {f : P → τ.denote R} (h : TyRel p₀ dp τ f τ.zero) (c : Ctx R S) (ρ : Env R Γ)
     (e : Expr S Γ τ) : TyRel p₀ dp τ f ((Expr.zeroOr τ e).eval c ρ) := by
   by_cases hτ : τ.isDiff = true
   · rw [Expr.eval_zeroOr c ρ hτ]; exact h
   · have hτ : τ.isDiff = false := by simpa using hτ
     exact TyRel.of_eventually_const' hτ (TyRel.eventually_const hτ h)
 
-variable {σ : SMap S S'} {m : VMap Γ Γ'} {c : P → Ctx ℝ S} {c' : Ctx ℝ S'} {ρ : P → Env ℝ Γ} {ρ' : Env ℝ Γ'}
+variable {σ : SMap S S'} {m : VMap Γ Γ'} {c : P → Ctx R S} {c' : Ctx R S'} {ρ : P → Env R Γ} {ρ' : Env R Γ'}
 
 /-- **The renamed expression has the value of the expression at the point.** -/
-theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env ℝ Γ}
+theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env R Γ}
     (hρ : ∀ {τ : Ty} (v : Var Γ τ), ρ'.get (m.prim v) = ρ₀.get v) {τ : Ty} (e : Expr S Γ τ) :
     (e.prim σ m).eval c' ρ' = e.eval (c p₀) ρ₀ := by
   induction e with
@@ -251,18 +321,19 @@ theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env ℝ Γ}
 
 /-! ### Sums -/
 
-theorem Lemmas.getFlat_const {r : Rank} {s : Shape r} (x : ℝ) (k : Fin s.numel) :
-    (SmallTensor.const x : SmallTensor ℝ s).getFlat k = x := by
+omit [ROps R] [ToReal R] [LawfulROps R] in
+theorem Lemmas.getFlat_const {r : Rank} {s : Shape r} (x : R) (k : Fin s.numel) :
+    (SmallTensor.const x : SmallTensor R s).getFlat k = x := by
   simp [SmallTensor.getFlat]
 
-theorem Lemmas.hasTan_sumUnr : ∀ (n : Nat) (F : Fin (n + 1) → P → ℝ) (dF : Fin (n + 1) → ℝ),
+theorem Lemmas.hasTan_sumUnr : ∀ (n : Nat) (F : Fin (n + 1) → P → R) (dF : Fin (n + 1) → R),
     (∀ k, HasTan p₀ dp (F k) (dF k)) → HasTan p₀ dp (fun p => sumUnr n fun k => F k p) (sumUnr n dF)
   | 0, _, _, h => h 0
   | n + 1, F, dF, h =>
     (Lemmas.hasTan_sumUnr n (fun k => F k.castSucc) (fun k => dF k.castSucc) fun k => h k.castSucc).add
       (h (Fin.last _))
 
-theorem Lemmas.hasTan_foldl : ∀ (n : Nat) (F : Fin n → P → ℝ) (dF : Fin n → ℝ) (a : P → ℝ) (da : ℝ),
+theorem Lemmas.hasTan_foldl : ∀ (n : Nat) (F : Fin n → P → R) (dF : Fin n → R) (a : P → R) (da : R),
     (∀ k, HasTan p₀ dp (F k) (dF k)) → HasTan p₀ dp a da →
     HasTan p₀ dp (fun p => Fin.foldl n (fun acc i => acc + F i p) (a p)) (Fin.foldl n (fun acc i => acc + dF i) da)
   | 0, _, _, _, _, _, ha => by simpa using ha
@@ -271,7 +342,7 @@ theorem Lemmas.hasTan_foldl : ∀ (n : Nat) (F : Fin n → P → ℝ) (dF : Fin 
     exact (Lemmas.hasTan_foldl n (fun k => F k.castSucc) (fun k => dF k.castSucc) a da (fun k => h k.castSucc) ha).add
       (h (Fin.last _))
 
-theorem Lemmas.hasTan_sumFn (n : Nat) (F : Fin n → P → ℝ) (dF : Fin n → ℝ) (h : ∀ k, HasTan p₀ dp (F k) (dF k)) :
+theorem Lemmas.hasTan_sumFn (n : Nat) (F : Fin n → P → R) (dF : Fin n → R) (h : ∀ k, HasTan p₀ dp (F k) (dF k)) :
     HasTan p₀ dp (fun p => sumFn n fun k => F k p) (sumFn n dF) := by
   cases n with
   | zero => exact HasTan.const 0
@@ -281,14 +352,14 @@ theorem Lemmas.hasTan_sumFn (n : Nat) (F : Fin n → P → ℝ) (dF : Fin n → 
     · simp only [hn, ite_true]; exact Lemmas.hasTan_sumUnr n F dF h
     · simp only [hn, ite_false]; exact Lemmas.hasTan_foldl (n + 1) F dF (fun _ => 0) 0 h (HasTan.const 0)
 
-theorem Lemmas.sumUnr_add : ∀ (n : Nat) (f g : Fin (n + 1) → ℝ),
+theorem Lemmas.sumUnr_add : ∀ (n : Nat) (f g : Fin (n + 1) → R),
     sumUnr n (fun k => f k + g k) = sumUnr n f + sumUnr n g
   | 0, _, _ => rfl
   | n + 1, f, g => by
     simp only [sumUnr, Lemmas.sumUnr_add n]
     ring
 
-theorem Lemmas.foldl_add_add : ∀ (n : Nat) (f g : Fin n → ℝ) (a b : ℝ),
+theorem Lemmas.foldl_add_add : ∀ (n : Nat) (f g : Fin n → R) (a b : R),
     Fin.foldl n (fun acc i => acc + (f i + g i)) (a + b) =
       Fin.foldl n (fun acc i => acc + f i) a + Fin.foldl n (fun acc i => acc + g i) b
   | 0, _, _, _, _ => by simp
@@ -296,7 +367,7 @@ theorem Lemmas.foldl_add_add : ∀ (n : Nat) (f g : Fin n → ℝ) (a b : ℝ),
     simp only [Fin.foldl_succ_last, Lemmas.foldl_add_add n]
     ring
 
-theorem Lemmas.sumFn_add (n : Nat) (f g : Fin n → ℝ) : sumFn n (fun k => f k + g k) = sumFn n f + sumFn n g := by
+theorem Lemmas.sumFn_add (n : Nat) (f g : Fin n → R) : sumFn n (fun k => f k + g k) = sumFn n f + sumFn n g := by
   cases n with
   | zero => simp [sumFn]
   | succ n =>
@@ -311,12 +382,14 @@ theorem Lemmas.sumFn_add (n : Nat) (f g : Fin n → ℝ) : sumFn n (fun k => f k
 
 /-- **The derivative rule of a primitive is right**: for a call of any primitive `f` at which the proposition
 `ok` of the rule holds, along families of arguments with their tangents, the value of the rule's tangent
-expression is the tangent of the family of values of `f`. This is the proof that comes with a rule. -/
+expression is the tangent of the family of values of `f`, in every model `R` with the lawful classes. This is the
+proof that comes with a rule. -/
 def PrimRule.Correct (r : PrimRule) : Prop :=
-  ∀ (P : Type) [NormedAddCommGroup P] [NormedSpace ℝ P] (p₀ dp : P) {Rt : {r : Rank} → Shape r → Type}
-    [SmallTensorOps ℝ Rt] {S : Sig} {Γ : List Ty} (c : Ctx ℝ S) (ρ : Env ℝ Γ) (args : List Ty) (ret : Ty)
+  ∀ (R : Type) [ROps R] [ToReal R] [LawfulROps R] (P : Type) [NormedAddCommGroup P] [NormedSpace R P] (p₀ dp : P)
+    {Rt : {r : Rank} → Shape r → Type}
+    [SmallTensorOps R Rt] {S : Sig} {Γ : List Ty} (c : Ctx R S) (ρ : Env R Γ) (args : List Ty) (ret : Ty)
     (f : FnSpec args ret) (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) (fb : Expr S Γ ret)
-    (X : (i : Fin args.length) → P → (args.get i).denote ℝ),
+    (X : (i : Fin args.length) → P → (args.get i).denote R),
     (∀ i, (xs i).eval c ρ = X i p₀) → (∀ i, TyRel p₀ dp (args.get i) (X i) ((dxs i).eval c ρ)) →
     r.ok args ret f (Env.ofFn args fun i => X i p₀) →
     TyRel p₀ dp ret (fun p => f.spec (Env.ofFn args fun i => X i p)) ((r.tan args ret xs dxs fb).eval c ρ)
@@ -332,7 +405,7 @@ theorem Expr.tan_correct' (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀
     TyRel p₀ dp τ (fun p => e.eval (c p) (ρ p)) ((e.tan σ m).eval c' ρ') ∧
     (e.active σ m = false → ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀)) := by
   -- a value of a type without a derivative: constant near the point
-  have disc : ∀ {τ : Ty} {f : P → τ.denote ℝ} {dv : τ.denote ℝ} {b : Bool}, τ.isDiff = false →
+  have disc : ∀ {τ : Ty} {f : P → τ.denote R} {dv : τ.denote R} {b : Bool}, τ.isDiff = false →
       (∀ᶠ p in 𝓝 p₀, f p = f p₀) →
       TyRel p₀ dp τ f dv ∧ (b = false → ∀ᶠ p in 𝓝 p₀, f p = f p₀) :=
     fun hτ h => ⟨TyRel.of_eventually_const' hτ h, fun _ => h⟩
@@ -566,7 +639,7 @@ theorem Expr.tan_correct' (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀
       | some r =>
         rw [hfind] at hs2
         simp only [Expr.tan, hact, hfind]
-        exact hr r (List.mem_of_find?_eq_some hfind) P p₀ dp c' ρ' _ _ f _ _ _
+        exact hr r (List.mem_of_find?_eq_some hfind) R P p₀ dp c' ρ' _ _ f _ _ _
           (fun i p => (xs i).eval (c p) (ρ p)) (fun i => Expr.prim_eval hc hρ.prim (xs i))
           (fun i => (ih i (hs1 i)).1) hs2
   | dot a b iha ihb =>
