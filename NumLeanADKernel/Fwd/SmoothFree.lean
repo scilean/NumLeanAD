@@ -3,15 +3,15 @@ import NumLeanADKernel.Fwd.Smooth
 /-!
 # Programs that are smooth on every input
 
-`WKernel.SmoothFree k rules` is a proposition about the program alone: it has none of the operations that may
+`Kernel.SmoothFree k rules` is a proposition about the program alone: it has none of the operations that may
 fail to have a derivative (`abs`, `sqrt`, `log`, a division, `min`, `max`, a comparison of reals), and every
 primitive it calls with a rule has the proposition of its rule at all arguments (for `fma`: that the primitive is
 the fused multiply-add, `rfl`). Such a program is smooth at every input and for every grid
-(`WKernel.Lemmas.smooth_of_smoothFree`). The proposition is closed by the tactic `kernel_smooth_free`, which
+(`Kernel.Lemmas.smooth_of_smoothFree`). The proposition is closed by the tactic `kernel_smooth_free`, which
 walks the program.
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -70,7 +70,7 @@ def Stmt.SmoothFree (rules : List PrimRule) : {Γ : List Ty} → Stmt S Γ → P
 
 variable {shared : List Ty}
 
-def WStmt.SmoothFree (rules : List PrimRule) : {d : Nat} → {Γ : List Ty} → WStmt S shared d Γ → Prop
+def Prog.SmoothFree (rules : List PrimRule) : {d : Nat} → {Γ : List Ty} → Prog S shared d Γ → Prop
   | _, _, .skip => True
   | _, _, .seq a b => a.SmoothFree rules ∧ b.SmoothFree rules
   | _, _, .step s => s.SmoothFree rules
@@ -79,7 +79,7 @@ def WStmt.SmoothFree (rules : List PrimRule) : {d : Nat} → {Γ : List Ty} → 
 
 /-- **The program has no operation that may fail to have a derivative**, with the derivative rules `rules` of
 its primitives. -/
-def WKernel.SmoothFree (k : WKernel) (rules : List PrimRule := []) : Prop := k.body.SmoothFree rules
+def Kernel.SmoothFree (k : Kernel) (rules : List PrimRule := []) : Prop := k.body.SmoothFree rules
 
 /-- Closes `k.SmoothFree rules` for a program `k` given by its definition: walks the program, and proves the
 proposition of a rule at a call by `rfl`. -/
@@ -87,7 +87,7 @@ macro "kernel_smooth_free" : tactic =>
   `(tactic| repeat' (first | trivial | rfl | (refine Fin.cases ?_ ?_) | (exact fun i => Fin.elim0 i) | (intro _) |
     constructor))
 
-open Lean Elab Tactic Meta in
+open Lean Lean.Elab Lean.Elab.Tactic Lean.Meta in
 /-- Closes a goal `a = b` by `rfl` checked by the kernel only. For `k.Closed pa ba rules = true`, a check of the
 program that the elaborator is slow to evaluate (the analysis of the active variables is run again at every
 declaration; the kernel shares it). -/
@@ -166,11 +166,12 @@ theorem Stmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) 
 
 variable {shared' : List Ty}
 
-theorem WStmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat)
-    (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ)
+theorem Prog.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat)
+    (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
+    (w : Prog S shared d Γ)
     (h : w.SmoothFree σ.rules) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env R (counters d)) (st : WState R shared S.outs lsize Γ),
-      w.Smooth σ acts sh lsize params bufs g m δ st := by
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env R (counters d)) (st : GroupState R shared S.outs lsize Γ),
+      w.Smooth σ acts sh lsize gdims params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ => trivial
   | seq a b iha ihb => exact fun m δ st => ⟨iha h.1 m δ st, ihb h.2 m δ _⟩
@@ -187,17 +188,17 @@ theorem WStmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool)
 
 /-- **A program without the operations that may fail to have a derivative is smooth at every input**, whatever
 is differentiated and whichever variables are active. -/
-theorem WKernel.Lemmas.smooth_of_smoothFree (k : WKernel) (rules : List PrimRule) (h : k.SmoothFree rules)
+theorem Kernel.Lemmas.smooth_of_smoothFree (k : Kernel) (rules : List PrimRule) (h : k.SmoothFree rules)
     (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims : List Nat) (pa ba : List Bool)
     (acts : Nat → Bool := k.activity pa ba rules) : k.Smooth params bufs gdims pa ba rules acts :=
-  fun g _ => WStmt.Lemmas.smooth_of_smoothFree (k.amap pa ba rules) acts _ _ _ _ g k.body h _ _ _
+  fun g _ => Prog.Lemmas.smooth_of_smoothFree (k.amap pa ba rules) acts _ _ _ _ _ g k.body h _ _ _
 
 /-! ### The check that knows what is differentiated
 
-`WKernel.smoothCheck k pa ba rules acts` is a check of the program for given flags: an operation that may fail to
+`Kernel.smoothCheck k pa ba rules acts` is a check of the program for given flags: an operation that may fail to
 have a derivative is allowed **when its operands are not active**. So a comparison of geometry, a division by a
 parameter that is not differentiated, a square root of a constant pass. It is a `Bool`, evaluated by `kernel_rfl`.
-(A call of a primitive with an active argument does not pass: for those, `WKernel.SmoothFree`.) -/
+(A call of a primitive with an active argument does not pass: for those, `Kernel.SmoothFree`.) -/
 
 def Expr.smoothCheck (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S Γ τ → Bool
   | _, .var _ | _, .param _ | _, .gid | _, .len _ | _, .dim _ _ | _, .odim _ | _, .gaxis _ _
@@ -242,8 +243,8 @@ def Stmt.smoothCheck (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty}
     lo.smoothCheck σ m && hi.smoothCheck σ m && body.smoothCheck σ acts (m.keep .int)
   | _, _, m, .store _ i e => i.smoothCheck σ m && e.smoothCheck σ m
 
-def WStmt.smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
-    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → Bool
+def Prog.smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → Prog S shared d Γ → Bool
   | _, _, _, _, .skip => true
   | _, _, _, m, .seq a b => a.smoothCheck σ acts sh m && b.smoothCheck σ acts sh m
   | d, _, _, m, .step s => s.smoothCheck (σ.work sh d) acts m
@@ -257,7 +258,7 @@ def WStmt.smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared s
 
 /-- **The program is smooth for these flags, by a check**: every operation that may fail to have a derivative
 has operands that are not active. -/
-def WKernel.smoothCheck (k : WKernel) (pa ba : List Bool := []) (rules : List PrimRule := [])
+def Kernel.smoothCheck (k : Kernel) (pa ba : List Bool := []) (rules : List PrimRule := [])
     (acts : Nat → Bool := k.activity pa ba rules) : Bool :=
   k.body.smoothCheck (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) VMap.id
 
@@ -358,35 +359,35 @@ theorem Stmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool)
     simp only [Stmt.smoothCheck, Bool.and_eq_true] at h
     exact ⟨Expr.Lemmas.smooth_of_smoothCheck σ m c ρ i h.1, Expr.Lemmas.smooth_of_smoothCheck σ m c ρ e h.2⟩
 
-theorem WStmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared')
-    (lsize : Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
-    (w : WStmt S shared d Γ) :
+theorem Prog.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared')
+    (lsize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
+    (w : Prog S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ'), w.smoothCheck σ acts sh m = true →
-      ∀ (δ : Env R (counters d)) (st : WState R shared S.outs lsize Γ),
-        w.Smooth σ acts sh lsize params bufs g m δ st := by
+      ∀ (δ : Env R (counters d)) (st : GroupState R shared S.outs lsize Γ),
+        w.Smooth σ acts sh lsize gdims params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ _ => trivial
   | seq a b iha ihb =>
     intro Γ' m h δ st
-    simp only [WStmt.smoothCheck, Bool.and_eq_true] at h
+    simp only [Prog.smoothCheck, Bool.and_eq_true] at h
     exact ⟨iha m h.1 δ st, ihb m h.2 δ _⟩
   | @step d Γ s => exact fun m h δ st lid => Stmt.Lemmas.smooth_of_smoothCheck (σ.work sh d) acts _ s m h _
   | @letMut d Γ τ e rest ih =>
     intro Γ' m h δ st
-    simp only [WStmt.smoothCheck, Bool.and_eq_true] at h
+    simp only [Prog.smoothCheck, Bool.and_eq_true] at h
     refine ⟨fun lid => Expr.Lemmas.smooth_of_smoothCheck (σ.work sh d) m _ _ e h.1, ?_⟩
     have h2 := h.2
     cases hD : (τ.isDiff && acts Γ.length) <;> rw [hD] at h2 <;> exact ih _ h2 δ _
   | @forRange d Γ lo hi body ih =>
     intro Γ' m h δ st
-    simp only [WStmt.smoothCheck, Bool.and_eq_true] at h
+    simp only [Prog.smoothCheck, Bool.and_eq_true] at h
     exact ⟨Expr.Lemmas.smooth_of_smoothCheck (σ.uniform d) VMap.id _ _ lo h.1.1,
       Expr.Lemmas.smooth_of_smoothCheck (σ.uniform d) VMap.id _ _ hi h.1.2, fun _ _ => ih m h.2 _ _⟩
 
 /-- **A program that passes the check for the flags is smooth at every input**, for these flags. -/
-theorem WKernel.Lemmas.smooth_of_smoothCheck (k : WKernel) (pa ba : List Bool) (rules : List PrimRule)
+theorem Kernel.Lemmas.smooth_of_smoothCheck (k : Kernel) (pa ba : List Bool) (rules : List PrimRule)
     (acts : Nat → Bool) (h : k.smoothCheck pa ba rules acts = true) (params : Env R k.sig.params)
     (bufs : Bufs R k.sig.bufs) (gdims : List Nat) : k.Smooth params bufs gdims pa ba rules acts :=
-  fun g _ => WStmt.Lemmas.smooth_of_smoothCheck (k.amap pa ba rules) acts _ _ _ _ g k.body _ h _ _
+  fun g _ => Prog.Lemmas.smooth_of_smoothCheck (k.amap pa ba rules) acts _ _ _ _ _ g k.body _ h _ _
 
-end KernelLang
+end NumLean.KernelLang

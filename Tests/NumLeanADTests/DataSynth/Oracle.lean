@@ -107,7 +107,8 @@ partial def normalizeCore (e : Expr) : Expr :=
   | .proj ``Prod 1 xy => projCase 1 xy fun _ => .proj ``Prod 1
   | .lam n t b bi => .lam n t (normalizeCore b) bi
   | .mdata d e => .mdata d (normalizeCore e)
-  | e@(.app f x) =>
+  -- `e@ (…)`, with the space: NumLean's kernel notation declares the token `@(`, so `e@(…)` does not parse
+  | e@ (.app f x) =>
     -- an atom is not entered: a numeral's instance is no program (`zeroProj?`'s mentions the pair)
     if isAtom e then e
     else if e.isAppOfArity ``Prod.fst 3 then projCase 0 x fun k => .app (f.liftLooseBVars 0 k)
@@ -140,7 +141,7 @@ its instance and levels. -/
 partial def canon (e : Expr) : Expr :=
   let n := Name.mkSimple "_"
   match e with
-  | .app (.app (.app (.const ``OfNat.ofNat _) T) z@(.lit (.natVal 0))) _ =>
+  | .app (.app (.app (.const ``OfNat.ofNat _) T) z@ (.lit (.natVal 0))) _ =>
     mkApp2 (mkConst ``OfNat.ofNat) (canon T) z
   | .lam _ t b _ => .lam n (canon t) (canon b) .default
   | .forallE _ t b _ => .forallE n (canon t) (canon b) .default

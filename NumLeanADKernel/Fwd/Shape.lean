@@ -10,15 +10,15 @@ every choice of the active variables, by the structure of the derivative program
 * the derivative program computes the values of the program: its variables, its shared arrays, the conditions and
   the bounds of its loops (`VMap.PrimEq`, `VMap.BufsSh`, `Expr.prim_eval_sh`);
 * its stores are the stores of the program, with the same values at the same indices, each followed by a store at
-  the same index of the tangent array or output (`WritesSh`, `Stmt.fwd_sh`, `WStmt.fwd_sh`,
-  `WKernel.Lemmas.fwd_stores_sh`).
+  the same index of the tangent array or output (`WritesSh`, `Stmt.fwd_sh`, `Prog.fwd_sh`,
+  `Kernel.Lemmas.fwd_stores_sh`).
 
-So the output of the derivative program is the output of the program (`WritesSh.realAt_prim`), and the
+So the output of the derivative program is the output of the program (`WritesSh.scalarsAt_prim`), and the
 destinations of its stores are those of the program: `Fwd/Independent.lean` gets the independence of the
 derivative program from this.
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -298,45 +298,27 @@ theorem flatMap {ι : Type} (l : List ι) (f : ι → List (Write R O)) (f' : ι
       (h a List.mem_cons_self).append (ih fun i hi => h i (List.mem_cons_of_mem a hi))
 
 omit [ROps R] in
-/-- **The output of the derivative program is the output of the program**: the stores to the output `b`, with
-their values. -/
-theorem realAt_prim (hmo : mo.Wf) {ws : List (Write R O)} {ws' : List (Write R O')} (h : WritesSh mo ws ws')
-    (b : Var O .real) : ws'.filterMap (Write.realAt (mo.prim b).idx) = ws.filterMap (Write.realAt b.idx) := by
+/-- **The output of the derivative program is the output of the program**: the stores of scalars to the output
+`b`, with their values (an output of reals or of small arrays). -/
+theorem scalarsAt_prim (hmo : mo.Wf) {ws : List (Write R O)} {ws' : List (Write R O')} (h : WritesSh mo ws ws')
+    {τ : Ty} (b : Var O τ) :
+    ws'.flatMap (Write.scalarsAt (mo.prim b).idx) = ws.flatMap (Write.scalarsAt b.idx) := by
+  have key : ∀ {σ : Ty} (c : Var O σ), (mo.prim c).idx = (mo.prim b).idx ↔ c.idx = b.idx := fun c =>
+    ⟨fun e => hmo.prim_inj c b e, fun hcb => by
+      obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+      cases hty
+      subst e
+      rfl⟩
   induction h with
   | nil => rfl
   | @consT σ c dc hc i x dx rest rest' hr ih =>
-    by_cases hσ : σ = .real
-    · subst hσ
-      have n2 : ¬dc.idx = (mo.prim b).idx := hmo.tan_ne_prim c dc b hc
-      by_cases hcb : c.idx = b.idx
-      · have e1 : (mo.prim c).idx = (mo.prim b).idx := by
-          obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
-          cases hty
-          subst e
-          rfl
-        simp only [List.filterMap_cons, Write.realAt_real, e1, n2, hcb, ite_false, ite_true]
-        rw [ih]
-      · have n1 : ¬(mo.prim c).idx = (mo.prim b).idx := fun e => hcb (hmo.prim_inj c b e)
-        simp only [List.filterMap_cons, Write.realAt_real, n1, n2, hcb, ite_false]
-        exact ih
-    · simp only [List.filterMap_cons, Write.realAt_of_ne _ hσ]
-      exact ih
+    have n2 : dc.idx ≠ (mo.prim b).idx := hmo.tan_ne_prim c dc b hc
+    simp only [List.flatMap_cons]
+    rw [Write.Lemmas.scalarsAt_of_idx_ne _ { target := dc, idx := i, val := dx } n2, List.nil_append, ih,
+      Write.scalarsAt_congr (mo.prim c) c (key c)]
   | @consN σ c hc i x rest rest' hr ih =>
-    by_cases hσ : σ = .real
-    · subst hσ
-      by_cases hcb : c.idx = b.idx
-      · have e1 : (mo.prim c).idx = (mo.prim b).idx := by
-          obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
-          cases hty
-          subst e
-          rfl
-        simp only [List.filterMap_cons, Write.realAt_real, e1, hcb, ite_true]
-        rw [ih]
-      · have n1 : ¬(mo.prim c).idx = (mo.prim b).idx := fun e => hcb (hmo.prim_inj c b e)
-        simp only [List.filterMap_cons, Write.realAt_real, n1, hcb, ite_false]
-        exact ih
-    · simp only [List.filterMap_cons, Write.realAt_of_ne _ hσ]
-      exact ih
+    simp only [List.flatMap_cons]
+    rw [ih, Write.scalarsAt_congr (mo.prim c) c (key c)]
 
 end WritesSh
 
@@ -632,7 +614,7 @@ variable {shared shared' : List Ty}
 /-- **The state of a group of the derivative program has the state of the group of the program**: the shared
 arrays, the private variables of every work item, and the stores to the outputs. -/
 structure StSh {O O' Γ Γ' : List Ty} {lsize : Nat} (shm : VMap shared shared') (mo : VMap O O') (m : VMap Γ Γ')
-    (st : WState R shared O lsize Γ) (st' : WState R shared' O' lsize Γ') : Prop where
+    (st : GroupState R shared O lsize Γ) (st' : GroupState R shared' O' lsize Γ') : Prop where
   sh : shm.BufsSh st.sh st'.sh
   pv : ∀ lid : Fin lsize, m.PrimEq st.pv[lid] st'.pv[lid]
   outs : WritesSh mo st.out st'.out
@@ -643,20 +625,20 @@ variable {shm : VMap shared shared'} {params : Env R S.params} {params' : Env R 
 omit [ROps R] in
 /-- What a work item sees. -/
 theorem CtxSh.wctx (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs') {sh : Bufs R shared}
-    {sh' : Bufs R shared'} (hs : shm.BufsSh sh sh') (lsize g : Nat) {d : Nat} (δ : Env R (counters d)) (lid : Nat) :
-    CtxSh (σ.work shm d) (KernelLang.wctx lsize params bufs g δ sh lid)
-      (KernelLang.wctx lsize params' bufs' g δ sh' lid) where
-  params := ((hp.pre (counters d) δ).keep (τ := .int) (g : Int)).keep (τ := .int) (lid : Int)
+    {sh' : Bufs R shared'} (hs : shm.BufsSh sh sh') (gdims : List Nat) (g : Nat) {d : Nat} (δ : Env R (counters d)) (lid : Nat) :
+    CtxSh (σ.work shm d) (NumLean.KernelLang.wctx gdims params bufs g δ sh lid)
+      (NumLean.KernelLang.wctx gdims params' bufs' g δ sh' lid) where
+  params := (hp.pre (counters d) δ).keep (τ := .int) (lid : Int)
   bufs := hs.append hb
   gid := rfl
   odims := rfl
 
 omit [ROps R] in
 /-- What a uniform expression sees. -/
-theorem CtxSh.uctx (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs') (lsize g : Nat) {d : Nat}
+theorem CtxSh.uctx (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs') (gdims : List Nat) (g : Nat) {d : Nat}
     (δ : Env R (counters d)) :
-    CtxSh (σ.uniform d) (KernelLang.uctx lsize params bufs g δ) (KernelLang.uctx lsize params' bufs' g δ) where
-  params := (hp.pre (counters d) δ).keep (τ := .int) (g : Int)
+    CtxSh (σ.uniform d) (NumLean.KernelLang.uctx gdims params bufs g δ) (NumLean.KernelLang.uctx gdims params' bufs' g δ) where
+  params := hp.pre (counters d) δ
   bufs := hb
   gid := rfl
   odims := rfl
@@ -665,12 +647,12 @@ set_option linter.getElemSetElemLhs false
 
 /-- **The derivative of the synchronised statements follows the statements**: the state of the group after them
 has the state of the group of the program. -/
-theorem WStmt.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs') (hsh : shm.Wf)
-    (acts : Nat → Bool) (lsize g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ) :
+theorem Prog.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs') (hsh : shm.Wf)
+    (acts : Nat → Bool) (lsize : Nat) (gdims : List Nat) (g : Nat) {d : Nat} {Γ : List Ty} (w : Prog S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (δ : Env R (counters d))
-      (st : WState R shared S.outs lsize Γ) (st' : WState R shared' S'.outs lsize Γ'),
+      (st : GroupState R shared S.outs lsize Γ) (st' : GroupState R shared' S'.outs lsize Γ'),
       StSh shm σ.outs m st st' →
-      StSh shm σ.outs m (w.eval lsize params bufs g δ st) ((w.fwd σ acts shm m).eval lsize params' bufs' g δ st') := by
+      StSh shm σ.outs m (w.eval lsize gdims params bufs g δ st) ((w.fwd σ acts shm m).eval lsize gdims params' bufs' g δ st') := by
   induction w with
   | skip =>
     intro Γ' m hw δ st st' h
@@ -680,67 +662,67 @@ theorem WStmt.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh
     exact ihb m hw δ _ _ (iha m hw δ st st' h)
   | @step d Γ s =>
     intro Γ' m hw δ st st' h
-    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
+    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh gdims g δ lid.val
     have hst := fun lid : Fin lsize => Stmt.fwd_sh (σ := σ.work shm d) (hctx lid) acts s m hw _ _ (h.pv lid)
     have hW := WritesSh.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
-    change StSh shm σ.outs m _ ((WStmt.step (s.fwd (σ.work shm d) acts m)).eval lsize params' bufs' g δ st')
+    change StSh shm σ.outs m _ ((Prog.step (s.fwd (σ.work shm d) acts m)).eval lsize gdims params' bufs' g δ st')
     refine { sh := { size := ?_, dims := ?_, prim := ?_, tsize := ?_ }, pv := ?_, outs := ?_ }
     · intro τ b
-      show (Bufs.get (shm.prim b) ((WStmt.step (s.fwd (σ.work shm d) acts m)).eval lsize params' bufs' g δ st').sh).size =
-        (Bufs.get b ((WStmt.step s).eval lsize params bufs g δ st).sh).size
-      rw [WStmt.Lemmas.size_sh_eval, WStmt.Lemmas.size_sh_eval]
+      show (Bufs.get (shm.prim b) ((Prog.step (s.fwd (σ.work shm d) acts m)).eval lsize gdims params' bufs' g δ st').sh).size =
+        (Bufs.get b ((Prog.step s).eval lsize gdims params bufs g δ st).sh).size
+      rw [Prog.Lemmas.size_sh_eval, Prog.Lemmas.size_sh_eval]
       exact h.sh.size b
     · intro τ b
-      show (Bufs.get (shm.prim b) ((WStmt.step (s.fwd (σ.work shm d) acts m)).eval lsize params' bufs' g δ st').sh).dims =
-        (Bufs.get b ((WStmt.step s).eval lsize params bufs g δ st).sh).dims
-      rw [WStmt.Lemmas.dims_sh_step, WStmt.Lemmas.dims_sh_step]
+      show (Bufs.get (shm.prim b) ((Prog.step (s.fwd (σ.work shm d) acts m)).eval lsize gdims params' bufs' g δ st').sh).dims =
+        (Bufs.get b ((Prog.step s).eval lsize gdims params bufs g δ st).sh).dims
+      rw [Prog.Lemmas.dims_sh_step, Prog.Lemmas.dims_sh_step]
       exact h.sh.dims b
     · intro τ b j hj
-      have hj0 : j < (Bufs.get b st.sh).size := by rwa [WStmt.Lemmas.size_sh_eval] at hj
+      have hj0 : j < (Bufs.get b st.sh).size := by rwa [Prog.Lemmas.size_sh_eval] at hj
       have hj' : j < (Bufs.get (shm.prim b) st'.sh).size := by rw [h.sh.size b]; exact hj0
-      show (Bufs.get (shm.prim b) ((WStmt.step (s.fwd (σ.work shm d) acts m)).eval lsize params' bufs' g δ st').sh).get j =
-        (Bufs.get b ((WStmt.step s).eval lsize params bufs g δ st).sh).get j
-      rw [(WStmt.Lemmas.get_sh_step _ _ _ _ (s.fwd (σ.work shm d) acts m) δ st' (shm.prim b) j hj').2,
-        (WStmt.Lemmas.get_sh_step _ _ _ _ s δ st b j hj0).2, h.sh.prim b j hj0]
+      show (Bufs.get (shm.prim b) ((Prog.step (s.fwd (σ.work shm d) acts m)).eval lsize gdims params' bufs' g δ st').sh).get j =
+        (Bufs.get b ((Prog.step s).eval lsize gdims params bufs g δ st).sh).get j
+      rw [(Prog.Lemmas.get_sh_step _ _ _ _ _ (s.fwd (σ.work shm d) acts m) δ st' (shm.prim b) j hj').2,
+        (Prog.Lemmas.get_sh_step _ _ _ _ _ s δ st b j hj0).2, h.sh.prim b j hj0]
       exact hW.valueAt hsh b j _
     · intro τ b db hdb
-      show (Bufs.get db ((WStmt.step (s.fwd (σ.work shm d) acts m)).eval lsize params' bufs' g δ st').sh).size =
-        (Bufs.get b ((WStmt.step s).eval lsize params bufs g δ st).sh).size
-      rw [WStmt.Lemmas.size_sh_eval, WStmt.Lemmas.size_sh_eval]
+      show (Bufs.get db ((Prog.step (s.fwd (σ.work shm d) acts m)).eval lsize gdims params' bufs' g δ st').sh).size =
+        (Bufs.get b ((Prog.step s).eval lsize gdims params bufs g δ st).sh).size
+      rw [Prog.Lemmas.size_sh_eval, Prog.Lemmas.size_sh_eval]
       exact h.sh.tsize b db hdb
     · intro lid
-      simp only [WStmt.Lemmas.pv_step]
+      simp only [Prog.Lemmas.pv_step]
       exact (hst lid).1
-    · simp only [WStmt.Lemmas.out_eval_step]
+    · simp only [Prog.Lemmas.out_eval_step]
       exact h.outs.append (WritesSh.flatMap _ _ _ fun lid _ => (hst lid).2.toOuts)
   | @letMut d Γ τ e rest ih =>
     intro Γ' m hw δ st st' h
-    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
+    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh gdims g δ lid.val
     cases hD : (τ.isDiff && acts Γ.length) with
     | true =>
-      have hev : (WStmt.letMut e rest).fwd σ acts shm m =
+      have hev : (Prog.letMut e rest).fwd σ acts shm m =
           .letMut (e.tan (σ.work shm d) m)
             (.letMut (e.prim (σ.work shm d) (m.weaken τ)) (rest.fwd σ acts shm (m.dual τ))) := by
-        simp only [WStmt.fwd, hD]
+        simp only [Prog.fwd, hD]
       rw [hev]
       have h2 : StSh shm σ.outs (m.dual τ)
           { st with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+            (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
           { st' with pv := Vector.ofFn fun lid : Fin lsize =>
-            ((e.prim (σ.work shm d) (m.weaken τ)).eval (wctx lsize params' bufs' g δ st'.sh lid.val)
+            ((e.prim (σ.work shm d) (m.weaken τ)).eval (wctx gdims params' bufs' g δ st'.sh lid.val)
                 (Vector.ofFn fun lid : Fin lsize =>
-                  ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+                  ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
                     st'.pv[lid]))[lid],
               (Vector.ofFn fun lid : Fin lsize =>
-                  ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+                  ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
                     st'.pv[lid]))[lid]) } :=
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).dual (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid])
-              ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid])
+            have := (h.pv lid).dual (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid])
+              ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid])
             have e1 := Expr.prim_eval_sh (hctx lid) (m := m.weaken τ)
-              (ρ' := ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid.val],
+              (ρ' := ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid.val],
                 st'.pv[lid.val]))
               (ρ := st.pv[lid.val]) ((h.pv lid).weaken _) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
@@ -749,22 +731,22 @@ theorem WStmt.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh
       have h3 := ih (m.dual τ) (hw.dual τ) δ _ _ h2
       refine { sh := h3.sh, pv := fun lid => ?_, outs := h3.outs }
       have := (h3.pv lid).tail_dual
-      simpa only [WStmt.Lemmas.eval_letMut, Fin.getElem_fin, Vector.getElem_map] using this
+      simpa only [Prog.Lemmas.eval_letMut, Fin.getElem_fin, Vector.getElem_map] using this
     | false =>
-      have hev : (WStmt.letMut e rest).fwd σ acts shm m =
+      have hev : (Prog.letMut e rest).fwd σ acts shm m =
           .letMut (e.prim (σ.work shm d) m) (rest.fwd σ acts shm (m.keep τ)) := by
-        simp only [WStmt.fwd, hD]
+        simp only [Prog.fwd, hD]
       rw [hev]
       have h2 : StSh shm σ.outs (m.keep τ)
           { st with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+            (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
           { st' with pv := Vector.ofFn fun lid : Fin lsize =>
-            ((e.prim (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+            ((e.prim (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
               st'.pv[lid]) } :=
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).keep (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid])
+            have := (h.pv lid).keep (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid])
             have e1 := Expr.prim_eval_sh (hctx lid) (m := m) (ρ' := st'.pv[lid.val]) (ρ := st.pv[lid.val])
               (h.pv lid) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
@@ -773,21 +755,21 @@ theorem WStmt.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh
       have h3 := ih (m.keep τ) (hw.keep τ) δ _ _ h2
       refine { sh := h3.sh, pv := fun lid => ?_, outs := h3.outs }
       have := (h3.pv lid).tail_keep
-      simpa only [WStmt.Lemmas.eval_letMut, Fin.getElem_fin, Vector.getElem_map] using this
+      simpa only [Prog.Lemmas.eval_letMut, Fin.getElem_fin, Vector.getElem_map] using this
   | @forRange d Γ lo hi body ih =>
     intro Γ' m hw δ st st' h
-    have hu := CtxSh.uctx (σ := σ) hp hb lsize g δ
+    have hu := CtxSh.uctx (σ := σ) hp hb gdims g δ
     have hnil : (VMap.id : VMap [] []).PrimEq (R := R) (Rt := Rt) () () := ⟨fun v => by cases v⟩
-    have el : (lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
-        lo.eval (uctx lsize params bufs g δ) () := Expr.prim_eval_sh hu hnil lo
-    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
-        hi.eval (uctx lsize params bufs g δ) () := Expr.prim_eval_sh hu hnil hi
+    have el : (lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () =
+        lo.eval (uctx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil lo
+    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () =
+        hi.eval (uctx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil hi
     have key : ∀ n : Nat,
         StSh shm σ.outs m
-          (forLoop (lo.eval (uctx lsize params bufs g δ) ()) n
-            (fun i st => body.eval lsize params bufs g (i, δ) st) st)
-          (forLoop (lo.eval (uctx lsize params bufs g δ) ()) n
-            (fun i st => (body.fwd σ acts shm m).eval lsize params' bufs' g (i, δ) st) st') := by
+          (forLoop (lo.eval (uctx gdims params bufs g δ) ()) n
+            (fun i st => body.eval lsize gdims params bufs g (i, δ) st) st)
+          (forLoop (lo.eval (uctx gdims params bufs g δ) ()) n
+            (fun i st => (body.fwd σ acts shm m).eval lsize gdims params' bufs' g (i, δ) st) st') := by
       intro n
       induction n with
       | zero => exact h
@@ -795,19 +777,19 @@ theorem WStmt.fwd_sh (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh
         simp only [Lemmas.forLoop_succ]
         exact ih m hw (_, δ) _ _ ihn
     show StSh shm σ.outs m
-      (forLoop (lo.eval (uctx lsize params bufs g δ) ())
-        (hi.eval (uctx lsize params bufs g δ) () - lo.eval (uctx lsize params bufs g δ) ()).toNat _ st)
-      (forLoop ((lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) ())
-        ((hi.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () -
-          (lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) ()).toNat _ st')
+      (forLoop (lo.eval (uctx gdims params bufs g δ) ())
+        (hi.eval (uctx gdims params bufs g δ) () - lo.eval (uctx gdims params bufs g δ) ()).toNat _ st)
+      (forLoop ((lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) ())
+        ((hi.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () -
+          (lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) ()).toNat _ st')
     rw [el, eh]
     exact key _
 
 /-! ### The launch -/
 
-namespace WKernel.Lemmas
+namespace Kernel.Lemmas
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
   {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
   {params' : Env R (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs R (k.fwd pa ba rules acts).sig.bufs}
 
@@ -815,9 +797,9 @@ variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat �
 theorem initState_sh :
     StSh (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
       (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
-      (k.initState : WState R k.shared k.sig.outs k.lsize _)
+      (k.initState : GroupState R k.shared k.sig.outs k.lsize _)
       ((k.fwd pa ba rules acts).initState :
-        WState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
+        GroupState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
   { sh := VMap.BufsSh.zerosN k.shared k.ssize
     pv := fun _ => VMap.PrimEq.id _
     outs := .nil }
@@ -829,10 +811,9 @@ theorem fwd_evalGroup_sh (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq par
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (g : Nat) :
     WritesSh (VMap.ofMask allActive k.sig.outs) (k.evalGroup params bufs gdims g)
       ((k.fwd pa ba rules acts).evalGroup params' bufs' gdims g) :=
-  (WStmt.fwd_sh (S := k.asig) (σ := k.amap pa ba rules) (params := k.gparams params gdims g) (bufs := bufs)
-    (params' := (k.fwd pa ba rules acts).gparams params' gdims g) (bufs' := bufs')
-    (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb (VMap.Wf.ofMask_allActive k.shared)
-    acts k.lsize g k.body VMap.id (VMap.Wf.id_counters _) () k.initState _ (initState_sh k pa ba rules acts)).outs
+  (Prog.fwd_sh (σ := k.amap pa ba rules) (params := params) (bufs := bufs) (params' := params') (bufs' := bufs')
+    hp hb (VMap.Wf.ofMask_allActive k.shared)
+    acts k.lsize gdims g k.body VMap.id (VMap.Wf.id_counters _) () k.initState _ (initState_sh k pa ba rules acts)).outs
 
 /-- **The stores of the launch of the derivative program are the stores of the launch of the program, each
 followed by a store at the same index of the tangent output**, in every model. -/
@@ -842,13 +823,15 @@ theorem fwd_stores_sh (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params
       ((k.fwd pa ba rules acts).stores params' bufs' gdims) :=
   WritesSh.flatMap _ _ _ fun g _ => fwd_evalGroup_sh k pa ba rules acts hp hb gdims g
 
-/-- **The output of the derivative program is the output of the program**: the same stores, in every model. -/
+/-- **The output of the derivative program is the output of the program**: the same stores of scalars, in every
+model (an output of reals or of small arrays). -/
 theorem fwd_outStores_prim (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params params')
-    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (b : Var k.sig.outs .real) :
+    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) {τ : Ty}
+    (b : Var k.sig.outs τ) :
     (k.fwd pa ba rules acts).outStores params' bufs' gdims ((VMap.ofMask allActive k.sig.outs).prim b).idx =
       k.outStores params bufs gdims b.idx :=
-  (fwd_stores_sh k pa ba rules acts hp hb gdims).realAt_prim (VMap.Wf.ofMask_allActive _) b
+  (fwd_stores_sh k pa ba rules acts hp hb gdims).scalarsAt_prim (VMap.Wf.ofMask_allActive _) b
 
-end WKernel.Lemmas
+end Kernel.Lemmas
 
-end KernelLang
+end NumLean.KernelLang

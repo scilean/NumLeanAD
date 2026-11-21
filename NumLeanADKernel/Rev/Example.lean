@@ -17,12 +17,12 @@ call the launch. The derivative of such a launch is diagonal, so it is its own a
 * a program that reads `x` at another index is refused.
 -/
 
-open KernelLang NumLean NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel
+open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel
 
 namespace NumLeanADKernel.RevExample
 
 variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [WKernelOps R] {n : Nat}
+  [KernelOps R] {n : Nat}
 
 /-- `a x + y` by a launch of `axpy` in groups of 64. -/
 def axpyV (a : R) (x y : R^[n]) : R^[n] :=
@@ -118,9 +118,10 @@ composes: the reverse derivative accumulates the cotangent of `x` from three pul
 writer per entry. No scatter, no race, a fixed order of additions. -/
 
 /-- `z[i] := c[i] c[i] + l[i] r[i]`: three inputs, each read at the work item's own index. -/
-def stencilKer (k : Nat) : WKernel := workgroup% (n : int) [xl, xc, xr] -> [z] items k =>
-  if gid < n then
-    z[gid] := xc[gid] * xc[gid] + xl[gid] * xr[gid]
+def stencilKer (k : Nat) : Kernel := kernel% (n : int) [xl, xc, xr] -> [z] items k =>
+  if gid * ↑(k) + lid < n then
+    z[gid * ↑(k) + lid] :=
+      xc[gid * ↑(k) + lid] * xc[gid * ↑(k) + lid] + xl[gid * ↑(k) + lid] * xr[gid * ↑(k) + lid]
 
 derive_steps stencilKer
 map_independent stencilKer
@@ -146,10 +147,11 @@ autodiff stencilLoss in x (rules := rev)
 
 /-! ### What is refused -/
 
-/-- `z[gid] := x[gid + 1]`: the program reads `x` at another index than its own. -/
-def shiftK (l : Nat) : WKernel := workgroup% (n : int) [x] -> [z] items l =>
-  if gid < n then
-    z[gid] := x[gid + 1]
+/-- `z[i] := x[i + 1]` at the index `i = gid * l + lid` of the work item: the program reads `x` at another index
+than its own. -/
+def shiftK (l : Nat) : Kernel := kernel% (n : int) [x] -> [z] items l =>
+  if gid * ↑(l) + lid < n then
+    z[gid * ↑(l) + lid] := x[gid * ↑(l) + lid + 1]
 
 derive_steps shiftK
 map_independent shiftK
@@ -159,7 +161,7 @@ def shiftV (x : R^[n]) : R^[n] :=
   (shiftK 64).run ((n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (shiftK_independent 64 _ _ _ n)
 
 /--
-error: kernel_rev: the program of shiftV does not read its named tensors at the index `gid` of the work item only, or it does not store at `gid`, or it has shared arrays (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
+error: kernel_rev: the program of shiftV does not read its named tensors at the index `gid * l + lid` of the work item only, or it does not store at it, or it has shared arrays (`Kernel.localAt` of its derivative program): reverse mode covers the own-index access pattern only so far
 -/
 #guard_msgs in
 kernel_rev shiftV in x

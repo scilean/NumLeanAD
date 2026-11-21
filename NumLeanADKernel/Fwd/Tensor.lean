@@ -1,4 +1,6 @@
 import NumLeanADKernel.Fwd.Rules
+import NumLean.Kernel.Run.TensorLemmas
+import NumLean.Kernel.Run.BuffersLemmas
 
 /-!
 # Forward mode on tensors
@@ -7,15 +9,15 @@ The theorem of forward mode read on NumLean tensors over a scalar `R` with the l
 `ToReal R`, `LawfulROps R`), as a Fréchet derivative of a tensor-valued function under `rclikeOfOps R`: the form
 NumLeanAD's rules have.
 
-* `WKernel.evalTensorAt k params ins gdims j init`: the output number `j` of a launch, as a tensor (the reference
-  semantics; `WKernel.evalTensor` of NumLeanKernel is the output number `0`, and has no other).
-* `WKernel.Lemmas.hasFDerivAt_evalTensorAt`: along a family of inputs, and with the inputs of `k.fwd` given for
+* `Kernel.evalTensorAt k params ins gdims j init`: the output number `j` of a launch, as a tensor (the reference
+  semantics; `Kernel.evalTensor` is the output number `0`).
+* `Kernel.Lemmas.hasFDerivAt_evalTensorAt`: along a family of inputs, and with the inputs of `k.fwd` given for
   every direction, the output `b` of `k` has a Fréchet derivative at the point, and its value in a direction is the
   tangent output of `k.fwd` for that direction.
 * `VMap.BufsRel.tensor`: an input tensor that is differentiated, its tensor at the point and the tensor of its
   tangents, as the buffers of `k` and `k.fwd`.
 
-* `WKernel.Lemmas.hasFwdFDeriv_evalTensorAt`: the same as `HasFwdFDeriv R` of the launch as a function of a
+* `Kernel.Lemmas.hasFwdFDeriv_evalTensorAt`: the same as `HasFwdFDeriv R` of the launch as a function of a
   variable, the inputs being functions of it: the form of a rule of NumLeanAD. `HasTan.of_hasFwdFDeriv` and
   `HasTan.of_hasFwdFDeriv_tensor` turn the premise of an input into its tangents.
 
@@ -24,7 +26,7 @@ NumLeanAD's rules have.
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -46,7 +48,7 @@ theorem Stores.run_congr {α : Type} (m : Nat) (ws : List (Int × α)) :
   | nil => exact fun h i hi => h i hi
   | cons w ws ih =>
     intro f g h i hi
-    rw [Stores.run_cons, Stores.run_cons]
+    rw [Stores.Lemmas.run_cons, Stores.Lemmas.run_cons]
     refine ih (fun i hi => ?_) i hi
     unfold Stores.store
     split
@@ -57,9 +59,9 @@ theorem Stores.run_congr {α : Type} (m : Nat) (ws : List (Int × α)) :
     · exact h i hi
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
-/-- The output number `j` of a launch on tensors (NumLeanKernel's `WKernel.evalTensorAt`), entry by entry: the
+/-- The output number `j` of a launch on tensors (`Kernel.evalTensorAt`), entry by entry: the
 stores of the launch to that output, from the contents `init`. -/
-theorem WKernel.Lemmas.evalTensorAt_eq (k : WKernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+theorem Kernel.Lemmas.evalTensorAt_eq (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
     (gdims : List Nat) (j : Nat) {m : Nat} (init : R^[m]) :
     k.evalTensorAt params ins gdims j init =
       Tensor.ofFn fun i : Fin m => Stores.run m (k.outStores params (Ins.views k.sig.bufs ins) gdims j) (initFn init) i.val :=
@@ -108,9 +110,9 @@ theorem Lemmas.hasTan_initFn {m : Nat} {init : P → R^[m]} {dinit : R^[m]} {dp 
   · simpa only [hj, dite_true] using h ⟨j, hj⟩
   · simpa only [hj, dite_false] using HasTan.const (p₀ := p₀) (dp := dp) 0
 
-namespace WKernel.Lemmas
+namespace Kernel.Lemmas
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
   {params : P → Env R k.sig.params} {bufs : P → Bufs R k.sig.bufs}
   {params' : P → Env R (k.fwd pa ba rules acts).sig.params} {bufs' : P → Bufs R (k.fwd pa ba rules acts).sig.bufs}
 
@@ -135,7 +137,7 @@ theorem hasFDerivAt_outputs (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa
     (initFn (dinit dp)) (fun j => Lemmas.hasTan_initFn (hinit dp) j) i.val).2
   simpa only [Tensor.Lemmas.getElem_ofFn] using this
 
-end WKernel.Lemmas
+end Kernel.Lemmas
 
 omit [ROps R] [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The flat view of a tensor: the entry at the flat position `j` is the entry at the index of `j`. -/
@@ -203,9 +205,9 @@ theorem HasTan.of_hasFwdFDeriv_tensor {I : Type} {nI : Nat} [IndexType I nI] {t 
   show NumLeanAD.Tensor.getElemCLM (R := R) i (df x dx) = _
   rw [NumLeanAD.Tensor.getElemCLM_apply, hd' x dx]
 
-namespace WKernel.Lemmas
+namespace Kernel.Lemmas
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
 
 /-- **The launch as a function of a variable has the forward derivative given by the derivative program.** The
 inputs are functions of `x`; the inputs of `k.fwd` are functions of `x` and the direction `dx`, and follow them
@@ -235,8 +237,8 @@ theorem hasFwdFDeriv_evalTensorAt (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Clo
       rw [(Classical.choose_spec (key x)).2 dx]
       rfl
 
-end WKernel.Lemmas
+end Kernel.Lemmas
 
 end Rule
 
-end KernelLang
+end NumLean.KernelLang

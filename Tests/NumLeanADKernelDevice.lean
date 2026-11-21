@@ -18,7 +18,7 @@ It needs a device at build time, so it is not a default target: `lake build NumL
 (`CL Float64` has no `RealModelOps`, so the functions stated with the bundle do not run on it yet.)
 -/
 
-open KernelLang NumLean NumLean.Tensor NumLean.OpenCL NumLeanAD NumLeanADKernel.CommandExample
+open NumLean NumLean.KernelLang NumLean.Tensor NumLean.OpenCL NumLeanAD NumLeanADKernel.CommandExample
 
 namespace NumLeanADKernelDevice
 
@@ -42,7 +42,7 @@ def axpyDev : (CL Float64)^[1000] × (CL Float64)^[1000] :=
 section Gemm
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
-  [ArrayType Rs R] [WKernelOps R]
+  [ArrayType Rs R] [KernelOps R]
 
 /-- `A B`, row-major, by one launch of the tiled product with tiles of 4 (stated with the separate classes, so
 that it runs on the device). -/
@@ -74,7 +74,7 @@ def gemmDev : (CL Float64)^[9 * 10] × (CL Float64)^[9 * 10] :=
 section Rev
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
-  [ArrayType Rs R] [WKernelOps R]
+  [ArrayType Rs R] [KernelOps R]
 
 /-- `x / sqrt(x x + eps)`, entry by entry (stated with the separate classes, so that it runs on the device). -/
 def rsqrtD {n : Nat} (eps : R) (x zero : R^[n]) : R^[n] :=

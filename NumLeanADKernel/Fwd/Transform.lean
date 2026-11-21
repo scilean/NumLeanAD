@@ -3,8 +3,8 @@ import NumLeanADKernel.Fwd.Map
 /-!
 # Forward mode of work-group programs: the transformation
 
-`WKernel.fwd k params bufs` is the derivative program of the work-group program `k` with respect to the parameters
-and the buffers that the two lists of flags mark (by position; `false` beyond a list). It is a `WKernel`:
+`Kernel.fwd k params bufs` is the derivative program of the work-group program `k` with respect to the parameters
+and the buffers that the two lists of flags mark (by position; `false` beyond a list). It is a `Kernel`:
 
 * a marked parameter or buffer of a type that carries a derivative is followed by its tangent (`dualList`), so
   `(a : real) (n : int) [x, y]` differentiated in `a` and `x` is `(a da : real) (n : int) [x, dx, y]`;
@@ -12,7 +12,7 @@ and the buffers that the two lists of flags mark (by position; `false` beyond a 
   variable of reals has one when it is active (`Expr.active`: it may depend on something that is differentiated);
 * the steps, the barriers and the loops are those of `k`: a loop bound is an integer, and is not differentiated.
 
-The transformation is total. It is the derivative under the proposition `WKernel.Smooth` (`Fwd/Smooth.lean`), which
+The transformation is total. It is the derivative under the proposition `Kernel.Smooth` (`Fwd/Smooth.lean`), which
 says that the run does not meet a point where an operation has no derivative (a division by zero, `sqrt` at zero,
 a comparison of equal reals, …).
 
@@ -21,14 +21,14 @@ tangent. For an expression of a type without a derivative (`int`, `bool`, …) t
 expression itself, or any expression of the type.
 
 **Primitives.** The tangent of a call of a primitive is given by a rule (`PrimRule`, found by the name of the
-primitive in the list `rules` of `WKernel.fwd`), so the derivative of a primitive is supplied where a program is
+primitive in the list `rules` of `Kernel.fwd`), so the derivative of a primitive is supplied where a program is
 differentiated, not where the primitive is defined. A call without a rule has the tangent zero, which `Smooth`
 accepts only when no argument carries a derivative.
 
 Not done: the primal subexpressions are printed again in every tangent that uses them (no sharing).
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -252,24 +252,25 @@ def Stmt.newActive (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} �
 
 variable {shared shared' : List Ty}
 
-/-- The maps of the code of a work item inside `d` uniform loops (`wsig`): the local index, the group index and
-the counters are kept; the shared arrays come before the buffers and before the outputs. -/
+/-- The maps of the code of a work item inside `d` uniform loops (`wsig`): the local index and the counters are
+kept; the shared arrays come before the buffers and before the outputs. The position of the group is not a
+parameter (`Expr.gid`, `Expr.gaxis`): it is the same in the derivative program. -/
 def SMap.work (σ : SMap S S') (sh : VMap shared shared') (d : Nat) : SMap (wsig S shared d) (wsig S' shared' d) where
-  params := ((VMap.pre (counters d) σ.params).keep .int).keep .int
+  params := (VMap.pre (counters d) σ.params).keep .int
   bufs := sh.append σ.bufs
   outs := sh.append σ.outs
   rules := σ.rules
 
 /-- The maps of a uniform expression (`usig`). -/
 def SMap.uniform (σ : SMap S S') (d : Nat) : SMap (usig S d) (usig S' d) where
-  params := (VMap.pre (counters d) σ.params).keep .int
+  params := VMap.pre (counters d) σ.params
   bufs := σ.bufs
   outs := VMap.id
   rules := σ.rules
 
 /-- **The derivative of the synchronised part**: the same steps and loops. -/
-def WStmt.fwd (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
-    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → WStmt S' shared' d Γ'
+def Prog.fwd (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → Prog S shared d Γ → Prog S' shared' d Γ'
   | _, _, _, _, .skip => .skip
   | _, _, _, m, .seq a b => .seq (a.fwd σ acts sh m) (b.fwd σ acts sh m)
   | d, _, _, m, .step s => .step (s.fwd (σ.work sh d) acts m)
@@ -283,8 +284,8 @@ def WStmt.fwd (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') 
     .forRange (lo.prim (σ.uniform d) VMap.id) (hi.prim (σ.uniform d) VMap.id) (body.fwd σ acts sh m)
 
 /-- The choice of the active private variables is closed (`Stmt.Closed`), in every step. -/
-def WStmt.Closed (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
-    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → Bool
+def Prog.Closed (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → Prog S shared d Γ → Bool
   | _, _, _, _, .skip => true
   | _, _, _, m, .seq a b => a.Closed σ acts sh m && b.Closed σ acts sh m
   | d, _, _, m, .step s => s.Closed (σ.work sh d) acts m
@@ -294,9 +295,9 @@ def WStmt.Closed (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared
     | false => (!τ.isDiff || !e.active (σ.work sh d) m) && rest.Closed σ acts sh (m.keep τ)
   | _, _, _, m, .forRange _ _ body => body.Closed σ acts sh m
 
-/-- The private variables that `WStmt.Closed` finds wrongly without a tangent. -/
-def WStmt.newActive (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
-    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → WStmt S shared d Γ → List Nat
+/-- The private variables that `Prog.Closed` finds wrongly without a tangent. -/
+def Prog.newActive (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') :
+    {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → Prog S shared d Γ → List Nat
   | _, _, _, _, .skip => []
   | _, _, _, m, .seq a b => a.newActive σ acts sh m ++ b.newActive σ acts sh m
   | d, _, _, m, .step s => s.newActive (σ.work sh d) acts m
@@ -321,19 +322,14 @@ def SMap.ofMasks (S : Sig) (pa ba : Nat → Bool) (rules : List PrimRule := []) 
   outs := VMap.ofMask allActive S.outs
   rules := rules
 
-/-- The maps of the body of a work-group program (`WKernel.asig`: the indices of the group, then the parameters)
-for the flags `pa` and `ba` and the rules `rules`. -/
-def WKernel.amap (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) :
-    SMap k.asig { k.sig.fwd (maskOf pa) (maskOf ba) with
-      params := counters k.laxes.length ++ (k.sig.fwd (maskOf pa) (maskOf ba)).params } where
-  params := VMap.pre (counters k.laxes.length) (VMap.ofMask (maskOf pa) k.sig.params)
-  bufs := VMap.ofMask (maskOf ba) k.sig.bufs
-  outs := VMap.ofMask allActive k.sig.outs
-  rules := rules
+/-- The maps of the body of a work-group program for the flags `pa` and `ba` and the rules `rules`. -/
+def Kernel.amap (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) :
+    SMap k.sig (k.sig.fwd (maskOf pa) (maskOf ba)) :=
+  SMap.ofMasks k.sig (maskOf pa) (maskOf ba) rules
 
 /-- The active private variables found from the set `l`, in at most `fuel` rounds: a variable that is wrongly
 without a tangent joins the set, until none is. -/
-def WKernel.activityFrom (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → List Nat → List Nat
+def Kernel.activityFrom (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → List Nat → List Nat
   | 0, l => l
   | fuel + 1, l =>
     let vs := k.body.newActive (k.amap pa ba rules) (fun i => l.contains i) (VMap.ofMask allActive k.shared) VMap.id
@@ -341,12 +337,12 @@ def WKernel.activityFrom (k : WKernel) (pa ba : List Bool) (rules : List PrimRul
 
 /-- **The active private variables of the program** for the flags `pa`, `ba`: the least choice that is closed
 (a variable is active when something active is assigned to it), found by iteration. It is only a proposal: the
-theorems ask for `WKernel.Closed` of the choice, which is checked by evaluation. -/
-def WKernel.activity (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → Bool :=
+theorems ask for `Kernel.Closed` of the choice, which is checked by evaluation. -/
+def Kernel.activity (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) : Nat → Bool :=
   fun i => (k.activityFrom pa ba rules 64 []).contains i
 
 /-- **The choice `acts` of the active private variables is closed** for the flags `pa`, `ba`. -/
-def WKernel.Closed (k : WKernel) (pa ba : List Bool := []) (rules : List PrimRule := [])
+def Kernel.Closed (k : Kernel) (pa ba : List Bool := []) (rules : List PrimRule := [])
     (acts : Nat → Bool := k.activity pa ba rules) : Bool :=
   k.body.Closed (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) VMap.id
 
@@ -355,13 +351,13 @@ lists `params` and `bufs` mark, by position (`false` beyond a list). A marked pa
 its tangent, and so is every output and every shared array of reals. `rules` are the derivative rules of the
 primitives that the program calls (`PrimRule`); a call without a rule has the tangent zero. `acts` says which
 private variables are active (by the number of variables in scope at the declaration) and get a tangent: by
-default the ones the analysis finds (`WKernel.activity`). -/
-def WKernel.fwd (k : WKernel) (params bufs : List Bool := []) (rules : List PrimRule := [])
-    (acts : Nat → Bool := k.activity params bufs rules) : WKernel :=
+default the ones the analysis finds (`Kernel.activity`). -/
+def Kernel.fwd (k : Kernel) (params bufs : List Bool := []) (rules : List PrimRule := [])
+    (acts : Nat → Bool := k.activity params bufs rules) : Kernel :=
   { sig := k.sig.fwd (maskOf params) (maskOf bufs)
     shared := dualList allActive k.shared
     ssize := dualSizes allActive k.shared k.ssize
     laxes := k.laxes
     body := k.body.fwd (k.amap params bufs rules) acts (VMap.ofMask allActive k.shared) VMap.id }
 
-end KernelLang
+end NumLean.KernelLang

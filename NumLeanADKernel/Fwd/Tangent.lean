@@ -23,12 +23,12 @@ near `p₀`**. `VMap.BufsRel` is the same for buffers.
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
 /-- **The normed field of a lawful real scalar**: the one of NumLeanAD's `rclikeOfOps R`. The files of forward
-mode have it as a local instance (`attribute [local instance] KernelLang.nnfOfOps`), so that a statement is about
+mode have it as a local instance (`attribute [local instance] NumLean.KernelLang.nnfOfOps`), so that a statement is about
 a scalar `R` with the lawful classes only; `RCLike R` itself cannot be an instance (its argument is an output). -/
 @[instance_reducible]
 noncomputable def nnfOfOps (R : Type) [ROps R] [ToReal R] [LawfulROps R] : NontriviallyNormedField R :=
@@ -102,7 +102,7 @@ theorem div (hf : HasTan p₀ dp f df) (hg : HasTan p₀ dp g dg) (h : g p₀ �
   simpa only [div_eq_mul_inv] using this
 
 /-- The real number of a scalar depends continuously on it. -/
-theorem _root_.KernelLang.Lemmas.continuous_toReal : Continuous (toReal : R → Real) := by
+theorem _root_.NumLean.KernelLang.Lemmas.continuous_toReal : Continuous (toReal : R → Real) := by
   let := NumLeanAD.rclikeOfOps R
   have : (toReal : R → Real) = fun y => RCLike.re y := funext fun y => (NumLeanAD.Scalar.re_eq_toReal y).symm
   rw [this]
@@ -218,4 +218,4 @@ structure CtxRel {S S' : Sig} (p₀ dp : P) (σ : SMap S S') (c : P → Ctx R S)
   gid : ∀ p, (c p).gid = c'.gid
   odims : ∀ p, (c p).odims = c'.odims
 
-end KernelLang
+end NumLean.KernelLang

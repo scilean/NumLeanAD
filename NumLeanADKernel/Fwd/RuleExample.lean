@@ -12,11 +12,11 @@ tangent output of the launch of the derivative program `axpyT.fwd`. `axpyT.arg_a
 at a constant `a`: the flags differ, so it is another derivative program (`axpyT.fwdXY`, without a tangent of `a`). With it NumLeanAD's engine differentiates a
 function that calls the launch (the examples at the end).
 
-The rule is an instance of `WKernel.Lemmas.hasFwdFDeriv_evalTensorAt`; the proposition `WKernel.Smooth` is
+The rule is an instance of `Kernel.Lemmas.hasFwdFDeriv_evalTensorAt`; the proposition `Kernel.Smooth` is
 `axpy_smooth`, and the closedness of the active variables is evaluated.
 -/
 
-open KernelLang NumLean NumLean.Tensor NumLeanAD NumLeanADNumLeanTests
+open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests
 
 namespace NumLeanADKernel
 
@@ -35,7 +35,6 @@ def axpyT.fwd (a da : R) (x dx y dy : R^[n]) : R^[n] :=
 
 variable {X : Type} [NormedAddCommGroup X]
 
-set_option maxHeartbeats 1000000 in
 set_option linter.unusedVariables false in
 @[data_synth]
 theorem axpyT.arg_a0a1a2.HasFwdFDeriv_rule :
@@ -65,7 +64,7 @@ theorem axpyT.arg_a0a1a2.HasFwdFDeriv_rule :
       (HasTan.of_hasFwdFDeriv_tensor hx w dw).2)
   have h0 : HasFwdFDeriv R (fun _ : X => (0 : R^[n])) (fun _ _ => (0, 0)) :=
     hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun w => hasFDerivAt_const 0 w) (fun _ _ => rfl)
-  have h := WKernel.Lemmas.hasFwdFDeriv_evalTensorAt (axpy 64) [true] [true, true] [] _ (by simp) (by kernel_rfl)
+  have h := Kernel.Lemmas.hasFwdFDeriv_evalTensorAt (axpy 64) [true] [true, true] [] _ (by simp) (by kernel_rfl)
     (params := fun q : X => ((a q, (n : Int), ()) : Env R _))
     (ins := fun q : X => ((AnyBuf.ofTensor (x q), AnyBuf.ofTensor (y q), ()) : Ins R (axpy 64).sig.bufs))
     (params' := fun w dw : X => ((a w, (a' w dw).2, (n : Int), ()) : Env R _))
@@ -84,7 +83,6 @@ tangent parameter for `a`. -/
 def axpyT.fwdXY (a : R) (x dx y dy : R^[n]) : R^[n] :=
   ((axpy 64).fwd [] [true, true]).evalTensorAt (a, (n : Int), ()) (↑x, ↑dx, ↑y, ↑dy, ()) [(n + 63) / 64] 1 0
 
-set_option maxHeartbeats 1000000 in
 set_option linter.unusedVariables false in
 /-- The rule at a scalar that does not depend on the variable: another choice of what is differentiated, so
 another derivative program. (A premise on a constant scalar is not one the engine can fill, as for NumLean's
@@ -114,7 +112,7 @@ theorem axpyT.arg_a1a2.HasFwdFDeriv_rule (a : R) :
       (HasTan.of_hasFwdFDeriv_tensor hx w dw).2)
   have h0 : HasFwdFDeriv R (fun _ : X => (0 : R^[n])) (fun _ _ => (0, 0)) :=
     hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun w => hasFDerivAt_const 0 w) (fun _ _ => rfl)
-  have h := WKernel.Lemmas.hasFwdFDeriv_evalTensorAt (axpy 64) [] [true, true] [] _ (by simp) (by kernel_rfl)
+  have h := Kernel.Lemmas.hasFwdFDeriv_evalTensorAt (axpy 64) [] [true, true] [] _ (by simp) (by kernel_rfl)
     (params := fun _ : X => ((a, (n : Int), ()) : Env R _))
     (ins := fun q : X => ((AnyBuf.ofTensor (x q), AnyBuf.ofTensor (y q), ()) : Ins R (axpy 64).sig.bufs))
     (params' := fun _ _ : X => ((a, (n : Int), ()) : Env R _))
@@ -127,10 +125,10 @@ theorem axpyT.arg_a1a2.HasFwdFDeriv_rule (a : R) :
   rw [ex, ey]
   rfl
 
-/-! ### The launch itself: `WKernel.run`
+/-! ### The launch itself: `Kernel.run`
 
-The same on the launch of every backend, `WKernel.run` over `[WKernelOps R]`. A launch takes its proof of
-independence: `axpy_independent` for the program, and from it `WKernel.Lemmas.fwd_independentAll` for the
+The same on the launch of every backend, `Kernel.run` over `[KernelOps R]`. A launch takes its proof of
+independence: `axpy_independent` for the program, and from it `Kernel.Lemmas.fwd_independentAll` for the
 derivative program, for every input and in every model. So the forward derivative is a function (`axpyR.fwd`,
 one launch that returns the value and the tangent) and the rule is an ordinary rule of the engine. -/
 
@@ -139,7 +137,7 @@ section Run
 -- `axpy_outKeys`, `axpy_independent`: the launch of `axpy` is independent, for every input
 map_independent axpy
 
-variable [WKernelOps R]
+variable [KernelOps R]
 
 /-- `a x + y` by a launch of `axpy` in groups of 64, on the tensors of any backend. -/
 def axpyR (a : R) (x y : R^[n]) : R^[n] :=
@@ -147,12 +145,12 @@ def axpyR (a : R) (x y : R^[n]) : R^[n] :=
 
 /-- The derivative program of `axpy` in `x` and `y`: two outputs, the value and the tangent. (`axpy` has no
 private variable of reals, so no variable is active.) -/
-def axpyR.fwdKernel : WKernel :=
+def axpyR.fwdKernel : Kernel :=
   (axpy 64).fwd [] [true, true] [] (fun _ => false)
 
-omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [WKernelOps R] in
+omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [KernelOps R] in
 /-- **The launch of the derivative program is independent**, for every input and in every model: from the
-independence of `axpy`, by `WKernel.Lemmas.fwd_independentAll`. -/
+independence of `axpy`, by `Kernel.Lemmas.fwd_independentAll`. -/
 theorem axpyR.fwdKernel_independent (a : R) (x dx y dy : R^[n]) :
     axpyR.fwdKernel.IndependentAll (R := R) ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
       (Ins.views _ ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, AnyBuf.ofTensor dy, ()) :
@@ -168,7 +166,7 @@ theorem axpyR.fwdKernel_independent (a : R) (x dx y dy : R^[n]) :
       (AnyBuf.ofTensor x).view (AnyBuf.ofTensor dx).view rfl
   have hI := axpy_independent (R := R) 64 ((a, (n : Int), ()) : Env R _)
     (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) [(n + 63) / 64] n
-  exact WKernel.Lemmas.fwd_independentAll (axpy 64) [] [true, true] [] (fun _ => false) hp hb [(n + 63) / 64] .here
+  exact Kernel.Lemmas.fwd_independentAll (axpy 64) [] [true, true] [] (fun _ => false) hp hb [(n + 63) / 64] .here
     rfl (.there .here) rfl n hI
 
 /-- The forward derivative of `axpyR` in `x` and `y`: **one launch** of the derivative program, on the tensors of
@@ -180,7 +178,6 @@ def axpyR.fwd (a : R) (x dx y dy : R^[n]) : R^[n] × R^[n] :=
     [(n + 63) / 64] (ms := [n, n]) ((0 : R^[n]), (0 : R^[n]), ()) (axpyR.fwdKernel_independent a x dx y dy)
   (r.1, r.2.1)
 
-set_option maxHeartbeats 1000000 in
 set_option linter.unusedVariables false in
 /-- **The rule of the launch `axpyR`** in `x` and `y`: the forward derivative is one launch of the derivative
 program. On a device it is one device launch. -/
@@ -207,12 +204,12 @@ theorem axpyR.arg_a1a2.HasFwdFDeriv_rule (a : R) :
         (AnyBuf.ofTensor (y' w dw).2).view, ()) : Bufs R _) :=
     fun w dw => ((VMap.BufsRel.nil.tensor (x := y) (HasTan.of_hasFwdFDeriv_tensor hy w dw).2).tensor (x := x)
       (HasTan.of_hasFwdFDeriv_tensor hx w dw).2)
-  have hs := fun w : X => WKernel.Lemmas.smooth_of_smoothFree (R := R) (axpy 64) [] (by kernel_smooth_free)
+  have hs := fun w : X => Kernel.Lemmas.smooth_of_smoothFree (R := R) (axpy 64) [] (by kernel_smooth_free)
     ((a, (n : Int), ()) : Env R _) (((AnyBuf.ofTensor (x w)).view, (AnyBuf.ofTensor (y w)).view, ()) : Bufs R _)
     [(n + 63) / 64] [] [true, true] (fun _ => false)
   have h0 : HasFwdFDeriv R (fun _ : X => (0 : R^[n])) (fun _ _ => (0, 0)) :=
     hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun w => hasFDerivAt_const 0 w) (fun _ _ => rfl)
-  have h := WKernel.Lemmas.hasFwdFDeriv_run (axpy 64) [] [true, true] [] (fun _ => false) (by simp) (by kernel_rfl)
+  have h := Kernel.Lemmas.hasFwdFDeriv_run (axpy 64) [] [true, true] [] (fun _ => false) (by simp) (by kernel_rfl)
     (params := fun _ : X => ((a, (n : Int), ()) : Env R _))
     (ins := fun q : X => ((AnyBuf.ofTensor (x q), AnyBuf.ofTensor (y q), ()) : Ins R (axpy 64).sig.bufs))
     (params' := fun _ _ : X => ((a, (n : Int), ()) : Env R _))
@@ -265,7 +262,7 @@ info: fun x x' =>
   y
 -/
 #guard_msgs in
-example [WKernelOps R] : letI := rclikeOfOps R
+example [KernelOps R] : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => axpyR a x y) f' := ⟨_, by data_synth_trace⟩
 
 -- one launch at `Float64` (the interpreter): the value and the tangent of `2 x + y` in the direction `dx`

@@ -1,5 +1,7 @@
 import NumLeanADKernel.Fwd.Tangent
 import NumLeanADKernel.Fwd.Smooth
+import NumLean.Kernel.IR.EvalLemmas
+import NumLean.Kernel.Run.Internal.SharedLemmas
 
 /-!
 # The tangent of an expression is its derivative
@@ -14,7 +16,7 @@ For a family of contexts and environments that the derivative program's context 
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -320,11 +322,6 @@ theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env R Γ}
   | dot a b iha ihb => simp only [Expr.prim, Expr.eval, iha, ihb]
 
 /-! ### Sums -/
-
-omit [ROps R] [ToReal R] [LawfulROps R] in
-theorem Lemmas.getFlat_const {r : Rank} {s : Shape r} (x : R) (k : Fin s.numel) :
-    (SmallTensor.const x : SmallTensor R s).getFlat k = x := by
-  simp [SmallTensor.getFlat]
 
 theorem Lemmas.hasTan_sumUnr : ∀ (n : Nat) (F : Fin (n + 1) → P → R) (dF : Fin (n + 1) → R),
     (∀ k, HasTan p₀ dp (F k) (dF k)) → HasTan p₀ dp (fun p => sumUnr n fun k => F k p) (sumUnr n dF)
@@ -664,4 +661,4 @@ theorem Expr.eventually_const_of_inactive (hr : ∀ r ∈ σ.rules, r.Correct) (
     (ha : e.active σ m = false) : ∀ᶠ p in 𝓝 p₀, e.eval (c p) (ρ p) = e.eval (c p₀) (ρ p₀) :=
   (Expr.tan_correct' hr hc hρ e hs).2 ha
 
-end KernelLang
+end NumLean.KernelLang

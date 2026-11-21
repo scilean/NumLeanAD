@@ -8,12 +8,11 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
-require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "fd77f9cb93a0daec4689c08a7b2b1d2896dd0ab0"
-
--- Experiment (branch `exp/kernel-ad`): NumLeanKernel `main`. It pins NumLeanOpenCL, which pins the same NumLean.
-require NumLeanKernel from git
-  "git@github.com:scilean/NumLeanKernel.git" @ "e1a7af5cfccf8c42d7381178bffeb1868e6878c7"
+-- Branch `kernel-port`: NumLean's branch `kernel-port`, which holds the kernel language (it was the separate
+-- repository NumLeanKernel), as a path dependency on a local checkout. The pin to a commit
+-- (`require NumLean from git "git@github.com:scilean/NumLean.git" @ "<commit>"`) returns when NumLean's
+-- `kernel-port` is merged.
+require NumLean from "../NumLean-kp-stable"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
@@ -21,14 +20,17 @@ and the derivative notation. -/
   roots := #[`NumLeanAD]
   globs := #[Glob.one `NumLeanAD]
 
-/-- Experiment: forward and reverse AD of NumLeanKernel kernels. Imports `NumLeanAD` and `NumLeanKernel` (the
-core, not the OpenCL backend). -/
+/-- Forward and reverse AD of the kernels of NumLean's kernel language (`NumLean/Kernel/`, the namespace
+`NumLean.KernelLang`; it was the repository NumLeanKernel). Imports `NumLeanAD` and the kernel language. -/
 @[default_target] lean_lib «NumLeanADKernel» where
   roots := #[`NumLeanADKernel]
   globs := #[Glob.andSubmodules `NumLeanADKernel]
 
-/-- Experiment: the derivative launches on an OpenCL device against the host (`lake build NumLeanADKernelDevice`
-runs them: it needs a device). Not a default target. -/
+/-- The derivative launches on an OpenCL device against the host (`Tests/NumLeanADKernelDevice.lean`). Not a default
+target, and **it does not build on the branch `kernel-port`**: it needs the OpenCL backend of the kernel language
+(NumLeanOpenCL and the old `NumLeanKernelOpenCL`), which is not ported to NumLean's `kernel-port` yet. The source
+is kept (renamed to the new kernel language, the import of the backend as it was) and builds again when the
+backend is a dependency. -/
 lean_lib «NumLeanADKernelDevice» where
   srcDir := "Tests"
 

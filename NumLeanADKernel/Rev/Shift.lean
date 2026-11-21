@@ -20,14 +20,14 @@ gather with one writer per element.
 * the rules `shiftT.arg_x.HasFwdFDeriv_rule`, `HasRevFDeriv_rule`, `HasRevFDerivUpdate_rule`.
 -/
 
-open KernelLang NumLean NumLean.Tensor
+open NumLean NumLean.KernelLang NumLean.Tensor
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 /-- `z[i] := x[i + off]` for `i < n`; a load outside `x` is zero. -/
-def shiftKer (l : Nat) : WKernel := workgroup% (n off : int) [x] -> [z] items l =>
-  if gid < n then
-    z[gid] := x[gid + off]
+def shiftKer (l : Nat) : Kernel := kernel% (n off : int) [x] -> [z] items l =>
+  if gid * ↑(l) + lid < n then
+    z[gid * ↑(l) + lid] := x[(gid * ↑(l) + lid) + off]
 
 derive_steps shiftKer
 
@@ -39,33 +39,38 @@ variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensor
 
 /-- What a group of `shiftKer` stores: the work item `i = g l + lid` stores `x[i + off]` at `i`, when `i < n`. -/
 theorem shift_group (l : Nat) (n off : Int) (x : BufView R .real) (gdims : List Nat) (g : Nat) :
-    ((shiftKer l).evalGroup (n, off, ()) (x, ()) gdims g).filterMap (Write.realAt 0) =
+    ((shiftKer l).evalGroup (n, off, ()) (x, ()) gdims g).flatMap (Write.scalarsAt 0) =
       (List.finRange l).flatMap fun lid : Fin l =>
-        if ((g * l + lid.val : Nat) : Int) < n then
-          [(((g * l + lid.val : Nat) : Int), x.read (((g * l + lid.val : Nat) : Int) + off))] else [] := by
+        if (g : Int) * (l : Int) + (lid.val : Int) < n then
+          [((g : Int) * (l : Int) + (lid.val : Int), x.read ((g : Int) * (l : Int) + (lid.val : Int) + off))]
+        else [] := by
   have h0 : (shiftKer l).evalGroup (R := R) (n, off, ()) (x, ()) gdims g =
       ([] : List (Write R (shiftKer l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
-        Write.toOuts (S := (shiftKer l).asig) ((shiftKer.step0 l).writes
-          (wctx (S := (shiftKer l).asig) l ((shiftKer l).gparams (n, off, ()) gdims g) (x, ()) g ()
-            (shiftKer l).initState.sh lid.val)
+        Write.toOuts (S := (shiftKer l).sig) ((shiftKer.step0 l).writes
+          (wctx (S := (shiftKer l).sig) gdims (n, off, ()) (x, ()) g () (shiftKer l).initState.sh lid.val)
           ((shiftKer l).initState (R := R)).pv[lid]) :=
-    WStmt.Lemmas.out_eval_step (S := (shiftKer l).asig) l ((shiftKer l).gparams (n, off, ()) gdims g) (x, ()) g
-      (shiftKer.step0 l) () (shiftKer l).initState
-  rw [h0, List.nil_append, List.filterMap_flatMap]
+    Prog.Lemmas.out_eval_step (S := (shiftKer l).sig) l gdims (n, off, ()) (x, ()) g (shiftKer.step0 l) ()
+      (shiftKer l).initState
+  rw [h0, List.nil_append, List.flatMap_assoc]
   congr 1
   funext lid
   have hs : shiftKer.step0 l =
-      Stmt.ite (Expr.icmp Cmp.lt Expr.gid (Expr.param (.there (.there (.there .here)))))
-        (Stmt.store Var.here Expr.gid
-          (Expr.loadN Var.here [Expr.ibin IBin.add Expr.gid (Expr.param (.there (.there (.there (.there .here)))))]))
+      Stmt.ite (Expr.icmp Cmp.lt
+          (Expr.ibin IBin.add (Expr.ibin IBin.mul Expr.gid (Expr.litInt (l : Int))) (Expr.param .here))
+          (Expr.param (.there .here)))
+        (Stmt.store Var.here
+          (Expr.ibin IBin.add (Expr.ibin IBin.mul Expr.gid (Expr.litInt (l : Int))) (Expr.param .here))
+          (Expr.loadN Var.here [Expr.ibin IBin.add
+            (Expr.ibin IBin.add (Expr.ibin IBin.mul Expr.gid (Expr.litInt (l : Int))) (Expr.param .here))
+            (Expr.param (.there (.there .here)))]))
         Stmt.skip := rfl
   rw [hs]
-  show List.filterMap (Write.realAt 0) (Write.toOuts (S := (shiftKer l).asig) (shared := [])
-      (bif decide (((g * l + lid.val : Nat) : Int) < n) then
-        [{ target := Var.here, idx := ((g * l + lid.val : Nat) : Int),
-           val := x.read (((g * l + lid.val : Nat) : Int) + off) }]
+  show List.flatMap (Write.scalarsAt 0) (Write.toOuts (S := (shiftKer l).sig) (shared := [])
+      (bif decide ((g : Int) * (l : Int) + (lid.val : Int) < n) then
+        [{ target := Var.here, idx := (g : Int) * (l : Int) + (lid.val : Int),
+           val := x.read ((g : Int) * (l : Int) + (lid.val : Int) + off) }]
       else [])) = _
-  by_cases h : ((g * l + lid.val : Nat) : Int) < n
+  by_cases h : (g : Int) * (l : Int) + (lid.val : Int) < n
   · rw [decide_eq_true h]
     split
     · rfl
@@ -78,7 +83,7 @@ theorem shift_group (l : Nat) (n off : Int) (x : BufView R .real) (gdims : List 
 end Semantics
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [WKernelOps R] {n : Nat}
+  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [KernelOps R] {n : Nat}
 
 /-- **The shift**: the tensor `i ↦ x[i + off]`, zero where `i + off` is outside `x`. One launch. -/
 def shiftT (off : Int) (x : R^[n]) : R^[n] :=
@@ -90,8 +95,8 @@ theorem getElem_shiftT (off : Int) (x : R^[n]) (i : Fin n) :
   have hI := shiftKer_independent (R := R) 64 ((n : Int), off, ()) ((AnyBuf.ofTensor x).view, ()) [(n + 63) / 64] n
   have hmem : ((i.val : Int), (AnyBuf.ofTensor x).view.read ((i.val : Int) + off)) ∈
       (shiftKer 64).outStores (R := R) ((n : Int), off, ()) ((AnyBuf.ofTensor x).view, ()) [(n + 63) / 64] 0 := by
-    unfold WKernel.outStores WKernel.stores
-    rw [List.filterMap_flatMap]
+    unfold Kernel.outStores Kernel.stores
+    rw [List.flatMap_assoc]
     have hi := i.isLt
     refine List.mem_flatMap.mpr ⟨i.val / 64, List.mem_range.mpr ?_, ?_⟩
     · show i.val / 64 < axesSize [(n + 63) / 64]
@@ -99,7 +104,8 @@ theorem getElem_shiftT (off : Int) (x : R^[n]) (i : Fin n) :
       omega
     · rw [shift_group]
       refine List.mem_flatMap.mpr ⟨⟨i.val % 64, Nat.mod_lt _ (by norm_num)⟩, List.mem_finRange _, ?_⟩
-      have e : i.val / 64 * 64 + i.val % 64 = i.val := Nat.div_add_mod' i.val 64
+      have e : ((i.val / 64 : Nat) : Int) * ((64 : Nat) : Int) + ((i.val % 64 : Nat) : Int) = (i.val : Int) := by
+        exact_mod_cast Nat.div_add_mod' i.val 64
       simp only [e]
       split
       · exact List.mem_singleton.mpr rfl
@@ -108,11 +114,11 @@ theorem getElem_shiftT (off : Int) (x : R^[n]) (i : Fin n) :
   have hlt : ((i.val : Nat) : Int) < (n : Int) := by exact_mod_cast i.isLt
   have hw := Stores.Lemmas.run_eq_writer hI.2 (initFn (0 : R^[n])) hmem ⟨Int.natCast_nonneg _, hlt⟩
   rw [Int.toNat_natCast] at hw
-  have e1 := WKernelOps.run_eq (shiftKer 64) ((n : Int), off, ())
+  have e1 := KernelOps.run_eq (shiftKer 64) ((n : Int), off, ())
     ((AnyBuf.ofTensor x, ()) : Ins R (shiftKer 64).sig.bufs) [(n + 63) / 64] (0 : R^[n])
     (shiftKer_independent 64 _ _ _ n)
   exact (congrArg (fun t : R^[n] => t[i]) e1).trans
-    ((WKernel.Lemmas.getElem_evalTensorAt (shiftKer 64) _ _ _ 0 _ i).trans hw)
+    ((Kernel.Lemmas.getElem_evalTensorAt (shiftKer 64) _ _ _ 0 _ i).trans hw)
 
 /-! ### The shift is linear, and its transpose is the opposite shift -/
 
@@ -125,7 +131,7 @@ open NumLean.Tensor.Lemmas (getElem_add getElem_smul getElem_ofFn inner_eq_sum_s
 
 variable [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R]
 
-omit [WKernelOps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
+omit [KernelOps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- A read of the buffer of a tensor, as a sum over its entries: the entry whose index is `k`. -/
 theorem AnyBuf.Lemmas.read_ofTensor_sum (t : R^[n]) (k : Int) :
     letI := rclikeOfOps R
@@ -237,7 +243,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem shiftT.arg_x.HasRevFDeriv_rule (off : Int) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R V] [AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDeriv R f f'),
+    ∀ [NormedSpace R V] [_root_.AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun v => shiftT off (f v))
       (fun v =>
         let' (a, df) := f' v
@@ -255,7 +261,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem shiftT.arg_x.HasRevFDerivUpdate_rule (off : Int) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R V] [AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDerivUpdate R f f'),
+    ∀ [NormedSpace R V] [_root_.AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun v => shiftT off (f v))
       (fun v =>
         let' (a, df) := f' v
@@ -270,4 +276,4 @@ theorem shiftT.arg_x.HasRevFDerivUpdate_rule (off : Int) :
 
 end Linear
 
-end KernelLang
+end NumLean.KernelLang

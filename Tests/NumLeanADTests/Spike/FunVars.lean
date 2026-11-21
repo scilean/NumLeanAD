@@ -34,7 +34,8 @@ open Lean Meta Packing
 
 /-- Replaces `fm x dx` and `gm x dx` (marker variables) by `pa`, `pb`, lifted over the lets. -/
 partial def replaceOps (fm gm : FVarId) (pa pb : Expr) : Expr → Nat → Expr
-  | e@(.app (.app (.fvar i) _) _), d =>
+  -- `e@ (…)`, with the space: NumLean's kernel notation declares the token `@(`, so `e@(…)` does not parse
+  | e@ (.app (.app (.fvar i) _) _), d =>
     if i == fm then pa.liftLooseBVars 0 d else if i == gm then pb.liftLooseBVars 0 d else e
   | .app f a, d => .app (replaceOps fm gm pa pb f d) (replaceOps fm gm pa pb a d)
   | .letE n t v b nd, d =>

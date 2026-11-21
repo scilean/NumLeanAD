@@ -1,4 +1,4 @@
-import NumLeanKernel
+import NumLean.Kernel.IR.Prog
 
 /-!
 # Variable maps with tangents
@@ -19,7 +19,7 @@ contexts is in this file and the transformation never computes with a context:
   parameters; the shared arrays before the buffers).
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 /-- The types that carry a derivative: `real` and the small arrays of reals. -/
 def Ty.isDiff : Ty → Bool
@@ -54,20 +54,6 @@ def dualSizes : (Nat → Bool) → List Ty → List Nat → List Nat
 
 /-- A list of flags as a mask by position (`false` beyond the list). -/
 def maskOf (l : List Bool) : Nat → Bool := fun i => l.getD i false
-
-namespace Var
-
-/-- A variable of the first of two lists. -/
-def inl : {Γ Δ : List Ty} → {τ : Ty} → Var Γ τ → Var (Γ ++ Δ) τ
-  | _ :: _, _, _, .here => .here
-  | _ :: _, _, _, .there v => .there (inl v)
-
-/-- A variable of the second of two lists. -/
-def inr : (Γ : List Ty) → {Δ : List Ty} → {τ : Ty} → Var Δ τ → Var (Γ ++ Δ) τ
-  | [], _, _, v => v
-  | _ :: Γ, _, _, v => .there (inr Γ v)
-
-end Var
 
 namespace VMap
 
@@ -134,7 +120,7 @@ primitive (`PrimRule.find`).
   returns `fb` at argument and result types it does not know.
 * `ok args ret f v` is the proposition under which `tan` is the tangent of a call of `f` at the values `v`: that
   `f` **is** the function the rule is about (its `spec`, an equation proved by `rfl`), and that this function has
-  a derivative at `v`. It is stated in every model `R`. It is `False` at types the rule does not know. It becomes part of `WKernel.Smooth`.
+  a derivative at `v`. It is stated in every model `R`. It is `False` at types the rule does not know. It becomes part of `Kernel.Smooth`.
 
 That the rule is right is `PrimRule.Correct` (`Fwd/ExprCorrect.lean`), a proof given with the rule. -/
 structure PrimRule : Type 2 where
@@ -156,4 +142,4 @@ structure SMap (S S' : Sig) where
   outs : VMap S.outs S'.outs
   rules : List PrimRule := []
 
-end KernelLang
+end NumLean.KernelLang

@@ -8,7 +8,7 @@ import NumLeanADKernel.Fwd.StmtCorrect
 import NumLeanADKernel.Fwd.SmoothFree
 import NumLeanADKernel.Fwd.Staged
 import NumLeanADKernel.Fwd.Shared
-import NumLeanADKernel.Fwd.WStmtCorrect
+import NumLeanADKernel.Fwd.ProgCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
 import NumLeanADKernel.Fwd.SelectOut
 import NumLeanADKernel.Fwd.Shape

@@ -1,5 +1,7 @@
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Fwd.RuleExample
+import NumLean.Kernel.Lib.ReduceRun
+import NumLean.Kernel.Lib.GemmLemmas
 
 /-!
 # `kernel_fwd` end to end
@@ -16,12 +18,12 @@ NumLean's bundled form (`[RealModelOps R Rs]`). `kernel_fwd axpyL in x y` makes 
 derivative program.
 -/
 
-open KernelLang NumLean NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel
+open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel
 
 namespace NumLeanADKernel.CommandExample
 
 variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [WKernelOps R] {n : Nat}
+  [KernelOps R] {n : Nat}
 
 /-- `a x + y` by a launch of `axpy` in groups of 64. -/
 def axpyL (a : R) (x y : R^[n]) : R^[n] :=
@@ -30,7 +32,7 @@ def axpyL (a : R) (x y : R^[n]) : R^[n] :=
 kernel_fwd axpyL in x y
 
 /--
-info: def NumLeanADKernel.CommandExample.axpyL.fwdKernel : WKernel :=
+info: def NumLeanADKernel.CommandExample.axpyL.fwdKernel : Kernel :=
 axpyL.kernel.fwd [false, false] [true, true] axpyL.fwdKernel_rules axpyL.fwdKernel_acts
 -/
 #guard_msgs in
@@ -38,7 +40,7 @@ axpyL.kernel.fwd [false, false] [true, true] axpyL.fwdKernel_rules axpyL.fwdKern
 
 /--
 info: NumLeanADKernel.CommandExample.axpyL.arg_xy.HasFwdFDeriv_rule {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [WKernelOps R] {n : ℕ} (a : R) [inst : ToReal R]
+  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} (a : R) [inst : ToReal R]
   [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V] [NormedSpace R V]
   (xf yf : V → R^[n]) {xf' yf' : V → V → R^[n] × R^[n]} (xh : HasFwdFDeriv R xf xf') (yh : HasFwdFDeriv R yf yf') :
   HasFwdFDeriv R (fun v => axpyL a (xf v) (yf v)) fun v dv =>
@@ -130,7 +132,7 @@ def rsqrtL (eps : R) (x : R^[n]) : R^[n] :=
   (rsqrt 64).run (eps, (n : Int), ()) (↑x, ()) [(n + 63) / 64] 0 (rsqrt_independent 64 _ _ _ n)
 
 /--
-error: kernel_fwd: the program of rsqrtL does not pass `WKernel.smoothCheck` for the named arguments and is not `WKernel.SmoothFree`: an operation at an active operand may have no derivative (a division, a square root, a comparison). When it has one under a condition on the inputs, state the condition with `(assuming := (h : …))` and give the proof of `WKernel.Smooth` with `(smooth := …)`
+error: kernel_fwd: the program of rsqrtL does not pass `Kernel.smoothCheck` for the named arguments and is not `Kernel.SmoothFree`: an operation at an active operand may have no derivative (a division, a square root, a comparison). When it has one under a condition on the inputs, state the condition with `(assuming := (h : …))` and give the proof of `Kernel.Smooth` with `(smooth := …)`
 -/
 #guard_msgs in
 kernel_fwd rsqrtL in x
@@ -178,21 +180,21 @@ end Engine
 #guard_msgs in
 #eval (#[0.5, -1.0, 2.0, 3.0] : Array Float).map fun x => 0.25 / ((x * x + 0.25) * Float.sqrt (x * x + 0.25))
 
-/-! ### The reductions of NumLeanKernel
+/-! ### The reductions of the kernel library
 
-`KernelLang.sumPartials` and `KernelLang.dotPartials` are launches of NumLeanKernel's library: lanes with an
+`NumLean.KernelLang.sumPartials` and `NumLean.KernelLang.dotPartials` are launches of NumLean's kernel library: lanes with an
 accumulator (an active private variable), `fma` (a primitive, differentiated by its registered rule), a shared
 array, barriers and a halving tree. The command differentiates them as they are; their definitions are stated
 with the separate classes (`[ROps R] [ArrayType Rs R] …`), so the rules take the tensor operations of the
 caller. -/
 
-kernel_fwd KernelLang.sumPartials in x
-kernel_fwd KernelLang.dotPartials in x y
+kernel_fwd NumLean.KernelLang.sumPartials in x
+kernel_fwd NumLean.KernelLang.dotPartials in x y
 
 -- the active private variables of the lanes of the dot product: the accumulator
 /-- info: [false, false, true, false] -/
 #guard_msgs in
-#eval (List.range 4).map KernelLang.dotPartials.fwdKernel_acts
+#eval (List.range 4).map NumLean.KernelLang.dotPartials.fwdKernel_acts
 
 /-- The dot product by two launches: the partial dot products of `G` groups, then their sum. -/
 def dotK (G : Nat) (x y : R^[n]) : R^[1] := sumPartials 1 (dotPartials G x y 0) 0
@@ -205,8 +207,8 @@ info: @[irreducible] def NumLeanADKernel.CommandExample.dotK.fwdDeriv : {R Rs : 
   [inst : RealModelOps R Rs] →
     {Rt : {r : Rank} → Shape r → Type} →
       [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [WKernelOps R] → {n : ℕ} → ℕ → R^[n] → R^[n] → R^[n] × R^[n] → R^[1] × R^[1] :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [WKernelOps R] {n} G x y p' =>
+        [KernelOps R] → {n : ℕ} → ℕ → R^[n] → R^[n] → R^[n] × R^[n] → R^[1] × R^[1] :=
+fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} G x y p' =>
   have y₂ := p'.1;
   have y₂_1 := p'.2;
   have y₁ := x;
@@ -228,7 +230,7 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [WKernelOps
 
 /-! ### The tiled matrix product
 
-`gemmTiled` of NumLeanKernel on matrices `R^[I, K]`, `R^[K, J]` (the buffers of tensors of any index type): two
+`gemmTiled` of the kernel library on matrices `R^[I, K]`, `R^[K, J]` (the buffers of tensors of any index type): two
 shared arrays for the tiles, a barrier in a loop, `fma` into an accumulator. The output is the flat `R^[I * J]`
 of the launch. -/
 
@@ -262,7 +264,7 @@ autodiff normAB in A (rules := fwd)
 
 -- what the command refuses: a function that is not a launch, and an argument the launch does not take as such
 /--
-error: kernel_fwd: the body of energy is not an application of `WKernel.run`:
+error: kernel_fwd: the body of energy is not an application of `Kernel.run`:
   (axpyL a (x + x) y).dot x
 -/
 #guard_msgs in

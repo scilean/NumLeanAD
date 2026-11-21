@@ -4,20 +4,20 @@ import NumLeanADKernel.Fwd.Independent
 /-!
 # Forward mode of a launch
 
-The theorem of forward mode on the launch of every backend (`[WKernelOps R]`: the interpreter, a device, compiled
+The theorem of forward mode on the launch of every backend (`[KernelOps R]`: the interpreter, a device, compiled
 code): the launch of a program as a function of a variable has the forward derivative that is **one launch of
 the derivative program**, `(k.fwd …).runAll`, which returns the value and the tangent.
 
-* `WKernel.Lemmas.fwd_independentAll`: the launch of `k.fwd` is independent for both outputs when the launch of
+* `Kernel.Lemmas.fwd_independentAll`: the launch of `k.fwd` is independent for both outputs when the launch of
   `k` is; in every model and for every input (`Fwd/Independent.lean`), so the launch of `k.fwd` is a function of
   its inputs;
-* `WKernel.Lemmas.fwd_runAll_fst`: the first output of the launch of `k.fwd` is the launch of `k`, in every
+* `Kernel.Lemmas.fwd_runAll_fst`: the first output of the launch of `k.fwd` is the launch of `k`, in every
   model;
-* `WKernel.Lemmas.hasFwdFDeriv_run`: `HasFwdFDeriv R` of `fun x => k.run …`, with the derivative
+* `Kernel.Lemmas.hasFwdFDeriv_run`: `HasFwdFDeriv R` of `fun x => k.run …`, with the derivative
   `fun x dx => (k.fwd …).runAll …`.
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor NumLeanAD
 
@@ -52,11 +52,11 @@ theorem VMap.ofMask_allActive_first : ∀ {O : List Ty} (b : Var O .real), b.idx
       rw [this]; rfl⟩
   | _ :: _, .there _, h => by simp [Var.idx] at h
 
-namespace WKernel.Lemmas
+namespace Kernel.Lemmas
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The launch of the program of the output `j` is the output number `j` of the launch. -/
-theorem evalTensor_selectOut (k : WKernel) (j : Var k.sig.outs .real) (params : Env R k.sig.params)
+theorem evalTensor_selectOut (k : Kernel) (j : Var k.sig.outs .real) (params : Env R k.sig.params)
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : R^[m]) :
     (k.selectOut j).evalTensor params ins gdims init = k.evalTensorAt params ins gdims j.idx init := by
   refine (evalTensorAt_zero (k.selectOut j) params ins gdims init).symm.trans ?_
@@ -65,7 +65,7 @@ theorem evalTensor_selectOut (k : WKernel) (j : Var k.sig.outs .real) (params : 
   exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initFn init) i.val : R^[m]))
     (outStores_selectOut k j params (Ins.views k.sig.bufs ins) gdims)
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
 
 omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
   [LawfulTensorRingOps Rs R] in
@@ -90,11 +90,11 @@ theorem fwd_independentAll {params : Env R k.sig.params} {bufs : Bufs R k.sig.bu
   | 1, _ => exact ho.2
   | j + 2, h => exact absurd h (by simp)
 
-variable [WKernelOps R]
+variable [KernelOps R]
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The outputs number `0` and `1` of a launch that returns two outputs. -/
-theorem runAll_two (k : WKernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat)
+theorem runAll_two (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat)
     {m₀ m₁ : Nat} (t₀ : R^[m₀]) (t₁ : R^[m₁])
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims [m₀, m₁]) :
     k.runAll params ins gdims (ms := [m₀, m₁]) (t₀, t₁, ()) h =
@@ -117,7 +117,7 @@ theorem fwd_runAll_fst {params : Env R k.sig.params} {ins : Ins R k.sig.bufs}
   have e := fwd_outStores_prim k pa ba rules acts hp hb gdims b
   rw [(VMap.ofMask_allActive_first b hb0).1, hb0] at e
   rw [runAll_two]
-  refine Eq.trans ?_ (WKernelOps.run_eq k params ins gdims init hI).symm
+  refine Eq.trans ?_ (KernelOps.run_eq k params ins gdims init hI).symm
   refine (evalTensorAt_eq (k.fwd pa ba rules acts) params' ins' gdims 0 init).trans (Eq.trans ?_
     (evalTensorAt_eq k params ins gdims 0 init).symm)
   exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initFn init) i.val : R^[m])) e
@@ -151,7 +151,7 @@ theorem hasFwdFDeriv_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba
   have h := hasFwdFDeriv_evalTensorAt k pa ba rules acts hr hcl hp hb gdims hs b db hdb hinit
   have e1 : ∀ x, k.run (params x) (ins x) gdims (init x) (hI x) =
       k.evalTensorAt (params x) (ins x) gdims b.idx (init x) := fun x =>
-    (WKernelOps.run_eq k _ _ gdims _ (hI x)).trans (by
+    (KernelOps.run_eq k _ _ gdims _ (hI x)).trans (by
       rw [hb0]
       exact (evalTensorAt_zero k _ _ gdims _).symm)
   simp only [e1]
@@ -169,6 +169,6 @@ theorem hasFwdFDeriv_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba
       ((init' x dx).1, (init' x dx).2, ()) (hI' x dx)).2.1 = _
     rw [e2, ed]
 
-end WKernel.Lemmas
+end Kernel.Lemmas
 
-end KernelLang
+end NumLean.KernelLang

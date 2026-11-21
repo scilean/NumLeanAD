@@ -14,7 +14,7 @@ about the stores of a step:
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -337,4 +337,4 @@ theorem WritesRel.valueAt (hsh : shm.Wf) (hfull : shm.Full) {ws : P → List (Wr
 
 end Shared
 
-end KernelLang
+end NumLean.KernelLang

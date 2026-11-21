@@ -1,4 +1,6 @@
-import NumLeanKernel
+import NumLean.Kernel.IR.Steps
+import NumLean.Kernel.Run.TensorLemmas
+import NumLean.Kernel.Run.Internal.GroupState
 
 /-!
 # The independence of a launch that stores once per work item
@@ -6,24 +8,26 @@ import NumLeanKernel
 `map_independent k` proves, for a family of programs `k l` of the shape
 
 ```lean
-def k (l : Nat) : WKernel := workgroup% … [..] -> [z] items l =>
+def k (l : Nat) : Kernel := kernel% … [..] -> [z] items l =>
   if c then
-    z[gid] := e
+    z[gid * ↑(l) + lid] := e
 ```
 
-(one step, no shared array, at most one store per work item, at its own index), after `derive_steps k`:
+(one step, no shared array, at most one store per work item, at its own index: `gid` is the position of the
+group, so the work item `lid` of the group `gid` of groups of `l` has the index `gid * l + lid`), after
+`derive_steps k`:
 
 * `k_outKeys`: the stores of a group to the output, one per work item that stores, at `g l + lid`;
 * `k_independent l params bufs gdims m : (k l).Independent params bufs gdims m`, for every input, group size,
-  grid and output size: the proof that `WKernel.run` asks for.
+  grid and output size: the proof that `Kernel.run` asks for.
 
 The condition `c` and the value `e` are arbitrary. A program of another shape is refused by the `rfl` that reads
 the step.
 -/
 
-open KernelLang NumLean NumLean.Tensor
+open NumLean NumLean.KernelLang NumLean.Tensor
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 set_option hygiene false in
 open Lean in
@@ -38,55 +42,57 @@ macro "map_independent " k:ident : command => do
   theorem $keys {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (l : Nat)
       (params : Env R ($k l).sig.params) (bufs : Bufs R ($k l).sig.bufs) (gdims : List Nat) (g : Nat) :
       ∃ (c : Fin l → Bool) (v : Fin l → R),
-        (($k l).evalGroup params bufs gdims g).filterMap (Write.realAt 0) =
+        (($k l).evalGroup params bufs gdims g).flatMap (Write.scalarsAt 0) =
           (List.finRange l).flatMap fun lid : Fin l =>
-            bif c lid then [(((g * l + lid.val : Nat) : Int), v lid)] else [] := by
-    obtain ⟨K, E, hs⟩ : ∃ K E, $step l = Stmt.ite K (Stmt.store Var.here Expr.gid E) Stmt.skip := ⟨_, _, rfl⟩
+            bif c lid then [((g : Int) * (l : Int) + (lid.val : Int), v lid)] else [] := by
+    obtain ⟨K, E, hs⟩ : ∃ K E, $step l = Stmt.ite K (Stmt.store Var.here
+        (Expr.ibin IBin.add (Expr.ibin IBin.mul Expr.gid (Expr.litInt (l : Int))) (Expr.param Var.here)) E)
+        Stmt.skip := ⟨_, _, rfl⟩
     have h0 : ($k l).evalGroup params bufs gdims g =
         ([] : List (Write R ($k l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
-          Write.toOuts (S := ($k l).asig) (($step l).writes
-            (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g () ($k l).initState.sh lid.val)
+          Write.toOuts (($step l).writes
+            (wctx gdims params bufs g () ($k l).initState.sh lid.val)
             (($k l).initState (R := R)).pv[lid]) :=
-      WStmt.Lemmas.out_eval_step (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ($step l) ()
+      Prog.Lemmas.out_eval_step l gdims params bufs g ($step l) ()
         ($k l).initState
-    refine ⟨fun lid => K.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+    refine ⟨fun lid => K.eval (wctx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid],
-      fun lid => E.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+      fun lid => E.eval (wctx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid], ?_⟩
-    rw [h0, List.nil_append, List.filterMap_flatMap]
+    rw [h0, List.nil_append, List.flatMap_assoc]
     congr 1
     funext lid
     rw [hs]
-    show List.filterMap (Write.realAt 0) (Write.toOuts (S := ($k l).asig) (shared := [])
-        (bif K.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+    show List.flatMap (Write.scalarsAt 0) (Write.toOuts (S := ($k l).sig) (shared := [])
+        (bif K.eval (wctx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] then
-          [{ target := Var.here, idx := ((g * l + lid.val : Nat) : Int),
-             val := E.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+          [{ target := Var.here, idx := (g : Int) * (l : Int) + (lid.val : Int),
+             val := E.eval (wctx gdims params bufs g ()
                ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] }]
         else [])) =
-      bif K.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+      bif K.eval (wctx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] then
-        [(((g * l + lid.val : Nat) : Int), E.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+        [((g : Int) * (l : Int) + (lid.val : Int), E.eval (wctx gdims params bufs g ()
           ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid])]
       else []
-    cases K.eval (wctx (S := ($k l).asig) l (($k l).gparams params gdims g) bufs g ()
+    cases K.eval (wctx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] <;> rfl
 
   /-- **The launch is independent**, for every input, group size, grid and output size (`map_independent`). -/
   theorem $indep {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (l : Nat)
       (params : Env R ($k l).sig.params) (bufs : Bufs R ($k l).sig.bufs) (gdims : List Nat) (m : Nat) :
       ($k l).Independent params bufs gdims m := by
-    refine ⟨fun g _ => WStmt.Lemmas.raceFree_of_allSteps (S := ($k l).asig) ($k l).lsize
-      (($k l).gparams params gdims g) bufs g ($k l).body ?_ () ($k l).initState, ?_⟩
-    · show WStmt.AllSteps _ ((WStmt.step ($step l)).seq WStmt.skip)
-      exact ⟨WStmt.Lemmas.stepSafe_of_noShared _ _ _ _ _ rfl, trivial⟩
-    · unfold WKernel.outStores WKernel.stores
-      rw [List.filterMap_flatMap]
+    refine ⟨fun g _ => Prog.Lemmas.raceFree_of_allSteps ($k l).lsize gdims
+      params bufs g ($k l).body ?_ () ($k l).initState, ?_⟩
+    · show Prog.AllSteps _ ((Prog.step ($step l)).seq Prog.skip)
+      exact ⟨Prog.Lemmas.stepSafe_of_noShared _ _ _ _ _ _ rfl, trivial⟩
+    · unfold Kernel.outStores Kernel.stores
+      rw [List.flatMap_assoc]
       choose c v hcv using fun g => $keys l params bufs gdims g
-      rw [show (fun g => (($k l).evalGroup params bufs gdims g).filterMap (Write.realAt 0)) = _ from funext hcv,
+      rw [show (fun g => (($k l).evalGroup params bufs gdims g).flatMap (Write.scalarsAt 0)) = _ from funext hcv,
         Lemmas.flatMap_flatMap_product]
-      rw [show (fun p : Nat × Fin l => bif c p.1 p.2 then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else []) =
-        fun p => if c p.1 p.2 = true then [(((p.1 * l + p.2.val : Nat) : Int), v p.1 p.2)] else [] from
+      rw [show (fun p : Nat × Fin l => bif c p.1 p.2 then [((p.1 : Int) * (l : Int) + (p.2.val : Int), v p.1 p.2)] else []) =
+        fun p => if c p.1 p.2 = true then [((p.1 : Int) * (l : Int) + (p.2.val : Int), v p.1 p.2)] else [] from
           funext fun p => by cases c p.1 p.2 <;> rfl]
       refine Stores.Lemmas.independent_flatMap_ite _ (List.nodup_range.product (List.nodup_finRange l)) _ _ _
         (fun p _ q _ _ _ h => ?_)
@@ -102,4 +108,4 @@ macro "map_independent " k:ident : command => do
       have e1 : p.1 = q.1 := Nat.eq_of_mul_eq_mul_right (by omega : 0 < l) (by omega)
       exact Prod.ext e1 (Fin.ext e2))
 
-end KernelLang
+end NumLean.KernelLang

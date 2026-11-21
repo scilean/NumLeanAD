@@ -1,25 +1,25 @@
-import NumLeanADKernel.Fwd.WStmtCorrect
+import NumLeanADKernel.Fwd.ProgCorrect
 
 /-!
 # The derivative program computes the derivative
 
-`WKernel.Lemmas.fwd_stores`: **the theorem of forward mode**, in every model `R` with the lawful classes (`ROps R`,
+`Kernel.Lemmas.fwd_stores`: **the theorem of forward mode**, in every model `R` with the lawful classes (`ROps R`,
 `ToReal R`, `LawfulROps R`). Take a work-group program `k`, the flags of the
 parameters and of the buffers to differentiate, and a family of inputs: parameters and buffers that are functions
 of a point `p` of any normed space. If the inputs of the derivative program `k.fwd` are the inputs at `p₀` and
 their tangents in a direction `dp`, and the inputs that are not flagged are constant near `p₀` (`VMap.Rel`,
 `VMap.BufsRel` through the maps of the flags), and the launch at
-`p₀` meets no point without a derivative at a value that is differentiated (`WKernel.Smooth`), then the stores of the launch of `k.fwd` are the
+`p₀` meets no point without a derivative at a value that is differentiated (`Kernel.Smooth`), then the stores of the launch of `k.fwd` are the
 stores of the launch of `k` at `p₀`, each followed by the store of its tangent (`WritesRel`).
 
 `WritesRel.run` reads this at an output: the output of reals `b` of `k` after the launch, as a function of `p`,
 has a Fréchet derivative at `p₀` in every entry, and its value in the direction `dp` is the entry of the tangent
-output of `k.fwd` (`WKernel.Lemmas.fwd_run`).
+output of `k.fwd` (`Kernel.Lemmas.fwd_run`).
 -/
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -212,16 +212,12 @@ end VMap
 /-! ### An output after the stores -/
 
 omit [ROps R] [ToReal R] [LawfulROps R] in
-theorem Write.realAt_real {O : List Ty} (j : Nat) (t : Var O .real) (i : Int) (v : R) :
-    Write.realAt j ({ target := t, idx := i, val := v } : Write R O) = if t.idx = j then some (i, v) else none := rfl
-
-omit [ROps R] [ToReal R] [LawfulROps R] in
-theorem Write.realAt_of_ne {O : List Ty} (j : Nat) {σ : Ty} (hσ : σ ≠ .real) (t : Var O σ) (i : Int)
-    (v : σ.denote R) : Write.realAt j ({ target := t, idx := i, val := v } : Write R O) = none := by
-  cases σ <;> first | rfl | exact absurd rfl hσ
-
-theorem Stores.run_cons {α : Type} (m : Nat) (w : Int × α) (ws : List (Int × α)) (f : Nat → α) :
-    Stores.run m (w :: ws) f = Stores.run m ws (Stores.store m f w) := rfl
+/-- The stores of scalars of a store depend on its target only through "it is the buffer number `j`". -/
+theorem Write.scalarsAt_congr {O O' : List Ty} {j j' : Nat} {τ : Ty} (t : Var O τ) (t' : Var O' τ)
+    (h : t.idx = j ↔ t'.idx = j') (i : Int) (v : τ.denote R) :
+    Write.scalarsAt j ({ target := t, idx := i, val := v } : Write R O) =
+      Write.scalarsAt j' ({ target := t', idx := i, val := v } : Write R O') := by
+  cases τ <;> simp only [Write.scalarsAt, h]
 
 /-- One store and the store of its tangent. -/
 theorem HasTan.store {f : P → Nat → R} {df : Nat → R} (hf : ∀ j, HasTan p₀ dp (fun q => f q j) (df j)) (m : Nat)
@@ -238,15 +234,16 @@ theorem HasTan.store {f : P → Nat → R} {df : Nat → R} (hf : ∀ j, HasTan 
 /-- **An output of reals after the stores, and its tangent output.** Along a family of lists of stores that the
 stores of the derivative program follow, and from initial contents with their tangents: the output `b` of the
 derivative program holds the output of the family at the point, and its tangent output `db` holds, in every
-entry, the derivative of that entry in the direction `dp`. -/
+entry, the derivative of that entry in the direction `dp`. The stores to an output are its stores of scalars
+(`Write.scalarsAt`); an output of reals receives stores of reals only. -/
 theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P → List (Write R O)}
     {ws' : List (Write R O')} (h : WritesRel p₀ dp mo ws ws') (b : Var O .real) (db : Var O' .real)
     (hdb : mo.tan b = some db) (m : Nat) :
     ∀ (f : P → Nat → R) (df : Nat → R), (∀ j, HasTan p₀ dp (fun q => f q j) (df j)) → ∀ j,
-      Stores.run m (ws'.filterMap (Write.realAt (mo.prim b).idx)) (f p₀) j =
-        Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
-      HasTan p₀ dp (fun q => Stores.run m ((ws q).filterMap (Write.realAt b.idx)) (f q) j)
-        (Stores.run m (ws'.filterMap (Write.realAt db.idx)) df j) := by
+      Stores.run m (ws'.flatMap (Write.scalarsAt (mo.prim b).idx)) (f p₀) j =
+        Stores.run m ((ws p₀).flatMap (Write.scalarsAt b.idx)) (f p₀) j ∧
+      HasTan p₀ dp (fun q => Stores.run m ((ws q).flatMap (Write.scalarsAt b.idx)) (f q) j)
+        (Stores.run m (ws'.flatMap (Write.scalarsAt db.idx)) df j) := by
   induction h with
   | nil hnil =>
     intro f df hf j
@@ -256,102 +253,82 @@ theorem WritesRel.run {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P �
   | @consT σ c dc hc i x dx ws rest rest' hcons hx hr ih =>
     intro f df hf j
     have e0 := hcons.self_of_nhds
-    have miss : (∀ y : σ.denote R, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write R O) = none) →
-        (∀ y : σ.denote R,
-          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
-        (∀ y : σ.denote R, Write.realAt (mo.prim b).idx ({ target := dc, idx := i, val := y } : Write R O') = none) →
-        (∀ y : σ.denote R, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
-        (∀ y : σ.denote R, Write.realAt db.idx ({ target := dc, idx := i, val := y } : Write R O') = none) →
-        (Stores.run m (List.filterMap (Write.realAt (mo.prim b).idx)
-            ({ target := mo.prim c, idx := i, val := x p₀ } :: { target := dc, idx := i, val := dx } :: rest'))
-            (f p₀) j = Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
-          HasTan p₀ dp (fun q => Stores.run m ((ws q).filterMap (Write.realAt b.idx)) (f q) j)
-            (Stores.run m (List.filterMap (Write.realAt db.idx)
-              ({ target := mo.prim c, idx := i, val := x p₀ } :: { target := dc, idx := i, val := dx } :: rest'))
-              df j)) := fun h1 h2 h3 h4 h5 => by
+    by_cases hcb : c.idx = b.idx
+    · obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+      cases hty
+      subst e
+      obtain rfl : dc = db := Option.some.inj (hc.symm.trans hdb)
+      have hx' : HasTan p₀ dp x dx := hx
+      obtain ⟨ih1, ih2⟩ := ih (fun q => Stores.store m (f q) (i, x q)) (Stores.store m df (i, dx))
+        (fun j => HasTan.store hf m i hx' j) j
+      have n1 : dc.idx ≠ (mo.prim c).idx := hmo.tan_ne_prim c dc c hc
+      refine ⟨?_, ?_⟩
+      · rw [e0]
+        simp only [List.flatMap_cons, Write.Lemmas.scalarsAt_real, ite_true, n1, ite_false, List.nil_append,
+          List.singleton_append, Stores.Lemmas.run_cons]
+        exact ih1
+      · refine HasTan.congr
+          (g := fun q => Stores.run m ((rest q).flatMap (Write.scalarsAt c.idx)) (Stores.store m (f q) (i, x q)) j)
+          (hcons.mono fun q hq => by
+            simp only [hq, List.flatMap_cons, Write.Lemmas.scalarsAt_real, ite_true, List.singleton_append,
+              Stores.Lemmas.run_cons]) ?_
+        simp only [List.flatMap_cons, Write.Lemmas.scalarsAt_real, n1.symm, ite_false, ite_true, List.nil_append,
+          List.singleton_append, Stores.Lemmas.run_cons]
+        exact ih2
+    · -- a store to another output: no store of the derivative program reaches `b` or `db`
+      have h1 : ∀ y : σ.denote R, Write.scalarsAt b.idx ({ target := c, idx := i, val := y } : Write R O) = [] :=
+        fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ hcb
+      have h2 : ∀ y : σ.denote R,
+          Write.scalarsAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = [] :=
+        fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ fun e => hcb (hmo.prim_inj c b e)
+      have h3 : ∀ y : σ.denote R,
+          Write.scalarsAt (mo.prim b).idx ({ target := dc, idx := i, val := y } : Write R O') = [] :=
+        fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ (hmo.tan_ne_prim c dc b hc)
+      have h4 : ∀ y : σ.denote R,
+          Write.scalarsAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = [] :=
+        fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ (hmo.tan_ne_prim b db c hdb).symm
+      have h5 : ∀ y : σ.denote R, Write.scalarsAt db.idx ({ target := dc, idx := i, val := y } : Write R O') = [] :=
+        fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ fun e => hcb (hmo.tan_inj c dc b db hc hdb e)
       obtain ⟨ih1, ih2⟩ := ih f df hf j
       refine ⟨?_, ?_⟩
       · rw [e0]
-        simp only [List.filterMap_cons, h1, h2, h3]
+        simp only [List.flatMap_cons, h1, h2, h3, List.nil_append]
         exact ih1
-      · refine HasTan.congr (g := fun q => Stores.run m ((rest q).filterMap (Write.realAt b.idx)) (f q) j)
-          (hcons.mono fun q hq => by simp only [hq, List.filterMap_cons, h1]) ?_
-        simp only [List.filterMap_cons, h4, h5]
+      · refine HasTan.congr (g := fun q => Stores.run m ((rest q).flatMap (Write.scalarsAt b.idx)) (f q) j)
+          (hcons.mono fun q hq => by simp only [hq, List.flatMap_cons, h1, List.nil_append]) ?_
+        simp only [List.flatMap_cons, h4, h5, List.nil_append]
         exact ih2
-    by_cases hσ : σ = .real
-    · subst hσ
-      by_cases hcb : c.idx = b.idx
-      · obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
-        cases hty
-        subst e
-        obtain rfl : dc = db := Option.some.inj (hc.symm.trans hdb)
-        have hx' : HasTan p₀ dp x dx := hx
-        obtain ⟨ih1, ih2⟩ := ih (fun q => Stores.store m (f q) (i, x q)) (Stores.store m df (i, dx))
-          (fun j => HasTan.store hf m i hx' j) j
-        have n1 : dc.idx ≠ (mo.prim c).idx := hmo.tan_ne_prim c dc c hc
-        refine ⟨?_, ?_⟩
-        · rw [e0]
-          simp only [List.filterMap_cons, Write.realAt_real, ite_true, n1, ite_false, Stores.run_cons]
-          exact ih1
-        · refine HasTan.congr
-            (g := fun q => Stores.run m ((rest q).filterMap (Write.realAt c.idx)) (Stores.store m (f q) (i, x q)) j)
-            (hcons.mono fun q hq => by
-              simp only [hq, List.filterMap_cons, Write.realAt_real, ite_true, Stores.run_cons]) ?_
-          simp only [List.filterMap_cons, Write.realAt_real, n1.symm, ite_false, ite_true, Stores.run_cons]
-          exact ih2
-      · refine miss (fun y => ?_) (fun y => ?_) (fun y => ?_) (fun y => ?_) (fun y => ?_)
-        · simp only [Write.realAt_real, hcb, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans
-            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.prim_inj c b e)))
-        · simp only [Write.realAt_real, hmo.tan_ne_prim c dc b hc, ite_false]
-        · simp only [Write.realAt_real, (hmo.tan_ne_prim b db c hdb).symm, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans
-            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.tan_inj c dc b db hc hdb e)))
-    · exact miss (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
-        (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
-        (fun y => Write.realAt_of_ne _ hσ _ _ _)
   | @consN σ c hc i x dx ws rest rest' hcons hx hr ih =>
     intro f df hf j
     have e0 := hcons.self_of_nhds
-    have miss : (∀ y : σ.denote R, Write.realAt b.idx ({ target := c, idx := i, val := y } : Write R O) = none) →
-        (∀ y : σ.denote R,
-          Write.realAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
-        (∀ y : σ.denote R, Write.realAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = none) →
-        (Stores.run m (List.filterMap (Write.realAt (mo.prim b).idx)
-            ({ target := mo.prim c, idx := i, val := x p₀ } :: rest'))
-            (f p₀) j = Stores.run m ((ws p₀).filterMap (Write.realAt b.idx)) (f p₀) j ∧
-          HasTan p₀ dp (fun q => Stores.run m ((ws q).filterMap (Write.realAt b.idx)) (f q) j)
-            (Stores.run m (List.filterMap (Write.realAt db.idx)
-              ({ target := mo.prim c, idx := i, val := x p₀ } :: rest')) df j)) := fun h1 h2 h4 => by
-      obtain ⟨ih1, ih2⟩ := ih f df hf j
-      refine ⟨?_, ?_⟩
-      · rw [e0]
-        simp only [List.filterMap_cons, h1, h2]
-        exact ih1
-      · refine HasTan.congr (g := fun q => Stores.run m ((rest q).filterMap (Write.realAt b.idx)) (f q) j)
-          (hcons.mono fun q hq => by simp only [hq, List.filterMap_cons, h1]) ?_
-        simp only [List.filterMap_cons, h4]
-        exact ih2
-    by_cases hσ : σ = .real
-    · subst hσ
-      by_cases hcb : c.idx = b.idx
-      · obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
-        cases hty
-        subst e
-        exact absurd (hc.symm.trans hdb) (by simp)
-      · refine miss (fun y => ?_) (fun y => ?_) (fun y => ?_)
-        · simp only [Write.realAt_real, hcb, ite_false]
-        · exact (Write.realAt_real _ _ _ _).trans
-            (ite_eq_right_of_eq_false _ _ (eq_false fun e => hcb (hmo.prim_inj c b e)))
-        · simp only [Write.realAt_real, (hmo.tan_ne_prim b db c hdb).symm, ite_false]
-    · exact miss (fun y => Write.realAt_of_ne _ hσ _ _ _) (fun y => Write.realAt_of_ne _ hσ _ _ _)
-        (fun y => Write.realAt_of_ne _ hσ _ _ _)
+    have hcb : c.idx ≠ b.idx := fun hcb => by
+      obtain ⟨hty, e⟩ := Var.eq_of_idx c b hcb
+      cases hty
+      subst e
+      exact absurd (hc.symm.trans hdb) (by simp)
+    have h1 : ∀ y : σ.denote R, Write.scalarsAt b.idx ({ target := c, idx := i, val := y } : Write R O) = [] :=
+      fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ hcb
+    have h2 : ∀ y : σ.denote R,
+        Write.scalarsAt (mo.prim b).idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = [] :=
+      fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ fun e => hcb (hmo.prim_inj c b e)
+    have h4 : ∀ y : σ.denote R,
+        Write.scalarsAt db.idx ({ target := mo.prim c, idx := i, val := y } : Write R O') = [] :=
+      fun y => Write.Lemmas.scalarsAt_of_idx_ne _ _ (hmo.tan_ne_prim b db c hdb).symm
+    obtain ⟨ih1, ih2⟩ := ih f df hf j
+    refine ⟨?_, ?_⟩
+    · rw [e0]
+      simp only [List.flatMap_cons, h1, h2, List.nil_append]
+      exact ih1
+    · refine HasTan.congr (g := fun q => Stores.run m ((rest q).flatMap (Write.scalarsAt b.idx)) (f q) j)
+        (hcons.mono fun q hq => by simp only [hq, List.flatMap_cons, h1, List.nil_append]) ?_
+      simp only [List.flatMap_cons, h4, List.nil_append]
+      exact ih2
 
 /-! ### The launch -/
 
-namespace WKernel.Lemmas
+namespace Kernel.Lemmas
 
-variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
+variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
   {params : P → Env R k.sig.params} {bufs : P → Bufs R k.sig.bufs}
   {params' : Env R (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs R (k.fwd pa ba rules acts).sig.bufs}
 
@@ -359,22 +336,20 @@ variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat �
 theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
     (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat) (g : Nat)
-    (hs : k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize
-      (k.gparams (params p₀) gdims g) (bufs p₀) g VMap.id () k.initState) :
+    (hs : k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize gdims
+      (params p₀) (bufs p₀) g VMap.id () k.initState) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.evalGroup (params q) (bufs q) gdims g)
       ((k.fwd pa ba rules acts).evalGroup params' bufs' gdims g) := by
   have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
       (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
-      (fun _ : P => (k.initState : WState R k.shared k.sig.outs k.lsize _))
-      ((k.fwd pa ba rules acts).initState : WState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
+      (fun _ : P => (k.initState : GroupState R k.shared k.sig.outs k.lsize _))
+      ((k.fwd pa ba rules acts).initState : GroupState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
     { sh := VMap.BufsRel.zerosN k.shared k.ssize
       pv := fun _ => VMap.Rel.id_const _
       outs := .nil (.of_forall fun _ => rfl) }
-  exact (WStmt.fwd_correct (S := k.asig) (σ := k.amap pa ba rules)
-    (params := fun q => k.gparams (params q) gdims g) (bufs := bufs)
-    (params' := (k.fwd pa ba rules acts).gparams params' gdims g) (bufs' := bufs')
-    hr (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb
-    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.lsize g k.body VMap.id
+  exact (Prog.fwd_correct (σ := k.amap pa ba rules) (params := params) (bufs := bufs)
+    (params' := params') (bufs' := bufs') hr hp hb
+    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.lsize gdims g k.body VMap.id
     (VMap.Wf.id_counters _) hcl ()
     (fun _ => k.initState) _ hinit hs).outs
 
@@ -407,7 +382,7 @@ theorem fwd_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules ac
       (Stores.run m ((k.fwd pa ba rules acts).outStores params' bufs' gdims db.idx) df j) :=
   (fwd_stores k pa ba rules acts hr hcl hp hb gdims hs).run (VMap.Wf.ofMask_allActive _) b db hdb m f df hf j
 
-end WKernel.Lemmas
+end Kernel.Lemmas
 
 /-! ### Derivatives of a real variable -/
 
@@ -424,4 +399,4 @@ theorem HasTan.hasDerivAt {f : R → R} {a dv : R} (h : HasTan a 1 f dv) : HasDe
   obtain ⟨f', hf, rfl⟩ := h
   exact hf.hasDerivAt
 
-end KernelLang
+end NumLean.KernelLang

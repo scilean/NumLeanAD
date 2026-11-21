@@ -23,7 +23,7 @@ the rules known at the statement; a rule registered later does not change it.
 
 open Lean Meta Elab Term
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 theorem PrimRule.correct_nil : ∀ r ∈ ([] : List PrimRule), r.Correct := by
   intro r hr
@@ -67,4 +67,4 @@ elab "fwd_rules_correct%" : term => do
     pf ← mkAppM ``PrimRule.correct_cons #[Lean.mkConst d, pf]
   return pf
 
-end KernelLang
+end NumLean.KernelLang

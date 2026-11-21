@@ -1,12 +1,13 @@
 import NumLeanADKernel.Basic
 import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Staged
+import NumLean.Kernel.Lib.Gemm
 
 /-!
 # Forward mode of work-group programs: examples
 
 * the derivative programs of `axpy` and `groupDot`, as OpenCL C;
-* `WKernel.Smooth` discharged by walking the program (`axpy`, `groupDot`: no operation that may fail to have a
+* `Kernel.Smooth` discharged by walking the program (`axpy`, `groupDot`: no operation that may fail to have a
   derivative; `gemmTiled` with the derivative rule of `fma`), by a check for the flags (`shade`: a comparison of
   values that are not differentiated), and reduced to conditions on the inputs (`rsqrt`: a square root and a
   division); what is not differentiated asks for nothing (`rsqrt_smooth_inactive`, `gate_smooth`);
@@ -15,7 +16,7 @@ import NumLeanADKernel.Fwd.Staged
 * the derivative programs run at `Float64` against the exact derivatives.
 -/
 
-open KernelLang NumLean NumLean.Tensor
+open NumLean NumLean.KernelLang NumLean.Tensor
 
 namespace NumLeanADKernel
 
@@ -23,7 +24,7 @@ namespace NumLeanADKernel
 
 /-- `z = a x + y` differentiated in `a` and in `x`: the parameters are `(a, da, n)`, the buffers `[x, dx, y]` and
 the outputs `[z, dz]`. -/
-def axpyFwd (l : Nat) : WKernel := (axpy l).fwd (params := [true]) (bufs := [true])
+def axpyFwd (l : Nat) : Kernel := (axpy l).fwd (params := [true]) (bufs := [true])
 
 example (l : Nat) : (axpyFwd l).sig.params = [.real, .real, .int] := rfl
 example (l : Nat) : (axpyFwd l).sig.bufs = [.real, .real, .real] := rfl
@@ -31,14 +32,11 @@ example (l : Nat) : (axpyFwd l).sig.outs = [.real, .real] := rfl
 
 /-- The dot product of a group differentiated in both vectors: the shared array has a tangent array, and the
 barrier is where it was. -/
-def groupDotFwd (l : Nat) : WKernel := (groupDot l).fwd (bufs := [true, true])
+def groupDotFwd (l : Nat) : Kernel := (groupDot l).fwd (bufs := [true, true])
 
 example (l : Nat) : (groupDotFwd l).sig.bufs = [.real, .real, .real, .real] := rfl
 example (l : Nat) : (groupDotFwd l).shared = [.real, .real] := rfl
 example (l : Nat) : (groupDotFwd l).ssize = [l, l] := rfl
-
-example : String := (axpyFwd 64).toOpenCL .f64 .i32
-example : String := (groupDotFwd 64).toOpenCL .f64 .i32
 
 /-! ### The proposition, discharged -/
 
@@ -51,17 +49,17 @@ omit [ToReal R] [LawfulROps R] in
 /-- `axpy` has no operation that may fail to have a derivative: it is smooth at every input. -/
 theorem axpy_smooth (l : Nat) (params : Env R (axpy l).sig.params) (bufs : Bufs R (axpy l).sig.bufs)
     (gdims : List Nat) (pa ba : List Bool) : (axpy l).Smooth params bufs gdims pa ba :=
-  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
+  Kernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
 omit [ToReal R] [LawfulROps R] in
 theorem groupDot_smooth (l : Nat) (params : Env R (groupDot l).sig.params) (bufs : Bufs R (groupDot l).sig.bufs)
     (gdims : List Nat) (pa ba : List Bool) : (groupDot l).Smooth params bufs gdims pa ba :=
-  WKernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
+  Kernel.Lemmas.smooth_of_smoothFree _ [] (by kernel_smooth_free) _ _ _ pa ba
 
 /-- `z = x / sqrt(x x + eps)`: a square root and a division. -/
-def rsqrt (l : Nat) : WKernel := workgroup% (eps : real) (n : int) [x] -> [z] items l =>
-  if gid < n then
-    z[gid] := x[gid] / sqrt(x[gid] * x[gid] + eps)
+def rsqrt (l : Nat) : Kernel := kernel% (eps : real) (n : int) [x] -> [z] items l =>
+  if gid * ↑(l) + lid < n then
+    z[gid * ↑(l) + lid] := x[gid * ↑(l) + lid] / sqrt(x[gid * ↑(l) + lid] * x[gid * ↑(l) + lid] + eps)
 
 derive_steps rsqrt
 
@@ -75,8 +73,8 @@ theorem rsqrt_smooth (l : Nat) (eps : R) (n : Int) (x : BufView R .real) (gdims 
   refine ⟨fun lid => ?_, trivial⟩
   simp only [Stmt.Smooth, Expr.Smooth, Expr.loadN, RUn.SmoothAt, RBin.SmoothAt, true_and, and_true, implies_true]
   intro _
-  have h : 0 < toReal (x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) *
-      x.read ((g * (rsqrt l).lsize + lid.val : Nat) : Int) + eps) := by
+  have h : 0 < toReal (x.read ((g : Int) * (l : Int) + (lid.val : Int)) *
+      x.read ((g : Int) * (l : Int) + (lid.val : Int)) + eps) := by
     rw [LawfulRCOps.toReal_add (K := R), LawfulROps.toReal_mul]
     have he : 0 < toReal eps := by
       have := (Lemmas.lt_iff_toReal 0 eps).mp heps
@@ -99,9 +97,9 @@ theorem rsqrt_smooth_inactive (l : Nat) (eps : R) (n : Int) (x : BufView R .real
   exact fun _ => ⟨fun h => (Bool.false_ne_true h).elim, fun h => (Bool.false_ne_true h).elim⟩
 
 /-- `z = x` or `2 x`, by a comparison of a parameter with a constant. -/
-def gate (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] items l =>
-  if gid < n then
-    z[gid] := select(h < 0.5, x[gid], 2.0 * x[gid])
+def gate (l : Nat) : Kernel := kernel% (h : real) (n : int) [x] -> [z] items l =>
+  if gid * ↑(l) + lid < n then
+    z[gid * ↑(l) + lid] := select(h < 0.5, x[gid * ↑(l) + lid], 2.0 * x[gid * ↑(l) + lid])
 
 omit [ToReal R] [LawfulROps R] in
 /-- **A comparison of values that are not differentiated is free**: differentiated in `x`, the program is smooth
@@ -114,13 +112,13 @@ theorem gate_smooth (l : Nat) (h : R) (n : Int) (x : BufView R .real) (gdims : L
   exact fun _ hact => (Bool.false_ne_true hact).elim
 
 /-- Geometry, a weight chosen by a comparison of the geometry, and a weighted sum. -/
-def shade (l : Nat) : WKernel := workgroup% (h : real) (n : int) [x] -> [z] items l =>
-  let s := real(gid) * h - 1.0
+def shade (l : Nat) : Kernel := kernel% (h : real) (n : int) [x] -> [z] items l =>
+  let s := real((gid * ↑(l) + lid)) * h - 1.0
   let w := select(s < 0.0, 2.0, 3.0)
   let mut acc : real := 0
-  acc := acc + w * x[gid]
-  if gid < n then
-    z[gid] := acc
+  acc := acc + w * x[gid * ↑(l) + lid]
+  if gid * ↑(l) + lid < n then
+    z[gid * ↑(l) + lid] := acc
 
 -- The active private variables, by the number of variables in scope at the declaration (`s` is 1, `w` is 2,
 -- `acc` is 3). Differentiated in `x`: only `acc`. Differentiated in `h` too: `s` and `acc`; `w` is not, it is
@@ -138,7 +136,7 @@ omit [ToReal R] [LawfulROps R] in
 not differentiated, so nothing is asked of it (not `s ≠ 0`). The check for the flags is evaluated. -/
 theorem shade_smooth (l : Nat) (h : R) (n : Int) (x : BufView R .real) (gdims : List Nat) :
     (shade l).Smooth (h, n, ()) (x, ()) gdims [] [true] :=
-  WKernel.Lemmas.smooth_of_smoothCheck _ [] [true] [] _ (by kernel_rfl) _ _ _
+  Kernel.Lemmas.smooth_of_smoothCheck _ [] [true] [] _ (by kernel_rfl) _ _ _
 
 /-- Differentiated in `h` the check fails: the comparison is of an active value, and `Smooth` asks for
 `s ≠ 0` at every work item. -/
@@ -151,7 +149,7 @@ is `rfl`. -/
 theorem gemmTiled_smooth (ts : Nat) (params : Env R (gemmTiled ts).sig.params)
     (bufs : Bufs R (gemmTiled ts).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
     (gemmTiled ts).Smooth params bufs gdims pa ba fwd_rules% :=
-  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba
+  Kernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba
 
 /-- The registered rules, and the proof that they are right. -/
 example : fwd_rules% = [fmaRule] := rfl
@@ -173,10 +171,9 @@ theorem axpy_hasDerivAt (l m : Nat) (n : Int) (x y : BufView R .real) (gdims : L
   have hb : (VMap.ofMask (maskOf []) (axpy l).sig.bufs).BufsRel a (1 : R) (fun _ : R => ((x, y, ()) : Bufs R _))
       ((x, y, ()) : Bufs R _) :=
     ((VMap.BufsRel.nil (p₀ := a) (dp := (1 : R))).keep_const y).keep_const x
-  exact (WKernel.Lemmas.fwd_run (axpy l) [true] [] [] _ (by simp) rfl hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
+  exact (Kernel.Lemmas.fwd_run (axpy l) [true] [] [] _ (by simp) rfl hp hb gdims (axpy_smooth l _ _ gdims [true] []) .here (.there .here) rfl m
     (fun _ => init) (fun _ => 0) (fun _ => HasTan.const _) j).2.hasDerivAt
 
-set_option maxHeartbeats 1000000 in
 /-- **`axpy` on tensors, in NumLeanAD's form.** The launch as a function of the tensor `x` has the forward
 derivative whose tangent is the tangent output (the output number `1`) of the launch of the derivative program on
 `(x, dx, y)`. -/
@@ -201,19 +198,19 @@ theorem axpy_hasFwdFDeriv (l n : Nat) (a : R) (N : Int) (y init : R^[n]) (gdims 
       fun dp => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : R^[n] => q) fun i =>
         ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i x,
           NumLeanAD.Tensor.getElemCLM_apply i dp⟩
-    obtain ⟨F', h1, h2⟩ := WKernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl)
+    obtain ⟨F', h1, h2⟩ := Kernel.Lemmas.hasFDerivAt_outputs (axpy l) [] [true] [] _ (by simp) (by kernel_rfl)
       hp hb gdims (axpy_smooth l _ _ gdims [] [true]) .here (.there .here) rfl (fun _ => init) (fun _ => 0)
       (fun _ i => by
         rw [show (0 : R^[n])[i] = 0 from Tensor.Lemmas.getElem_zero i]
         exact HasTan.const _)
     refine ⟨F', ?_, fun dx => ?_⟩
     · have e : (fun x : R^[n] => (axpy l).evalTensorAt (a, N, ()) (↑x, ↑y, ()) gdims 0 init) = _ :=
-        funext fun q => WKernel.Lemmas.evalTensorAt_eq (axpy l) ((a, N, ()) : Env R (axpy l).sig.params)
+        funext fun q => Kernel.Lemmas.evalTensorAt_eq (axpy l) ((a, N, ()) : Env R (axpy l).sig.params)
           ((AnyBuf.ofTensor q, AnyBuf.ofTensor y, ()) : Ins R (axpy l).sig.bufs) gdims 0 init
       rw [e]
       exact h1
     · rw [h2 dx]
-      exact (WKernel.Lemmas.evalTensorAt_eq ((axpy l).fwd (bufs := [true]))
+      exact (Kernel.Lemmas.evalTensorAt_eq ((axpy l).fwd (bufs := [true]))
         ((a, N, ()) : Env R ((axpy l).fwd (bufs := [true])).sig.params)
         ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) :
           Ins R ((axpy l).fwd (bufs := [true])).sig.bufs) gdims 1 (0 : R^[n])).symm
@@ -284,14 +281,14 @@ mode apply to it. -/
 theorem gemmReg_smooth (wy wx gm gn kv v : Nat) (params : Env R (gemmReg wy wx gm gn kv v).sig.params)
     (bufs : Bufs R (gemmReg wy wx gm gn kv v).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
     (gemmReg wy wx gm gn kv v).Smooth params bufs gdims pa ba fwd_rules% (fun _ => true) :=
-  WKernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba _
+  Kernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba _
 
 example (wy wx gm gn kv v : Nat) :
     (gemmReg wy wx gm gn kv v).Closed [] [true, true] fwd_rules% (fun _ => true) = true := by
   kernel_closed
 
 /-- The register-blocked product with a `2 x 2` group and vectors of 2. -/
-def gemmReg22 : WKernel := gemmReg 2 2 1 1 2
+def gemmReg22 : Kernel := gemmReg 2 2 1 1 2
 
 example : gemmReg22.SmoothFree fwd_rules% := by unfold gemmReg22; kernel_smooth_free
 example : gemmReg22.Closed [] [true, true] fwd_rules% = true := by kernel_rfl

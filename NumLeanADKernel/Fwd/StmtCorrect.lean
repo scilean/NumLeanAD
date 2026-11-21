@@ -15,7 +15,7 @@ different places, and every variable of a type that carries a derivative has a t
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -284,14 +284,14 @@ theorem TyRel.vset {r : Rank} {s : Shape r} {f : P → SmallTensor R s} {df : Sm
   by_cases hin : 0 ≤ k p₀ ∧ (k p₀).toNat < s.numel
   · by_cases hj : j.val = (k p₀).toNat
     · refine HasTan.congr (g := x) (hk.mono fun p hp => ?_) ?_
-      · simp only [KernelLang.vset, hp, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj]
-      · simpa only [KernelLang.vset, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj] using hx
+      · simp only [NumLean.KernelLang.vset, hp, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj]
+      · simpa only [NumLean.KernelLang.vset, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj] using hx
     · refine HasTan.congr (g := fun p => (f p).getFlat j) (hk.mono fun p hp => ?_) ?_
-      · simp only [KernelLang.vset, hp, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj, ite_false]
-      · simpa only [KernelLang.vset, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj, ite_false] using hf j
+      · simp only [NumLean.KernelLang.vset, hp, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj, ite_false]
+      · simpa only [NumLean.KernelLang.vset, hin, and_self, ite_true, SmallTensor.Lemmas.getFlat_ofFlat, hj, ite_false] using hf j
   · refine HasTan.congr (g := fun p => (f p).getFlat j) (hk.mono fun p hp => ?_) ?_
-    · simp only [KernelLang.vset, hp, hin, ite_false]
-    · simpa only [KernelLang.vset, hin, ite_false] using hf j
+    · simp only [NumLean.KernelLang.vset, hp, hin, ite_false]
+    · simpa only [NumLean.KernelLang.vset, hin, ite_false] using hf j
 
 /-! ### Stores -/
 
@@ -544,4 +544,4 @@ theorem Stmt.fwd_correct (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀ 
       exact ⟨h, .consN b ht (i.eval (c p₀) (ρ p₀)) (fun p => e.eval (c p) (ρ p)) _ (rest := fun _ => [])
         (hi.mono fun p hp => by simp only [hp]) he (.nil (.of_forall fun _ => rfl))⟩
 
-end KernelLang
+end NumLean.KernelLang

@@ -17,7 +17,7 @@ def foo (a : R) (x y : R^[n]) : R^[n] :=
 
 the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for a function of tensors:
 
-* `foo.fwdKernel : WKernel`, the derivative program of `k` with respect to the parameters and the buffers that
+* `foo.fwdKernel : Kernel`, the derivative program of `k` with respect to the parameters and the buffers that
   are the named arguments, with the registered rules of the primitives (`fwd_rules%`) and the active private
   variables found by the analysis (evaluated once, here);
 * `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`: the checks of the program, by evaluation;
@@ -26,17 +26,17 @@ the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for
 * `foo.arg_xy.HasFwdFDeriv_rule`, a `@[data_synth]` rule with one premise per named argument: the engine
   differentiates functions that call `foo`.
 
-What `foo` has to be (the command says which condition fails): its body is `WKernel.run` applied to a closed
+What `foo` has to be (the command says which condition fails): its body is `Kernel.run` applied to a closed
 program; a named argument is an entry of the tuple of parameters (a scalar) or an entry `↑x` of the tuple of
 buffers (a tensor of reals of any index type: `R^[n]`, `R^[m, n]`), or the initial output (an update in
-place), and occurs nowhere else; the program passes `WKernel.smoothCheck` for these flags, or
-is `WKernel.SmoothFree`, or the proof of `WKernel.Smooth` is given: `kernel_fwd foo in x (assuming := (h : 0 < eps))
+place), and occurs nowhere else; the program passes `Kernel.smoothCheck` for these flags, or
+is `Kernel.SmoothFree`, or the proof of `Kernel.Smooth` is given: `kernel_fwd foo in x (assuming := (h : 0 < eps))
 (smooth := rsqrt_smooth … h …)` for a launch that has its derivative under a condition on the inputs.
 -/
 
 open Lean Meta Elab Term Command
 
-namespace KernelLang.FwdCommand
+namespace NumLean.KernelLang.FwdCommand
 
 open NumLeanAD.Autodiff (addTheorem addDefinition addRule nestedTuple nestedProd nestedProjs)
 
@@ -122,8 +122,8 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs _ => do
     let body := (info.value.instantiateLevelParams info.levelParams lvls).beta xs
-    unless body.isAppOf ``KernelLang.WKernel.run && body.getAppNumArgs ≥ 9 do
-      throwError "kernel_fwd: the body of {.ofConstName foo} is not an application of `WKernel.run`:{indentExpr body}"
+    unless body.isAppOf ``NumLean.KernelLang.Kernel.run && body.getAppNumArgs ≥ 9 do
+      throwError "kernel_fwd: the body of {.ofConstName foo} is not an application of `Kernel.run`:{indentExpr body}"
     let args := body.getAppArgs
     let N := args.size
     let k := args[N - 7]!
@@ -158,17 +158,17 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     for y in others do
       if dep (← inferType y) then throwError "kernel_fwd: the binder `{y}` depends on a named argument"
     -- the entries and the flags
-    let sig ← mkAppM ``KernelLang.WKernel.sig #[k]
+    let sig ← mkAppM ``NumLean.KernelLang.Kernel.sig #[k]
     let pEntries ← tupleEntries params
-    let pTys ← listEntries (← mkAppM ``KernelLang.Sig.params #[sig])
+    let pTys ← listEntries (← mkAppM ``NumLean.KernelLang.Sig.params #[sig])
     let bEntries ← tupleEntries ins
-    let bTys ← listEntries (← mkAppM ``KernelLang.Sig.bufs #[sig])
+    let bTys ← listEntries (← mkAppM ``NumLean.KernelLang.Sig.bufs #[sig])
     unless pEntries.size == pTys.size && bEntries.size == bTys.size do
       throwError "kernel_fwd: the tuples of the launch are not literal tuples of the entries:{indentExpr params}{indentExpr ins}"
     let mut pFlags : Array Bool := #[]
     for e in pEntries, τ in pTys do
       if isNamed e then
-        unless (← whnf τ).isConstOf ``KernelLang.Ty.real do
+        unless (← whnf τ).isConstOf ``NumLean.KernelLang.Ty.real do
           throwError "kernel_fwd: the named argument `{e}` is a parameter that is not a real"
         pFlags := pFlags.push true
       else if dep e then
@@ -176,7 +176,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
       else pFlags := pFlags.push false
     -- a buffer of a named argument is `AnyBuf.ofTensor x`
     let bufVar? (e : Lean.Expr) : Option Lean.Expr :=
-      if e.isAppOf ``KernelLang.AnyBuf.ofTensor && isNamed e.appArg! then some e.appArg! else none
+      if e.isAppOf ``NumLean.KernelLang.AnyBuf.ofTensor && isNamed e.appArg! then some e.appArg! else none
     let mut bFlags : Array Bool := #[]
     for e in bEntries do
       if (bufVar? e).isSome then bFlags := bFlags.push true
@@ -192,7 +192,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     let ba := toExpr bFlags.toList
     let rules ← elabTerm (← `(fwd_rules%)) none
     let rules ← instantiateMVars rules
-    let actList ← evalNatList (← mkAppM ``KernelLang.WKernel.activityFrom
+    let actList ← evalNatList (← mkAppM ``NumLean.KernelLang.Kernel.activityFrom
       #[k, pa, ba, rules, mkNatLit 64, toExpr ([] : List Nat)])
     let acts ← elabTerm (← `(fun i : Nat => List.contains $(← exprToSyntax (toExpr actList)) i)) none
     let acts ← instantiateMVars acts
@@ -206,14 +206,14 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     let primName := foo ++ `kernel
     let rulesName := foo ++ `fwdKernel_rules
     let actsName := foo ++ `fwdKernel_acts
-    addConst primName (mkConst ``KernelLang.WKernel) k s!"The program of the launch `{foo}` (`kernel_fwd`)."
+    addConst primName (mkConst ``NumLean.KernelLang.Kernel) k s!"The program of the launch `{foo}` (`kernel_fwd`)."
     addConst rulesName (← inferType rules) rules
       s!"The derivative rules of the primitives known at `kernel_fwd {foo}`."
     addConst actsName (← inferType acts) acts
       s!"The active private variables of the program of `{foo}` in `{namedNames.toList}` (`kernel_fwd`)."
-    let kernVal := mkAppN (mkConst ``KernelLang.WKernel.fwd)
+    let kernVal := mkAppN (mkConst ``NumLean.KernelLang.Kernel.fwd)
       #[mkConst primName, pa, ba, mkConst rulesName, mkConst actsName]
-    addConst kernName (mkConst ``KernelLang.WKernel) kernVal
+    addConst kernName (mkConst ``NumLean.KernelLang.Kernel) kernVal
       s!"The derivative program of the launch `{foo}` in `{namedNames.toList}` (`kernel_fwd`): two outputs, the \
         value and the tangent."
     let kS : Term := mkIdent primName
@@ -228,31 +228,31 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     let kern := mkIdent kernName
     -- the checks of the program
     let closedName := foo ++ `fwdKernel_closed
-    addTheorem closedName #[] (← `(WKernel.Closed $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
+    addTheorem closedName #[] (← `(Kernel.Closed $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
       s!"The choice of the active private variables of `{kernName}` is closed (`kernel_fwd`)."
     let smoothName := foo ++ `fwdKernel_smooth
     let check ← if smooth?.isSome then pure false else
-      evalBool (mkAppN (mkConst ``KernelLang.WKernel.smoothCheck) #[k, pa, ba, rules, acts])
+      evalBool (mkAppN (mkConst ``NumLean.KernelLang.Kernel.smoothCheck) #[k, pa, ba, rules, acts])
     unless smooth?.isSome do
       if check then
-        addTheorem smoothName #[] (← `(WKernel.smoothCheck $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
+        addTheorem smoothName #[] (← `(Kernel.smoothCheck $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
           s!"The launch of `{foo}` meets no point without a derivative, by the check of the program (`kernel_fwd`)."
       else
         let saved ← saveState
         try
-          addTheorem smoothName #[] (← `(WKernel.SmoothFree $kS $rulesS)) (← `(by kernel_smooth_free))
+          addTheorem smoothName #[] (← `(Kernel.SmoothFree $kS $rulesS)) (← `(by kernel_smooth_free))
             s!"The program of `{foo}` has no operation without a derivative (`kernel_fwd`)."
         catch _ =>
           saved.restore
-          throwError "kernel_fwd: the program of {.ofConstName foo} does not pass `WKernel.smoothCheck` for the named \
-            arguments and is not `WKernel.SmoothFree`: an operation at an active operand may have no derivative \
+          throwError "kernel_fwd: the program of {.ofConstName foo} does not pass `Kernel.smoothCheck` for the named \
+            arguments and is not `Kernel.SmoothFree`: an operation at an active operand may have no derivative \
             (a division, a square root, a comparison). When it has one under a condition on the inputs, state the \
-          condition with `(assuming := (h : …))` and give the proof of `WKernel.Smooth` with `(smooth := …)`"
+          condition with `(assuming := (h : …))` and give the proof of `Kernel.Smooth` with `(smooth := …)`"
     let smoothAt (ps bs : Term) : TermElabM Term :=
       if check then
-        `(WKernel.Lemmas.smooth_of_smoothCheck (R := $RS) $kS $paS $baS $rulesS $actsS $(mkIdent smoothName) $ps $bs $gdimsS)
+        `(Kernel.Lemmas.smooth_of_smoothCheck (R := $RS) $kS $paS $baS $rulesS $actsS $(mkIdent smoothName) $ps $bs $gdimsS)
       else
-        `(WKernel.Lemmas.smooth_of_smoothFree (R := $RS) $kS $rulesS $(mkIdent smoothName) $ps $bs $gdimsS $paS $baS $actsS)
+        `(Kernel.Lemmas.smooth_of_smoothFree (R := $RS) $kS $rulesS $(mkIdent smoothName) $ps $bs $gdimsS $paS $baS $actsS)
     let pTyS ← pTys.mapM exprToSyntax
     -- the tangent of the initial output: zero, elaborated once (the same instance in the program and the rule)
     let zeroE ← elabTerm (← `((0 : $(← exprToSyntax (← inferType init))))) none
@@ -297,23 +297,23 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
       let ins'S ← tupleStx bs'
       let indepName := foo ++ `fwdKernel_independent
       addTheorem indepName (xs ++ dxs)
-        (← `(WKernel.IndependentAll (R := $RS) $kern
-          ($params'S : Env $RS (WKernel.sig $kern).params)
-          (Ins.views _ ($ins'S : Ins $RS (WKernel.sig $kern).bufs)) $gdimsS [$mS, $mS]))
+        (← `(Kernel.IndependentAll (R := $RS) $kern
+          ($params'S : Env $RS (Kernel.sig $kern).params)
+          (Ins.views _ ($ins'S : Ins $RS (Kernel.sig $kern).bufs)) $gdimsS [$mS, $mS]))
         (← `(by
-          have hp : (VMap.ofMask (maskOf $paS) (WKernel.sig $kS).params).PrimEq (R := $RS)
-              ($(← exprToSyntax params) : Env $RS (WKernel.sig $kS).params) ($params'S : Env $RS (WKernel.sig $kern).params) := $hp
-          have hb : (VMap.ofMask (maskOf $baS) (WKernel.sig $kS).bufs).BufsSh (R := $RS)
-              ($(← tupleStx vs) : Bufs $RS (WKernel.sig $kS).bufs) ($(← tupleStx vs') : Bufs $RS (WKernel.sig $kern).bufs) := $hb
-          exact WKernel.Lemmas.fwd_independentAll $kS $paS $baS $rulesS $actsS hp hb $gdimsS .here rfl
+          have hp : (VMap.ofMask (maskOf $paS) (Kernel.sig $kS).params).PrimEq (R := $RS)
+              ($(← exprToSyntax params) : Env $RS (Kernel.sig $kS).params) ($params'S : Env $RS (Kernel.sig $kern).params) := $hp
+          have hb : (VMap.ofMask (maskOf $baS) (Kernel.sig $kS).bufs).BufsSh (R := $RS)
+              ($(← tupleStx vs) : Bufs $RS (Kernel.sig $kS).bufs) ($(← tupleStx vs') : Bufs $RS (Kernel.sig $kern).bufs) := $hb
+          exact Kernel.Lemmas.fwd_independentAll $kS $paS $baS $rulesS $actsS hp hb $gdimsS .here rfl
             (.there .here) rfl $mS $(← exprToSyntax h)))
         s!"The launch of `{kernName}` is independent, for every input and in every model (`kernel_fwd`)."
       -- the program: one launch
       let fwdName := foo ++ `fwdDeriv
       let indep ← exprToSyntax (mkAppN (mkConst indepName lvls) (xs ++ dxs))
       let value ← elabTerm (← `(
-        let r := WKernel.runAll $kern ($params'S : Env $RS (WKernel.sig $kern).params)
-          ($ins'S : Ins $RS (WKernel.sig $kern).bufs) $gdimsS (ms := [$mS, $mS])
+        let r := Kernel.runAll $kern ($params'S : Env $RS (Kernel.sig $kern).params)
+          ($ins'S : Ins $RS (Kernel.sig $kern).bufs) $gdimsS (ms := [$mS, $mS])
           ($initS, $(← if initNamed then exprToSyntax (tanOf init) else pure zeroS), ()) $indep
         (r.1, r.2.1))) none
       synthesizeSyntheticMVarsNoPostponing
@@ -422,19 +422,19 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         let fsT : Array Term := fs.map fun x => (x : Term)
         let fs'T : Array Term := fs'.map fun x => (x : Term)
         let hfsT : Array Term := hfs.map fun x => (x : Term)
-        let kfwd ← `(WKernel.fwd $kS $paS $baS $rulesS $actsS)
+        let kfwd ← `(Kernel.fwd $kS $paS $baS $rulesS $actsS)
         let paramsAtW ← tupleStx (← pEntries.mapM fun e => at_ w e)
         let viewsAtW ← tupleStx (← bEntries.mapM fun e => do `(AnyBuf.view $(← at_ w e)))
-        let psW0 ← `(($paramsAtW : Env $RS (WKernel.sig $kS).params))
-        let vsW0 ← `(($viewsAtW : Bufs $RS (WKernel.sig $kS).bufs))
+        let psW0 ← `(($paramsAtW : Env $RS (Kernel.sig $kS).params))
+        let vsW0 ← `(($viewsAtW : Bufs $RS (Kernel.sig $kS).bufs))
         let hsW ← match smooth? with
           | none => smoothAt psW0 vsW0
           | some sm => do
             -- the user's proof, at the arguments of `foo`; then as a function of the named arguments
             let ps0 ← tupleStx (← pEntries.mapM fun e => exprToSyntax e)
             let vs0 ← tupleStx (← bEntries.mapM fun e => do `(AnyBuf.view $(← exprToSyntax e)))
-            let ty ← elabType (← `(WKernel.Smooth (R := $RS) $kS ($ps0 : Env $RS (WKernel.sig $kS).params)
-              ($vs0 : Bufs $RS (WKernel.sig $kS).bufs) $gdimsS $paS $baS $rulesS $actsS))
+            let ty ← elabType (← `(Kernel.Smooth (R := $RS) $kS ($ps0 : Env $RS (Kernel.sig $kS).params)
+              ($vs0 : Bufs $RS (Kernel.sig $kS).bufs) $gdimsS $paS $baS $rulesS $actsS))
             let e ← withoutErrToSorry (elabTermEnsuringType sm ty)
             synthesizeSyntheticMVarsNoPostponing
             let SM ← exprToSyntax (← mkLambdaFVars named (← instantiateMVars e))
@@ -443,11 +443,11 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         tacs := tacs.push (← `(tactic| let := NumLeanAD.rclikeOfOps $RS))
         tacs := tacs.push (← `(tactic| intro $V:ident $holes* $fsT* $fs'T* $hfsT*))
         tacs := tacs.push (← `(tactic|
-          have hp : ∀ $w $dw : $V, (VMap.ofMask (maskOf $paS) (WKernel.sig $kS).params).Rel $w $dw
-              (fun $q : $V => ($paramsQ : Env $RS (WKernel.sig $kS).params)) ($paramsW : Env $RS (WKernel.sig $kern).params) := fun $w $dw => $hp))
+          have hp : ∀ $w $dw : $V, (VMap.ofMask (maskOf $paS) (Kernel.sig $kS).params).Rel $w $dw
+              (fun $q : $V => ($paramsQ : Env $RS (Kernel.sig $kS).params)) ($paramsW : Env $RS (Kernel.sig $kern).params) := fun $w $dw => $hp))
         tacs := tacs.push (← `(tactic|
-          have hb : ∀ $w $dw : $V, (VMap.ofMask (maskOf $baS) (WKernel.sig $kS).bufs).BufsRel $w $dw
-              (fun $q : $V => ($(← tupleStx vsQ) : Bufs $RS (WKernel.sig $kS).bufs)) ($(← tupleStx vsW) : Bufs $RS (WKernel.sig $kern).bufs) :=
+          have hb : ∀ $w $dw : $V, (VMap.ofMask (maskOf $baS) (Kernel.sig $kS).bufs).BufsRel $w $dw
+              (fun $q : $V => ($(← tupleStx vsQ) : Bufs $RS (Kernel.sig $kS).bufs)) ($(← tupleStx vsW) : Bufs $RS (Kernel.sig $kern).bufs) :=
             fun $w $dw => $hb))
         tacs := tacs.push (← `(tactic| have hs := fun $w : $V => $hsW))
         if initNamed then
@@ -458,13 +458,13 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
               NumLeanAD.hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun $w => hasFDerivAt_const _ $w)
                 (fun _ _ => rfl)))
         tacs := tacs.push (← `(tactic|
-          have h := WKernel.Lemmas.hasFwdFDeriv_run $kS $paS $baS $rulesS $actsS
+          have h := Kernel.Lemmas.hasFwdFDeriv_run $kS $paS $baS $rulesS $actsS
             (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r)
             $(mkIdent (foo ++ `fwdKernel_closed))
-            (params := fun $q : $V => ($paramsQ : Env $RS (WKernel.sig $kS).params))
-            (ins := fun $q : $V => ($insQ : Ins $RS (WKernel.sig $kS).bufs))
-            (params' := fun $w $dw : $V => ($paramsW : Env $RS (WKernel.sig $kern).params))
-            (ins' := fun $w $dw : $V => ($insW : Ins $RS (WKernel.sig $kern).bufs))
+            (params := fun $q : $V => ($paramsQ : Env $RS (Kernel.sig $kS).params))
+            (ins := fun $q : $V => ($insQ : Ins $RS (Kernel.sig $kS).bufs))
+            (params' := fun $w $dw : $V => ($paramsW : Env $RS (Kernel.sig $kern).params))
+            (ins' := fun $w $dw : $V => ($insW : Ins $RS (Kernel.sig $kern).bufs))
             hp hb $gdimsS hs .here rfl (.there .here) rfl h0
             (fun $w => $H $fW*) (fun $w $dw => $I $fW* $f'W2*)))
         tacs := tacs.push (← `(tactic| refine NumLeanAD.hasFwdFDeriv_from_hasFwdFDeriv h ?_))
@@ -505,12 +505,12 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
           let localName := foo ++ `fwdKernel_local
           if named.any isTensor then
             let actE ← instantiateMVars (← elabTerm actS none)
-            unless ← evalBool (mkAppN (mkConst ``KernelLang.WKernel.localAt) #[mkConst kernName, actE]) do
+            unless ← evalBool (mkAppN (mkConst ``NumLean.KernelLang.Kernel.localAt) #[mkConst kernName, actE]) do
               throwError "kernel_rev: the program of {.ofConstName foo} does not read its named tensors at the index \
-                `gid` of the work item only, or it does not store at `gid`, or it has shared arrays \
-                (`WKernel.localAt` of its derivative program): reverse mode covers the own-index access pattern \
+                `gid * l + lid` of the work item only, or it does not store at it, or it has shared arrays \
+                (`Kernel.localAt` of its derivative program): reverse mode covers the own-index access pattern \
                 only so far"
-            addTheorem localName #[] (← `(WKernel.localAt $kern $actS = true)) (← `(by kernel_rfl))
+            addTheorem localName #[] (← `(Kernel.localAt $kern $actS = true)) (← `(by kernel_rfl))
               s!"The derivative program of `{foo}` reads its tangent buffers at the work item's own index only \
                 (`kernel_rev`)."
           let iI := mkIdent `i
@@ -561,10 +561,10 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
                   (← `(by
                     intro $iI:ident $hiI:ident
                     have hag := $agree
-                    exact WKernel.Lemmas.runAll_snd_local $kern $actS $(mkIdent localName)
-                      ($(← paramsAt ds) : Env $RS (WKernel.sig $kern).params)
-                      ($(← insAt ds) : Ins $RS (WKernel.sig $kern).bufs)
-                      ($(← insAt ds') : Ins $RS (WKernel.sig $kern).bufs) $gdimsS $initS $initS $zeroS $zeroS
+                    exact Kernel.Lemmas.runAll_snd_local $kern $actS $(mkIdent localName) (by kernel_rfl)
+                      ($(← paramsAt ds) : Env $RS (Kernel.sig $kern).params)
+                      ($(← insAt ds) : Ins $RS (Kernel.sig $kern).bufs)
+                      ($(← insAt ds') : Ins $RS (Kernel.sig $kern).bufs) $gdimsS $initS $initS $zeroS $zeroS
                       $(← indepAt ds) $(← indepAt ds') $iI hag.size hag.dims hag.inact hag.own rfl))
                   s!"The entry `i` of the tangent of `{foo}` depends on the direction of `{argNames[j]!}` at \
                     the entry `i` only (`kernel_rev`)."
@@ -708,7 +708,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
             rbs := rbs.push (← `(bracketedBinder| {$V : Type}))
             rbs := rbs.push (← `(bracketedBinder| [NormedAddCommGroup $V]))
             rbs := rbs.push (← `(bracketedBinder| [NormedSpace $RS $V]))
-            rbs := rbs.push (← `(bracketedBinder| [AdjointSpace $RS $V]))
+            rbs := rbs.push (← `(bracketedBinder| [_root_.AdjointSpace $RS $V]))
             for j in [0:n] do
               rbs := rbs.push (← `(bracketedBinder| ($(fs[j]!) : $V → $(TSs[j]!))))
             rbs := rbs.push (← `(bracketedBinder| {$fs'*}))
@@ -736,7 +736,7 @@ its derivative. They are binders of the rule (the engine finds them in the conte
 programs. -/
 syntax kernelFwdAssuming := atomic(" (" &"assuming" " := ") (ppSpace bracketedBinder)* ")"
 
-/-- `(smooth := proof)`: the proof of `WKernel.Smooth` of the launch at the arguments of the function, for every
+/-- `(smooth := proof)`: the proof of `Kernel.Smooth` of the launch at the arguments of the function, for every
 value of the named arguments; it may use the hypotheses of `(assuming := …)`. For a program that the checks do
 not pass: a division or a square root at a differentiated operand. -/
 syntax kernelFwdSmooth := atomic(" (" &"smooth" " := ") term ")"
@@ -771,7 +771,7 @@ syntax (name := kernelFwdCmd) "kernel_fwd " ident " in " ident+ (kernelFwdAssumi
 /-- `kernel_rev foo in x`: as `kernel_fwd foo in x`, and also reverse mode: `foo.revDeriv` (the value and the
 pullback) with its `HasRevFDeriv` and `HasRevFDerivUpdate` rules. A named argument is a tensor that the program
 reads at the work item's own index (the own-index access pattern, checked on the derivative program by
-`WKernel.localAt`), or a scalar parameter. The derivative is diagonal in such a tensor, so the pullback is one
+`Kernel.localAt`), or a scalar parameter. The derivative is diagonal in such a tensor, so the pullback is one
 launch of the derivative program with the cotangent in the place of its tangent; for a scalar it is the tangent
 in the direction `1` and a dot product. -/
 syntax (name := kernelRevCmd) "kernel_rev " ident " in " ident+ (kernelFwdAssuming)? (kernelFwdSmooth)? : command
@@ -799,4 +799,4 @@ syntax (name := kernelRevCmd) "kernel_rev " ident " in " ident+ (kernelFwdAssumi
         throw e
   | _ => throwUnsupportedSyntax
 
-end KernelLang.FwdCommand
+end NumLean.KernelLang.FwdCommand

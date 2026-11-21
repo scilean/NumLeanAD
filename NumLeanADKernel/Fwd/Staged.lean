@@ -13,7 +13,7 @@ it, so here they are for a sequence from its statements:
 `kernel_smooth_free` uses the first group, and `kernel_closed` the second.
 -/
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -77,7 +77,7 @@ macro_rules
 
 /-- Closes `k.Closed pa ba rules acts = true` by walking the program, through staged loops with a symbolic
 number of statements; the parts without them are evaluated. For a program with symbolic sizes `acts` has to be
-given (the analysis `WKernel.activity` cannot run on it): `fun _ => true` makes every variable active. -/
+given (the analysis `Kernel.activity` cannot run on it): `fun _ => true` makes every variable active. -/
 macro "kernel_closed" : tactic =>
   `(tactic| repeat' (first
     | rfl
@@ -86,4 +86,4 @@ macro "kernel_closed" : tactic =>
     | (intro _)
     | (refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩)))
 
-end KernelLang
+end NumLean.KernelLang

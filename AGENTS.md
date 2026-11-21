@@ -11,7 +11,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | target | kind | root | holds |
 |---|---|---|---|
 | `NumLeanAD` | `lean_lib` (default) | `NumLeanAD.lean` | everything: the engine (relations, generic rules, `data_synth`, the simprocs, `assuming`), the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`, the notation |
-| `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | experiment (branch `exp/kernel-ad`): AD of NumLeanKernel work-group programs (`WKernel`); imports `NumLeanAD` and `NumLeanKernel` (pinned at its `main`), files are not `module`s; the map is the section `NumLeanADKernel/` below |
+| `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | AD of the work-group programs (`Kernel`) of NumLean's kernel language (`NumLean/Kernel/`, namespace `NumLean.KernelLang`; it was the repository NumLeanKernel); imports `NumLeanAD` and the exact `NumLean.Kernel.…` modules, files are not `module`s; the map is the section `NumLeanADKernel/` below |
 | `NumLeanADTests` | `lean_lib` (default) | `Tests/NumLeanADTests.lean` | the engine's tests and benchmark harness |
 | `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
 | `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
@@ -24,25 +24,31 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 
 ## `NumLeanADKernel/` — forward mode of work-group programs (experiment)
 
-Everything is in the namespace `KernelLang`, about NumLeanKernel's `WKernel`. **Every theorem is over a generic
+Everything is in the namespace `NumLean.KernelLang`, about the `Kernel` of NumLean's kernel language (branch
+`kernel-port` of NumLean; NumLean is a path dependency on `../NumLean-kp-stable` until that branch is merged).
+**The launch grid**: a program reads the position of its group from its context (`Expr.gid`, `Expr.gaxis`,
+`Expr.odim`: constants for differentiation), there is no `group` parameter, and `Prog.eval`, `RaceFree`, `wctx`,
+`uctx` and everything stated with them take the extents `gdims` of the grid. The index of the work item `lid` of a
+group of `l` is `gid * l + lid`. **Outputs** are flat buffers of scalars: the stores to an output are
+`Write.scalarsAt` (a store of a small array is the stores of its components). **Every theorem is over a generic
 scalar `R` with the lawful classes** (`[ROps R] [ToReal R] [LawfulROps R]`; on tensors also `[TensorRingOps Rs R]
 [LawfulTensorRingOps Rs R]`), never over `ℝ` alone: the field structure is NumLeanAD's `rclikeOfOps R`, whose normed
-field the files have as the local instance `KernelLang.nnfOfOps` (`attribute [local instance] nnfOfOps`; a
+field the files have as the local instance `NumLean.KernelLang.nnfOfOps` (`attribute [local instance] nnfOfOps`; a
 tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come from the laws through `toReal`.
 
 - `Basic.lean` — the two example programs `axpy` and `groupDot`.
 - `Fwd/Map.lean` — `VMap Γ Γ'` (where a variable and its tangent are in the derivative program), `dualList` and
   `VMap.ofMask` (the activity mask by position), `VMap.keep`/`dual`/`weaken`/`pre`/`append`, `SMap`.
-- `Fwd/Transform.lean` — the transformation: `Expr.prim`, `Expr.tan`, `Stmt.fwd`, `WStmt.fwd` and
-  `WKernel.fwd k (params := …) (bufs := …) (rules := …) (acts := …)` (lists of flags by position); total.
+- `Fwd/Transform.lean` — the transformation: `Expr.prim`, `Expr.tan`, `Stmt.fwd`, `Prog.fwd` and
+  `Kernel.fwd k (params := …) (bufs := …) (rules := …) (acts := …)` (lists of flags by position); total.
   **Activity**: `Expr.active` (may depend on something differentiated); `acts : Nat → Bool` says which private
-  variables get a tangent (by the number of variables in scope at the declaration), by default `WKernel.activity`
-  (found by iteration); `Stmt.Closed`/`WKernel.Closed` is the check that a choice is sound.
-- `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `WStmt.Smooth`,
-  `WKernel.Smooth k params bufs gdims pa ba rules acts` (the run meets no point where an operation has no
+  variables get a tangent (by the number of variables in scope at the declaration), by default `Kernel.activity`
+  (found by iteration); `Stmt.Closed`/`Kernel.Closed` is the check that a choice is sound.
+- `Fwd/Smooth.lean` — the generated proposition: `Expr.Smooth`, `Stmt.Smooth`, `Prog.Smooth`,
+  `Kernel.Smooth k params bufs gdims pa ba rules acts` (the run meets no point where an operation has no
   derivative, **at an active operand**).
-- `Fwd/SmoothFree.lean` — two ways to get `Smooth` at every input: `WKernel.SmoothFree k rules` (a proposition
-  about the program alone, closed by `kernel_smooth_free`; any flags) and `WKernel.smoothCheck k pa ba rules acts`
+- `Fwd/SmoothFree.lean` — two ways to get `Smooth` at every input: `Kernel.SmoothFree k rules` (a proposition
+  about the program alone, closed by `kernel_smooth_free`; any flags) and `Kernel.smoothCheck k pa ba rules acts`
   (a `Bool` for given flags: non-smooth operations only at operands that are not active; closed by `kernel_rfl`).
 - `Fwd/Staged.lean` — staged loops with a symbolic number of statements (`Stmt.seqOf (List.ofFn …)`,
   `Stmt.groupFor`): `SmoothFree` and `Closed` of a sequence from its statements; `kernel_smooth_free` goes through
@@ -54,42 +60,43 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   active is constant near the point), `PrimRule.Correct`.
 - `Fwd/StmtCorrect.lean` — `VMap.Wf`, `WritesRel`, `Stmt.fwd_correct` (under `Stmt.Closed`).
 - `Fwd/Shared.lean` — `WritesRel.valueAt` (a shared array and its tangent array after the stores of a step).
-- `Fwd/WStmtCorrect.lean` — `StRel`, `WStmt.fwd_correct` (steps, private variables, uniform loops).
-- `Fwd/KernelCorrect.lean` — `WKernel.Lemmas.fwd_stores` (the theorem), `WritesRel.run` and
-  `WKernel.Lemmas.fwd_run` (an output and its tangent output), `VMap.BufsRel.dual`/`keep_const` (the inputs).
+- `Fwd/ProgCorrect.lean` — `StRel`, `Prog.fwd_correct` (steps, private variables, uniform loops).
+- `Fwd/KernelCorrect.lean` — `Kernel.Lemmas.fwd_stores` (the theorem), `WritesRel.run` and
+  `Kernel.Lemmas.fwd_run` (an output and its tangent output), `VMap.BufsRel.dual`/`keep_const` (the inputs).
 - `Fwd/Rules.lean` — derivative rules of primitives, given apart from the primitive: `PrimRule` (in `Fwd/Map.lean`:
   name, tangent, the proposition `ok`), `PrimRule.Correct` (in `Fwd/ExprCorrect.lean`), `fmaRule` with
   `fmaRule_correct`. Every theorem takes `∀ r ∈ rules, r.Correct`.
 - `Fwd/RuleAttr.lean` — `@[kernel_fwd_rule]` on a theorem `r.Correct` registers the rule; `fwd_rules%` (the list
   of the registered rules, `k.fwd (rules := fwd_rules%)`) and `fwd_rules_correct%` (the proof for the theorems).
-- `Fwd/Tensor.lean` — on NumLean tensors `R^[n]`: `WKernel.evalTensorAt` (the output number `j` of a launch;
-  `evalTensorAt_zero`: number `0` is NumLeanKernel's `evalTensor`), `WKernel.Lemmas.hasFDerivAt_outputs` (the
+- `Fwd/Tensor.lean` — on NumLean tensors `R^[n]`: `Kernel.evalTensorAt` (the output number `j` of a launch;
+  `evalTensorAt_zero`: number `0` is `Kernel.evalTensor`), `Kernel.Lemmas.hasFDerivAt_outputs` (the
   output as a tensor-valued function has a Fréchet derivative, its value in a direction is the tangent output of
   `k.fwd`), `VMap.BufsRel.tensor` (an input tensor that is differentiated); `hasFwdFDeriv_evalTensorAt`: the same as
   `HasFwdFDeriv R` with the inputs functions of a variable, the form of a rule (`HasTan.of_hasFwdFDeriv`,
   `HasTan.of_hasFwdFDeriv_tensor` for the premises).
-- `Fwd/SelectOut.lean` — `WKernel.selectOut k j`: the program with the output `j` as its only output (the stores to
+- `Fwd/SelectOut.lean` — `Kernel.selectOut k j`: the program with the output `j` as its only output (the stores to
   the others erased); `stores_selectOut`, `outStores_selectOut`, `raceFree_selOuts`, `independent_selectOut`.
   Needed because a launch returns one output.
 - `Fwd/Shape.lean` — what holds **in every model** (`[ROps R]` only, floats included), for every input, without
   smoothness, by the structure of `fwd`: `VMap.PrimEq`, `VMap.BufsSh`, `CtxSh`, `Expr.prim_eval_sh` (the
   derivative program computes the values of the program), `WritesSh` (its stores are the stores of the program,
-  each followed by a store at the same index of the tangent), `Stmt.fwd_sh`, `WStmt.fwd_sh`,
-  `WKernel.Lemmas.fwd_stores_sh`, `fwd_outStores_prim` (the output of `k.fwd` is the output of `k`).
+  each followed by a store at the same index of the tangent), `Stmt.fwd_sh`, `Prog.fwd_sh`,
+  `Kernel.Lemmas.fwd_stores_sh`, `fwd_outStores_prim` (the output of `k.fwd` is the output of `k`, for an output of reals or of
+  small arrays: `WritesSh.scalarsAt_prim`).
 - `Fwd/Independent.lean` — the derivative program is independent when the program is, from `Shape.lean` (every
-  model, every input): `WritesSh.sharedKeys_nodup`, `WStmt.Lemmas.fwd_raceFree`, `WritesSh.outIdx`,
-  `WKernel.Lemmas.fwd_raceFree`, `fwd_outStores_independent` (both outputs), `fwd_independent`.
-- `Fwd/Launch.lean` — on the launch of every backend (`[WKernelOps R]`): `fwd_independentAll` (the launch of
+  model, every input): `WritesSh.sharedKeys_nodup`, `Prog.Lemmas.fwd_raceFree`, `WritesSh.outIdx`,
+  `Kernel.Lemmas.fwd_raceFree`, `fwd_outStores_independent` (both outputs), `fwd_independent`.
+- `Fwd/Launch.lean` — on the launch of every backend (`[KernelOps R]`): `fwd_independentAll` (the launch of
   `k.fwd` is independent for both outputs when the launch of `k` is), `fwd_runAll_fst` (its first output is
   `k.run`, in every model), `hasFwdFDeriv_run` (`HasFwdFDeriv R` of `fun x => k.run …`; the derivative is **one**
-  launch `(k.fwd …).runAll` returning the value and the tangent). `WKernel.selectOut` is not on this path any more.
+  launch `(k.fwd …).runAll` returning the value and the tangent). `Kernel.selectOut` is not on this path any more.
 - `Fwd/MapIndependent.lean` — the command `map_independent k` for a family `k l` that stores once per work item
-  at its own index (after `derive_steps k`): `k_outKeys`, `k_independent`. Used for `axpy` and `rsqrt`.
-- `Fwd/Command.lean` — the command `kernel_fwd foo in x y` for a function `foo` that is one `WKernel.run` of a
+  at its own index `gid * ↑(l) + lid` (after `derive_steps k`): `k_outKeys`, `k_independent`. Used for `axpy` and `rsqrt`.
+- `Fwd/Command.lean` — the command `kernel_fwd foo in x y` for a function `foo` that is one `Kernel.run` of a
   closed program: generates `foo.kernel`, `foo.fwdKernel` (+ `_rules`, `_acts`: the closed parts as constants),
   `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`, `foo.fwdKernel_independent`, `foo.fwdDeriv` (one `runAll`) and
   the `@[data_synth]` rule `foo.arg_xy.HasFwdFDeriv_rule`. Its proof is the proof of `Fwd/RuleExample.lean`
-  written by a program. **Every tuple the command writes carries its exact type** (`Env R (WKernel.sig k).params`,
+  written by a program. **Every tuple the command writes carries its exact type** (`Env R (Kernel.sig k).params`,
   never `Env R _`) and the program is a constant, not a spliced term: otherwise the elaborator compares the
   inputs by unfolding the semantics and does not finish. Options `kernel_fwd.heartbeats`, `kernel_fwd.stage`
   (cut the rule's proof after some steps, to find a slow one).
@@ -100,21 +107,22 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   engine discharges it from the caller's context or names it.
   Also the tiled matrix product `gemmM` on matrices `R^[I, K]` (`VMap.BufsRel.tensor` and
   `HasTan.of_hasFwdFDeriv_tensor` are for any index type) with `autodiff normAB in A` over it.
-  Also NumLeanKernel's reductions `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,
+  Also the reductions of NumLean's kernel library `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,
   barriers) and `autodiff dotK in x y` over both. A rule takes `[TensorRingOps Rs R]` of the caller as a binder
   when the function's own context only has NumLean's host default (`withClasses`).
 - `Tests/NumLeanADKernelDevice.lean` (library `NumLeanADKernelDevice`, not a default target: needs an OpenCL
-  device at build time) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
+  device at build time; **it does not build on the branch `kernel-port`**: the OpenCL backend of the kernel language,
+  the old `NumLeanKernelOpenCL`, is not ported to NumLean yet, and the file still imports it) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
   `CL Float64` against the host, equal bit for bit.
 - `Rev/` — reverse mode, the first access pattern (**own index**); design in `ai/notes/kernel_reverse_design.md`.
-  - `Rev/Local.lean` — `WKernel.localAt k act`: no shared array, the buffers `act` marks are loaded at `gid`
-    only, stores at `gid`; `CtxAgree`, `Expr.eval_localAt`, `Stmt.eval_localAt`, `WStmt.Lemmas.eval_localAt`,
-    `WKernel.Lemmas.mem_stores_localAt` (the stores to a destination depend on the marked buffers there only; every
+  - `Rev/Local.lean` — `Kernel.localAt k act`: no shared array, the buffers `act` marks are loaded at the index
+    `gid * l + lid` of the work item only (`Expr.isOwn`, `Ctx.own`; `l = k.lsize`), stores at it; `CtxAgree`, `Expr.eval_localAt`, `Stmt.eval_localAt`, `Prog.Lemmas.eval_localAt`,
+    `Kernel.Lemmas.mem_stores_localAt` (the stores to a destination depend on the marked buffers there only; every
     model); `Bufs.AgreeAt` built along the tuple (`nilL`, `cons_sameL`, `cons_atL`).
   - `Rev/Diagonal.lean` — `NumLeanAD.hasRevFDeriv_of_local`: a function `R^[n] → R^[n]` with a local forward
     derivative has the pullback `w ↦ (tangent in the direction of ones) ⊙ w` (no kernels in it).
-  - `Rev/Map.lean` — `run_outStores_localAt`, `runAll_snd_local`, `hasRevFDeriv_run_local` (the theorem for a
-    launch), `AnyBuf.Lemmas.view_ofTensor_read`.
+  - `Rev/Map.lean` — `run_outStores_localAt`, `runAll_snd_local` (for an output of reals: `k.sig.outs[j]? = some .real`),
+    `hasRevFDeriv_run_local` (the theorem for a launch), `AnyBuf.Lemmas.view_ofTensor_read`.
   - `Rev/Parts.lean` — the adjoint of a derivative on a product, argument by argument: `HasAdjoint.prod_parts`,
     `IsLinearMap.restrict_fst/_snd`, `hasAdjoint_of_local` (an own-index tensor), `hasAdjoint_scalar_dot` (a
     scalar parameter: `w ↦ ⟪Λ 1, w⟫`), `hasRevFDeriv_of_hasAdjoint`.
@@ -126,7 +134,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   - The command `kernel_rev foo in x` is in `Fwd/Command.lean` (it does `kernel_fwd` and then: `foo.fwdKernel_local`,
     `foo.fwdDeriv_local`, `foo.revDeriv`, `foo.arg_x.HasRevFDeriv_uncurried`, the `HasRevFDeriv` and
     `HasRevFDerivUpdate` rules, `foo.fwdDeriv_local_x` per tensor). One to four named arguments, each a tensor of
-    the size of the output read at `gid`, or a scalar parameter (its pullback: the tangent in the direction `1`
+    the size of the output read at the index of the work item, or a scalar parameter (its pullback: the tangent in the direction `1`
     and a dot product). A local derivative is diagonal,
     so its own adjoint (`hasRevFDeriv_of_local_self`): the pullback at `w` is **one launch of the derivative
     program with `w` as the tangent input**; no adjoint program is needed for this pattern.
@@ -134,7 +142,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
   flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,
   `axpyR`, `axpyR.fwd` (one `runAll` launch of the derivative program) and the rule
-  `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `WKernel.run`.
+  `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `Kernel.run`.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
   `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
   `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.

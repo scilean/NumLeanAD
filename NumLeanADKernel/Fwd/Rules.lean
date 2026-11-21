@@ -1,5 +1,6 @@
 import NumLeanADKernel.Fwd.KernelCorrect
 import NumLeanADKernel.Fwd.RuleAttr
+import NumLean.Kernel.Lib.Fma
 
 /-!
 # Derivative rules of primitives
@@ -8,7 +9,8 @@ A rule is a `PrimRule` (`Fwd/Map.lean`) with the proof `PrimRule.Correct` that i
 `@[kernel_fwd_rule]` on the proof (`Fwd/RuleAttr.lean`). A program is differentiated with the registered rules:
 `k.fwd (rules := fwd_rules%)`, and `fwd_rules_correct%` is the proof the theorems ask for.
 
-* `fmaRule`, `fmaRule_correct`: the fused multiply-add `fma(a, x, y)` of NumLeanKernel's `Lib.fma`. Its tangent
+* `fmaRule`, `fmaRule_correct`: the fused multiply-add `fma(a, x, y)` of the kernel library
+  (`NumLean/Kernel/Lib/Fma.lean`). Its tangent
   is `fma(da, x, fma(a, dx, dy))`: two fused multiply-adds, as the primitive itself.
 
 To add the rule of another primitive, in any module: define the `PrimRule` (the name of the primitive, the tangent
@@ -18,7 +20,7 @@ at the types of its arguments, and the proposition `ok` that says which function
 
 open Filter Topology
 
-namespace KernelLang
+namespace NumLean.KernelLang
 
 open NumLean NumLean.Tensor
 
@@ -68,4 +70,4 @@ theorem fmaRule_correct : fmaRule.Correct := by
     exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key
   · exact hok.elim
 
-end KernelLang
+end NumLean.KernelLang
