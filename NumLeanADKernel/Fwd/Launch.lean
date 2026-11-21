@@ -11,7 +11,8 @@ tangent is **the launch of the program of the tangent**, `WKernel.fwdTan`.
 * `WKernel.fwdTan k pa ba rules acts db`: the derivative program with the tangent output `db` as its only
   output, a single-output program for `WKernel.run`;
 * `WKernel.Lemmas.fwd_independent` (`Fwd/Independent.lean`): its launch is independent when the launch of `k`
-  is, the proof that `WKernel.run` asks for;
+  is, the proof that `WKernel.run` asks for; in every model and for every input, so the tangent launch is a
+  function of its inputs;
 * `WKernel.Lemmas.hasFwdFDeriv_run`: `HasFwdFDeriv R` of `fun x => k.run …`.
 
 A forward pass is two launches: `k` for the value and `k.fwdTan` for the tangent (which computes the values it

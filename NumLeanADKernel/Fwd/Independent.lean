@@ -1,4 +1,5 @@
 import NumLeanADKernel.Fwd.SelectOut
+import NumLeanADKernel.Fwd.Shape
 
 /-!
 # The derivative program is independent when the program is
@@ -13,20 +14,15 @@ the program, the same value at the same index and its tangent at that index of t
 * `WStmt.Lemmas.fwd_raceFree`: the derivative of a race-free program is race-free;
 * `WritesRel.outIdx`: the indices of the stores to a tangent output are those of the stores to the output.
 
-As the theorem of forward mode, these are along a family of runs that the derivative program follows, at a point
-where the program is smooth.
+All of it is by the structure of the derivative program (`Fwd/Shape.lean`): **in every model `R` (floats
+included), for every input, without a hypothesis of smoothness.**
 -/
-
-open Filter Topology
 
 namespace KernelLang
 
 open NumLean NumLean.Tensor
 
-attribute [local instance] nnfOfOps
-
-variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
-variable {P : Type} [NormedAddCommGroup P] [NormedSpace R P] {p₀ dp : P}
+variable {R : Type} [ROps R]
 variable {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 variable {S S' : Sig} {shared shared' : List Ty}
 
@@ -42,7 +38,7 @@ def Write.sharedVars (ws : List (Write R (shared ++ S.outs))) : List ((τ : Ty) 
 /-- The destination as the position of the array and the index. -/
 def sharedKey (e : (τ : Ty) × Var shared τ × Int) : Nat × Int := (e.2.1.idx, e.2.2)
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedKeysAll_eq_map (ws : List (Write R (shared ++ S.outs))) :
     Write.sharedKeysAll (S := S) ws = (Write.sharedVars (S := S) ws).map sharedKey := by
   unfold Write.sharedKeysAll Write.sharedVars
@@ -61,43 +57,43 @@ def dualKeys (shm : VMap shared shared') (e : (τ : Ty) × Var shared τ × Int)
 
 variable {shm : VMap shared shared'} {mo : VMap S.outs S'.outs}
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedKeysAll_cons_inl {σ : Ty} (u : Var shared σ) (i : Int) (y : σ.denote R)
     (l : List (Write R (shared ++ S.outs))) :
     Write.sharedKeysAll (S := S) ({ target := Var.inl u, idx := i, val := y } :: l) =
       (u.idx, i) :: Write.sharedKeysAll (S := S) l := by
   simp only [Write.sharedKeysAll, List.filterMap_cons, Var.split_inl_eq]
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedKeysAll_cons_inr {σ : Ty} (u : Var S.outs σ) (i : Int) (y : σ.denote R)
     (l : List (Write R (shared ++ S.outs))) :
     Write.sharedKeysAll (S := S) ({ target := Var.inr shared u, idx := i, val := y } :: l) =
       Write.sharedKeysAll (S := S) l := by
   simp only [Write.sharedKeysAll, List.filterMap_cons, Var.split_inr_eq]
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedVars_cons_inl {σ : Ty} (u : Var shared σ) (i : Int) (y : σ.denote R)
     (l : List (Write R (shared ++ S.outs))) :
     Write.sharedVars (S := S) ({ target := Var.inl u, idx := i, val := y } :: l) =
       ⟨σ, u, i⟩ :: Write.sharedVars (S := S) l := by
   simp only [Write.sharedVars, List.filterMap_cons, Var.split_inl_eq]
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedVars_cons_inr {σ : Ty} (u : Var S.outs σ) (i : Int) (y : σ.denote R)
     (l : List (Write R (shared ++ S.outs))) :
     Write.sharedVars (S := S) ({ target := Var.inr shared u, idx := i, val := y } :: l) =
       Write.sharedVars (S := S) l := by
   simp only [Write.sharedVars, List.filterMap_cons, Var.split_inr_eq]
 
+omit [ROps R] in
 /-- **The destinations in shared arrays of the stores of the derivative program**: for every store of the
 program to a shared array, that array and its tangent array at the same index. -/
-theorem WritesRel.sharedKeysAll {ws : P → List (Write R (shared ++ S.outs))}
-    {ws' : List (Write R (shared' ++ S'.outs))} (h : WritesRel p₀ dp (shm.append mo) ws ws') :
-    Write.sharedKeysAll (S := S') ws' = (Write.sharedVars (S := S) (ws p₀)).flatMap (dualKeys shm) := by
+theorem WritesSh.sharedKeysAll {ws : List (Write R (shared ++ S.outs))}
+    {ws' : List (Write R (shared' ++ S'.outs))} (h : WritesSh (shm.append mo) ws ws') :
+    Write.sharedKeysAll (S := S') ws' = (Write.sharedVars (S := S) ws).flatMap (dualKeys shm) := by
   induction h with
-  | nil hnil => rw [hnil.self_of_nhds]; rfl
-  | consT b db hb i x dx hcons hx hr ih =>
-    rw [hcons.self_of_nhds]
+  | nil => rfl
+  | consT b db hb i x dx hr ih =>
     rcases Var.split_spec shared b with ⟨u, rfl⟩ | ⟨u, rfl⟩
     · rw [VMap.append_tan_inl] at hb
       obtain ⟨du, hdu, rfl⟩ := Option.map_eq_some_iff.mp hb
@@ -108,8 +104,7 @@ theorem WritesRel.sharedKeysAll {ws : P → List (Write R (shared ++ S.outs))}
       obtain ⟨du, hdu, rfl⟩ := Option.map_eq_some_iff.mp hb
       rw [VMap.append_prim_inr, Write.Lemmas.sharedKeysAll_cons_inr, Write.Lemmas.sharedKeysAll_cons_inr,
         Write.Lemmas.sharedVars_cons_inr, ih]
-  | consN b hb i x dx hcons hx hr ih =>
-    rw [hcons.self_of_nhds]
+  | consN b hb i x hr ih =>
     rcases Var.split_spec shared b with ⟨u, rfl⟩ | ⟨u, rfl⟩
     · rw [VMap.append_tan_inl] at hb
       have hdu : shm.tan u = none := by simpa using hb
@@ -118,12 +113,13 @@ theorem WritesRel.sharedKeysAll {ws : P → List (Write R (shared ++ S.outs))}
       simp only [dualKeys, hdu, List.cons_append, List.nil_append]
     · rw [VMap.append_prim_inr, Write.Lemmas.sharedKeysAll_cons_inr, Write.Lemmas.sharedVars_cons_inr, ih]
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Bufs.sizeAt_idx : ∀ {Γ : List Ty} {τ : Ty} (v : Var Γ τ) (sh : Bufs R Γ),
     Bufs.sizeAt sh v.idx = (Bufs.get v sh).size
   | _, _, .here, _ => rfl
   | _, _, .there v, sh => Bufs.sizeAt_idx v sh.2
 
+omit [ROps R] in
 /-- A destination of the derivative program: of the store itself or of the store of the tangent. -/
 theorem Lemmas.mem_dualKeys {e : (τ : Ty) × Var shared τ × Int} {k : Nat × Int} (hk : k ∈ dualKeys shm e) :
     k = ((shm.prim e.2.1).idx, e.2.2) ∨ ∃ du, shm.tan e.2.1 = some du ∧ k = (du.idx, e.2.2) := by
@@ -136,19 +132,20 @@ theorem Lemmas.mem_dualKeys {e : (τ : Ty) × Var shared τ × Int} {k : Nat × 
       rw [ht] at h
       exact .inr ⟨du, rfl, List.mem_singleton.mp h⟩
 
+omit [ROps R] in
 /-- **The stores of a step of the derivative program to shared arrays go to different locations when those of
 the program do.** The shared arrays of the derivative program and their tangent arrays have the sizes of the
 arrays of the program. -/
-theorem WritesRel.sharedKeys_nodup (hsh : shm.Wf) {ws : P → List (Write R (shared ++ S.outs))}
-    {ws' : List (Write R (shared' ++ S'.outs))} (h : WritesRel p₀ dp (shm.append mo) ws ws') (sh : Bufs R shared)
+theorem WritesSh.sharedKeys_nodup (hsh : shm.Wf) {ws : List (Write R (shared ++ S.outs))}
+    {ws' : List (Write R (shared' ++ S'.outs))} (h : WritesSh (shm.append mo) ws ws') (sh : Bufs R shared)
     (sh' : Bufs R shared')
     (hsz : ∀ {τ : Ty} (u : Var shared τ), (sh'.get (shm.prim u)).size = (sh.get u).size)
     (htz : ∀ {τ : Ty} (u : Var shared τ) (du : Var shared' τ), shm.tan u = some du → (sh'.get du).size = (sh.get u).size)
-    (hn : (Write.sharedKeys (S := S) sh (ws p₀)).Nodup) : (Write.sharedKeys (S := S') sh' ws').Nodup := by
+    (hn : (Write.sharedKeys (S := S) sh ws).Nodup) : (Write.sharedKeys (S := S') sh' ws').Nodup := by
   unfold Write.sharedKeys at hn ⊢
   rw [h.sharedKeysAll]
   rw [Write.Lemmas.sharedKeysAll_eq_map, List.filter_map] at hn
-  generalize Write.sharedVars (S := S) (ws p₀) = L at hn ⊢
+  generalize Write.sharedVars (S := S) ws = L at hn ⊢
   -- a destination of the derivative program is inside its array exactly when the store of the program is
   have hin : ∀ e : (τ : Ty) × Var shared τ × Int, ∀ k ∈ dualKeys shm e,
       decide (0 ≤ k.2 ∧ k.2.toNat < Bufs.sizeAt sh' k.1) =
@@ -203,64 +200,53 @@ theorem WritesRel.sharedKeys_nodup (hsh : shm.Wf) {ws : P → List (Write R (sha
 
 /-! ### Race-freedom of the derivative program -/
 
-omit [ROps R] [ToReal R] [LawfulROps R] in
+omit [ROps R] in
 theorem Write.Lemmas.sharedKeys_flatMap {ι : Type} (sh : Bufs R shared) (l : List ι)
     (f : ι → List (Write R (shared ++ S.outs))) :
     Write.sharedKeys (S := S) sh (l.flatMap f) = l.flatMap fun i => Write.sharedKeys (S := S) sh (f i) := by
   simp only [Write.sharedKeys, Write.sharedKeysAll, List.filterMap_flatMap, List.filter_flatMap]
 
-variable {σ : SMap S S'} {params : P → Env R S.params} {params' : Env R S'.params}
-  {bufs : P → Bufs R S.bufs} {bufs' : Bufs R S'.bufs}
+variable {σ : SMap S S'} {params : Env R S.params} {params' : Env R S'.params}
+  {bufs : Bufs R S.bufs} {bufs' : Bufs R S'.bufs}
 
 /-- **The derivative of a race-free program is race-free**: in every step the stores of the derivative program
 to shared arrays go to different locations. -/
-theorem WStmt.Lemmas.fwd_raceFree (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.params.Rel p₀ dp params params')
-    (hb : σ.bufs.BufsRel p₀ dp bufs bufs') (hsh : shm.Wf) (hfull : shm.Full) (acts : Nat → Bool) (lsize g : Nat)
-    {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (_ : w.Closed σ acts shm m = true) (δ : Env R (counters d))
-      (st : P → WState R shared S.outs lsize Γ) (st' : WState R shared' S'.outs lsize Γ'),
-      StRel p₀ dp shm σ.outs m st st' →
-      w.Smooth σ acts shm lsize (params p₀) (bufs p₀) g m δ (st p₀) →
-      w.RaceFree lsize (params p₀) (bufs p₀) g δ (st p₀) →
+theorem WStmt.Lemmas.fwd_raceFree (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs')
+    (hsh : shm.Wf) (acts : Nat → Bool) (lsize g : Nat) {d : Nat} {Γ : List Ty} (w : WStmt S shared d Γ) :
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (δ : Env R (counters d))
+      (st : WState R shared S.outs lsize Γ) (st' : WState R shared' S'.outs lsize Γ'),
+      StSh shm σ.outs m st st' →
+      w.RaceFree lsize params bufs g δ st →
       (w.fwd σ acts shm m).RaceFree lsize params' bufs' g δ st' := by
   induction w with
-  | skip => exact fun _ _ _ _ _ _ _ _ _ => trivial
+  | skip => exact fun _ _ _ _ _ _ _ => trivial
   | seq a b iha ihb =>
-    intro Γ' m hw hcl δ st st' h hs hrf
-    simp only [WStmt.Closed, Bool.and_eq_true] at hcl
-    exact ⟨iha m hw hcl.1 δ st st' h hs.1 hrf.1,
-      ihb m hw hcl.2 δ _ _ (WStmt.fwd_correct hr hp hb hsh hfull acts lsize g a m hw hcl.1 δ st st' h hs.1) hs.2
-        hrf.2⟩
+    intro Γ' m hw δ st st' h hrf
+    exact ⟨iha m hw δ st st' h hrf.1, ihb m hw δ _ _ (WStmt.fwd_sh hp hb hsh acts lsize g a m hw δ st st' h) hrf.2⟩
   | @step d Γ s =>
-    intro Γ' m hw hcov δ st st' h hs hrf
-    have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
-    have hst := fun lid : Fin lsize =>
-      Stmt.fwd_correct (σ := σ.work shm d) hr (hctx lid) acts s m hw hcov _ _ (h.pv lid) (hs lid)
-    have hW := WritesRel.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
+    intro Γ' m hw δ st st' h hrf
+    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
+    have hst := fun lid : Fin lsize => Stmt.fwd_sh (σ := σ.work shm d) (hctx lid) acts s m hw _ _ (h.pv lid)
+    have hW := WritesSh.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
     show ((List.finRange lsize).flatMap fun lid => Write.sharedKeys st'.sh
       ((s.fwd (σ.work shm d) acts m).writes (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid])).Nodup
     rw [← Write.Lemmas.sharedKeys_flatMap]
-    refine hW.sharedKeys_nodup hsh (st p₀).sh st'.sh (fun u => ((h.sh.size u).self_of_nhds).symm)
-      (fun u du hdu => (h.sh.tsize u du hdu).trans ((h.sh.size u).self_of_nhds).symm) ?_
+    refine hW.sharedKeys_nodup hsh st.sh st'.sh (fun u => h.sh.size u) (fun u du hdu => h.sh.tsize u du hdu) ?_
     rw [Write.Lemmas.sharedKeys_flatMap]
     exact hrf
   | @letMut d Γ τ e rest ih =>
-    intro Γ' m hw hcov δ st st' h hs hrf
-    obtain ⟨hse, hsr⟩ := hs
-    have hctx := fun lid : Fin lsize => CtxRel.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
-    have he := fun lid : Fin lsize => Expr.tan_correct' (σ := σ.work shm d) hr (hctx lid) (h.pv lid) e (hse lid)
-    simp only [WStmt.Closed] at hcov
+    intro Γ' m hw δ st st' h hrf
+    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh lsize g δ lid.val
     cases hD : (τ.isDiff && acts Γ.length) with
     | true =>
-      rw [hD] at hsr hcov
       have hev : (WStmt.letMut e rest).fwd σ acts shm m =
           .letMut (e.tan (σ.work shm d) m)
             (.letMut (e.prim (σ.work shm d) (m.weaken τ)) (rest.fwd σ acts shm (m.dual τ))) := by
         simp only [WStmt.fwd, hD]
       rw [hev]
-      have h2 : StRel p₀ dp shm σ.outs (m.dual τ)
-          (fun q => { st q with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx lsize (params q) (bufs q) g δ (st q).sh lid.val) (st q).pv[lid], (st q).pv[lid]) })
+      have h2 : StSh shm σ.outs (m.dual τ)
+          { st with pv := Vector.ofFn fun lid : Fin lsize =>
+            (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
           { st' with pv := Vector.ofFn fun lid : Fin lsize =>
             ((e.prim (σ.work shm d) (m.weaken τ)).eval (wctx lsize params' bufs' g δ st'.sh lid.val)
                 (Vector.ofFn fun lid : Fin lsize =>
@@ -272,70 +258,59 @@ theorem WStmt.Lemmas.fwd_raceFree (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).dual (he lid).1
-            have e1 := Expr.prim_eval (hctx lid) (m := m.weaken τ)
+            have := (h.pv lid).dual (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid])
+              ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid])
+            have e1 := Expr.prim_eval_sh (hctx lid) (m := m.weaken τ)
               (ρ' := ((e.tan (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid.val],
                 st'.pv[lid.val]))
-              (ρ₀ := (st p₀).pv[lid.val]) (fun w => (h.pv lid).prim w) e
+              (ρ := st.pv[lid.val]) ((h.pv lid).weaken _) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
             rw [e1]
             exact this }
-      exact ih (m.dual τ) (hw.dual τ) hcov δ _ _ h2 hsr hrf
+      exact ih (m.dual τ) (hw.dual τ) δ _ _ h2 hrf
     | false =>
-      rw [hD] at hsr hcov
-      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hcov
       have hev : (WStmt.letMut e rest).fwd σ acts shm m =
           .letMut (e.prim (σ.work shm d) m) (rest.fwd σ acts shm (m.keep τ)) := by
         simp only [WStmt.fwd, hD]
       rw [hev]
-      have hx : ∀ lid : Fin lsize, ∀ᶠ q in 𝓝 p₀,
-          e.eval (wctx lsize (params q) (bufs q) g δ (st q).sh lid.val) (st q).pv[lid] =
-            e.eval (wctx lsize (params p₀) (bufs p₀) g δ (st p₀).sh lid.val) (st p₀).pv[lid] := fun lid => by
-        rcases hcov.1 with h' | h'
-        · exact TyRel.eventually_const h' (he lid).1
-        · exact (he lid).2 h'
-      have h2 : StRel p₀ dp shm σ.outs (m.keep τ)
-          (fun q => { st q with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx lsize (params q) (bufs q) g δ (st q).sh lid.val) (st q).pv[lid], (st q).pv[lid]) })
+      have h2 : StSh shm σ.outs (m.keep τ)
+          { st with pv := Vector.ofFn fun lid : Fin lsize =>
+            (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
           { st' with pv := Vector.ofFn fun lid : Fin lsize =>
             ((e.prim (σ.work shm d) m).eval (wctx lsize params' bufs' g δ st'.sh lid.val) st'.pv[lid],
               st'.pv[lid]) } :=
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).keep (hx lid)
-            have e1 := Expr.prim_eval (hctx lid) (m := m) (ρ' := st'.pv[lid.val]) (ρ₀ := (st p₀).pv[lid.val])
-              (fun w => (h.pv lid).prim w) e
+            have := (h.pv lid).keep (e.eval (wctx lsize params bufs g δ st.sh lid.val) st.pv[lid])
+            have e1 := Expr.prim_eval_sh (hctx lid) (m := m) (ρ' := st'.pv[lid.val]) (ρ := st.pv[lid.val])
+              (h.pv lid) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
             rw [e1]
             exact this }
-      exact ih (m.keep τ) (hw.keep τ) hcov.2 δ _ _ h2 hsr hrf
+      exact ih (m.keep τ) (hw.keep τ) δ _ _ h2 hrf
   | @forRange d Γ lo hi body ih =>
-    intro Γ' m hw hcov δ st st' h hs hrf
-    obtain ⟨hlo, hhi, hbody⟩ := hs
-    have hu := CtxRel.uctx (σ := σ) hp hb lsize g δ
+    intro Γ' m hw δ st st' h hrf
+    have hu := CtxSh.uctx (σ := σ) hp hb lsize g δ
+    have hnil : (VMap.id : VMap [] []).PrimEq (R := R) (Rt := Rt) () () := ⟨fun v => by cases v⟩
+    have el : (lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
+        lo.eval (uctx lsize params bufs g δ) () := Expr.prim_eval_sh hu hnil lo
+    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
+        hi.eval (uctx lsize params bufs g δ) () := Expr.prim_eval_sh hu hnil hi
     have key : ∀ n : Nat,
-        n ≤ (hi.eval (uctx lsize (params p₀) (bufs p₀) g δ) () - lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) ()).toNat →
-        StRel p₀ dp shm σ.outs m
-          (fun q => forLoop (lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) ()) n
-            (fun i st => body.eval lsize (params q) (bufs q) g (i, δ) st) (st q))
-          (forLoop (lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) ()) n
+        StSh shm σ.outs m
+          (forLoop (lo.eval (uctx lsize params bufs g δ) ()) n
+            (fun i st => body.eval lsize params bufs g (i, δ) st) st)
+          (forLoop (lo.eval (uctx lsize params bufs g δ) ()) n
             (fun i st => (body.fwd σ acts shm m).eval lsize params' bufs' g (i, δ) st) st') := by
       intro n
       induction n with
-      | zero => intro _; exact h
+      | zero => exact h
       | succ n ihn =>
-        intro hn
         simp only [Lemmas.forLoop_succ]
-        exact WStmt.fwd_correct hr hp hb hsh hfull acts lsize g body m hw hcov (_, δ) _ _ (ihn (by omega))
-          (hbody n (by omega))
+        exact WStmt.fwd_sh hp hb hsh acts lsize g body m hw (_, δ) _ _ ihn
     intro k hk
-    have el : (lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
-        lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) () := Expr.prim_eval hu (ρ₀ := ()) (fun v => by cases v) lo
-    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () =
-        hi.eval (uctx lsize (params p₀) (bufs p₀) g δ) () := Expr.prim_eval hu (ρ₀ := ()) (fun v => by cases v) hi
-    have hk' : k < (hi.eval (uctx lsize (params p₀) (bufs p₀) g δ) () -
-        lo.eval (uctx lsize (params p₀) (bufs p₀) g δ) ()).toNat := by
+    have hk' : k < (hi.eval (uctx lsize params bufs g δ) () - lo.eval (uctx lsize params bufs g δ) ()).toNat := by
       have : k < ((hi.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) () -
         (lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) ()).toNat := hk
       rwa [el, eh] at this
@@ -344,7 +319,7 @@ theorem WStmt.Lemmas.fwd_raceFree (hr : ∀ r ∈ σ.rules, r.Correct) (hp : σ.
       (forLoop ((lo.prim (σ.uniform d) VMap.id).eval (uctx lsize params' bufs' g δ) ()) k
         (fun i st => (body.fwd σ acts shm m).eval lsize params' bufs' g (i, δ) st) st')
     rw [el]
-    exact ih m hw hcov (_, δ) _ _ (key k (by omega)) (hbody k hk') (hrf k hk')
+    exact ih m hw (_, δ) _ _ (key k) (hrf k hk')
 
 /-! ### The stores to a tangent output -/
 
@@ -360,16 +335,16 @@ theorem Stores.Lemmas.independent_of_map_fst {α β : Type} {m : Nat} {l : List 
   rw [h]
   exact hl
 
+omit [ROps R] in
 /-- **The stores of the derivative program to a tangent output have the destinations of the stores of the
 program to the output.** -/
-theorem WritesRel.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P → List (Write R O)}
-    {ws' : List (Write R O')} (h : WritesRel p₀ dp mo ws ws') (b : Var O .real) (db : Var O' .real)
+theorem WritesSh.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : List (Write R O)}
+    {ws' : List (Write R O')} (h : WritesSh mo ws ws') (b : Var O .real) (db : Var O' .real)
     (hdb : mo.tan b = some db) :
-    (ws'.filterMap (Write.realAt db.idx)).map Prod.fst = ((ws p₀).filterMap (Write.realAt b.idx)).map Prod.fst := by
+    (ws'.filterMap (Write.realAt db.idx)).map Prod.fst = (ws.filterMap (Write.realAt b.idx)).map Prod.fst := by
   induction h with
-  | nil hnil => rw [hnil.self_of_nhds]; rfl
-  | @consT σ c dc hc i x dx ws rest rest' hcons hx hr ih =>
-    rw [hcons.self_of_nhds]
+  | nil => rfl
+  | @consT σ c dc hc i x dx rest rest' hr ih =>
     by_cases hσ : σ = .real
     · subst hσ
       by_cases hcb : c.idx = b.idx
@@ -386,8 +361,7 @@ theorem WritesRel.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P
         exact ih
     · simp only [List.filterMap_cons, Write.realAt_of_ne _ hσ]
       exact ih
-  | @consN σ c hc i x dx ws rest rest' hcons hx hr ih =>
-    rw [hcons.self_of_nhds]
+  | @consN σ c hc i x rest rest' hr ih =>
     by_cases hσ : σ = .real
     · subst hσ
       by_cases hcb : c.idx = b.idx
@@ -401,44 +375,53 @@ theorem WritesRel.outIdx {O O' : List Ty} {mo : VMap O O'} (hmo : mo.Wf) {ws : P
     · simp only [List.filterMap_cons, Write.realAt_of_ne _ hσ]
       exact ih
 
-/-! ### The launch of the program of a tangent -/
+/-! ### The launch of the derivative program -/
 
 namespace WKernel.Lemmas
 
 variable (k : WKernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat → Bool)
-  {params : P → Env R k.sig.params} {bufs : P → Bufs R k.sig.bufs}
+  {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
   {params' : Env R (k.fwd pa ba rules acts).sig.params} {bufs' : Bufs R (k.fwd pa ba rules acts).sig.bufs}
 
-/-- **The launch of the program of a tangent output is independent when the launch of the program is.** Under
-the hypotheses of the theorem of forward mode: the derivative program is race-free in its shared arrays, and its
-stores to the tangent output `db` go to the locations of the stores of the program to the output `b`. -/
-theorem fwd_independent (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
-    (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
-    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat)
-    (hs : k.Smooth (params p₀) (bufs p₀) gdims pa ba rules acts) (b : Var k.sig.outs .real)
+/-- **The derivative program is race-free in its shared arrays when the program is**, group by group: in every
+model, for every input whose values are the inputs of the program, and every choice of the active variables. -/
+theorem fwd_raceFree (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params params')
+    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (g : Nat)
+    (hrf : k.body.RaceFree (S := k.asig) k.lsize (k.gparams params gdims g) bufs g () k.initState) :
+    (k.fwd pa ba rules acts).body.RaceFree (S := (k.fwd pa ba rules acts).asig) (k.fwd pa ba rules acts).lsize
+      ((k.fwd pa ba rules acts).gparams params' gdims g) bufs' g () (k.fwd pa ba rules acts).initState :=
+  WStmt.Lemmas.fwd_raceFree (S := k.asig) (σ := k.amap pa ba rules) (params := k.gparams params gdims g)
+    (bufs := bufs) (params' := (k.fwd pa ba rules acts).gparams params' gdims g) (bufs' := bufs')
+    (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb (VMap.Wf.ofMask_allActive k.shared)
+    acts k.lsize g k.body VMap.id (VMap.Wf.id_counters _) () k.initState _ (initState_sh k pa ba rules acts) hrf
+
+/-- **The stores of the derivative program to the output `b` and to its tangent output are independent when
+those of the program to `b` are.** -/
+theorem fwd_outStores_independent (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params params')
+    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (b : Var k.sig.outs .real)
+    (db : Var (k.fwd pa ba rules acts).sig.outs .real) (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db)
+    (m : Nat) (ho : Stores.Independent m (k.outStores params bufs gdims b.idx)) :
+    Stores.Independent m ((k.fwd pa ba rules acts).outStores params' bufs' gdims
+        ((VMap.ofMask allActive k.sig.outs).prim b).idx) ∧
+      Stores.Independent m ((k.fwd pa ba rules acts).outStores params' bufs' gdims db.idx) :=
+  ⟨by rw [fwd_outStores_prim k pa ba rules acts hp hb gdims b]; exact ho,
+    Stores.Lemmas.independent_of_map_fst
+      ((fwd_stores_sh k pa ba rules acts hp hb gdims).outIdx (VMap.Wf.ofMask_allActive _) b db hdb) ho⟩
+
+/-- **The launch of the program of a tangent output is independent when the launch of the program is**: in every
+model (floats included), for every input whose values are the inputs of the program, every choice of the active
+variables and every rule; no hypothesis of smoothness. -/
+theorem fwd_independent (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params params')
+    (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (b : Var k.sig.outs .real)
     (db : Var (k.fwd pa ba rules acts).sig.outs .real) (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db)
     (m : Nat)
     (hrf : ∀ g, g < axesSize gdims →
-      k.body.RaceFree (S := k.asig) k.lsize (k.gparams (params p₀) gdims g) (bufs p₀) g () k.initState)
-    (ho : Stores.Independent m (k.outStores (params p₀) (bufs p₀) gdims b.idx)) :
-    ((k.fwd pa ba rules acts).selectOut db).Independent params' bufs' gdims m := by
-  refine independent_selectOut (k.fwd pa ba rules acts) db params' bufs' gdims m (fun g hg => ?_) ?_
-  · have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
-        (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
-        (fun _ : P => (k.initState : WState R k.shared k.sig.outs k.lsize _))
-        ((k.fwd pa ba rules acts).initState :
-          WState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
-      { sh := VMap.BufsRel.zerosN k.shared k.ssize
-        pv := fun _ => VMap.Rel.id_const _
-        outs := .nil (.of_forall fun _ => rfl) }
-    exact WStmt.Lemmas.fwd_raceFree (S := k.asig) (σ := k.amap pa ba rules)
-      (params := fun q => k.gparams (params q) gdims g) (bufs := bufs)
-      (params' := (k.fwd pa ba rules acts).gparams params' gdims g) (bufs' := bufs')
-      hr (hp.pre (counters k.laxes.length) (axisEnv k.laxes.length gdims g)) hb
-      (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.lsize g k.body VMap.id
-      (VMap.Wf.id_counters _) hcl () (fun _ => k.initState) _ hinit (hs g hg) (hrf g hg)
-  · exact Stores.Lemmas.independent_of_map_fst
-      ((fwd_stores k pa ba rules acts hr hcl hp hb gdims hs).outIdx (VMap.Wf.ofMask_allActive _) b db hdb) ho
+      k.body.RaceFree (S := k.asig) k.lsize (k.gparams params gdims g) bufs g () k.initState)
+    (ho : Stores.Independent m (k.outStores params bufs gdims b.idx)) :
+    ((k.fwd pa ba rules acts).selectOut db).Independent params' bufs' gdims m :=
+  independent_selectOut (k.fwd pa ba rules acts) db params' bufs' gdims m
+    (fun g hg => fwd_raceFree k pa ba rules acts hp hb gdims g (hrf g hg))
+    (fwd_outStores_independent k pa ba rules acts hp hb gdims b db hdb m ho).2
 
 end WKernel.Lemmas
 

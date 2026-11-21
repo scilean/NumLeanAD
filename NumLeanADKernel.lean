@@ -11,6 +11,7 @@ import NumLeanADKernel.Fwd.Shared
 import NumLeanADKernel.Fwd.WStmtCorrect
 import NumLeanADKernel.Fwd.KernelCorrect
 import NumLeanADKernel.Fwd.SelectOut
+import NumLeanADKernel.Fwd.Shape
 import NumLeanADKernel.Fwd.Independent
 import NumLeanADKernel.Fwd.RuleAttr
 import NumLeanADKernel.Fwd.Rules

@@ -71,16 +71,22 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `Fwd/SelectOut.lean` — `WKernel.selectOut k j`: the program with the output `j` as its only output (the stores to
   the others erased); `stores_selectOut`, `outStores_selectOut`, `raceFree_selOuts`, `independent_selectOut`.
   Needed because a launch returns one output.
-- `Fwd/Independent.lean` — the derivative program is independent when the program is: `WritesRel.sharedKeys_nodup`,
-  `WStmt.Lemmas.fwd_raceFree`, `WritesRel.outIdx`, `WKernel.Lemmas.fwd_independent` (under the hypotheses of the
-  theorem of forward mode).
+- `Fwd/Shape.lean` — what holds **in every model** (`[ROps R]` only, floats included), for every input, without
+  smoothness, by the structure of `fwd`: `VMap.PrimEq`, `VMap.BufsSh`, `CtxSh`, `Expr.prim_eval_sh` (the
+  derivative program computes the values of the program), `WritesSh` (its stores are the stores of the program,
+  each followed by a store at the same index of the tangent), `Stmt.fwd_sh`, `WStmt.fwd_sh`,
+  `WKernel.Lemmas.fwd_stores_sh`, `fwd_outStores_prim` (the output of `k.fwd` is the output of `k`).
+- `Fwd/Independent.lean` — the derivative program is independent when the program is, from `Shape.lean` (every
+  model, every input): `WritesSh.sharedKeys_nodup`, `WStmt.Lemmas.fwd_raceFree`, `WritesSh.outIdx`,
+  `WKernel.Lemmas.fwd_raceFree`, `fwd_outStores_independent` (both outputs), `fwd_independent`.
 - `Fwd/Launch.lean` — on `WKernel.run` over `[WKernelOps R]`: `WKernel.fwdTan` (the program of a tangent, one
   output), `evalTensor_selectOut`, `WKernel.Lemmas.hasFwdFDeriv_run` (`HasFwdFDeriv R` of a launch; the tangent is
   the launch of the program of the tangent).
 - `Fwd/RuleExample.lean` — a launch as a primitive of NumLeanAD: `axpyT` (generic in the scalar), its `data_synth`
   rules `axpyT.arg_a0a1a2.HasFwdFDeriv_rule` and, at a constant scalar, `axpyT.arg_a1a2.HasFwdFDeriv_rule` (other
-  flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`
-  and `axpyR_hasFwdFDeriv`: the same on `WKernel.run`, value and tangent both launches.
+  flags, another derivative program), and the engine's output on functions that call it, pinned; `axpy_independent`,
+  `axpyR`, `axpyR.fwd` and the rule `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `WKernel.run`, value and
+  tangent both launches.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
   `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
   `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.

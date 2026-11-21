@@ -129,8 +129,9 @@ theorem axpyT.arg_a1a2.HasFwdFDeriv_rule (a : R) :
 /-! ### The launch itself: `WKernel.run`
 
 The same on the launch of every backend, `WKernel.run` over `[WKernelOps R]`. A launch takes its proof of
-independence: `axpy_independent` for the program, and `WKernel.Lemmas.fwd_independent` for the program of the
-tangent. -/
+independence: `axpy_independent` for the program, and from it `WKernel.Lemmas.fwd_independent` for the program
+of the tangent, for every input and in every model. So the tangent is a function (`axpyR.fwd`) and the rule is
+an ordinary rule of the engine. -/
 
 section Run
 
@@ -209,52 +210,87 @@ variable [WKernelOps R]
 def axpyR (a : R) (x y : R^[n]) : R^[n] :=
   (axpy 64).run (a, (n : Int), ()) (↑x, ↑y, ()) [(n + 63) / 64] 0 (axpy_independent 64 _ _ _ n)
 
-/-- The program of the tangent of `axpy` in `x`: one output, the tangent. (`axpy` has no private variable of
-reals, so no variable is active.) -/
+/-- The program of the tangent of `axpy` in `x` and `y`: one output, the tangent. (`axpy` has no private
+variable of reals, so no variable is active.) -/
 def axpyR.fwdKernel : WKernel :=
-  (axpy 64).fwdTan [] [true] [] (fun _ => false) (.there .here)
+  (axpy 64).fwdTan [] [true, true] [] (fun _ => false) (.there .here)
+
+omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] [WKernelOps R] in
+/-- **The launch of the program of the tangent is independent**, for every input and in every model: from the
+independence of `axpy`, by `WKernel.Lemmas.fwd_independent`. -/
+theorem axpyR.fwdKernel_independent (a : R) (x dx y dy : R^[n]) :
+    axpyR.fwdKernel.Independent (R := R) ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+      (Ins.views _ ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, AnyBuf.ofTensor dy, ()) :
+        Ins R axpyR.fwdKernel.sig.bufs)) [(n + 63) / 64] n :=
+  by
+  have hp : (VMap.ofMask (maskOf []) (axpy 64).sig.params).PrimEq (R := R) ((a, (n : Int), ()) : Env R _)
+      ((a, (n : Int), ()) : Env R _) :=
+    ((VMap.PrimEq.id (Γ := []) ()).keep (τ := .int) (n : Int)).keep (τ := .real) a
+  have hb : (VMap.ofMask (maskOf [true, true]) (axpy 64).sig.bufs).BufsSh (R := R)
+      (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _)
+      (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor dx).view, (AnyBuf.ofTensor y).view, (AnyBuf.ofTensor dy).view,
+        ()) : Bufs R _) :=
+    (VMap.BufsSh.nil.dual (AnyBuf.ofTensor y).view (AnyBuf.ofTensor dy).view rfl).dual
+      (AnyBuf.ofTensor x).view (AnyBuf.ofTensor dx).view rfl
+  have hI := axpy_independent (R := R) 64 ((a, (n : Int), ()) : Env R _)
+    (((AnyBuf.ofTensor x).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) [(n + 63) / 64] n
+  exact WKernel.Lemmas.fwd_independent (axpy 64) [] [true, true] [] (fun _ => false) hp hb [(n + 63) / 64] .here
+    (.there .here) rfl n hI.1 hI.2
+
+/-- The tangent of `axpyR` in `x` and `y`: one launch of the program of the tangent, on the tensors of any
+backend. -/
+def axpyR.fwd (a : R) (x dx y dy : R^[n]) : R^[n] :=
+  axpyR.fwdKernel.run ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
+    ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, AnyBuf.ofTensor dy, ()) :
+      Ins R axpyR.fwdKernel.sig.bufs)
+    [(n + 63) / 64] (0 : R^[n]) (axpyR.fwdKernel_independent a x dx y dy)
 
 set_option maxHeartbeats 1000000 in
-/-- **The launch `axpyR` as a function of `x` has the forward derivative whose tangent is one launch of the
-program of the tangent**, on `(x, dx, y)`; that launch is independent. On a device both are device launches. -/
-theorem axpyR_hasFwdFDeriv (a : R) (y : R^[n]) :
+set_option linter.unusedVariables false in
+/-- **The rule of the launch `axpyR`** in `x` and `y`: the value is the launch, the tangent is the launch of the
+program of the tangent. On a device both are device launches. -/
+@[data_synth 1100]
+theorem axpyR.arg_a1a2.HasFwdFDeriv_rule (a : R) :
     letI := rclikeOfOps R
-    ∃ hI' : ∀ x dx : R^[n], axpyR.fwdKernel.Independent (R := R)
-        ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
-        (Ins.views _ ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) :
-          Ins R axpyR.fwdKernel.sig.bufs)) [(n + 63) / 64] n,
-      HasFwdFDeriv R (fun x : R^[n] => axpyR a x y)
-        (fun x dx => (axpyR a x y,
-          axpyR.fwdKernel.run ((a, (n : Int), ()) : Env R axpyR.fwdKernel.sig.params)
-            ((AnyBuf.ofTensor x, AnyBuf.ofTensor dx, AnyBuf.ofTensor y, ()) : Ins R axpyR.fwdKernel.sig.bufs)
-            [(n + 63) / 64] (0 : R^[n]) (hI' x dx))) := by
+    ∀ [NormedSpace R X] (x y : X → R^[n]) {x' y'}
+      (hx : HasFwdFDeriv R x x') (hy : HasFwdFDeriv R y y'),
+    HasFwdFDeriv R (fun w => axpyR a (x w) (y w))
+      (fun w dw =>
+        let' (xv, dxv) := x' w dw
+        let' (yv, dyv) := y' w dw
+        (axpyR a xv yv, axpyR.fwd a xv dxv yv dyv)) := by
   let := rclikeOfOps R
-  have hp : ∀ w dw : R^[n], (VMap.ofMask (maskOf []) (axpy 64).sig.params).Rel w dw
-      (fun _ : R^[n] => ((a, (n : Int), ()) : Env R _)) ((a, (n : Int), ()) : Env R _) :=
+  intro _ x y x' y' hx hy
+  have ex := fun w dw => (HasTan.of_hasFwdFDeriv_tensor hx w dw).1
+  have ey := fun w dw => (HasTan.of_hasFwdFDeriv_tensor hy w dw).1
+  have hp : ∀ w dw : X, (VMap.ofMask (maskOf []) (axpy 64).sig.params).Rel w dw
+      (fun _ : X => ((a, (n : Int), ()) : Env R _)) ((a, (n : Int), ()) : Env R _) :=
     fun w dw => ((VMap.Rel.id_const (Γ := []) ()).keep_const (τ := .int) (n : Int)).keep_const (τ := .real) a
-  have hb : ∀ w dw : R^[n], (VMap.ofMask (maskOf [true]) (axpy 64).sig.bufs).BufsRel w dw
-      (fun q : R^[n] => (((AnyBuf.ofTensor q).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _))
-      (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor dw).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) :=
-    fun w dw => (VMap.BufsRel.nil.keep_const (AnyBuf.ofTensor y).view).tensor (x := fun q : R^[n] => q) fun i =>
-      ⟨NumLeanAD.Tensor.getElemCLM i, NumLeanAD.Tensor.hasFDerivAt_getElem i w,
-        NumLeanAD.Tensor.getElemCLM_apply i dw⟩
-  have hs := fun w : R^[n] => WKernel.Lemmas.smooth_of_smoothFree (R := R) (axpy 64) [] (by kernel_smooth_free)
-    ((a, (n : Int), ()) : Env R _) (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _)
-    [(n + 63) / 64] [] [true] (fun _ => false)
-  have hI := fun w : R^[n] => axpy_independent (R := R) 64 ((a, (n : Int), ()) : Env R _)
-    (((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor y).view, ()) : Bufs R _) [(n + 63) / 64] n
-  have hI' := fun w dw : R^[n] => WKernel.Lemmas.fwd_independent (axpy 64) [] [true] [] (fun _ => false) (by simp)
-    (by kernel_rfl)
-    (hp w dw) (hb w dw) [(n + 63) / 64] (hs w) .here (.there .here) rfl n (hI w).1 (hI w).2
-  have h0 : HasFwdFDeriv R (fun _ : R^[n] => (0 : R^[n])) (fun _ _ => (0, 0)) :=
+  have hb : ∀ w dw : X, (VMap.ofMask (maskOf [true, true]) (axpy 64).sig.bufs).BufsRel w dw
+      (fun q : X => (((AnyBuf.ofTensor (x q)).view, (AnyBuf.ofTensor (y q)).view, ()) : Bufs R _))
+      (((AnyBuf.ofTensor (x w)).view, (AnyBuf.ofTensor (x' w dw).2).view, (AnyBuf.ofTensor (y w)).view,
+        (AnyBuf.ofTensor (y' w dw).2).view, ()) : Bufs R _) :=
+    fun w dw => ((VMap.BufsRel.nil.tensor (x := y) (HasTan.of_hasFwdFDeriv_tensor hy w dw).2).tensor (x := x)
+      (HasTan.of_hasFwdFDeriv_tensor hx w dw).2)
+  have hs := fun w : X => WKernel.Lemmas.smooth_of_smoothFree (R := R) (axpy 64) [] (by kernel_smooth_free)
+    ((a, (n : Int), ()) : Env R _) (((AnyBuf.ofTensor (x w)).view, (AnyBuf.ofTensor (y w)).view, ()) : Bufs R _)
+    [(n + 63) / 64] [] [true, true] (fun _ => false)
+  have h0 : HasFwdFDeriv R (fun _ : X => (0 : R^[n])) (fun _ _ => (0, 0)) :=
     hasFwdFDeriv_from_hasFDerivAt (df := fun _ => 0) (fun w => hasFDerivAt_const 0 w) (fun _ _ => rfl)
-  exact ⟨hI', WKernel.Lemmas.hasFwdFDeriv_run (axpy 64) [] [true] [] (fun _ => false) (by simp) (by kernel_rfl)
-    (params := fun _ : R^[n] => ((a, (n : Int), ()) : Env R _))
-    (ins := fun q : R^[n] => ((AnyBuf.ofTensor q, AnyBuf.ofTensor y, ()) : Ins R (axpy 64).sig.bufs))
-    (params' := fun _ _ : R^[n] => ((a, (n : Int), ()) : Env R _))
-    (ins' := fun w dw : R^[n] => ((AnyBuf.ofTensor w, AnyBuf.ofTensor dw, AnyBuf.ofTensor y, ()) :
-      Ins R ((axpy 64).fwd [] [true] [] (fun _ => false)).sig.bufs))
-    hp hb [(n + 63) / 64] hs .here rfl (.there .here) rfl h0 hI hI'⟩
+  have h := WKernel.Lemmas.hasFwdFDeriv_run (axpy 64) [] [true, true] [] (fun _ => false) (by simp) (by kernel_rfl)
+    (params := fun _ : X => ((a, (n : Int), ()) : Env R _))
+    (ins := fun q : X => ((AnyBuf.ofTensor (x q), AnyBuf.ofTensor (y q), ()) : Ins R (axpy 64).sig.bufs))
+    (params' := fun _ _ : X => ((a, (n : Int), ()) : Env R _))
+    (ins' := fun w dw : X => ((AnyBuf.ofTensor (x w), AnyBuf.ofTensor (x' w dw).2, AnyBuf.ofTensor (y w),
+      AnyBuf.ofTensor (y' w dw).2, ()) : Ins R ((axpy 64).fwd [] [true, true] [] (fun _ => false)).sig.bufs))
+    hp hb [(n + 63) / 64] hs .here rfl (.there .here) rfl h0
+    (fun w => axpy_independent (R := R) 64 _ _ _ n)
+    (fun w dw => axpyR.fwdKernel_independent a (x w) (x' w dw).2 (y w) (y' w dw).2)
+  refine hasFwdFDeriv_from_hasFwdFDeriv h ?_
+  funext w dw
+  show (axpyR a (x' w dw).1 (y' w dw).1, axpyR.fwd a (x' w dw).1 (x' w dw).2 (y' w dw).1 (y' w dw).2) = _
+  rw [ex, ey]
+  rfl
 
 end Run
 
@@ -286,5 +322,16 @@ info: fun x x' =>
 #guard_msgs in
 example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : R^[n] => (axpyT a (x + x) y).dot x) f' := ⟨_, by data_synth_trace⟩
+
+-- the launch of every backend: the tangent is a launch of the program of the tangent
+/--
+info: fun x x' =>
+  let y₁ := axpyR a x y;
+  let y₂ := axpyR.fwd a x x' y 0;
+  (y₁, y₂)
+-/
+#guard_msgs in
+example [WKernelOps R] : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => axpyR a x y) f' := ⟨_, by data_synth_trace⟩
 
 end NumLeanADKernel
