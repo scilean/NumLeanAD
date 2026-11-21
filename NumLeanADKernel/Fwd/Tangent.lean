@@ -172,13 +172,16 @@ def tanBuf (m : VMap Γ Γ') (B' : Bufs ℝ Γ') {τ : Ty} (b : Var Γ τ) (j : 
   | none => τ.zero
 
 /-- **The buffers `B'` of the derivative program have the elements of the family `B` at `p₀` and their
-tangents**; the sizes and the extents do not depend on `p`, and a tangent buffer has the size of its buffer. -/
+tangents** (inside the buffers); the sizes and the extents are constant near `p₀`, and a tangent buffer has the
+size of its buffer. -/
 structure BufsRel (p₀ dp : P) (m : VMap Γ Γ') (B : P → Bufs ℝ Γ) (B' : Bufs ℝ Γ') : Prop where
-  size : ∀ {τ : Ty} (b : Var Γ τ) (p : P), ((B p).get b).size = (B'.get (m.prim b)).size
-  dims : ∀ {τ : Ty} (b : Var Γ τ) (p : P), ((B p).get b).dims = (B'.get (m.prim b)).dims
-  prim : ∀ {τ : Ty} (b : Var Γ τ) (j : Nat), (B'.get (m.prim b)).get j = ((B p₀).get b).get j
+  size : ∀ {τ : Ty} (b : Var Γ τ), ∀ᶠ p in 𝓝 p₀, ((B p).get b).size = (B'.get (m.prim b)).size
+  dims : ∀ {τ : Ty} (b : Var Γ τ), ∀ᶠ p in 𝓝 p₀, ((B p).get b).dims = (B'.get (m.prim b)).dims
+  prim : ∀ {τ : Ty} (b : Var Γ τ) (j : Nat), j < (B'.get (m.prim b)).size →
+    (B'.get (m.prim b)).get j = ((B p₀).get b).get j
   tsize : ∀ {τ : Ty} (b : Var Γ τ) (db : Var Γ' τ), m.tan b = some db → (B'.get db).size = (B'.get (m.prim b)).size
-  tan : ∀ {τ : Ty} (b : Var Γ τ) (j : Nat), TyRel p₀ dp τ (fun p => ((B p).get b).get j) (m.tanBuf B' b j)
+  tan : ∀ {τ : Ty} (b : Var Γ τ) (j : Nat), j < (B'.get (m.prim b)).size →
+    TyRel p₀ dp τ (fun p => ((B p).get b).get j) (m.tanBuf B' b j)
 
 end VMap
 

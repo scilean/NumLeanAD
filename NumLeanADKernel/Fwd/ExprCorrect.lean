@@ -151,7 +151,10 @@ variable {m : VMap Γ Γ'} {B : P → Bufs ℝ Γ} {B' : Bufs ℝ Γ'}
 
 theorem BufsRel.read_prim (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) (i : Int) :
     (B'.get (m.prim b)).read i = ((B p₀).get b).read i := by
-  simp only [BufView.read, h.size b p₀, h.prim b]
+  simp only [BufView.read, (h.size b).self_of_nhds]
+  by_cases hin : 0 ≤ i ∧ i.toNat < (B'.get (m.prim b)).size
+  · simp only [hin, and_self, ite_true, h.prim b _ hin.2]
+  · simp only [hin, ite_false]
 
 /-- A read at an index that is constant near the point. -/
 theorem BufsRel.read_tan (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) {i : P → Int}
@@ -162,9 +165,9 @@ theorem BufsRel.read_tan (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) 
         | none => τ.zero) := by
   by_cases hin : 0 ≤ i p₀ ∧ (i p₀).toNat < (B'.get (m.prim b)).size
   · have ev : (fun p => ((B p).get b).read (i p)) =ᶠ[𝓝 p₀] fun p => ((B p).get b).get (i p₀).toNat :=
-      hi.mono fun p hp => by simp only [BufView.read, hp, h.size b p, hin, and_self, ite_true]
+      (hi.and (h.size b)).mono fun p hp => by simp only [BufView.read, hp.1, hp.2, hin, and_self, ite_true]
     refine TyRel.congr ev ?_
-    have := h.tan b (i p₀).toNat
+    have := h.tan b (i p₀).toNat hin.2
     unfold tanBuf at this
     cases hb : m.tan b with
     | none => simpa [hb] using this
@@ -172,7 +175,7 @@ theorem BufsRel.read_tan (h : m.BufsRel p₀ dp B B') {τ : Ty} (b : Var Γ τ) 
       simp only [hb] at this ⊢
       simpa only [BufView.read, h.tsize b db hb, hin, and_self, ite_true] using this
   · have ev : (fun p => ((B p).get b).read (i p)) =ᶠ[𝓝 p₀] fun _ => τ.zero :=
-      hi.mono fun p hp => by simp only [BufView.read, hp, h.size b p, hin, ite_false]
+      (hi.and (h.size b)).mono fun p hp => by simp only [BufView.read, hp.1, hp.2, hin, ite_false]
     refine TyRel.congr ev ?_
     cases hb : m.tan b with
     | none => exact TyRel.const _
@@ -213,8 +216,8 @@ theorem Expr.prim_eval (hc : CtxRel p₀ dp σ c c') {ρ₀ : Env ℝ Γ}
   | var v => exact hρ v
   | param v => exact hc.params.prim v
   | gid => simp only [Expr.prim, Expr.eval, hc.gid p₀]
-  | len b => simp only [Expr.prim, Expr.eval, hc.bufs.size b p₀]
-  | dim b k => simp only [Expr.prim, Expr.eval, hc.bufs.dims b p₀]
+  | len b => simp only [Expr.prim, Expr.eval, (hc.bufs.size b).self_of_nhds]
+  | dim b k => simp only [Expr.prim, Expr.eval, (hc.bufs.dims b).self_of_nhds]
   | odim k => simp only [Expr.prim, Expr.eval, hc.odims p₀]
   | gaxis r k => simp only [Expr.prim, Expr.eval, hc.odims p₀, hc.gid p₀]
   | load b i ih => simp only [Expr.prim, Expr.eval, ih, hc.bufs.read_prim]
@@ -322,9 +325,11 @@ theorem Expr.tan_correct (hc : CtxRel p₀ dp σ c c') (hρ : m.Rel p₀ dp ρ �
     | none => rw [h] at this; exact this.zeroOr c' ρ' _
   | gid => exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.gid p, hc.gid p₀])
   | len b =>
-    exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.bufs.size b p, hc.bufs.size b p₀])
+    exact .of_eventually_const' rfl
+      ((hc.bufs.size b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.size b).self_of_nhds])
   | dim b k =>
-    exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.bufs.dims b p, hc.bufs.dims b p₀])
+    exact .of_eventually_const' rfl
+      ((hc.bufs.dims b).mono fun p hp => by simp only [Expr.eval, hp, (hc.bufs.dims b).self_of_nhds])
   | odim k => exact .of_eventually_const' rfl (.of_forall fun p => by simp only [Expr.eval, hc.odims p, hc.odims p₀])
   | gaxis r k =>
     exact .of_eventually_const' rfl
