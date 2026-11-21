@@ -238,4 +238,29 @@ def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun 
   let ps : Env Float64 k.sig.params := ((2 : Int), (2 : Int), (2 : Int), ())
   (k.outStores (R := Float64) ps ins [1, 1] 0, k.outStores (R := Float64) ps ins [1, 1] 1)
 
+/-! ### The register-blocked matrix product
+
+`gemmReg` at fixed sizes (a `2 x 2` group, vectors of 2): small matrices as private variables, vector loads,
+staged loops and the fused multiply-add. With symbolic sizes its staged loops have a symbolic number of
+statements, which the checks below cannot evaluate: that needs lemmas about `Stmt.seqOf` and `Stmt.groupFor`. -/
+
+/-- The register-blocked product with a `2 x 2` group and vectors of 2. -/
+def gemmReg22 : WKernel := gemmReg 2 2 1 1 2
+
+example : gemmReg22.SmoothFree fwd_rules% := by unfold gemmReg22; kernel_smooth_free
+example : gemmReg22.Closed [] [true, true] fwd_rules% = true := by kernel_rfl
+
+-- differentiated in `A` and `B`: `dA = 1`, `dB = 0` gives `dC = dA B`; differentiated in `B` only with
+-- `dB` the identity gives `dC = A`
+/-- info: ([(0, 12.000000), (1, 14.000000), (2, 12.000000), (3, 14.000000)],
+ [(0, 1.000000), (1, 2.000000), (2, 3.000000), (3, 4.000000)]) -/
+#guard_msgs in
+#eval
+  let ps : Env Float64 gemmReg22.sig.params := ((2 : Int), (2 : Int), (2 : Int), ())
+  let k := gemmReg22.fwd (bufs := [true, true]) (rules := fwd_rules%)
+  let ins : Bufs Float64 k.sig.bufs := (mat2 1 2 3 4, mat2 1 1 1 1, mat2 5 6 7 8, mat2 0 0 0 0, ())
+  let kB := gemmReg22.fwd (bufs := [false, true]) (rules := fwd_rules%)
+  let insB : Bufs Float64 kB.sig.bufs := (mat2 1 2 3 4, mat2 5 6 7 8, mat2 1 0 0 1, ())
+  (k.outStores (R := Float64) ps ins [1, 1] 1, kB.outStores (R := Float64) ps insB [1, 1] 1)
+
 end NumLeanADKernel
