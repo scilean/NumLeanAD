@@ -3,6 +3,22 @@
 Written 2026-11-24 on `exp/kernel-ad`. Nothing here is implemented. Forward mode is done (`NumLeanADKernel/Fwd/`,
 the command `kernel_fwd`); this note says what reverse mode has to decide and what I recommend.
 
+## Decisions of the owner (2026-11-24), which replace parts of what follows
+
+* **No by-hand route** ("writing it by hand is not interesting"): D2's `kernel_rev … (adjoint := …) (identity := …)`
+  is dropped as a goal.
+* **A kernel that supports reverse mode declares its access patterns** in a rigid way, so that they can be
+  transposed into deterministic gathers. The patterns are **outside the IR and user-extensible**: a family of
+  access patterns with their transposes (`Rel` with IR index maps), and library families (the tiled product) that
+  declare which member is their transpose.
+* The kernel is then *pattern + local function*; reverse mode differentiates the local function only, and
+  assembles the adjoint as **two launches (slot buffer, then a generic transposed gather) or one launch
+  (recomputing the neighbours)**. Both are to be tried.
+* Order: own index and scalar parameters first, then stencil shifts, then tables.
+* What this needs from NumLeanKernel: `ai/notes/numleankernel_reverse_requests.md` (no new IR constructor).
+
+D1 (the adjoint identity as the contract), D4 (recompute the primal) and D5 (the pullback accumulates) stand.
+
 ## What is already there
 
 **NumLeanAD.** `HasRevFDeriv K f f'` is: `(f' x).1 = f x`, a Fréchet derivative `df x`, and
