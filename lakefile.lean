@@ -8,11 +8,9 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
--- Branch `kernel-port`: NumLean's branch `kernel-port`, which holds the kernel language (it was the separate
--- repository NumLeanKernel), as a path dependency on a local checkout. The pin to a commit
--- (`require NumLean from git "git@github.com:scilean/NumLean.git" @ "<commit>"`) returns when NumLean's
--- `kernel-port` is merged.
-require NumLean from "../NumLean-kp-stable2"
+-- NumLean's `master` at c4273047, which holds the kernel language (`NumLean/Kernel/`).
+require NumLean from git
+  "git@github.com:scilean/NumLean.git" @ "c427304797efd63a029b1798cdac975f32d7c7cf"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
