@@ -1,6 +1,6 @@
 # Reverse mode of work-group programs: design, before any code
 
-Written 2026-11-24 on `exp/kernel-ad`. Nothing here is implemented. Forward mode is done (`NumLeanADKernel/Fwd/`,
+Written 2026-11-24 on `exp/kernel-ad`; the state sections below record what was built since (latest: 2026-11-22). Forward mode is done (`NumLeanADKernel/Fwd/`,
 the command `kernel_fwd`); this note says what reverse mode has to decide and what I recommend.
 
 ## Decisions of the owner (2026-11-24), which replace parts of what follows
@@ -169,6 +169,58 @@ What the section above lists as not done, and what became of it. The files are `
 Not done: the wiring of the sweep and of the one launch into `kernel_rev` (a choice of the adjoint); the sweep
 with a tape; a scalar parameter as a differentiated input; several outputs as a tuple of tensors; the device
 (the OpenCL backend of `Kernel` is not in NumLean's `kernel-port`).
+
+## State (2026-11-22, branch `kernel-port`): the tape, the choice of the adjoint, the review
+
+**Review of the predecessor's sweep and one launch.** `Rev/PatternSweep.lean` (inlined lets, no tape) proved what
+its names said (`sweepE_spec`, `sweepK_evalAt`, `hasAdjoint_tanRun_sweep`; `he`, `hb` by `rfl`), nothing vacuous,
+but (a) it needed a second smoothness hypothesis, that of the *inlined* kernel (`(K.withFn e).SmoothRun`),
+dischargeable only by `smoothCheck` (not for a kernel with `(smooth := …)`, e.g. `slope1`), and (b) **at `Float64`
+it was wrong where the model is not lawful**: `select` was swept in both branches with the masked cotangent
+`select c ct 0`, so a branch that is not taken and whose partial is infinite gives `0 * ∞ = NaN`
+(`select(v₁ > 1/2, 1/v₀, v₁)` at `v₀ = 0`: NaN in the slot buffer, launch A gives 0). Inlining also copies a `let`
+to each use (exponential in nested lets). The file is removed; the tape below replaces it. `Rev/PatternOne.lean`
+is right as stated (`oneK_inPlace` in every model, the value over lawful scalars; `hO` by `rfl` for `O = I`; it
+runs the forward derivative once per backward slot and reloads the slots of the item); it is now wired.
+
+**The tape** (`Rev/Sweep.lean`, `Rev/SweepStmt.lean`, `Rev/PatternTape.lean`). Launch A by **the transpose of
+the forward derivative of the local function**, `K.localStmt.revC …` (continuation-passing style): every `let`
+is evaluated once and kept as a local, its cotangent local is accumulated by the transpose of its scope and then
+swept into its operands; an assignment keeps the old value in a tape local, runs the rest, restores it and
+transposes (`c := x̄; x̄ := 0; sweep e with c`); an `if` is transposed on the primal condition (only the taken
+branch is swept: no NaN); a loop with literal bounds is unrolled (`for%` staged loops are sequences already).
+The identity `Stmt.Lemmas.revC_spec` is against `Stmt.fwd` itself (a pairing of tangents and cotangents over the
+locals of the source, two maps), so `tapeK_evalAt` and `hasAdjoint_tanRun_tape` have **exactly the hypotheses of
+launch A by forward runs** (`K.closed`, `K.SmoothRun`): no smoothness of another kernel, nothing to transfer.
+Cost per item: every `let` once; inside one expression the primal subexpressions are printed again in the
+cotangents of their operands (no sharing below the `let`s). An `if` copies the continuation into both branches
+(the program doubles per `if` in sequence; every path is linear). Not covered (fall back to forward runs per
+slot, no refusal): `v[i]` with an index that is not a literal (a runtime loop over the slots), an assignment to
+a component `v[k] := e`, vector operations, `dot` and calls of primitives at differentiated operands.
+
+**`kernel_rev` chooses the adjoint**: `(adjoint := auto | tape | slots | one)`. `tape` when `foo.revTape_isSome`
+holds by `rfl`; `one` when the first extents of the outputs are those of the items by `rfl`; `auto` takes the
+least of `PatternKernel.adjointCosts` (nodes of the generated statements evaluated per item: `slots`:
+`slots · T + 2 slots + outs + Σ sₐ`, `tape`: `P + 2 slots + outs + Σ sₐ`, `one`: `Σ sₐ (slots + T + outs)` with `T`
+the size of the forward derivative and `P` of the transpose), ties to the tape. In all examples `auto` picks the
+tape. The generated theorems discharge everything by evaluation (`closed`, `smoothCheck`, `revTape_isSome`, `hO`).
+
+**Parameters and tuples** (by composition, not by a new launch): a scalar parameter that is differentiated is an
+input `R^[1]` read by the broadcast pattern; a function of `κ : R` calls the launch with `↑(⊞ _ => κ)` and
+`autodiff` composes (its cotangent is the entry of the cotangent of the `R^[1]`, a serial sum over the items in
+launch B; NumLean's parallel `sumPartials` is not used). A parameter of `params` named in `kernel_rev` is **not**
+done: moving it into an input needs the number of items as an expression and patterns that do not read it.
+Several outputs as a tuple: a function that splits the interleaved `R^[n, outs]` (`⊞ i => Y[(i, q)]`), which
+`autodiff` differentiates (`grad1T`). End to end: `Rev/PatternDiffusionExample.lean`.
+
+**Timing** (interpreter, `Rev/PatternTiming.lean`): `timeAdjoints 64 3` on 2026-11-22, 3 pullbacks from zero on a
+grid `64 x 64` at `Float64`: the five-point nonlinear stencil `flux2K` (a `let`): slots 61.7 s, **tape 19.5 s**,
+one 213.6 s; the nine-point `nine2K`: slots 232.7 s, **tape 75.0 s**, one 1396 s. The tape is about 3.1 times
+faster than forward runs per slot on both; the one launch is 3.5 to 6 times slower than forward runs (it runs the
+forward derivative once per backward slot and reloads the slots of the item each time). The three agree to the
+last bit on these data. `adjointCosts` orders them the same way ([slots, tape, one] = [1921, 315, 1935] and
+[5698, 493, 5760]); it overestimates the gain of the tape (the loads and the launch overhead are not in it).
+In the interpreter the absolute numbers are large; the ratios are what the choice uses.
 
 ## How the slot patterns are done (2026-11-25): the pattern is a launch of its own
 

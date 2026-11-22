@@ -181,26 +181,49 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
     launch B of that input), `getElem_gather_sum`, `gather_add` (launch B accumulates). For every pattern with
     `AccessPattern.Computes r` at the numberings `toFin`.
   - `Rev/PatternCommand.lean` — `kernel_fwd foo in x y` and `kernel_rev foo in x y (computes := hx, hy)
-    (assuming := …) (smooth := …)` for a function that is `PatternKernel.run` with the inputs `(↑x, ↑y, ())`:
-    `foo.fwdRules`, `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`, `foo.fwdDeriv` (one `tanRun`),
-    `foo.arg_xy.HasFwdFDeriv_rule`; `foo.revDeriv` (launch A once, launch B per named input),
-    `foo.pullbackInto`, `foo.arg_xy.HasRevFDeriv_uncurried` (from the forward rule and
-    `HasAdjoint.prod_parts` over `hasAdjoint_tanRun`), `foo.arg_xy.HasRevFDerivUpdate_inPlace`, and the
-    `HasRevFDeriv`/`HasRevFDerivUpdate` rules. Second elaborators of the syntax of `kernel_fwd` and `kernel_rev`
+    (assuming := …) (smooth := …) (adjoint := auto | tape | slots | one)` for a function that is
+    `PatternKernel.run` with the inputs `(↑x, ↑y, ())`: `foo.fwdRules`, `foo.fwdKernel_closed`,
+    `foo.fwdKernel_smooth`, `foo.fwdDeriv` (one `tanRun`), `foo.arg_xy.HasFwdFDeriv_rule`; `foo.revDeriv` (the
+    pullback from zero), `foo.pullbackInto`, `foo.arg_xy.HasRevFDeriv_uncurried` (from the forward rule and
+    `HasAdjoint.prod_parts` over the adjoint of each input), `foo.arg_xy.HasRevFDerivUpdate_inPlace`, and the
+    `HasRevFDeriv`/`HasRevFDerivUpdate` rules. **The choice of the adjoint**: `tape` (launch A by the transpose
+    of the local function, `foo.revTape` with `foo.revTape_isSome` by `rfl`, then launch B per input;
+    `hasAdjoint_tanRun_tape`), `slots` (launch A by one forward run per slot, then launch B;
+    `hasAdjoint_tanRun`), `one` (one launch per input, `pullOne`; `hasAdjoint_tanRun_one`, its `hO` by `rfl`).
+    `auto` (the default) takes the cheapest available by `PatternKernel.adjointCosts`; a local function without
+    a transpose gets `slots`, never a refusal. Second elaborators of the syntax of `kernel_fwd` and `kernel_rev`
     (they leave a `Kernel.run` to `Fwd/Command.lean`).
   - `Rev/PatternExample.lean` — end to end with checks at `Float64` (finite differences, the dot-product test
     of the pullback against the tangent): stencils on a line (`quad1`, `lap1`, `slope1` under a condition), on a
     matrix `R^[ny, nx]` (`lap2`, `flux2`) and on `R^[nz, ny, nx]` (`lap3`), a P1 mesh energy through a table
     (`p1Energy`), a matrix in ELL form in the vector and the values at once (`ellMul`), a stencil next to an
     own-index input (`react`), two outputs (`grad1`), forward mode alone, the refusals.
-  - `Rev/PatternSweep.lean`, `Rev/PatternSweepExample.lean` — **launch A by one reverse sweep** for a
-    straight-line local function: `Body.inline?`, `PatternKernel.withFn`, `sweepE` (reverse mode of an expression
-    tree, no tape), `sweepBody?`, `sweepK`, `slotBufSweep`; `Lemmas.sweepE_spec` (the identity against
-    `Expr.tan`, pure algebra), `sweepK_evalAt`, `hasAdjoint_tanRun_sweep`. Not wired into `kernel_rev`.
+  - `Rev/Sweep.lean` — **the sweep of an expression** (reverse mode of one expression in the locals of a
+    forward derivative): `Expr.sweepG` (the grammar at active positions: locals with a cotangent, components with
+    a literal index, the real operations, `select` transposed to an `if`), `Expr.sweepComps`, `Expr.sweepVal`,
+    `RBin.cotL`/`cotR`, the algebra (`RUn.Lemmas.tanVal_mul`, `RBin.Lemmas.cotVal_mul`, `Lemmas.sum_vset_add`,
+    `Ty.dotVal`, `Ty.selPart`), `Expr.Lemmas.tan_isZero_of_inactive`, `eval_prim_congr`, `eval_prim_weaken`.
+  - `Rev/SweepStmt.lean` — **the transpose of a statement** in continuation-passing style: `Cont` (the program
+    of what follows, asked for in the locals where it runs), `Stmt.revC` (lets, assignments with a tape local
+    for the old value, `if` on the primal condition, loops with literal bounds unrolled, sequences; `none` for a
+    store, a component assignment, a loop with other bounds), `pairS` (the pairing of tangents and cotangents
+    over the locals of the source, two maps `mF`, `mR`), `ContSpec`; `Lemmas.sweepG_spec2` (the identity of the
+    sweep of an expression), `contSpec_under_dual`/`_keep`, `unroll_spec`, **`Stmt.Lemmas.revC_spec`** (the
+    transpose is the adjoint of `Stmt.fwd`; algebra, no smoothness).
+  - `Rev/PatternTape.lean`, `Rev/PatternTapeExample.lean` — **launch A by one reverse sweep with a tape**:
+    `PatternKernel.tapeStmt` (`K.localStmt.revC …`), `tapeK`, `slotBufTape`; `Lemmas.tapeK_evalAt` (the
+    statement and the hypotheses of `slotCot_evalAt`), `read_slotBufTape`, `hasAdjoint_tanRun_tape`;
+    `adjointCosts` (the cost model of `kernel_rev`), `oneShapeOk`. Examples: what has a transpose, the tape
+    against forward runs at `Float64` (a `select` whose other branch divides by zero), `(adjoint := …)`.
+  - `Rev/PatternDiffusionExample.lean` — end to end: a step of nonlinear diffusion on a grid in the state and a
+    scalar parameter (broadcast pattern; a function of `κ : R`, composed by `autodiff`), two steps, the three
+    adjoints, reverse against forward and finite differences; several outputs as a tuple (`grad1T`).
+  - `Rev/PatternTiming.lean` — `timeAdjoints n reps`: the three adjoints of a five- and a nine-point stencil
+    timed in the interpreter (run by hand; nothing at build time).
   - `Rev/PatternOne.lean`, `Rev/PatternOneExample.lean` — **the one-launch adjoint**: `oneK` (the work item of a
     source recomputes the cotangent of every slot that reads it, at the item of the slot: `Subst.atItemOf`),
-    `pullOne`; `Lemmas.oneK_inPlace`, `getElem_pullOne_sum`, `pullOne_add`, `hasAdjoint_tanRun_one`. Not wired
-    into `kernel_rev`.
+    `pullOne`; `Lemmas.oneK_inPlace`, `getElem_pullOne_sum`, `pullOne_add`, `hasAdjoint_tanRun_one`;
+    `kernel_rev … (adjoint := one)`.
   - `Rev/PatternBroadcast.lean`, `Rev/PatternBroadcastExample.lean` — a scalar input: `Rel.broadcast`,
     `AccessPattern.broadcast` (every item reads the one entry of an `R^[1]`), `broadcast_computes_toFin`;
     `diffuse` (a stencil and a scalar coefficient), `autodiff` on a caller with the coefficient a scalar `a : R`.

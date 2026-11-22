@@ -108,6 +108,94 @@ info: ([0.000000,1.000000,0.000000,0.000000,1.000000,0.000000,0.000000,1.000000,
       (gradK.slotBuf [] allActive ((29 : Int), ()) () (AnyBuf.ofTensor x, ()) w (Fin 29)) < 1e-13)
   | none => false
 
+/-! ### Assignments, branches and loops -/
+
+/-- An assignment in an `if` on a parameter. -/
+def brFn : ElemKernel .real := kernel% (v : real[3]) (n : int) (eps : real) [] =>
+  let mut r := v[1]
+  if eps > 0.5 then
+    r := r * v[0]
+  else
+    r := r + v[2] * v[2]
+  return r * r
+
+/-- The stencil `brFn` on a line. -/
+def brK : PatternKernel := .ofReal [.int, .real] [] [line3 [.real]] brFn.body
+
+/-- A staged loop (unrolled when the kernel is built). -/
+def stFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
+  let mut acc := 0.0
+  for% k in [0:3] do
+    acc := acc * acc * 0.5 + v[k]
+  return acc
+
+/-- The stencil `stFn` on a line. -/
+def stK : PatternKernel := .ofReal [.int] [] [line3 []] stFn.body
+
+/-- A loop with literal bounds (unrolled by the transpose). -/
+def lpFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
+  let mut acc := v[1]
+  for _i in [0:3] do
+    acc := acc * v[0] + v[2] * acc
+  return acc
+
+/-- The stencil `lpFn` on a line. -/
+def lpK : PatternKernel := .ofReal [.int] [] [line3 []] lpFn.body
+
+/-- Two Newton steps and a branch on differentiated values. -/
+def nwFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
+  let mut x := v[1]
+  x := x - (x * x - v[0]) / (2.0 * x)
+  x := x - (x * x - v[0]) / (2.0 * x)
+  if x > v[2] then
+    x := x * v[2]
+  return x
+
+/-- The stencil `nwFn` on a line. -/
+def nwK : PatternKernel := .ofReal [.int] [] [line3 []] nwFn.body
+
+/-- A loop that reads the slots at its counter: the index is not a literal, the transpose refuses it (launch A
+by forward runs remains). -/
+def ldFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
+  let mut acc := 0.0
+  for i in [0:3] do
+    acc := acc + v[i] * v[i]
+  return acc
+
+/-- The stencil `ldFn` on a line. -/
+def ldK : PatternKernel := .ofReal [.int] [] [line3 []] ldFn.body
+
+example : ((brK.tapeStmt []).isSome, (stK.tapeStmt []).isSome, (lpK.tapeStmt []).isSome, (nwK.tapeStmt []).isSome,
+    (ldK.tapeStmt []).isSome) = (true, true, true, true, false) := by rfl
+
+-- the tape against launch A by forward runs (the second component: the size of the cotangents)
+/-- info: ((0.000000, 23.411578), (0.000000, 46.388368), (0.000000, 8.146868), (0.000000, 77.017125), 0.000000, 0.631113) -/
+#guard_msgs in
+#eval
+  let x : Float64^[7] := ⊞ i => (i.val.toFloat * 0.37 + 1.1 : Float)
+  let w : Float64^[7] := ⊞ i => (i.val.toFloat * 0.11 - 0.3 : Float)
+  let c1 := match brK.tapeStmt [] with
+    | some st => let a := brK.slotBuf [] allActive ((7 : Int), (0.7 : Float), ()) () (↑x, ()) w (Fin 7)
+      (maxDiff (brK.slotBufTape st ((7 : Int), (0.7 : Float), ()) () (↑x, ()) w (Fin 7)) a, maxDiff a 0)
+    | none => (-1, -1)
+  let c2 := match brK.tapeStmt [] with
+    | some st => let a := brK.slotBuf [] allActive ((7 : Int), (0.2 : Float), ()) () (↑x, ()) w (Fin 7)
+      (maxDiff (brK.slotBufTape st ((7 : Int), (0.2 : Float), ()) () (↑x, ()) w (Fin 7)) a, maxDiff a 0)
+    | none => (-1, -1)
+  let c3 := match stK.tapeStmt [] with
+    | some st => let a := stK.slotBuf [] allActive ((7 : Int), ()) () (↑x, ()) w (Fin 7)
+      (maxDiff (stK.slotBufTape st ((7 : Int), ()) () (↑x, ()) w (Fin 7)) a, maxDiff a 0)
+    | none => (-1, -1)
+  let c4 := match lpK.tapeStmt [] with
+    | some st => let a := lpK.slotBuf [] allActive ((7 : Int), ()) () (↑x, ()) w (Fin 7)
+      (maxDiff (lpK.slotBufTape st ((7 : Int), ()) () (↑x, ()) w (Fin 7)) a, maxDiff a 0)
+    | none => (-1, -1)
+  let c5 := match nwK.tapeStmt [] with
+    | some st => let a := nwK.slotBuf [] allActive ((7 : Int), ()) () (↑x, ()) w (Fin 7)
+      (maxDiff (nwK.slotBufTape st ((7 : Int), ()) () (↑x, ()) w (Fin 7)) a, maxDiff a 0)
+    | none => (-1, -1)
+  (c1, c2, c3, c4, c5)
+
 /-! ### The choice of the adjoint -/
 
 /-- The five-point stencil, its pullback by launch A by forward runs. -/
