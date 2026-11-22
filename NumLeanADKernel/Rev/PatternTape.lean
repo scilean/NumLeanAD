@@ -1,4 +1,4 @@
-import NumLeanADKernel.Rev.Sweep
+import NumLeanADKernel.Rev.SweepStmt
 import NumLeanADKernel.Rev.PatternRev
 
 /-!
@@ -59,7 +59,7 @@ def tapeMask : Mask K.tanCtx := fun v => v.idx == 4
 outputs, the place of the tangent of the slot values (`dV`, number `4`) receives the cotangents of the slots.
 `none` outside the grammar of the sweep. -/
 def tapeStmt (rules : List PrimRule := []) (acts : Nat → Bool := allActive) : Option (Stmt K.base K.tanCtx) :=
-  K.fn.revB K.localSubst (.there .here) (K.tanSMap rules) acts K.tanMap K.tapeMask (.there (.there .here))
+  K.localStmt.revC (K.tanSMap rules) acts Cont.done K.tanCtx K.tanMap
 
 /-- **Launch A by the tape**: the work item of the item `i` sets the locals of the transpose (the slot values,
 the cotangents `w[i * outs + ·]` of the outputs, zero cotangents of the slots), runs the transpose `st` and
@@ -81,16 +81,14 @@ namespace Lemmas
 
 variable {R : Type} [ROps R] [ToReal R] [LawfulROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 
-/-- The pairing of the transpose of a local function is the pairing of the tangent and the cotangent of the
+/-- The pairing of the transpose of a local function: the tangent and the cotangent of the result, and of the
 slot values. -/
-theorem pairM_tapeMask (Φ ρ : Env R K.tanCtx) :
-    Env.pairM K.tapeMask Φ ρ = Ty.dotVal (.vec K.slots) Φ.2.2.2.2.1 ρ.2.2.2.2.1 := by
+theorem pairS_tanMap (Φ ρ : Env R K.tanCtx) :
+    pairS K.tanMap K.tanMap Φ ρ = Ty.dotVal (.vec K.outs) Φ.2.2.1 ρ.2.2.1 + Ty.dotVal (.vec K.slots) Φ.2.2.2.2.1 ρ.2.2.2.2.1 := by
   obtain ⟨a0, a1, a2, a3, a4, a5, ⟨⟩⟩ := Φ
   obtain ⟨b0, b1, b2, b3, b4, b5, ⟨⟩⟩ := ρ
-  show (bif (0 == 4) then _ else 0) + ((bif (1 == 4) then _ else 0) + ((bif (2 == 4) then _ else 0)
-    + ((bif (3 == 4) then _ else 0) + ((bif (4 == 4) then Ty.dotVal (.vec K.slots) a4 b4 else 0)
-      + ((bif (5 == 4) then _ else 0) + 0))))) = _
-  simp only [Nat.reduceBEq, Bool.cond_false, Bool.cond_true, zero_add, add_zero]
+  show (0 : R) + (Ty.dotVal (.vec K.outs) a2 b2 + (Ty.dotVal (.vec K.slots) a4 b4 + ((0 : R) + 0))) = _
+  simp only [zero_add, add_zero]
 
 /-- **What an item of launch A by the tape returns**: at the slot `k`, the sum over the outputs of the derivative
 of the output at the slot values of the item, in the direction of the slot `k`, times the cotangent of the
@@ -127,20 +125,10 @@ theorem tapeK_evalAt (rules : List PrimRule) (acts : Nat → Bool) (hr : ∀ r �
     exact congrArg (fun ρ : Env R K.tanCtx => ρ.2.2.2.2.1)
       (Stmt.Lemmas.eval_subst (wk_agree K (.real :: K.xTys) c ((w, X) : Bufs R (.real :: K.xTys))) st ρ₀)
   -- the identity of the transpose against the forward derivative from `Φ`
-  obtain ⟨-, hid⟩ := Body.Lemmas.revB_spec K.localSubst (.there .here) (K.tanSMap rules) acts c K.fn K.tanMap
-    K.tapeMask (.there (.there .here)) st hst
-    (fun v => by
-      rcases v with _ | v
-      · rfl
-      rcases v with _ | v
-      · rfl
-      rcases v with _ | v
-      · rfl
-      rcases v with _ | v
-      · rfl
-      · exact nomatch v)
-    rfl rfl (by show (1 : Nat) ≠ 2; decide) Φ ρ₀
-    (fun v => by
+  obtain ⟨-, hid⟩ := Stmt.Lemmas.revC_spec (K.tanSMap rules) acts c K.localStmt K.tanMap Cont.done id
+    (tanMap_wf K) (NumLean.KernelLang.Lemmas.contSpec_done c K.tanMap) K.tanCtx K.tanMap st (tanMap_wf K)
+    (fun _ => rfl) hst Φ ρ₀
+    (fun _ v => by
       rcases v with _ | v
       · rfl
       rcases v with _ | v
@@ -163,19 +151,23 @@ theorem tapeK_evalAt (rules : List PrimRule) (acts : Nat → Bool) (hr : ∀ r �
     rw [← hf'.unique (hφ q)]
     exact hd.symm
   rw [hev]
-  rw [pairM_tapeMask, pairM_tapeMask] at hid
+  rw [pairS_tanMap, pairS_tanMap] at hid
   have hl : Ty.dotVal (.vec K.slots) E (st.eval c ρ₀).2.2.2.2.1 = ((st.eval c ρ₀).2.2.2.2.1).getFlat k := by
     show ∑ j, E.getFlat j * _ = _
     simp only [E, SmallTensor.Lemmas.getFlat_ofFlat, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq',
       Finset.mem_univ, ↓reduceIte]
-  have hz : Ty.dotVal (.vec K.slots) E Z = 0 :=
-    Finset.sum_eq_zero fun j _ => by
-      rw [NumLean.KernelLang.Lemmas.getFlat_const, show (litNatVal 0 : R) = 0 from rfl, mul_zero]
-  rw [hl, hz, zero_add] at hid
-  rw [hid]
-  show ∑ q, W.getFlat q * (((K.tanStmt rules acts).eval c Φ).2.2.1).getFlat q = _
+  have hZ : Ty.IsZero (.vec K.slots) Z := fun j => NumLean.KernelLang.Lemmas.getFlat_const _ j
+  have hZo : Ty.IsZero (.vec K.outs) Zo := fun j => NumLean.KernelLang.Lemmas.getFlat_const _ j
+  change Ty.dotVal (.vec K.outs) ((K.tanStmt rules acts).eval c Φ).2.2.1 W
+      + Ty.dotVal (.vec K.slots) _ Z
+    = Ty.dotVal (.vec K.outs) Zo (st.eval c ρ₀).2.2.1 + Ty.dotVal (.vec K.slots) E (st.eval c ρ₀).2.2.2.2.1 at hid
+  have hZo' : Ty.dotVal (.vec K.outs) Zo (st.eval c ρ₀).2.2.1 = 0 := by
+    rw [Ty.Lemmas.dotVal_comm]; exact Ty.Lemmas.dotVal_zero_right _ _ hZo
+  rw [Ty.Lemmas.dotVal_zero_right _ _ hZ, add_zero, hZo', zero_add, hl] at hid
+  rw [← hid]
+  show ∑ q, (((K.tanStmt rules acts).eval c Φ).2.2.1).getFlat q * W.getFlat q = _
   refine Finset.sum_congr rfl fun q _ => ?_
-  rw [hres q, SmallTensor.Lemmas.getFlat_ofFlat, mul_comm]
+  rw [hres q, SmallTensor.Lemmas.getFlat_ofFlat]
   push_cast
   rfl
 
