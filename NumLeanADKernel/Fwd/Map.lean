@@ -128,7 +128,7 @@ structure PrimRule : Type 2 where
   tan : {S : Sig} → {Γ : List Ty} → (args : List Ty) → (ret : Ty) →
     (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) → (fb : Expr S Γ ret) → Expr S Γ ret
   ok : {R : Type} → [ROps R] → {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps R Rt] → (args : List Ty) →
-    (ret : Ty) → FnSpec args ret → Env R args → Prop
+    (ret : Ty) → Prim args ret → Env R args → Prop
 
 /-- The rule of the primitive with the name `name`: the first one of the list. -/
 def PrimRule.find (rules : List PrimRule) (name : String) : Option PrimRule :=

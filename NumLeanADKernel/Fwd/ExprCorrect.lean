@@ -385,7 +385,7 @@ def PrimRule.Correct (r : PrimRule) : Prop :=
   ∀ (R : Type) [ROps R] [ToReal R] [LawfulROps R] (P : Type) [NormedAddCommGroup P] [NormedSpace R P] (p₀ dp : P)
     {Rt : {r : Rank} → Shape r → Type}
     [SmallTensorOps R Rt] {S : Sig} {Γ : List Ty} (c : Ctx R S) (ρ : Env R Γ) (args : List Ty) (ret : Ty)
-    (f : FnSpec args ret) (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) (fb : Expr S Γ ret)
+    (f : Prim args ret) (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) (fb : Expr S Γ ret)
     (X : (i : Fin args.length) → P → (args.get i).denote R),
     (∀ i, (xs i).eval c ρ = X i p₀) → (∀ i, TyRel p₀ dp (args.get i) (X i) ((dxs i).eval c ρ)) →
     r.ok args ret f (Env.ofFn args fun i => X i p₀) →
