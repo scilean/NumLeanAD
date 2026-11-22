@@ -1,5 +1,7 @@
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Rev.PatternRev
+import NumLeanADKernel.Rev.PatternTape
+import NumLeanADKernel.Rev.PatternOne
 
 /-!
 # `kernel_fwd` and `kernel_rev` for a launch through access patterns
@@ -52,12 +54,15 @@ relation with its transpose (`AccessPattern.Computes`), at the arguments of the 
 every extents of a launch. -/
 syntax kernelRevComputes := atomic(" (" &"computes" " := ") term,+ ")"
 
+/-- `(adjoint := auto | tape | slots | one)`: how the pullback is computed (the module docstring). -/
+syntax kernelRevAdjoint := atomic(" (" &"adjoint" " := ") ident ")"
+
 /-- `kernel_rev foo in x y (computes := hx, hy)`: reverse mode of the launch `foo` of a pattern kernel
 (`PatternKernel.run`) in the tensors `x`, `y` that it reads through its access patterns: `foo.revDeriv` (the
 value, and the pullback: launch A and one launch B per named input), `foo.pullbackInto` (launch B in place),
 their theorems and the rules (`Rev/PatternCommand.lean`). -/
 syntax (name := kernelRevPatCmd) "kernel_rev " ident " in " ident+ kernelRevComputes (kernelFwdAssuming)?
-  (kernelFwdSmooth)? : command
+  (kernelFwdSmooth)? (kernelRevAdjoint)? : command
 
 /-- Whether the body of the definition `foo` is a launch of a pattern kernel. -/
 def isPatternLaunch (foo : Name) : MetaM Bool := do
@@ -69,7 +74,7 @@ set_option maxRecDepth 8000 in
 /-- `kernel_fwd foo in x y` for a launch of a pattern kernel, and with `rev` also reverse mode. -/
 def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array Term)
     (assumed : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]) (smooth? : Option Term := none)
-    (rev : Bool := false) : TermElabM Unit := do
+    (rev : Bool := false) (adjoint? : Option Name := none) : TermElabM Unit := do
   let cmd := if rev then "kernel_rev" else "kernel_fwd"
   let info ← getConstInfoDefn foo
   let lvls := info.levelParams.map Level.param
@@ -319,38 +324,119 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
               throwError "kernel_rev: the proof given with `(computes := …)` for `{argNames[j]!}` depends on a \
                 named argument"
             hCs := hCs.push (← exprToSyntax hC)
-          -- the programs: launch A once, launch B per named argument
+          -- the choice of the adjoint: the tape, when the local function is in the grammar of the transpose
+          let tapeOkName := foo ++ `revTape_isSome
+          -- the arguments that the kernel depends on
+          let kArgs := others.filter fun y => K.containsFVar y.fvarId!
+          let tapeOk ← do
+            let saved ← saveState
+            try
+              addTheorem tapeOkName kArgs
+                (← `((PatternKernel.tapeStmt $KS $rulesS allActive).isSome = true)) (← `(by rfl))
+                s!"The local function of `{foo}` has a transpose (`PatternKernel.tapeStmt`, `kernel_rev`)."
+              pure true
+            catch _ =>
+              saved.restore
+              pure false
+          -- the one launch, when the first extents of the outputs are those of the items
+          let oneOk ← do
+            let saved ← saveState
+            try
+              let e ← withoutErrToSorry (elabTerm (← `(PatternKernel.oneShapeOk $IS $OS (fun _ _ => rfl))) none)
+              synthesizeSyntheticMVarsNoPostponing
+              let e ← instantiateMVars e
+              saved.restore
+              pure !e.hasSyntheticSorry
+            catch _ =>
+              saved.restore
+              pure false
+          -- the costs, when the kernel is closed (`PatternKernel.adjointCosts`)
+          let saS ← named.mapM fun x => `(AccessPattern.slots (PatternKernel.patAt $KS $(quote (posOf x))))
+          let costs? : Option (List Nat) ← do
+            try
+              let e ← elabTerm (← `(PatternKernel.adjointCosts $KS $rulesS [$saS,*])) none
+              synthesizeSyntheticMVarsNoPostponing
+              let e ← instantiateMVars e
+              if e.hasFVar || e.hasMVar then pure none else some <$> evalNatList e
+            catch _ => pure none
+          let mode : Name ← match adjoint? with
+            | some `slots => pure `slots
+            | some `tape =>
+              if tapeOk then pure `tape
+              else throwError "kernel_rev: `(adjoint := tape)`: the local function of the kernel of \
+                {.ofConstName foo} has no transpose (`PatternKernel.tapeStmt` is `none`: a statement in its body, a \
+                returned value that is not `vec(…)`, a call of a primitive in a `let`, or a vector operation or \
+                `dot` at a differentiated operand)"
+            | some `one =>
+              if oneOk then pure `one
+              else throwError "kernel_rev: `(adjoint := one)`: the first extents of the outputs of \
+                {.ofConstName foo} are not those of its items (by `rfl`)"
+            | some `auto | none =>
+              let cands : List (Name × Nat) :=
+                (if tapeOk then [(`tape, (costs?.getD []).getD 1 0)] else []) ++ [(`slots, (costs?.getD []).getD 0 0)]
+                  ++ (if oneOk then [(`one, (costs?.getD []).getD 2 0)] else [])
+              match costs? with
+              | none => pure (if tapeOk then `tape else `slots)
+              | some _ =>
+                pure (cands.foldl (fun (best : Name × Nat) c => if c.2 < best.2 then c else best)
+                  cands.head!).1
+            | some n => throwError "kernel_rev: `(adjoint := {n})`: one of `auto`, `tape`, `slots`, `one`"
+          let tapeName := foo ++ `revTape
+          if mode == `tape then
+            let st ← elabTerm (← `(Option.get (PatternKernel.tapeStmt $KS $rulesS allActive)
+              $(← exprToSyntax (mkAppN (mkConst tapeOkName lvls) kArgs)))) none
+            synthesizeSyntheticMVarsNoPostponing
+            addDefinition tapeName kArgs (← instantiateMVars st)
+              s!"The transpose of the local function of `{foo}` (`PatternKernel.tapeStmt`, `kernel_rev`): the program \
+                of launch A by one reverse sweep with a tape." (inline := false)
+          let tapeS : Term ← if mode == `tape then exprToSyntax (mkAppN (mkConst tapeName lvls) kArgs) else `(_)
+          let hstS : Term ← if mode == `tape then
+              `((Option.some_get $(← exprToSyntax (mkAppN (mkConst tapeOkName lvls) kArgs))).symm)
+            else `(_)
+          -- the programs: launch A once and launch B per named argument, or one launch per named argument
           let revName := foo ++ `revDeriv
           let intoName := foo ++ `pullbackInto
           let wI := mkIdent `w
           let AI := mkIdent `A
           let gatherAt (j : Nat) (d : Term) : TermElabM Term := do
             let a := posOf named[j]!
-            `(PatternKernel.gather $KS (PatternKernel.patAt $KS $(quote a)) (PatternKernel.off $KS $(quote a))
-              $paramsS $bufsS $AI $d)
+            if mode == `one then
+              `(PatternKernel.pullOne $KS (PatternKernel.patAt $KS $(quote a)) (PatternKernel.off $KS $(quote a))
+                $rulesS allActive $paramsS $bufsS $xsS $wI $d $IS)
+            else
+              `(PatternKernel.gather $KS (PatternKernel.patAt $KS $(quote a)) (PatternKernel.off $KS $(quote a))
+                $paramsS $bufsS $AI $d)
+          let launchA (w : Term) : TermElabM Term :=
+            if mode == `tape then `(PatternKernel.slotBufTape $KS $tapeS $paramsS $bufsS $xsS $w $IS)
+            else `(PatternKernel.slotBuf $KS $rulesS allActive $paramsS $bufsS $xsS $w $IS)
+          let withA (body : Term) (w : Term) : TermElabM Term := do
+            if mode == `one then pure body else `(let $AI := $(← launchA w); $body)
+          let how : String := match mode with
+            | `tape => "launch A by one reverse sweep of the local function with a tape (the cotangents of the \
+                slots), then launch B (the transposed gather) of every named argument"
+            | `one => "one launch per named argument, in which a source recomputes the cotangents of the slots \
+                that read it"
+            | _ => "launch A by one run of the forward derivative of the local function per slot (the cotangents \
+                of the slots), then launch B (the transposed gather) of every named argument"
           let mut gs : Array Term := #[]
           for j in [0:n] do
             gs := gs.push (← gatherAt j (← `((0 : $(TSs[j]!)))))
-          let slotS ← `(PatternKernel.slotBuf $KS $rulesS allActive $paramsS $bufsS $xsS $wI $IS)
-          let pbS ← `(let $AI := $slotS; $(← nestedTuple gs))
+          let pbS ← withA (← nestedTuple gs) wI
           let revVal ← elabTerm (← `(($fooApp, fun ($wI : $outTS) => $pbS))) none
           synthesizeSyntheticMVarsNoPostponing
           addDefinition revName xs (← instantiateMVars revVal)
             s!"The reverse derivative of the launch `{foo}` in `{namedNames.toList}` (`kernel_rev`): the value, \
-              and the pullback: launch A (the cotangents of the slots), then launch B (the transposed gather) \
-              of every named argument, from zero." (inline := false)
+              and the pullback from zero: {how}." (inline := false)
           let intoVal ← withLocalDeclD `w (← inferType body) fun wE => withLocalDeclsDND dDecls fun dxs => do
             let mut gs : Array Term := #[]
             for j in [0:n] do
               gs := gs.push (← gatherAt j (← exprToSyntax dxs[j]!))
-            let slotS ← `(PatternKernel.slotBuf $KS $rulesS allActive $paramsS $bufsS $xsS $(← exprToSyntax wE) $IS)
-            let e ← elabTerm (← `(let $AI := $slotS; $(← nestedTuple gs))) none
+            let e ← elabTerm (← `(let $wI := $(← exprToSyntax wE); $(← withA (← nestedTuple gs) wI))) none
             synthesizeSyntheticMVarsNoPostponing
             mkLambdaFVars (#[wE] ++ dxs) (← instantiateMVars e)
           addDefinition intoName xs intoVal
             s!"The pullback of the launch `{foo}` in `{namedNames.toList}`, accumulated into the cotangents \
-              (`kernel_rev`): launch A, then launch B of every named argument, which stores into the buffer of \
-              its cotangent." (inline := false)
+              (`kernel_rev`): {how}, storing into the buffer of every cotangent." (inline := false)
           -- the uncurried theorem
           let pI := mkIdent `p
           let dpI := mkIdent `dp
@@ -418,12 +504,23 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
             let mut only : Term ← `(InsOnly.here $zero $dI)
             for _ in [0:a] do
               only ← `(InsOnly.there $only _)
-            `(PatternKernel.Lemmas.hasAdjoint_tanRun $KS $rulesS allActive
-              (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
-              ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
-              (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!)
-              (D := fun $dI : $(TSs[j]!) => ($(← tupleStx dt) : Ins $RS (PatternKernel.xTys $KS)))
-              (hD := fun $dI => $only))
+            let Dt ← `(fun $dI : $(TSs[j]!) => ($(← tupleStx dt) : Ins $RS (PatternKernel.xTys $KS)))
+            match mode with
+            | `tape =>
+              `(PatternKernel.Lemmas.hasAdjoint_tanRun_tape $KS $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS (st := $tapeS) $hstS $paramsS
+                $bufsS ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
+                (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only))
+            | `one =>
+              `(PatternKernel.Lemmas.hasAdjoint_tanRun_one $KS $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
+                ($XSc $projs*) $IS $OS $houtS (fun _ _ => rfl) ($SM $projs*) (a := $(quote a))
+                (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only))
+            | _ =>
+              `(PatternKernel.Lemmas.hasAdjoint_tanRun $KS $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
+                ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
+                (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only))
           let mut adj ← base (n - 1)
           for j in (List.range (n - 1)).reverse do
             adj ← `(NumLeanAD.HasAdjoint.prod_parts $(lins[j]!) $(← base j) $adj)
@@ -439,14 +536,20 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
               NumLeanAD.HasRevFDeriv $RS $Fu $RDu))
             (← `(by $[$utacs]*))
             s!"`{revName}` is the reverse derivative of `{foo}` uncurried over `{namedNames.toList}` \
-              (`kernel_rev`): launch A, and launch B of every named argument."
+              (`kernel_rev`): {how}."
           let unc ← exprToSyntax (mkAppN (mkConst uncName lvls) (others ++ zs ++ hyps))
           -- the pullback accumulated in place
           let mut adds : Array Term := #[]
           for j in [0:n] do
             let a := posOf named[j]!
-            adds := adds.push (← `(PatternKernel.Lemmas.gather_add $KS (PatternKernel.patAt $KS $(quote a))
-              (PatternKernel.off $KS $(quote a)) $paramsS $bufsS _ _ _ _ $(hCs[j]!)))
+            if mode == `one then
+              adds := adds.push (← `(PatternKernel.Lemmas.pullOne_add $KS (PatternKernel.patAt $KS $(quote a))
+                (PatternKernel.off $KS $(quote a)) $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS _ _ _ $IS
+                (fun _ _ => rfl) ($SM $projs*) _ $(hCs[j]!)))
+            else
+              adds := adds.push (← `(PatternKernel.Lemmas.gather_add $KS (PatternKernel.patAt $KS $(quote a))
+                (PatternKernel.off $KS $(quote a)) $paramsS $bufsS _ _ _ _ $(hCs[j]!)))
           let mut addsT : Term := adds[n - 1]!
           for j in (List.range (n - 1)).reverse do
             addsT ← `(Prod.ext $(adds[j]!) $addsT)
@@ -462,7 +565,7 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
               refine Prod.ext rfl (funext fun $wI => funext fun $dpI => ?_)
               exact $addsT))
             s!"The reverse derivative of `{foo}` in `{namedNames.toList}` with the pullback accumulated in \
-              place, `{intoName}` (`kernel_rev`): launch B stores into the buffers of the cotangents."
+              place, `{intoName}` (`kernel_rev`): the last launch stores into the buffers of the cotangents."
           -- the rules, in the shape of `autodiff`'s
           let wv := mkIdent `w
           let dF := mkIdent `dF
@@ -532,16 +635,21 @@ def patternClauses (a? : Option (TSyntax ``kernelFwdAssuming)) (s? : Option (TSy
 @[command_elab kernelRevPatCmd] def elabKernelRevPatCmd : CommandElab := fun stx => do
   match stx with
   | `(kernel_rev $foo:ident in $args:ident* $c:kernelRevComputes $[$a?:kernelFwdAssuming]?
-      $[$s?:kernelFwdSmooth]?) =>
+      $[$s?:kernelFwdSmooth]? $[$adj?:kernelRevAdjoint]?) =>
     let computes ← match c with
       | `(kernelRevComputes| (computes := $ts,*)) => pure ts.getElems
       | _ => throwUnsupportedSyntax
+    let adjoint? ← match adj? with
+      | some adj => match adj with
+        | `(kernelRevAdjoint| (adjoint := $i)) => pure (some i.getId)
+        | _ => throwUnsupportedSyntax
+      | none => pure none
     let (assumed, smooth?) ← patternClauses a? s?
     liftTermElabM do
       let foo ← realizeGlobalConstNoOverloadWithInfo foo
       -- a failure leaves nothing declared (its messages stay)
       let env ← getEnv
-      try elabKernelPattern foo (args.map (·.getId)) computes assumed smooth? (rev := true)
+      try elabKernelPattern foo (args.map (·.getId)) computes assumed smooth? (rev := true) (adjoint? := adjoint?)
       catch e =>
         setEnv env
         throw e

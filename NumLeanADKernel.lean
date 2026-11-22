@@ -41,3 +41,4 @@ import NumLeanADKernel.Rev.PatternOne
 import NumLeanADKernel.Rev.PatternOneExample
 import NumLeanADKernel.Rev.Sweep
 import NumLeanADKernel.Rev.PatternTape
+import NumLeanADKernel.Rev.PatternTapeExample

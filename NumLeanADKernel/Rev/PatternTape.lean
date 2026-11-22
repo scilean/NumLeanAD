@@ -269,6 +269,74 @@ theorem hasAdjoint_tanRun_tape (rules : List PrimRule) (acts : Nat → Bool) (hr
 
 end Lemmas
 
+/-! ### The cost model of the choice of the adjoint -/
+
+/-- The number of nodes of an expression. -/
+def _root_.NumLean.KernelLang.Expr.nodeCount {S : Sig} {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Nat
+  | _, .loadv _ _ i => i.nodeCount + 1
+  | _, .load _ i => i.nodeCount + 1
+  | _, .runa _ a => a.nodeCount + 1
+  | _, .rbin _ a b => a.nodeCount + b.nodeCount + 1
+  | _, .ineg a => a.nodeCount + 1
+  | _, .ibin _ a b => a.nodeCount + b.nodeCount + 1
+  | _, .rcmp _ a b => a.nodeCount + b.nodeCount + 1
+  | _, .icmp _ a b => a.nodeCount + b.nodeCount + 1
+  | _, .not a => a.nodeCount + 1
+  | _, .and a b => a.nodeCount + b.nodeCount + 1
+  | _, .or a b => a.nodeCount + b.nodeCount + 1
+  | _, .select c a b => c.nodeCount + a.nodeCount + b.nodeCount + 1
+  | _, .toReal a => a.nodeCount + 1
+  | _, .vofFn f => ((List.finRange _).map fun j => (f j).nodeCount).sum + 1
+  | _, .vconst a => a.nodeCount + 1
+  | _, .vuna _ a => a.nodeCount + 1
+  | _, .vbin _ a b => a.nodeCount + b.nodeCount + 1
+  | _, .comp a k => a.nodeCount + k.nodeCount + 1
+  | _, .call _ xs => ((List.finRange _).map fun i => (xs i).nodeCount).sum + 1
+  | _, .dot a b => a.nodeCount + b.nodeCount + 1
+  | _, _ => 1
+
+/-- The number of nodes of a statement; a loop with literal bounds counts its body once per iteration, another
+loop once. -/
+def _root_.NumLean.KernelLang.Stmt.nodeCount {S : Sig} : {Γ : List Ty} → Stmt S Γ → Nat
+  | _, .skip => 1
+  | _, .seq a b => a.nodeCount + b.nodeCount
+  | _, .assign _ e => e.nodeCount + 1
+  | _, .setComp _ k e => k.nodeCount + e.nodeCount + 1
+  | _, .letMut e rest => e.nodeCount + rest.nodeCount + 1
+  | _, .ite c t e => c.nodeCount + max t.nodeCount e.nodeCount + 1
+  | _, .forRange lo hi body =>
+    lo.nodeCount + hi.nodeCount + (match lo.asLit?, hi.asLit? with
+      | some a, some b => (b - a).toNat
+      | _, _ => 1) * body.nodeCount + 1
+  | _, .store _ i e => i.nodeCount + e.nodeCount + 1
+
+/-- **The cost model of the adjoint of a pattern kernel**, in nodes of the generated statements evaluated per
+item of the forward launch, for the named inputs whose patterns have `sa` slots each:
+
+* launch A by forward runs (`slots`): `K.slots` runs of the forward derivative of the local function (`T` nodes
+  each), the loads and stores of the slots, then launch B (one read per slot of a named input);
+* launch A by the tape (`tape`): one run of the transpose (`P` nodes), the loads and stores, launch B;
+* one launch per named input (`one`): for every slot of the input, the loads of the slots of the item, one run
+  of the forward derivative and the loads of the cotangents of the outputs.
+
+`T = (K.tanStmt rules allActive).nodeCount`, `P = st.nodeCount` for the transpose `st`. The command
+`kernel_rev` takes the cheapest available (on a tie: the tape, then forward runs, then one launch), unless
+`(adjoint := …)` names one. -/
+def adjointCosts (K : PatternKernel) (rules : List PrimRule) (sa : List Nat) : List Nat :=
+  let T := (K.tanStmt rules allActive).nodeCount
+  let P := ((K.tapeStmt rules allActive).map Stmt.nodeCount).getD 0
+  let B := sa.sum
+  [K.slots * T + 2 * K.slots + K.outs + B,
+   P + 2 * K.slots + K.outs + B,
+   (sa.map fun s => s * (K.slots + T + K.outs)).sum]
+
+/-- The first extents of the outputs are those of the items (the hypothesis `hO` of the one launch,
+`Lemmas.hasAdjoint_tanRun_one`): `kernel_rev` tries it by `rfl`. -/
+theorem oneShapeOk (I O : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh]
+    {nO : Nat} {qO : Rank} {shO : Shape qO} [IndexType O nO] [TensorIndexType O nO qO shO]
+    (_hO : ∀ k, k < sh.toList.length → shO.toList.getD k 1 = sh.toList.getD k 1) : True :=
+  trivial
+
 end PatternKernel
 
 end NumLean.KernelLang
