@@ -182,10 +182,11 @@ theorem AccessPattern.Lemmas.eval_lift_bwd {S S' : Sig} (p : AccessPattern S) {�
 
 /-- **The expression of a slot computes its value**, in a context that agrees with the context of the pattern. -/
 theorem AccessPattern.Lemmas.eval_slotE {S S' : Sig} (p : AccessPattern S) {σ : Subst S S' []} {c : Ctx R S}
-    {c' : Ctx R S'} (h : σ.Agree c c' ()) {Δ : List Ty} (δ : Env R Δ) (x : Var S'.bufs .real) (k : Nat) :
+    {c' : Ctx R S'} (h : σ.Agree c c' ()) (hgid : c'.gid = c.gid) {Δ : List Ty} (δ : Env R Δ)
+    (x : Var S'.bufs .real) (k : Nat) :
     (p.slotE σ x k).eval c' δ = p.slotVal c (c'.bufs.get x) k := by
   unfold AccessPattern.slotE AccessPattern.slotVal
-  simp only [Expr.eval, AccessPattern.Lemmas.eval_lift_fcount p h, AccessPattern.Lemmas.eval_lift_fwd p h, h.gid]
+  simp only [Expr.eval, AccessPattern.Lemmas.eval_lift_fcount p h, AccessPattern.Lemmas.eval_lift_fwd p h, hgid]
   rfl
 
 /-- **The value of a slot is the forward term of the relation**, for a pattern that computes it. -/
@@ -271,7 +272,8 @@ theorem wk_agree (pre : List Ty) (c : Ctx R K.base) (P : Bufs R pre) : (K.wk pre
   param _ := rfl
   buf b := Bufs.Lemmas.get_append_inr pre b P c.bufs
   gid := rfl
-  odims := rfl
+  gaxis _ _ := rfl
+  odim _ := rfl
 
 /-- The local function in an assembled program agrees with the local function at the slot values that the
 local `slot` holds. -/
@@ -287,7 +289,8 @@ theorem fnSubst_agree (pre : List Ty) {Δ : List Ty} (slot : Var Δ (.vec K.slot
       exact (Env.Lemmas.get_append_inr K.slotTys u _ _).symm
   buf b := Bufs.Lemmas.get_append_inr pre b P c.bufs
   gid := rfl
-  odims := rfl
+  gaxis _ _ := rfl
+  odim _ := rfl
 
 /-- **The expression of the slot values computes them**, in the context of an assembled program in which the
 buffer of the input `x` is at `emb x`. -/
@@ -310,7 +313,7 @@ theorem eval_slotE (pre : List Ty) (emb : Var K.xTys .real → Var pre .real) {�
   congr 1
   funext q
   show (px.1.slotE (K.wk pre) (Var.inl (emb px.2)) q).eval (K.pctx c P) δ = _
-  rw [AccessPattern.Lemmas.eval_slotE px.1 (wk_agree K pre c P) δ]
+  rw [AccessPattern.Lemmas.eval_slotE px.1 (wk_agree K pre c P) rfl δ]
   show px.1.slotVal c (Bufs.get (Var.inl (emb px.2)) (Bufs.append P c.bufs)) q = _
   rw [Bufs.Lemmas.get_append_inl, hX]
 
@@ -462,7 +465,7 @@ theorem gatherT_inPlace (p : AccessPattern K.base) (off : Nat) (params : Env R K
   refine ElemKernel.Lemmas.inPlace_of_own _ _ _ _ _ _ fun c => ?_
   have hag : (K.wk [.real, .real]).Agree
       ({ params := c.params, bufs := c.bufs.2.2, gid := c.gid, odims := c.odims } : Ctx R K.base) c () :=
-    ⟨fun _ => rfl, fun _ => rfl, rfl, rfl⟩
+    ⟨fun _ => rfl, fun _ => rfl, rfl, fun _ _ => rfl, fun _ => rfl⟩
   -- the loads of the pattern are from the buffers of the kernel, which are behind `a` and `dx`
   have hp : ∀ {Γ : List Ty} (ρ : Env R Γ) (e : Expr K.base Γ .int),
       (e.subst (K.wk [.real, .real])).Loads
@@ -470,7 +473,8 @@ theorem gatherT_inPlace (p : AccessPattern K.base) (off : Nat) (params : Env R K
         (Env.append ρ ()) := by
     intro Γ ρ e
     refine Expr.Lemmas.loads_subst (σ := K.wk [.real, .real]) (P := fun {_} _ _ => True) hag
-      (fun b i _ hb => ?_) (fun _ => trivial) ρ e (Expr.Lemmas.loads_of_mem ρ e fun _ _ _ => trivial)
+      (fun b i _ hb => ?_) (fun _ => trivial) ⟨trivial, fun _ _ => trivial, fun _ => trivial⟩ ρ e
+      (Expr.Lemmas.loads_of_mem ρ e fun _ _ _ => trivial)
     simp [wk, Var.inr, Var.idx] at hb
   unfold gatherT
   simp only [Body.Loads, Stmt.Loads, Expr.Loads, true_and, and_true]

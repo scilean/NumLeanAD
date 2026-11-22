@@ -99,7 +99,8 @@ theorem localSubst_agree (c : Ctx R K.base) (k : Int) (d : SmallTensor R h(K.out
       exact (Env.Lemmas.get_append_inr K.slotTys u _ _).symm
   buf _ := rfl
   gid := rfl
-  odims := rfl
+  gaxis _ _ := rfl
+  odim _ := rfl
 
 omit [ToReal R] [LawfulROps R] in
 /-- The statement of the local function assigns its value at the slot values to the result. -/

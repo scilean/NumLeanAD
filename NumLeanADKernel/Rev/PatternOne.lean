@@ -113,7 +113,7 @@ def oneItemE (p : AccessPattern K.base) {Δ : List Ty} (pos : Var Δ .int) : Exp
 /-- **The substitution that places a tree of the launch over the items at the item that `pos` names**
 (`Subst.atItemOf`): the parameters and the buffers are kept, `gid` is `pos / p.slots`, and the extents of the
 launch are those of `K.oneOd r`. -/
-def oneSubst (p : AccessPattern K.base) (r : Nat) {Δ : List Ty} (pos : Var Δ .int) : SubstAt K.oneSig K.oneSig Δ :=
+def oneSubst (p : AccessPattern K.base) (r : Nat) {Δ : List Ty} (pos : Var Δ .int) : Subst K.oneSig K.oneSig Δ :=
   (Subst.id K.oneSig Δ).atItemOf (K.oneItemE p pos) (K.oneOd r)
 
 /-- **The direction of the slot that the position `pos = i * p.slots + k` names**: one at the slot `off + k` of
@@ -131,7 +131,7 @@ that `pos` names (it is placed there by `K.oneSubst`), and the dot product of th
 cotangents `w[i * outs + ·]` of the outputs of that item is added to the accumulator. -/
 def oneCore (p : AccessPattern K.base) (r : Nat) (rules : List PrimRule := []) (acts : Nat → Bool := allActive) :
     Stmt K.oneSig (.int :: .vec K.outs :: .vec K.outs :: .vec K.slots :: .vec K.slots :: .vec K.slots :: oneCtx) :=
-  .seq ((K.tanStmtIn K.onePre rules acts).substAt (K.oneSubst p r (Δ := oneCtx) .here)) <|
+  .seq ((K.tanStmtIn K.onePre rules acts).subst (K.oneSubst p r (Δ := oneCtx) .here)) <|
   .assign (.there (.there (.there (.there (.there (.there (.there (.there .here))))))))
     (.rbin .add (.var (.there (.there (.there (.there (.there (.there (.there (.there .here)))))))))
       (.dot (.var (.there (.there .here)))
@@ -147,7 +147,7 @@ def oneItem (p : AccessPattern K.base) (off r : Nat) (rules : List PrimRule := [
     (acts : Nat → Bool := allActive) : Stmt K.oneSig oneCtx :=
   .letMut (.vconst (.litNat 0)) <|                        -- (the cotangents of the slots: not used)
   .letMut (K.oneSeedE p off (.there .here)) <|            -- the tangent of the slot values
-  .letMut ((K.slotE K.onePre (fun x => .there (.there x)) (Δ := [])).substAt     -- the slot values
+  .letMut ((K.slotE K.onePre (fun x => .there (.there x)) (Δ := [])).subst     -- the slot values
       (K.oneSubst p r (Δ := .vec K.slots :: .vec K.slots :: oneCtx) (.there (.there .here)))) <|
   .letMut (.vconst (.litNat 0)) <|                        -- the tangent of the result
   .letMut (.vconst (.litNat 0)) <|                        -- the result
@@ -192,7 +192,8 @@ theorem wk_agree_drop (pre : List Ty) (c : Ctx R (K.sigP pre)) :
   param _ := rfl
   buf b := (Bufs.Lemmas.get_dropFront pre b c.bufs).symm
   gid := rfl
-  odims := rfl
+  gaxis _ _ := rfl
+  odim _ := rfl
 
 /-- **A tree of the patterns in an assembled program loads the buffers of the kernel only**: its loads satisfy
 every condition that holds of the buffers behind the buffers `pre`. -/
@@ -201,7 +202,8 @@ theorem loads_subst_wk (pre : List Ty) (c : Ctx R (K.sigP pre))
     (hP : ∀ {σ₁ : Ty} (b : Var K.bufs σ₁) (q : Int), P (Var.inr pre b) q) {Γ : List Ty} (ρ : Env R Γ) {τ : Ty}
     (e : Expr K.base Γ τ) : (e.subst (K.wk pre)).Loads P c (Env.append ρ ()) :=
   Expr.Lemmas.loads_subst (σ := K.wk pre) (P := fun {_} _ _ => True) (wk_agree_drop K pre c)
-    (fun b i _ => hP b i) (fun _ => trivial) ρ e (Expr.Lemmas.loads_of_mem ρ e fun _ _ _ => trivial)
+    (fun b i _ => hP b i) (fun _ => trivial) ⟨trivial, fun _ _ => trivial, fun _ => trivial⟩ ρ e
+    (Expr.Lemmas.loads_of_mem ρ e fun _ _ _ => trivial)
 
 /-- **The slot values of the work item load nothing from the cotangent `dx`** (the buffer number `1` of the
 one-launch program): the inputs are behind it, and the patterns load the buffers of the kernel. -/
@@ -250,7 +252,7 @@ theorem oneSubst_agree_loads (p : AccessPattern K.base) (r : Nat) (c : Ctx R K.o
     (K.oneSubst p r v).Agree
       (⟨c.params, c.bufs, (Int.tdiv pos (p.slots : Int)).toNat,
         (List.range r).map fun k => (c.bufs.1).dims.getD k 1⟩ : Ctx R K.oneSig) c δ := by
-  refine SubstAt.Lemmas.agree_atItemOf _ _ (fun _ => rfl) (fun _ => rfl) ?_ fun k => ?_
+  refine Subst.Lemmas.agree_atItemOf _ _ (fun _ => rfl) (fun _ => rfl) ?_ fun k => ?_
   · show (δ.get v).tdiv (p.slots : Int) = _
     rw [hv, Int.toNat_of_nonneg (Int.tdiv_nonneg hpos (Int.natCast_nonneg _))]
   · unfold oneOd
@@ -266,7 +268,7 @@ theorem oneSubst_agree_loads (p : AccessPattern K.base) (r : Nat) (c : Ctx R K.o
 theorem oneSubst_posLoads (p : AccessPattern K.base) (r : Nat) (c : Ctx R K.oneSig)
     (P : {σ₁ : Ty} → Var K.oneSig.bufs σ₁ → Int → Prop) {Δ : List Ty} (v : Var Δ .int) (δ : Env R Δ) :
     (K.oneSubst p r v).PosLoads P c δ := by
-  refine SubstAt.Lemmas.posLoads_atItemOf _ _ _ _ _ _ ⟨trivial, trivial⟩ fun k => ?_
+  refine Subst.Lemmas.posLoads_atItemOf _ _ _ _ _ _ ⟨trivial, trivial⟩ fun k => ?_
   unfold oneOd
   split <;> trivial
 
@@ -287,9 +289,10 @@ theorem oneCore_loads (p : AccessPattern K.base) (r : Nat) (rules : List PrimRul
       (fun _ {_} (b : Var K.oneSig.bufs _) _ => b.idx ≠ 1) c0 ρ6 [] := fun c0 ρ6 =>
     Stmt.Lemmas.loads_ws_irrel rfl _ _ _ _ (Stmt.Lemmas.loads_subst (wk_agree_drop K K.onePre c0) []
       (P := fun _ {_} _ _ => True) (P' := fun _ {_} (b : Var K.oneSig.bufs _) _ => b.idx ≠ 1)
-      (fun _ _ b _ _ => hin b) (fun _ _ _ => trivial) (K.tanStmt rules acts) ρ6 []
+      (fun _ _ b _ _ => hin b) (fun _ _ _ => trivial)
+      (fun _ => ⟨trivial, fun _ _ => trivial, fun _ => trivial⟩) (K.tanStmt rules acts) ρ6 []
       (Stmt.Lemmas.loads_of_mem _ _ _ fun _ _ _ _ _ => trivial))
-  have htan := Stmt.Lemmas.loads_substAt
+  have htan := Stmt.Lemmas.loads_subst
       (σ := K.oneSubst p r (Δ := oneCtx) .here)
       (oneSubst_agree_loads K p r c pos hpos .here ((pos, k', acc, ()) : Env R oneCtx) rfl) []
       (P := fun _ {_} (b : Var K.oneSig.bufs _) _ => b.idx ≠ 1)
@@ -312,7 +315,7 @@ theorem oneItem_loads (p : AccessPattern K.base) (off r : Nat) (rules : List Pri
   simp only [Stmt.Loads, Expr.Loads, true_and]
   refine ⟨?_, ?_, oneCore_loads K p r rules acts c _ hpos ws⟩
   · simp [oneSeedE, Expr.Loads]
-  · exact Expr.Lemmas.loads_substAt (σ := K.oneSubst p r (Δ := .vec K.slots :: .vec K.slots :: oneCtx)
+  · exact Expr.Lemmas.loads_subst (σ := K.oneSubst p r (Δ := .vec K.slots :: .vec K.slots :: oneCtx)
         (.there (.there .here))) (oneSubst_agree_loads K p r c pos hpos _ _ rfl)
       (P := fun {_} (b : Var K.oneSig.bufs _) _ => b.idx ≠ 1)
       (P' := fun {_} (b : Var K.oneSig.bufs _) q => b.idx = 1 → q = (c.gid : Int))
@@ -379,7 +382,7 @@ theorem oneSubst_agree (p : AccessPattern K.base) (r : Nat) (params : Env R K.pa
     (δ : Env R Δ) (hv : δ.get v = ((i * p.slots + k : Nat) : Int)) :
     (K.oneSubst p r v).Agree (K.pctx (K.bctx params B i odI) ((w, dx, X) : Bufs R K.onePre))
       (K.pctx (K.bctx params B j od) ((w, dx, X) : Bufs R K.onePre)) δ := by
-  refine SubstAt.Lemmas.agree_atItemOf _ _ (fun _ => rfl) (fun _ => rfl) ?_ fun a => ?_
+  refine Subst.Lemmas.agree_atItemOf _ _ (fun _ => rfl) (fun _ => rfl) ?_ fun a => ?_
   · show (δ.get v).tdiv (p.slots : Int) = (i : Int)
     rw [hv]
     exact Rel.Lemmas.encSlot_tdiv (I := Nat) id p.slots i k hk
@@ -423,12 +426,12 @@ theorem oneCore_eval (p : AccessPattern K.base) (r : Nat) (rules : List PrimRule
             φ' q (fun s => dV.getFlat s) * w.read ((K.outs * i + q.val : Nat) : Int), ()) := by
   have hag := oneSubst_agree K p r params w dx X B j od odI i k hk hlen hw (Δ := oneCtx) .here
     ((((i * p.slots + k : Nat) : Int), k', acc, ()) : Env R oneCtx) rfl
-  have hE : ((K.tanStmtIn K.onePre rules acts).substAt (K.oneSubst p r (Δ := oneCtx) .here)).eval
+  have hE : ((K.tanStmtIn K.onePre rules acts).subst (K.oneSubst p r (Δ := oneCtx) .here)).eval
       (K.pctx (K.bctx params B j od) ((w, dx, X) : Bufs R K.onePre))
       (n, d, dd, V, dV, o, ((i * p.slots + k : Nat) : Int), k', acc, ())
       = Env.append ((K.tanStmt rules acts).eval (K.bctx params B i odI) (n, d, dd, V, dV, o, ()))
           ((((i * p.slots + k : Nat) : Int), k', acc, ()) : Env R oneCtx) :=
-    (Stmt.Lemmas.eval_substAt hag (K.tanStmtIn K.onePre rules acts) ((n, d, dd, V, dV, o, ()) : Env R K.tanCtx)).trans
+    (Stmt.Lemmas.eval_subst hag (K.tanStmtIn K.onePre rules acts) ((n, d, dd, V, dV, o, ()) : Env R K.tanCtx)).trans
       (by rw [eval_tanStmtIn K K.onePre rules acts (K.bctx params B i odI) ((w, dx, X) : Bufs R K.onePre)])
   obtain ⟨hT, -, -, -⟩ := tanStmt_correct K rules acts hr hcl (K.bctx params B i odI) n d dd hdd V dV o hs
   have hres : ∀ q, ((K.tanStmt rules acts).eval (K.bctx params B i odI) (n, d, dd, V, dV, o, ())).2.2.1.getFlat q
@@ -498,12 +501,12 @@ theorem oneItem_eval (p : AccessPattern K.base) (off r : Nat) (rules : List Prim
           acc + ∑ q : Fin (h(K.outs)).numel,
             φ' q (fun s => if s.val = off + k then 1 else 0) * w.read ((K.outs * i + q.val : Nat) : Int), ()) := by
   have hV : ∀ a b : SmallTensor R h(K.slots),
-      ((K.slotE K.onePre (fun x => .there (.there x)) (Δ := [])).substAt
+      ((K.slotE K.onePre (fun x => .there (.there x)) (Δ := [])).subst
         (K.oneSubst p r (Δ := .vec K.slots :: .vec K.slots :: oneCtx) (.there (.there .here)))).eval
         (K.pctx (K.bctx params B j od) ((w, dx, X) : Bufs R K.onePre))
         (a, b, ((i * p.slots + k : Nat) : Int), k', acc, ())
         = K.slotVals (K.bctx params B i odI) X := fun a b =>
-    (Expr.Lemmas.eval_substAt (oneSubst_agree K p r params w dx X B j od odI i k hk hlen hw
+    (Expr.Lemmas.eval_subst (oneSubst_agree K p r params w dx X B j od odI i k hk hlen hw
       (Δ := .vec K.slots :: .vec K.slots :: oneCtx) (.there (.there .here))
       (a, b, ((i * p.slots + k : Nat) : Int), k', acc, ()) rfl) (Γ := []) () _).trans
       (eval_slotE K K.onePre (fun x => .there (.there x)) (Δ := []) (K.bctx params B i odI)

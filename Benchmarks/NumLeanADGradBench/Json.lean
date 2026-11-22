@@ -122,9 +122,12 @@ def stateOf (rows : Array (Array Float)) (l b : Nat) : Except String (Float64^[l
 
 /-- A checked lookup table from `Nat` entries (`Tensor.LookupMap.mk?`). -/
 def mkLookup (m n : Nat) (a : Array Nat) : IO (Tensor.LookupMap m n) := do
-  match Tensor.LookupMap.mk? m n (Buffer.ofArray (a.map (·.toUInt64))) with
-  | some map => pure map
-  | none => throw (IO.userError s!"lookup table of {a.size} entries is not a map Fin {m} → Fin {n}")
+  let err := IO.userError s!"lookup table of {a.size} entries is not a map Fin {m} → Fin {n}"
+  if h : a.size = m then
+    match Tensor.LookupMap.mk? n (h ▸ IndexArray.ofArray a) with
+    | some map => pure map
+    | none => throw err
+  else throw err
 
 /-- The entries of a vector tensor. -/
 def toArray {n : Nat} (x : Float64^[n]) : Array Float :=

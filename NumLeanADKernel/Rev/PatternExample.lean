@@ -262,7 +262,8 @@ theorem slopeK_smooth {R : Type} [ROps R] [ToReal R] [LawfulROps R] {Rt : {r : R
   intro k d o
   show Stmt.Smooth (slopeK.tanSMap rules) allActive c slopeK.tanMap
     (slopeFn.body.vec1.toAssign slopeK.localSubst (.there .here)) _
-  simp only [slopeFn, Body.vec1, Body.mapRet, Body.toAssign, Stmt.Smooth, Expr.subst, Expr.Smooth, RUn.SmoothAt,
+  simp only [slopeFn, Body.vec1, Body.mapRet, Body.toAssign, Stmt.Smooth, Expr.subst, Expr.substWith, Subst.under,
+    Expr.rename, Subst.id, Expr.Smooth, RUn.SmoothAt,
     RBin.SmoothAt, and_true, implies_true, Expr.eval]
   have key : ∀ y : R, 0 < toReal (y * y + c.params.2.1) := fun y => by
     rw [LawfulRCOps.toReal_add (K := R), LawfulROps.toReal_mul]
