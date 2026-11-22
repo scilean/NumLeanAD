@@ -1,6 +1,6 @@
 import NumLeanADKernel.Fwd.KernelCorrect
 import NumLeanADKernel.Fwd.RuleAttr
-import NumLean.Kernel.Lib.Fma
+import NumLean.Kernel.Lib.Prim
 
 /-!
 # Derivative rules of primitives

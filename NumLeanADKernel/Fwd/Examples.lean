@@ -1,7 +1,7 @@
 import NumLeanADKernel.Basic
 import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Staged
-import NumLean.Kernel.Lib.GemmRegB
+import NumLean.Kernel.Lib.Gemm.RegB
 
 /-!
 # Forward mode of work-group programs: examples

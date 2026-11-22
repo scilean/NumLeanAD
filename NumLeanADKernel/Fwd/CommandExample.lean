@@ -1,7 +1,7 @@
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Fwd.RuleExample
-import NumLean.Kernel.Lib.ReduceRun
-import NumLean.Kernel.Lib.ReduceNLemmas
+import NumLean.Kernel.Lib.Reduce.Run
+import NumLean.Kernel.Lib.Reduce.LanesLemmas
 import NumLean.Kernel.IR.Axes
 import NumLean.Kernel.Lib.GemmLemmas
 
