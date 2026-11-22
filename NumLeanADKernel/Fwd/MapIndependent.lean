@@ -82,8 +82,8 @@ macro "map_independent " k:ident : command => do
   theorem $indep {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (l : Nat)
       (params : Env R ($k l).sig.params) (bufs : Bufs R ($k l).sig.bufs) (gdims : List Nat) (m : Nat) :
       ($k l).Independent params bufs gdims m := by
-    refine ⟨fun g _ => Prog.Lemmas.raceFree_of_allSteps ($k l).lsize gdims
-      params bufs g ($k l).body ?_ () ($k l).initState, ?_⟩
+    refine Kernel.Lemmas.independent_of (fun g _ => Prog.Lemmas.raceFree_of_allSteps ($k l).lsize gdims
+      params bufs g ($k l).body ?_ () ($k l).initState) ?_
     · show Prog.AllSteps _ ((Prog.step ($step l)).seq Prog.skip)
       exact ⟨Prog.Lemmas.stepSafe_of_noShared _ _ _ _ _ _ rfl, trivial⟩
     · unfold Kernel.outStores Kernel.stores

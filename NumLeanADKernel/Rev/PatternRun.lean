@@ -55,7 +55,7 @@ theorem ElemKernel.Lemmas.getElem_runFlat_reindex {out : Ty} (k : ElemKernel out
   have hg : (IndexType.toFin o).val / out.outWidth < axesSize gdims :=
     Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
   have hc : (IndexType.toFin o).val % out.outWidth < out.outWidth := Nat.mod_lt _ hw
-  have hh := ElemKernel.Lemmas.getElem_runFlat k params ins gdims _ _ hg hc
+  have hh := ElemKernel.Lemmas.getElem_runFlat k params ins gdims (hK := rfl) _ _ hg hc
   rw [Tensor.Lemmas.getElem_fin_eq_getElem_nat] at hh
   rw [Tensor.Lemmas.getElem_reindex, Tensor.Lemmas.getElem_fin_eq_getElem_nat]
   exact (Tensor.Lemmas.getElem_nat_congr _ (by
@@ -155,7 +155,7 @@ theorem read_slotBuf (rules : List PrimRule) (acts : Nat → Bool) (params : Env
   have hg : i < axesSize sh.toList := by rw [NumLean.KernelLang.Lemmas.axesSize_shape I]; exact hi
   have hc : k.val < (Ty.vec K.slots).outWidth := k.isLt
   have h := ElemKernel.Lemmas.getElem_runFlat (K.slotCot rules acts) params
-    (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList i k.val hg hc
+    (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList (hK := rfl) i k.val hg hc
   have e : i * K.slots + k.val = (Ty.vec K.slots).outWidth * i + k.val := by
     show i * K.slots + k.val = K.slots * i + k.val
     rw [Nat.mul_comm]

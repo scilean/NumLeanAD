@@ -430,9 +430,9 @@ theorem independent_selectOut (m : Nat)
       k.body.RaceFree k.lsize gdims params bufs g () k.initState)
     (ho : Stores.Independent m (k.outStores params bufs gdims j.idx)) :
     (k.selectOut j).Independent params bufs gdims m :=
-  ⟨fun g hg => Prog.Lemmas.raceFree_selOuts (P := k.sig.params) (B := k.sig.bufs)
-    (fun v => Var.only j v) k.lsize gdims params bufs g k.body () k.initState (hr g hg),
-    by rw [outStores_selectOut]; exact ho⟩
+  Kernel.Lemmas.independent_of (fun g hg => Prog.Lemmas.raceFree_selOuts (P := k.sig.params) (B := k.sig.bufs)
+    (fun v => Var.only j v) k.lsize gdims params bufs g k.body () k.initState (hr g hg))
+    (by rw [outStores_selectOut]; exact ho)
 
 end Kernel.Lemmas
 

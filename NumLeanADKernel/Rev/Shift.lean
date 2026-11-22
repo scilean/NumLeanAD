@@ -112,9 +112,9 @@ theorem getElem_shiftT (off : Int) (x : R^[n]) (i : Fin n) :
       · rename_i hn
         exact absurd (by exact_mod_cast hi) hn
   have hlt : ((i.val : Nat) : Int) < (n : Int) := by exact_mod_cast i.isLt
-  have hw := Stores.Lemmas.run_eq_writer hI.2 (initFn (0 : R^[n])) hmem ⟨Int.natCast_nonneg _, hlt⟩
+  have hw := Stores.Lemmas.run_eq_writer (Kernel.Lemmas.independent_out hI) (initFn (0 : R^[n])) hmem ⟨Int.natCast_nonneg _, hlt⟩
   rw [Int.toNat_natCast] at hw
-  have e1 := KernelOps.run_eq (shiftKer 64) ((n : Int), off, ())
+  have e1 := Kernel.Lemmas.run_eq (shiftKer 64) ((n : Int), off, ())
     ((AnyBuf.ofTensor x, ()) : Ins R (shiftKer 64).sig.bufs) [(n + 63) / 64] (0 : R^[n])
     (shiftKer_independent 64 _ _ _ n)
   exact (congrArg (fun t : R^[n] => t[i]) e1).trans

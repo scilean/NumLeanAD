@@ -59,7 +59,7 @@ omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] i
 theorem evalTensor_selectOut (k : Kernel) (j : Var k.sig.outs .real) (params : Env R k.sig.params)
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : R^[m]) :
     (k.selectOut j).evalTensor params ins gdims init = k.evalTensorAt params ins gdims j.idx init := by
-  refine (evalTensorAt_zero (k.selectOut j) params ins gdims init).symm.trans ?_
+  unfold Kernel.evalTensor
   refine (evalTensorAt_eq (k.selectOut j) params ins gdims 0 init).trans (Eq.trans ?_
     (evalTensorAt_eq k params ins gdims j.idx init).symm)
   exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initFn init) i.val : R^[m]))
@@ -80,7 +80,7 @@ theorem fwd_independentAll {params : Env R k.sig.params} {bufs : Bufs R k.sig.bu
     (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db) (m : Nat)
     (hI : k.Independent params bufs gdims m) :
     (k.fwd pa ba rules acts).IndependentAll params' bufs' gdims [m, m] := by
-  have ho := fwd_outStores_independent k pa ba rules acts hp hb gdims b db hdb m (by rw [hb0]; exact hI.2)
+  have ho := fwd_outStores_independent k pa ba rules acts hp hb gdims b db hdb m (by rw [hb0]; exact independent_out hI)
   have e := VMap.ofMask_allActive_first b hb0
   have e2 : db.idx = 1 := e.2 db hdb
   rw [e.1, e2] at ho
@@ -117,7 +117,7 @@ theorem fwd_runAll_fst {params : Env R k.sig.params} {ins : Ins R k.sig.bufs}
   have e := fwd_outStores_prim k pa ba rules acts hp hb gdims b
   rw [(VMap.ofMask_allActive_first b hb0).1, hb0] at e
   rw [runAll_two]
-  refine Eq.trans ?_ (KernelOps.run_eq k params ins gdims init hI).symm
+  refine Eq.trans ?_ (Kernel.Lemmas.run_eq k params ins gdims init hI).symm
   refine (evalTensorAt_eq (k.fwd pa ba rules acts) params' ins' gdims 0 init).trans (Eq.trans ?_
     (evalTensorAt_eq k params ins gdims 0 init).symm)
   exact congrArg (fun l => (Tensor.ofFn fun i : Fin m => Stores.run m l (initFn init) i.val : R^[m])) e
@@ -151,9 +151,9 @@ theorem hasFwdFDeriv_run (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba
   have h := hasFwdFDeriv_evalTensorAt k pa ba rules acts hr hcl hp hb gdims hs b db hdb hinit
   have e1 : ∀ x, k.run (params x) (ins x) gdims (init x) (hI x) =
       k.evalTensorAt (params x) (ins x) gdims b.idx (init x) := fun x =>
-    (KernelOps.run_eq k _ _ gdims _ (hI x)).trans (by
+    (Kernel.Lemmas.run_eq k _ _ gdims _ (hI x)).trans (by
       rw [hb0]
-      exact (evalTensorAt_zero k _ _ gdims _).symm)
+      rfl)
   simp only [e1]
   refine hasFwdFDeriv_from_hasFwdFDeriv h ?_
   funext x dx

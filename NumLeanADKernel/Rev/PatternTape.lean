@@ -202,7 +202,7 @@ theorem Lemmas.read_slotBufTape (st : Stmt K.base K.tanCtx) (params : Env R K.pa
   have hg : i < axesSize sh.toList := by rw [NumLean.KernelLang.Lemmas.axesSize_shape I]; exact hi
   have hc : k.val < (Ty.vec K.slots).outWidth := k.isLt
   have h := ElemKernel.Lemmas.getElem_runFlat (K.tapeK st) params
-    (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList i k.val hg hc
+    (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList (hK := rfl) i k.val hg hc
   have e : i * K.slots + k.val = (Ty.vec K.slots).outWidth * i + k.val := by
     show i * K.slots + k.val = K.slots * i + k.val
     rw [Nat.mul_comm]
