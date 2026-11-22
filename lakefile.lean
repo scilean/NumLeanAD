@@ -8,9 +8,9 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
--- NumLean's `kernel-port` at 4a10e94a (the second pass of the device kernels), which holds the kernel language (`NumLean/Kernel/`).
+-- NumLean's `kernel-port` at 65548fd1 (complex maps and map-reductions as kernels), which holds the kernel language (`NumLean/Kernel/`).
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "4a10e94a0031a21cfcf2605f420de70c66d4474f"
+  "git@github.com:scilean/NumLean.git" @ "65548fd1c835468875d7d7c1cd7943df609b8380"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
