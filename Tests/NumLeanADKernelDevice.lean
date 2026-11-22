@@ -9,8 +9,9 @@ The forward derivatives that `kernel_fwd` and `Fwd/RuleExample.lean` define, run
 tensors (the interpreter of the launch): the results are equal bit for bit.
 
 * `axpyR.fwd`: `a x + y`, no shared array;
-* `dotPartials.fwdDeriv`: the lanes of the dot product (an accumulator, `fma`, a shared array with its tangent
-  array, barriers, the halving tree);
+* `dotPartials.fwdDeriv`: the lanes of the dot product, NumLean's `dotLanesN8` launched on two vectors
+  (`Fwd/CommandExample.lean`: an accumulator, `fma`, a shared array with its tangent array, barriers, the halving
+  tree);
 * `gemmD.fwdDeriv`: the tiled matrix product on matrices (two shared tile arrays, a barrier in a loop);
 * `rsqrtD.revDeriv`: reverse mode, the pullback of a pointwise launch.
 

@@ -1,7 +1,7 @@
 import NumLeanADKernel.Basic
 import NumLeanADKernel.Fwd.Tensor
 import NumLeanADKernel.Fwd.Staged
-import NumLean.Kernel.Lib.Gemm
+import NumLean.Kernel.Lib.GemmRegB
 
 /-!
 # Forward mode of work-group programs: examples
@@ -269,40 +269,44 @@ def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun 
 
 /-! ### The register-blocked matrix product
 
-`gemmReg`: small matrices as private variables, vector loads, staged loops and the fused multiply-add. With
+`gemmRegB wy wx gm gn kv v al`: NumLean's register-blocked product of a batch (the launch of `Ops.gemmNew` on a
+device, `alpha` in the kernel): small matrices as private variables, vector loads, staged loops and the fused
+multiply-add. Its parameters are `I`, `J`, `K`, `GY` (rows of groups per batch element) and `alpha`. With
 symbolic sizes its staged loops have a symbolic number of statements; the two walking tactics go through them by
 the lemmas of `Fwd/Staged.lean`, and the active variables are given (`fun _ => true`: all of them), since the
 analysis cannot run on a program with symbolic sizes. At fixed sizes everything is evaluated. -/
 
 omit [ToReal R] [LawfulROps R] in
 /-- **The register-blocked product is smooth at every input, for every shape of the group, of the entries of a
-work item and every vector width**, and the choice "every variable is active" is closed: the theorems of forward
-mode apply to it. -/
-theorem gemmReg_smooth (wy wx gm gn kv v : Nat) (params : Env R (gemmReg wy wx gm gn kv v).sig.params)
-    (bufs : Bufs R (gemmReg wy wx gm gn kv v).sig.bufs) (gdims : List Nat) (pa ba : List Bool) :
-    (gemmReg wy wx gm gn kv v).Smooth params bufs gdims pa ba fwd_rules% (fun _ => true) :=
+work item, every vector width and both forms of the loads**, and the choice "every variable is active" is closed:
+the theorems of forward mode apply to it. -/
+theorem gemmRegB_smooth (wy wx gm gn kv v : Nat) (al : Bool)
+    (params : Env R (gemmRegB wy wx gm gn kv v al).sig.params) (bufs : Bufs R (gemmRegB wy wx gm gn kv v al).sig.bufs)
+    (gdims : List Nat) (pa ba : List Bool) :
+    (gemmRegB wy wx gm gn kv v al).Smooth params bufs gdims pa ba fwd_rules% (fun _ => true) :=
   Kernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba _
 
-example (wy wx gm gn kv v : Nat) :
-    (gemmReg wy wx gm gn kv v).Closed [] [true, true] fwd_rules% (fun _ => true) = true := by
+example (wy wx gm gn kv v : Nat) (al : Bool) :
+    (gemmRegB wy wx gm gn kv v al).Closed [] [true, true] fwd_rules% (fun _ => true) = true := by
   kernel_closed
 
-/-- The register-blocked product with a `2 x 2` group and vectors of 2. -/
-def gemmReg22 : Kernel := gemmReg 2 2 1 1 2
+/-- The register-blocked product with a `2 x 2` group and vectors of 2, loads element by element where needed
+(`al := false`); one product is a batch of one (`GY` the number of rows of groups of the launch). -/
+def gemmRegB22 : Kernel := gemmRegB 2 2 1 1 2 (al := false)
 
-example : gemmReg22.SmoothFree fwd_rules% := by unfold gemmReg22; kernel_smooth_free
-example : gemmReg22.Closed [] [true, true] fwd_rules% = true := by kernel_rfl
+example : gemmRegB22.SmoothFree fwd_rules% := by unfold gemmRegB22; kernel_smooth_free
+example : gemmRegB22.Closed [] [true, true] fwd_rules% = true := by kernel_rfl
 
--- differentiated in `A` and `B`: `dA = 1`, `dB = 0` gives `dC = dA B`; differentiated in `B` only with
--- `dB` the identity gives `dC = A`
+-- a batch of one (`GY = 1` row of groups on a grid of `1 x 1` groups) and `alpha = 1`; differentiated in `A` and
+-- `B`: `dA = 1`, `dB = 0` gives `dC = dA B`; differentiated in `B` only with `dB` the identity gives `dC = A`
 /-- info: ([(0, 12.000000), (1, 14.000000), (2, 12.000000), (3, 14.000000)],
  [(0, 1.000000), (1, 2.000000), (2, 3.000000), (3, 4.000000)]) -/
 #guard_msgs in
 #eval
-  let ps : Env Float64 gemmReg22.sig.params := ((2 : Int), (2 : Int), (2 : Int), ())
-  let k := gemmReg22.fwd (bufs := [true, true]) (rules := fwd_rules%)
+  let ps : Env Float64 gemmRegB22.sig.params := ((2 : Int), (2 : Int), (2 : Int), (1 : Int), (1 : Float64), ())
+  let k := gemmRegB22.fwd (bufs := [true, true]) (rules := fwd_rules%)
   let ins : Bufs Float64 k.sig.bufs := (mat2 1 2 3 4, mat2 1 1 1 1, mat2 5 6 7 8, mat2 0 0 0 0, ())
-  let kB := gemmReg22.fwd (bufs := [false, true]) (rules := fwd_rules%)
+  let kB := gemmRegB22.fwd (bufs := [false, true]) (rules := fwd_rules%)
   let insB : Bufs Float64 kB.sig.bufs := (mat2 1 2 3 4, mat2 5 6 7 8, mat2 1 0 0 1, ())
   (k.outStores (R := Float64) ps ins [1, 1] 1, kB.outStores (R := Float64) ps insB [1, 1] 1)
 

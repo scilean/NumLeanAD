@@ -107,7 +107,8 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   engine discharges it from the caller's context or names it.
   Also the tiled matrix product `gemmM` on matrices `R^[I, K]` (`VMap.BufsRel.tensor` and
   `HasTan.of_hasFwdFDeriv_tensor` are for any index type) with `autodiff normAB in A` over it.
-  Also the reductions of NumLean's kernel library `sumPartials`, `dotPartials` (an active accumulator, `fma`, a shared array,
+  Also the reductions of NumLean's kernel library: `sumPartials`, and `dotPartials`, a local launch of NumLean's
+  dot lanes `dotLanesN8` on two vectors (as `Ops.dotPartialsRef`; an active accumulator, `fma`, a shared array,
   barriers) and `autodiff dotK in x y` over both. A rule takes `[TensorRingOps Rs R]` of the caller as a binder
   when the function's own context only has NumLean's host default (`withClasses`).
 - `Tests/NumLeanADKernelDevice.lean` (library `NumLeanADKernelDevice`, not a default target: needs an OpenCL
@@ -233,7 +234,8 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   `axpyR`, `axpyR.fwd` (one `runAll` launch of the derivative program) and the rule
   `axpyR.arg_a1a2.HasFwdFDeriv_rule`: the same on `Kernel.run`.
 - `Fwd/Examples.lean` — the derivative programs of the examples, `Smooth` discharged (`axpy_smooth`,
-  `gemmTiled_smooth` with the rule of `fma`, `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
+  `gemmTiled_smooth` with the rule of `fma`, `gemmRegB_smooth` (NumLean's register-blocked product of a batch, every
+  shape), `rsqrt_smooth`, `shade_smooth` by the check for the flags), `axpy_hasDerivAt`, `axpy_hasFwdFDeriv` (NumLeanAD's
   `HasFwdFDeriv` on tensors), and runs at `Float64` against exact derivatives.
 
 ## `NumLeanAD/` — the engine (the modules below do not use NumLean; nothing enforces it)

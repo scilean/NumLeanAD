@@ -1,6 +1,8 @@
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Fwd.RuleExample
 import NumLean.Kernel.Lib.ReduceRun
+import NumLean.Kernel.Lib.ReduceNLemmas
+import NumLean.Kernel.IR.Axes
 import NumLean.Kernel.Lib.GemmLemmas
 
 /-!
@@ -182,19 +184,32 @@ end Engine
 
 /-! ### The reductions of the kernel library
 
-`NumLean.KernelLang.sumPartials` and `NumLean.KernelLang.dotPartials` are launches of NumLean's kernel library: lanes with an
-accumulator (an active private variable), `fma` (a primitive, differentiated by its registered rule), a shared
-array, barriers and a halving tree. The command differentiates them as they are; their definitions are stated
-with the separate classes (`[ROps R] [ArrayType Rs R] …`), so the rules take the tensor operations of the
-caller. -/
+`NumLean.KernelLang.sumPartials` is a launch of NumLean's kernel library, and `dotPartials` below launches its
+lanes of the dot product, `dotLanesN8` (`Lib/ReduceN.lean`, the kernel of NumLean's `Ops.dotPartialsByLanes`), on
+two contiguous vectors, written like NumLean's reference launch `Ops.dotPartialsRef`: lanes with an accumulator (an
+active private variable), `fma` (a primitive, differentiated by its registered rule), a shared array, barriers and
+a halving tree. The command differentiates them as they are; they are stated with the separate classes
+(`[ROps R] [ArrayType Rs R] …`), so the rules take the tensor operations of the caller. -/
+
+/-- The partial dot products of `x` and `y` over `G` groups of `256` lanes, into `zero`: the launch of
+`dotLanesN8` on one axis of `n` entries, both vectors at the offset `0` with the stride `1`. The integers of the
+launch are written out (the stride `1` and the extent `n` of the axis, then the offset and the stride of `x` and of
+`y`): they are `Axes.axesInts [n] [0, 1, 0, 1]`, the form of the independence proof, by definition. -/
+def dotPartials {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+    [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R] (G : Nat) {n : Nat} (x y : R^[n]) (zero : R^[G]) :
+    R^[G] :=
+  (dotLanesN8 1).run ((n : Int), ((G * 2 ^ 8 : Nat) : Int), (1 : Int), (n : Int), (0 : Int), (1 : Int), (0 : Int),
+      (1 : Int), ())
+    (AnyBuf.ofTensor x, AnyBuf.ofTensor y, ()) [G] zero
+    (Reduce.Lemmas.dotN_independent 8 1 n (G * 2 ^ 8 : Nat) (Axes.axesInts [n] [0, 1, 0, 1]) _ _ G G)
 
 kernel_fwd NumLean.KernelLang.sumPartials in x
-kernel_fwd NumLean.KernelLang.dotPartials in x y
+kernel_fwd dotPartials in x y
 
 -- the active private variables of the lanes of the dot product: the accumulator
 /-- info: [false, false, true, false] -/
 #guard_msgs in
-#eval (List.range 4).map NumLean.KernelLang.dotPartials.fwdKernel_acts
+#eval (List.range 4).map dotPartials.fwdKernel_acts
 
 /-- The dot product by two launches: the partial dot products of `G` groups, then their sum. -/
 def dotK (G : Nat) (x y : R^[n]) : R^[1] := sumPartials 1 (dotPartials G x y 0) 0
