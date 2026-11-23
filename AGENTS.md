@@ -20,12 +20,18 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `gradbench-time` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs, computation and JSON encoding apart |
 | `microbench` | `lean_exe` | `Benchmarks/NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the hand-written tape-form gradients (`Tests/NumLeanADNumLeanTests/Tape*.lean`) against the closure form on the `llsq`, `ode`, `kmeans`, `lse`, `gmm` and `lstm` reference inputs, the by-reference tapes as a variant column |
+| `NumLeanADKernelDevice` | `lean_lib` | `Tests/NumLeanADKernelDevice.lean` | the derivative launches of `NumLeanADKernel` on an OpenCL device against the host, checked at build time (needs a device with `cl_khr_fp64`); the only library that imports NumLeanOpenCL |
+| `kernelDeviceBench` | `lean_exe` | `Benchmarks/KernelDeviceBench.lean` | the five-point stencil `flux2` and its derivatives (tangent, pullback by tape, slots, one launch) on the device (`CL Float64`, `CL Float32`) against host `Float64`, timed |
 | `finindexbench` | `lean_exe` | `Benchmarks/FinIndexBench.lean` | NumLean's index paths (`Fin`, `Nat`, `Idx64` loops and reads, `ofFn` over a product, `setElem`) against raw `USize` loops; imports `NumLean` only |
 
 ## `NumLeanADKernel/` — forward and reverse mode of work-group programs (experiment)
 
 Everything is in the namespace `NumLean.KernelLang`, about the `Kernel` of NumLean's kernel language (branch
-`kernel-port` of NumLean; NumLean is a path dependency on `../NumLean-kp-stable2` until that branch is merged).
+`kernel-port` of NumLean, pinned by its full hash in `lakefile.lean` and the manifest). **The OpenCL backend**
+is NumLeanOpenCL's branch `kernel-port` (`KernelOps (CL Float32)`, `KernelOps (CL Float64)`), required by the
+package and pinned the same way, with the same NumLean pin; only `NumLeanADKernelDevice` and `kernelDeviceBench`
+import it (Lake has no per-target `require`: the package is fetched, nothing of it is built for the default
+targets).
 **The launch grid**: a program reads the position of its group from its context (`Expr.gid`, `Expr.gaxis`,
 `Expr.odim`: constants for differentiation), there is no `group` parameter, and `Prog.eval`, `RaceFree`, `wctx`,
 `uctx` and everything stated with them take the extents `gdims` of the grid. The index of the work item `lid` of a
@@ -111,10 +117,18 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   dot lanes `dotLanesN8` on two vectors (as `Ops.dotPartialsRef`; an active accumulator, `fma`, a shared array,
   barriers) and `autodiff dotK in x y` over both. A rule takes `[TensorRingOps Rs R]` of the caller as a binder
   when the function's own context only has NumLean's host default (`withClasses`).
-- `Tests/NumLeanADKernelDevice.lean` (library `NumLeanADKernelDevice`, not a default target: needs an OpenCL
-  device at build time; **it does not build on the branch `kernel-port`**: the OpenCL backend of the kernel language,
-  the old `NumLeanKernelOpenCL`, is not ported to NumLean yet, and the file still imports it) — the derivative launches (`axpy`, the lanes of the dot product, the tiled matrix product on matrices) on
-  `CL Float64` against the host, equal bit for bit.
+- `Tests/NumLeanADKernelDevice.lean`, `Tests/NumLeanADKernelDevice/` (library `NumLeanADKernelDevice`, not a
+  default target: imports NumLeanOpenCL and runs on an OpenCL device with `cl_khr_fp64` at build time) — the
+  derivatives on the device against the host. `Backend.lean`: the model bundle `RealModelOps` of `CL Float64`
+  and `CL Float32` (assembled from NumLeanOpenCL's instances; the pattern kernels are stated with the bundle),
+  `Backend R Rs` (test data in and out of host `Float64`, host `Float32`, `CL Float64`, `CL Float32`), `Run`,
+  `verdict`, `four% f args` (an example on the four scalars), `withLaunches` (the launch counter). `Launch.lean`:
+  `axpyR.fwd`, the lanes of the dot product, the tiled matrix product, `rsqrtD.revDeriv` on `CL Float64`, bit for
+  bit. `Pattern.lean`: `quad1`, `lap1`, `slope1`, `react`, `grad1`, `lap2`, `flux2`, `lap3` forward and reverse;
+  `Mesh.lean`: `p1Energy`, `ellMul` (tables, two inputs, in place); `Diffusion.lean`: `stepS` (the parameter
+  through `autodiff`), `twoSteps`, the three adjoints, the launches of one pullback. Each check: device = host
+  bit for bit at `Float64` and `Float32`, `CL Float32` within `2e-6` of `Float64`, the dot-product test on the
+  device (`1e-12`, `1e-5`); the device's own dot products are not the host's bit for bit (NumLean's lanes).
 - `Rev/` — reverse mode: the **own index** access pattern of a work-group program, and **kernels given as
   access patterns and a local function** (`Rev/Pattern*.lean`: stencils, tables, patterns of the user, several
   differentiated inputs and outputs, tensors over any index types; forward and reverse mode); design and state
@@ -414,7 +428,9 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `gradbench_tool.md` — the GradBench tool, its shim and the decisions behind the primals.
 - `kernel_reverse_design.md` — reverse mode of work-group programs: the decisions (the adjoint identity as the
   contract, access patterns outside the IR, two launches or one), the state (own index; the split form with
-  `shiftT`; **the fused form of 2026-11-21: `PatternKernel`, launch A and launch B, what is not done**).
+  `shiftT`; **the fused form of 2026-11-21: `PatternKernel`, launch A and launch B, what is not done**; the tape and
+  the choice of the adjoint; **the derivatives on the GPU through NumLeanOpenCL (2026-11-23): results, launches,
+  timings**).
 - `numleankernel_requests.md`, `numleankernel_reverse_requests.md` — what the AD of kernels asks of NumLean's
   kernel language: forward mode; reverse mode N1 to N5 (delivered on NumLean's `kernel-port`) and N6 (after
   their first use: a pattern in a larger signature, patterns on flat tensors, a tree at an item of another
@@ -430,7 +446,11 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - Build: `lake build` (the default targets: the library and the two test libraries, the engine's
   and the Tensor rules'),
   `lake build NumLeanADGradBench` (the primals), `lake build NumLeanADGradBenchTests` (the
-  reference checks at `Float64`), `lake build gradbench gradbench-time` (the executables).
+  reference checks at `Float64`), `lake build gradbench gradbench-time` (the executables),
+  `lake build NumLeanADKernelDevice` (the device checks; needs an OpenCL device), `lake build kernelDeviceBench`.
+  The checkout of NumLeanOpenCL in `.lake/packages/NumLeanOpenCL` may be a `git clone --shared` of a local
+  checkout at the pinned commit with its `.lake/build` copied (`cp -a --reflink=auto`): Lake accepts the build
+  when NumLean is the same commit, so nothing of NumLeanOpenCL is rebuilt.
 - Never build Mathlib: `lake exe cache get` first; never `lake clean`.
 - Never edit NumLean (`.lake/packages/NumLean`): a missing or awkward thing goes to
   `ai/notes/numlean_gaps.md` (what, where hit, proposed signature); a general Mathlib fact goes to

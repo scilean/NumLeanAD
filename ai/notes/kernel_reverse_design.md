@@ -1,6 +1,7 @@
 # Reverse mode of work-group programs: design, before any code
 
-Written 2026-11-24 on `exp/kernel-ad`; the state sections below record what was built since (latest: 2026-11-22). Forward mode is done (`NumLeanADKernel/Fwd/`,
+Written 2026-11-24 on `exp/kernel-ad`; the state sections below record what was built since (latest: 2026-11-23,
+the derivatives on the GPU). Forward mode is done (`NumLeanADKernel/Fwd/`,
 the command `kernel_fwd`); this note says what reverse mode has to decide and what I recommend.
 
 ## Decisions of the owner (2026-11-24), which replace parts of what follows
@@ -26,7 +27,7 @@ Done, for the own-index pattern and one tensor argument: the contract and its pr
 on the derivative program by a check (`WKernel.localAt`), so the existing programs (`axpy`, `rsqrt`) need no new
 front end. The derivative of such a launch is diagonal, hence its own adjoint: the pullback at `w` is one launch
 of the derivative program with `w` in the place of the tangent input (`hasRevFDeriv_of_local_self`); device =
-host in `Tests/NumLeanADKernelDevice.lean`. No adjoint program is needed for this pattern. Several
+host in `Tests/NumLeanADKernelDevice/Launch.lean`. No adjoint program is needed for this pattern. Several
 arguments and scalar parameters are done (`Rev/Parts.lean`): the pullback of the tensor `x_b` is the tangent with
 `w` in the place of `dx_b` and zero elsewhere, the pullback of a scalar is the tangent in the direction `1` dotted
 with `w`; that is **one launch of the derivative program per named argument**. One adjoint program with an
@@ -221,6 +222,74 @@ forward derivative once per backward slot and reloads the slots of the item each
 last bit on these data. `adjointCosts` orders them the same way ([slots, tape, one] = [1921, 315, 1935] and
 [5698, 493, 5760]); it overestimates the gain of the tape (the loads and the launch overhead are not in it).
 In the interpreter the absolute numbers are large; the ratios are what the choice uses.
+
+## State (2026-11-23, branch `kernel-port`): the derivatives on the GPU through NumLeanOpenCL
+
+**Ported.** NumLeanAD requires NumLeanOpenCL (`kernel-port` at `3c0e378e`, pinned by its full hash, the same
+NumLean `fb851c2f`). Only the library `NumLeanADKernelDevice` (`Tests/NumLeanADKernelDevice/`) and the executable
+`kernelDeviceBench` import it; Lake has no per-target `require`, so the package is fetched for every user, but none
+of it is built for the default targets. Nothing in `NumLeanADKernel/` changed: the launches are generic in
+`[KernelOps R]`, and `KernelOps (CL Float32)`/`(CL Float64)` of NumLeanOpenCL run each of them as one launch of
+NumLean's generated OpenCL. The one missing piece was the bundle `RealModelOps (CL K) (CLBuffer K)` (the pattern
+kernels are stated with it); it is assembled from NumLeanOpenCL's instances in `Backend.lean` (NumLeanOpenCL does
+not declare it; nothing else was missing in NumLean or NumLeanOpenCL).
+
+**Results** (RTX 5070 Ti, `lake build NumLeanADKernelDevice`, checked at build time against NumLean's interpreter on
+host `Float64` and host `Float32`): for `quad1`, `lap1`, `slope1`, `react`, `grad1`, `lap2`, `flux2`, `lap3`,
+`p1Energy`, `ellMul` (also in place), the diffusion step with its parameter through `autodiff` and two steps
+through the engine, **the value, the tangent and the pullback on the device are the host's bit for bit, at
+`Float64` and at `Float32`**, for the three adjoints (tape, slots, one) each. The device runs the same operations
+in the same order (`FP_CONTRACT OFF`, `fma` only where the program calls it, launch B sums in the order of the
+backward slots). `CL Float32` is within `2e-6` of `Float64` (relative to the largest entry). The dot-product test
+`⟪tangent(v), w⟫ = ⟪v, pullback(w)⟫` holds on the device to `1e-12` (`Float64`) and `1e-5` (`Float32`); the
+device's dot products themselves are NumLean's lanes, not the host's sum bit for bit. On the device the slots and
+the one launch agree bit for bit, the tape differs in the last bits (`2.9e-16` relative at `Float64`, `1.6e-7` at
+`Float32`: its reverse sweep associates the chain rule otherwise).
+
+**Launches of one pullback** (`CL Float64`, steady state): `flux2` (one input): tape 3, slots 3 (a fill of the zero
+cotangent, launch A, launch B), one 2 (the fill, the one launch); the step (two inputs): tape 4, slots 4, one 3. The
+forward run is 1 launch, the tangent (`fwdDeriv`: value and tangent) 2. The first pullback of a process fills a
+constant zero tensor once more.
+
+**Timing** (`kernelDeviceBench --profile`, `flux2`, ms per call; `kernels` = the device time of the kernels):
+
+| grid | operation | CL Float64 | CL Float32 | kernels F64 | kernels F32 | host Float64 |
+|---|---|---|---|---|---|---|
+| 256² | forward | 0.020 | 0.020 | 0.006 | 0.004 | 15617 |
+| 256² | tangent | 0.130 | 0.130 | 0.009 | 0.005 | 38851 |
+| 256² | pullback tape | 0.208 | 0.207 | 0.021 | 0.017 | 24381 |
+| 256² | pullback slots | 0.167 | 0.164 | 0.022 | 0.017 | 93586 |
+| 256² | pullback one | 0.207 | 0.209 | 0.036 | 0.017 | 272941 |
+| 1024² | forward | 0.033 | 0.020 | 0.032 | 0.014 | |
+| 1024² | tangent | 0.130 | 0.130 | 0.075 | 0.017 | |
+| 1024² | pullback tape | 0.209 | 0.208 | 0.170 | 0.101 | |
+| 1024² | pullback slots | 0.184 | 0.168 | 0.181 | 0.101 | |
+| 1024² | pullback one | 0.407 | 0.214 | 0.404 | 0.132 | |
+| 4096² | forward | 0.453 | 0.229 | 0.452 | 0.228 | |
+| 4096² | tangent | 1.0 | 0.274 | 1.0 | 0.273 | |
+| 4096² | pullback tape | 2.6 | 2.0 | 2.6 | 1.3 | |
+| 4096² | pullback slots | 2.8 | 2.0 | 2.8 | 1.3 | |
+| 4096² | pullback one | 5.7 | 1.8 | 5.7 | 1.8 | |
+
+The host column is NumLean's interpreter of the kernel language, compiled (`instKernelOpsDefault`; there is no
+compiled host code for a generated kernel): one call at 256², 0.24 ms per item for the forward run (the host's
+ratios are those of the interpreter of 2026-11-22: tape 1.6, slots 6.0, one 17.5 forward runs). Every entry the
+benchmark read on the device was the host's bit for bit. It is linear in
+the items, so 1024² and 4096² would take 16 and 256 times as long (minutes to hours per call) and were not run.
+What the device numbers say:
+
+* **Up to 1024² a derivative launch costs about 0.12 ms on the host side** (the wall time against the kernels: the
+  forward launch `K.forward` 0.02 ms, the tangent and every launch of a pullback about 0.06 to 0.12 ms more). The
+  derivative kernels (`K.tanK rules acts`, `K.slotCot`, `K.tapeK`, `K.gatherT`, `K.oneK`) are the values of functions,
+  so a new kernel object at every call; NumLeanOpenCL's driver memo goes by the object first. Not measured further;
+  building them once (`Kernel.built` with a constant, as NumLean's library does) is the likely remedy.
+* **At 4096² the pullbacks are bandwidth-bound**: the slot buffer is `slots = 5` values per item (670 MB at
+  `Float64`), written by launch A and read by launch B; the tape and the slots take the same time (the derivative
+  arithmetic is not the cost). The one launch writes no slot buffer but recomputes the derivative per backward slot:
+  at `Float32` it is the fastest (1.8 ms against 2.0), at `Float64` the slowest (5.7 ms: the consumer GPU's `double`
+  rate). `adjointCosts` (which counts operations, not memory) picks the tape; on the device the choice between tape
+  and slots does not matter here, and `one` wins only at `Float32`.
+* A pullback is 4 to 6 forward runs at 4096² (tape: 2.6 / 0.45 at `Float64`, 1.3 / 0.23 kernels at `Float32`).
 
 ## How the slot patterns are done (2026-11-25): the pattern is a launch of its own
 
