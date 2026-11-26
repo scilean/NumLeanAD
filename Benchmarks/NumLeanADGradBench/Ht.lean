@@ -2,6 +2,7 @@ module
 
 public import NumLeanADGradBench.Common
 public import NumLeanADGradBench.Ba
+public import NumLeanADGradBench.Kernel
 
 @[expose] public section
 
@@ -283,6 +284,40 @@ def objectiveComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (baryResidual (Tensor.ofFn fun k => us[ij.1, k]) (triangleRows model pos (corr.get ij.1))
       (Tensor.ofFn fun j => points[ij.1, j]))[ij.2]
 
+/-! ### At `Float64`: the residuals of the complicated variant as one kernel launch
+
+`objectiveComplicated` computes, per point and coordinate, `baryResidual` of three small tensors
+(the barycentric coordinates, the triangle's rows, the point), each a heap allocation: at
+`c = 100000` points this is most of the objective. `objectiveComplicatedK` computes the residuals
+in one launch over `Fin np × Fin 3` of a kernel compiled to C (`Tensor.ofFnK`), the vertices read
+through the lookup maps; the skinned positions are computed before, as in the generic program. It
+is `objectiveComplicated` at `Float64` (`objectiveComplicatedK_eq`). -/
+
+/-- The residual `point − (u₀ P₀ + u₁ P₁ + (1 − u₀ − u₁) P₂)` of every point and coordinate, one
+launch. -/
+def baryResidualsK {nv nt np : Nat} (us : Float64^[np, 2]) (model : Model Float64 _ nv nt)
+    (corr : Tensor.LookupMap np nt) (points : Float64^[np, 3]) (pos : Float64^[nv, 3]) :
+    Float64^[np, 3] :=
+  Tensor.ofFnK fun ij =>
+    let t := corr.get ij.1
+    let u₀ := us[ij.1, (0 : Fin 2)]
+    let u₁ := us[ij.1, (1 : Fin 2)]
+    points[ij.1, ij.2] - (u₀ * pos[model.tri0.get t, ij.2] + u₁ * pos[model.tri1.get t, ij.2] +
+      (1 - u₀ - u₁) * pos[model.tri2.get t, ij.2])
+
+/-- GradBench `ht/objective`, complicated variant, at `Float64` through `baryResidualsK`. -/
+def objectiveComplicatedK {nv nt np : Nat} (theta : Float64^[26]) (us : Float64^[np, 2])
+    (model : Model Float64 _ nv nt) (corr : Tensor.LookupMap np nt) (points : Float64^[np, 3]) :
+    Float64^[np, 3] :=
+  baryResidualsK us model corr points (skinnedVertexPositions model (toPoseParams theta))
+
+theorem objectiveComplicatedK_eq {nv nt np : Nat} (theta : Float64^[26]) (us : Float64^[np, 2])
+    (model : Model Float64 _ nv nt) (corr : Tensor.LookupMap np nt) (points : Float64^[np, 3]) :
+    objectiveComplicatedK theta us model corr points = objectiveComplicated theta us model corr points := by
+  simp only [objectiveComplicatedK, baryResidualsK, objectiveComplicated, baryResidual, triangleRows,
+    Tensor.Lemmas.ofFnK_eq, Tensor.Lemmas.getElem_ofFn]
+  rfl
+
 /-! ### The Jacobian -/
 
 /-- The unit direction `e_c` of `R^[26]`. -/
@@ -314,8 +349,8 @@ def jacobianComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (model : Model R Rs nv nt) (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) :
     R^[26, np, 3] × R^[np, 3, 2] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
-  ((Tensor.ofFn fun c : Fin 26 =>
-      (objectiveComplicated.fwdDeriv theta us model corr points (unit26 c)).2).uncurry,
+  let J := (objectiveComplicated.vecFwdDeriv theta us model corr points (Fin 26) 26 eye26).2
+  (Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)],
    (Tensor.ofFn fun i : Fin np =>
       let u : R^[2] := Tensor.ofFn fun k => us[i, k]
       let P := triangleRows model pos (corr.get i)
