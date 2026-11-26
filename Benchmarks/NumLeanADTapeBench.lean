@@ -21,7 +21,7 @@ One row per `llsq` reference input (`Benchmarks/gradbench/reference/llsq-*.json`
 `Ode.gradient` against `odeGradientTape` (`Tests/NumLeanADNumLeanTests/TapePrograms.lean`), the `kmeans`
 inputs: `KMeans.dir` against `dirTape` (the point tapes copied into the slab) and `dirTapeRef` (by
 reference), the `lse` inputs: `Lse.gradient` against `lseGradientTape`
-(`Tests/NumLeanADNumLeanTests/TapeKMeans.lean`), and the `gmm` inputs: `Gmm.jacobian` against
+(`Tests/NumLeanADNumLeanTests/TapeKMeans.lean`), and the `gmm` inputs: `Gmm.jacobianLoops` against
 `jacobianTape` (the point tapes in the dense stacks) and `jacobianTapeRef` (by reference,
 `Tests/NumLeanADNumLeanTests/TapeGmm.lean`), and the `lstm` inputs: `Lstm.jacobian` against the dense
 one-pass `jacobianTape`, with the by-reference `jacobianTapeRef` as the variant and a third
@@ -203,12 +203,12 @@ def gmmRow (reps : Nat) (file : String) : IO Unit := do
     let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
     let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
     let x' ← ofExcept (matrixOf "x" x n d)
-    let (tc, rc) ← timeIt reps fun _ => Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let (tc, rc) ← timeIt reps fun _ => Gmm.jacobianLoops alpha' mu' q' l' x' m gamma
     let (tt, rt) ← timeIt reps fun _ =>
       NumLeanADNumLeanTests.Tape.Gmm.jacobianTape alpha' mu' q' l' x' m gamma
     let (tr, rr) ← timeIt reps fun _ =>
       NumLeanADNumLeanTests.Tape.Gmm.jacobianTapeRef alpha' mu' q' l' x' m gamma
-    let (tc2, _) ← timeIt reps fun _ => Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let (tc2, _) ← timeIt reps fun _ => Gmm.jacobianLoops alpha' mu' q' l' x' m gamma
     let check := max (gmmDist rt rc) (gmmDist rr rc)
     IO.println s!"| gmm | {file} | {cell tc} | {cell tt} | {ratio tc tt} | {cell tr} | \
       {ratio tc tr} | {cell tc2} | {check} |"

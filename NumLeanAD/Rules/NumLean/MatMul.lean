@@ -256,4 +256,123 @@ theorem Tensor.matMul.arg_a0a1.HasRevFDerivUpdate_rule :
 
 end Rules
 
+section RulesBlockCols
+
+/-! The same rules with the columns `Fin a × Fin b` (a block of `a` matrices of `b` columns side
+by side, gmm's `x *ᵥ W`): the rule compiler needs the column index types bare (E40). -/
+
+variable {X : Type*} [NormedAddCommGroup X] {n m a b : ℕ}
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Tensor.matMul.arg_a0a1.blockCols.HasFwdFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] (f : X → R^[n, m]) (g : X → Tensor R (Fin m × (Fin a × Fin b))) {f' g'}
+      (hf : HasFwdFDeriv R f f') (hg : HasFwdFDeriv R g g'),
+    HasFwdFDeriv R (fun w => (f w) *ᵥ (g w))
+      (fun w dw =>
+        let' (A, dA) := f' w dw
+        let' (B, dB) := g' w dw
+        (A *ᵥ B, A *ᵥ dB + dA *ᵥ B)) := by
+  letI := rclikeOfOps R
+  intro _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, hfd'⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgd'⟩ := hg
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin a × Fin b)
+  apply hasFwdFDeriv_from_hasFDerivAt
+    (df := fun w => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)))
+  · intro w
+    exact (hB.hasFDerivAt (f w, g w)).comp w ((hfd w).prodMk (hgd w))
+  · intro w dw
+    simp only [hfv, hgv, ← hfd', ← hgd', ContinuousLinearMap.comp_apply,
+      ContinuousLinearMap.prod_apply, hB.deriv_apply]
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDeriv_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+      (f : X → R^[n, m]) (g : X → Tensor R (Fin m × (Fin a × Fin b))) {f' g'}
+      (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
+    HasRevFDeriv R (fun w => (f w) *ᵥ (g w))
+      (fun w =>
+        let' (A, df) := f' w
+        let' (B, dg) := g' w
+        (A *ᵥ B, fun dC =>
+          let dB := (Tensor.ofFn fun ji : Fin m × Fin n => A[ji.2, ji.1]) *ᵥ dC
+          let dA := dC *ᵥ (Tensor.ofFn fun lj : (Fin a × Fin b) × Fin m => B[lj.2, lj.1])
+          let dw := dg dB
+          let dw := df dA dw
+          dw)) := by
+  letI := rclikeOfOps R
+  intro _ _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
+  obtain ⟨hgv, dg, hgd, hga⟩ := hg
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin a × Fin b)
+  refine ⟨fun w => ?_, fun w => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)),
+    fun w => ?_, fun w => ?_⟩
+  · simp only [hfv, hgv]
+  · exact (hB.hasFDerivAt (f w, g w)).comp w ((hfd w).prodMk (hgd w))
+  · have h := HasAdjoint.add
+      (HasAdjoint.comp (Tensor.hasAdjoint_matMul_right (f w)) (hga w))
+      (HasAdjoint.comp (Tensor.hasAdjoint_matMul_left (g w)) (hfa w))
+    have e : (fun dw => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)) dw) =
+        fun dw => (f w) *ᵥ (dg w dw) + (df w dw) *ᵥ (g w) := by
+      funext dw
+      simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.prod_apply, hB.deriv_apply]
+    refine HasAdjoint.congr_adj _ _ _ (e ▸ h) ?_
+    funext dC
+    simp only [hfv, hgv, hfu]
+
+set_option linter.unusedVariables false in
+@[data_synth]
+theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDerivUpdate_rule :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+      (f : X → R^[n, m]) (g : X → Tensor R (Fin m × (Fin a × Fin b))) {f' g'}
+      (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
+    HasRevFDerivUpdate R (fun w => (f w) *ᵥ (g w))
+      (fun w =>
+        let' (A, df) := f' w
+        let' (B, dg) := g' w
+        (A *ᵥ B, fun dC dw =>
+          let dB := (Tensor.ofFn fun ji : Fin m × Fin n => A[ji.2, ji.1]) *ᵥ dC
+          let dA := dC *ᵥ (Tensor.ofFn fun lj : (Fin a × Fin b) × Fin m => B[lj.2, lj.1])
+          let dw := dg dB dw
+          let dw := df dA dw
+          dw)) := by
+  letI := rclikeOfOps R
+  intro _ _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
+  obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
+  have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
+    (L := Fin a × Fin b)
+  haveI := Tensor.finiteDimensional (R := R) (Rs := Rs) (I := Fin n × (Fin a × Fin b))
+  have hr := fun w => Tensor.hasAdjoint_matMul_right (R := R) (Rs := Rs) (L := Fin a × Fin b) (f w)
+  have hl := fun w => Tensor.hasAdjoint_matMul_left (R := R) (Rs := Rs) (I := Fin n) (g w)
+  refine ⟨fun w => ?_, fun w => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)),
+    fun w => ?_,
+    fun w => (dg' w).comp (hr w).toContinuousLinearMap
+      + (df' w).comp (hl w).toContinuousLinearMap,
+    fun w => ?_, ?_⟩
+  · simp only [hfv, hgv]
+  · exact (hB.hasFDerivAt (f w, g w)).comp w ((hfd w).prodMk (hgd w))
+  · have h := HasAdjoint.add
+      (HasAdjoint.comp (hr w) (hga w))
+      (HasAdjoint.comp (hl w) (hfa w))
+    have e : (fun dw => (hB.deriv (f w, g w)).comp ((df w).prod (dg w)) dw) =
+        fun dw => (f w) *ᵥ (dg w dw) + (df w dw) *ᵥ (g w) := by
+      funext dw
+      simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.prod_apply, hB.deriv_apply]
+    refine HasAdjoint.congr_adj _ _ _ (e ▸ h) ?_
+    funext dC
+    simp only [add_apply, ContinuousLinearMap.comp_apply, HasAdjoint.toContinuousLinearMap_apply]
+  · intro w dC dw
+    simp only [hfv, hgv, hfu, hgu, add_assoc, add_apply, ContinuousLinearMap.comp_apply,
+      HasAdjoint.toContinuousLinearMap_apply]
+
+end RulesBlockCols
+
 end NumLeanAD
