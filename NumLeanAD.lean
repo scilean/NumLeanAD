@@ -57,6 +57,7 @@ public import NumLeanAD.Rules.NumLean.VecMatMul
 public import NumLeanAD.Rules.NumLean.VecFwd
 public import NumLeanAD.Rules.NumLean.VecFwdSparse
 public import NumLeanAD.Rules.NumLean.MatMul
+public import NumLeanAD.Rules.NumLean.SparseMatMul
 public import NumLeanAD.Rules.NumLean.LogSumExp
 public import NumLeanAD.Rules.NumLean.TensorOps
 public import NumLeanAD.Rules.NumLean.Replicate

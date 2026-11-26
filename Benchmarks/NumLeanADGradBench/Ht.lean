@@ -31,7 +31,8 @@ Every stage is an `autodiff` primitive with its forward rule (`rules := fwd`): t
 directions of `theta` (`jacobianSimple`, `jacobianComplicated`), plus, in the complicated variant,
 the two columns of each point's own barycentric coordinates (`baryResidual.fwdDeriv`). The skeleton
 fold is a `for_all_fast` loop over `boneStep` (one bone: relative, absolute, written into its row),
-the skinning a loop over `skinStep` (one bone's weighted contribution to every vertex).
+the skinning one product of the sparse matrix of the weights times the base positions with the
+stacked bone transforms (`Model.skin`, `boneTransforms`).
 `angleAxisToRotationMatrix` branches on the value `‖aa‖ < 10⁻⁴` and divides by `‖aa‖` in the other
 branch: its rules take the hypotheses `hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001`
 (selects the branch, so the program is the rotation) and `hpos : ∀ aa : R^[3], 0 < aa.dot aa`
@@ -55,6 +56,14 @@ pattern matcher unfolds the abbreviation in the terms it matches but not in the 
 state, and the `forAllInAcc` rule then fails to match (`the body does not match`). -/
 abbrev nBones : Nat := 22
 
+/-- The skinning weights times the base positions as one sparse matrix, row `v`, column `(b, k)`:
+`weight_{v,b} · p_{v,k}`, stored where it is not `0`. A vertex has few bones (1.7 of 22 on average
+in GradBench's hands), so the matrix has about `7 nv` entries of its `88 nv`. -/
+def skinMatrixOf {R Rs : Type} [RealModelOps R Rs] {nv : Nat} (weights : R^[nv, 22])
+    (basePositions : R^[nv, 4]) : CsrMatrix R (Fin nv) (Fin 22 × Fin 4) :=
+  SparseMatrix.ofDense (Tensor.ofFn fun vbk : Fin nv × (Fin 22 × Fin 4) =>
+    weights[vbk.1, vbk.2.1] * basePositions[vbk.1, vbk.2.2])
+
 /-- The hand model with its skeleton, skinning weights and mesh. -/
 structure Model (R Rs : Type) [RealModelOps R Rs] (nv nt : Nat) where
   /-- Parent of each bone; `nBones` means none (the reference's `-1`). Parents precede children. -/
@@ -65,6 +74,10 @@ structure Model (R Rs : Type) [RealModelOps R Rs] (nv nt : Nat) where
   basePositions : R^[nv, 4]
   /-- Skinning weights, one row per vertex. -/
   weights : R^[nv, 22]
+  /-- The weights times the base positions as a sparse matrix (`skinMatrixOf`), built when the
+  model is loaded, as the lookup maps are: data of the model, not differentiated. -/
+  skin : CsrMatrix R (Fin nv) (Fin 22 × Fin 4)
+  skin_eq : skin = skinMatrixOf weights basePositions
   /-- The three vertices of each triangle. -/
   tri0 : Tensor.LookupMap nt nv
   tri1 : Tensor.LookupMap nt nv
@@ -190,28 +203,31 @@ def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     acc := boneStep model pose acc (finOfMem b hb)
   return acc
 
-/-- One bone of the skinning (`get_skinned_vertex_positions`): with `transform_b = absolute_b ·
-inverseBaseAbsolute_b`, adds `weight_{v,b} (transform_b p_v)_{0..2}` to every vertex; the bone's
-contribution is one `nv × 4` by `4 × 3` product. (A `sum` over the bones inside the `ofFn` is E19.) -/
-@[autodiff abs acc (rules := fwd vfwd)]
-def skinStep {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (acc : R^[nv, 3])
-    (b : Fin 22) : R^[nv, 3] :=
-  let Tb : R^[4, 4] := (Tensor.ofFn fun ij : Fin 4 × Fin 4 => abs[b, ij.1, ij.2]) *ᵥ
-    (Tensor.ofFn fun ij : Fin 4 × Fin 4 => model.inverseBaseAbsolutes[b, ij.1, ij.2])
-  let TbT : R^[4, 3] := Tensor.ofFn fun kj => Tb[kj.2.castSucc, kj.1]
-  let M := model.basePositions *ᵥ TbT
-  Tensor.ofFn fun vj => acc[vj] + model.weights[vj.1, b] * M[vj]
+/-- The bone transforms `transform_b = absolute_b · inverseBaseAbsolute_b`, transposed and stacked
+along the bones: entry `((b, k), j) = transform_b[j, k]` for the output coordinates `j < 3`. -/
+@[autodiff abs (rules := fwd vfwd)]
+def boneTransforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
+    R^[Fin 22 × Fin 4, Fin 3] :=
+  -- the product of the two `4 × 4` matrices written out (a `sum` inside this `ofFn` is not taken by
+  -- forward mode: an unknown free variable)
+  Tensor.ofFn fun bkj : (Fin 22 × Fin 4) × Fin 3 =>
+    let b := bkj.1.1
+    let k := bkj.1.2
+    let j := bkj.2.castSucc
+    abs[b, j, (0 : Fin 4)] * model.inverseBaseAbsolutes[b, (0 : Fin 4), k] +
+      abs[b, j, (1 : Fin 4)] * model.inverseBaseAbsolutes[b, (1 : Fin 4), k] +
+      abs[b, j, (2 : Fin 4)] * model.inverseBaseAbsolutes[b, (2 : Fin 4), k] +
+      abs[b, j, (3 : Fin 4)] * model.inverseBaseAbsolutes[b, (3 : Fin 4), k]
 
-/-- The skinned positions `Σ_b weight_{v,b} (transform_b p_v)_{0..2}`: the skinning loop over the
-bones. -/
+/-- The skinned positions `Σ_b weight_{v,b} (transform_b p_v)_{0..2}`
+(`get_skinned_vertex_positions`): `pos[v, j] = Σ_{b,k} weight_{v,b} p_{v,k} transform_b[j, k]`, one
+product of the sparse `model.skin` (`skinMatrixOf`) with the stacked transforms (`SparseMatrix.matMul`; its rules,
+`Rules/NumLean/SparseMatMul.lean`, take the sparse matrix as a constant). -/
 @[autodiff abs
   (rules := fwd vfwd)]
 def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
-    R^[nv, 3] := Id.run do
-  let mut acc : R^[nv, 3] := Tensor.replicate 0
-  for_all_fast hb : b in 0...(22 : Nat) do
-    acc := skinStep model abs acc (finOfMem b hb)
-  return acc
+    R^[nv, 3] :=
+  model.skin *ᵥ boneTransforms model abs
 
 /-- `get_skinned_vertex_positions` with the global transform: `R^[nv, 3]`. -/
 @[autodiff pose
