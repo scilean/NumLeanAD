@@ -25,6 +25,69 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 
 Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps, computation only); ranges span the files of the eval.
 
+## Kernels, `TriangularIndex` and sparse skinning (2026-11-26)
+
+On NumLean `fb851c2f` (the kernel language in `NumLean/Kernel/`). What changed:
+
+* **`Float64` fast paths on NumLean's kernel language** (`NumLeanADGradBench/Kernel.lean`).
+  `Tensor.ofFnK` compiles its body to C only at a concrete `Float32`/`Float64` when the term is
+  elaborated, and the primals are generic in `R`, so a fast path is a second definition at
+  `Float64` over the primal's body. Each one is proved equal to the generic primal, and the tool
+  (`prepare`) serves it. The derivatives stay the engine's programs over the generic primals.
+  `@[kernel_rewrite]` equations: `sum` as `Fin.foldl`, and a read at a `TriangularIndex` as a read
+  of the storage at `toFin`. The library is `precompileLibrary`, so `#eval` in the reference tests
+  runs the compiled kernels.
+  * kmeans: `minDistsK` (the minimum over the centroids is a loop of the kernel) for `cost`, and
+    `sqDistsK` (all distances) for `dir`'s assignment. `costK_eq` and `dirK_eq` are equalities at
+    `Float64`.
+  * gmm: `mainTermsK`, every `main_term[ix, ik]` in one launch over `Fin n × Fin (k + 1)`.
+    `mainTerm_eq_compTerm` holds at a lawful scalar; at `Float64` the results differ in the last
+    bits (`dot` is NumLean's dispatch) and pass the reference checks.
+  * ht: `baryResidualsK`, the residuals of the complicated variant in one launch over
+    `Fin np × Fin 3`, with the vertices read through the lookup maps. `objectiveComplicatedK_eq`
+    is an equality at `Float64`.
+* **gmm on `TriangularIndex`**: `l : R^[k + 1, LTri d]`, with `LTri d = TriangularIndex d 1 .lower
+  .colMajor` (a notation, E20), so the reads are `l[ik, ltri j i _]`. `compTerm` reads the
+  entries where it uses them (no copy of a row, G35) and the prior takes `‖l‖²`.
+* **ht skinning as one sparse product** (`Rules/NumLean/SparseMatMul.lean`: forward and vectorized
+  forward rules of `A *ᵥ B` for a constant `SparseMatrix A`). `pos = model.skin *ᵥ boneTransforms
+  abs`, where `model.skin` holds `weight_vb · p_vk` for the nonzero weights (about 7 of the 88
+  entries per vertex), built once when the model is loaded, as the lookup maps are. The
+  complicated Jacobian's θ columns now come from one vectorized pass.
+
+`gradbench-time --message` on GradBench's default inputs (the `evaluate` messages of the
+2026-11-17 run, `Benchmarks/scripts/gradbench_messages.py`), CPU 3, medians of 10 runs (5 for the
+largest). Base and new binary ran back to back, load average 3–5 (other jobs on the machine), so
+these are indicative, not quiet. C++: the medians of GradBench's `manual` in that run (load 2–3.8).
+
+| eval | function | input | `origin/main` | now | speed-up | C++ | now ÷ C++ |
+|---|---|---|---:|---:|---:|---:|---:|
+| kmeans | cost | k=10,n=1000,d=8 | 69 µs | 19 µs | 3.7× | 12 µs | 1.6 |
+| kmeans | cost | k=100,n=10000,d=16 | 6.84 ms | 4.00 ms | 1.7× | 2.26 ms | 1.8 |
+| kmeans | cost | k=1000,n=10000,d=16 | 68.31 ms | 34.26 ms | 2.0× | 22.51 ms | 1.5 |
+| kmeans | dir | k=10,n=1000,d=8 | 175 µs | 138 µs | 1.3× | 13 µs | 10.8 |
+| kmeans | dir | k=100,n=10000,d=16 | 8.89 ms | 6.57 ms | 1.4× | 2.97 ms | 2.2 |
+| kmeans | dir | k=1000,n=10000,d=16 | 73.41 ms | 52.69 ms | 1.4× | 23.90 ms | 2.2 |
+| gmm | objective | 2_5_1000 | 266 µs | 65 µs | 4.1× | 52 µs | 1.2 |
+| gmm | objective | 10_25_1000 | 5.12 ms | 1.98 ms | 2.6× | 1.16 ms | 1.7 |
+| gmm | objective | 64_10_1000 | 60.41 ms | 29.04 ms | 2.1× | 3.21 ms | 9.0 |
+| gmm | objective | 64_100_1000 | 609.97 ms | 294.83 ms | 2.1× | 33.47 ms | 8.8 |
+| gmm | jacobian | 2_5_1000 | 1.85 ms | 1.33 ms | 1.4× | 88 µs | 15.0 |
+| gmm | jacobian | 10_25_1000 | 39.39 ms | 30.74 ms | 1.3× | 1.98 ms | 15.5 |
+| gmm | jacobian | 64_10_1000 | 345.83 ms | 247.44 ms | 1.4× | 10.05 ms | 24.6 |
+| ht | objective | hand1_t26_c100 | 1.95 ms | 250 µs | 7.8× | 1.09 ms | 0.2 |
+| ht | objective | hand8_t26_c6400 | 2.96 ms | 301 µs | 9.8× | 1.11 ms | 0.3 |
+| ht | objective | hand12_t26_c100000 | 17.84 ms | 1.05 ms | 17.0× | 1.28 ms | 0.8 |
+| ht | jacobian | hand1_t26_c100 | 110.03 ms | 20.83 ms | 5.3× | 4.63 ms | 4.5 |
+| ht | jacobian | hand8_t26_c6400 | 249.62 ms | 71.44 ms | 3.5× | 6.50 ms | 11.0 |
+| ht | jacobian | hand12_t26_c100000 | 2338.44 ms | 854.58 ms | 2.7× | 33.23 ms | 25.7 |
+
+What is left: gmm's Jacobian (15–25× the C++; the engine's tape program, untouched here) and
+gmm's objective at large `d` (9×: the kernel recomputes `x − μ` and the triangle position in the
+innermost loop). Also ht's Jacobian (4.5–26×: per-point vectorized tangents of small tensors, and
+the 26-wide batches of the skinning go through `ofCols`, one sparse product per direction) and
+kmeans' `dir` (the assignment is a Lean loop over the distance matrix, G36).
+
 ## Gradients
 
 `def gradient` in `Benchmarks/NumLeanADGradBench/<Eval>.lean`: `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R :=

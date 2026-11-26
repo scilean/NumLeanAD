@@ -14,7 +14,7 @@ results and scripts, their `srcDir`), `ai/notes/`. Module names do not carry the
 | `NumLeanADKernel` | `lean_lib` (default) | `NumLeanADKernel.lean` | AD of the work-group programs (`Kernel`) of NumLean's kernel language (`NumLean/Kernel/`, namespace `NumLean.KernelLang`; it was the repository NumLeanKernel); imports `NumLeanAD` and the exact `NumLean.Kernel.…` modules, files are not `module`s; the map is the section `NumLeanADKernel/` below |
 | `NumLeanADTests` | `lean_lib` (default) | `Tests/NumLeanADTests.lean` | the engine's tests and benchmark harness |
 | `NumLeanADNumLeanTests` | `lean_lib` (default) | `Tests/NumLeanADNumLeanTests.lean` | pins of the Tensor rules through the engine and `Float64` finite-difference checks |
-| `NumLeanADGradBench` | `lean_lib` | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar |
+| `NumLeanADGradBench` | `lean_lib` (`precompileLibrary`: `#eval` runs its compiled kernels) | `Benchmarks/NumLeanADGradBench.lean` | the twelve GradBench primals over `Tensor`, generic in the scalar, and their `Float64` fast paths on the kernel language |
 | `NumLeanADGradBenchTests` | `lean_lib` | `Tests/NumLeanADGradBenchTests.lean` | the primals at `Float64` against `Benchmarks/gradbench/reference` |
 | `gradbench` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTool.lean` | the GradBench tool `scilean` (JSON lines on stdin/stdout) |
 | `gradbench-time` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs, computation and JSON encoding apart |
@@ -296,6 +296,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
 - `VecMatMul.lean` — `x *ᵥ A`.
 - `MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
+- `SparseMatMul.lean` — `A *ᵥ B` for a constant sparse `A : SparseMatrix o R I J` (NumLean's CSR/CSC) and a dense `B : R^[J, l]`: forward (`A *ᵥ dB`) and vectorized forward (`A *ᵥ` each tangent, `ofCols`) rules through the continuous linear map `sparseMatMulL`, `sparseMatMul_zero_right` on emit; no reverse rule (it needs the transpose of the pattern). The columns are `Fin l` (E40). Used by `ht` (`Ht.skinnedPositions`).
 - `LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
 - `VecFwd.lean` — vectorized forward mode on `Tensor`: the batches `R^[M]`, `R^[J, M]`, the rules of
   `dot`, `x[i]`, `ofFn`, `exp`/`sin`/`cos`/`sqrt`/`log`, `*ᵥ` (per column), `•` of a tensor, the
@@ -342,10 +343,11 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
-  `Ite`, `Scalar`, `OfFn`, `Replicate`, `Set`, `ForAllIn` (a `for_all_fast` sum and a two-variable
+  `Ite`, `Scalar`, `OfFn`, `Replicate`, `Set`, `SparseMatMul`, `ForAllIn` (a `for_all_fast` sum and a two-variable
   `MProd` loop, `for_all_simp` first).
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
-  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `Set` (a write of a
+  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `SparseMatMul` (the tangent of
+  `A *ᵥ (B ⊙ B)` for a sparse `A`), `Set` (a write of a
   value depending on the tensor, then a contraction), `ForAllIn` (a
   `for_all_fast` sum of squares and a two-variable sum-plus-product, the closure-form tapes pinned
   by `rfl`).
@@ -385,6 +387,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 ## `Benchmarks/NumLeanADGradBench/` — the primals
 
 - `Common.lean` — the shared surface (`sum`, index helpers) of the primals; `Json.lean` — GradBench inputs as `Float64` tensors.
+- `Kernel.lean` — the kernel surface of the `Float64` fast paths: `Tensor.ofFnK` compiles to C only at a concrete `Float32`/`Float64`, so a fast path is a `Float64` definition over the generic primal's body with a theorem relating them, served by `prepare` (`KMeans.costK`/`dirK`, `Gmm.objectiveK`, `Ht.objectiveComplicatedK`); the `@[kernel_rewrite]` equations `sum_eq_foldl`, `getElem_triangular`, `getElem_prod_triangular`; `sum_eq_finset_sum`. The limits of `compile_ofFn` met are G36 of `ai/notes/numlean_gaps.md`.
 - `Hello.lean`, `Llsq.lean`, `Lse.lean`, `Det.lean`, `Ode.lean`, `KMeans.lean`, `Gmm.lean`, `Lstm.lean`, `Ba.lean`, `Ht.lean`, `Particle.lean`, `Saddle.lean` — one eval each, generic over `[RealModelOps R Rs]`; `GradientDescent.lean` — the solver of `particle` and `saddle`.
 - `Tests/NumLeanADGradBenchTests/Common.lean`, `<Eval>Test.lean` — the reference checks at `Float64` (`#guard_msgs`).
 - `Benchmarks/NumLeanADGradBenchTool.lean`, `Benchmarks/NumLeanADGradBenchTime.lean` — the tool and the timing executable.

@@ -81,6 +81,45 @@ limits of the engine met while writing the rules are in the second section.
   (75–85% in `qTimesX`'s inner loop at d = 64). Computing it once per column (E11 of
   `ai/notes/performance_2026-11-17.md`) makes the objective 1.2–1.6× faster, but as a per-entry
   `set` loop the Jacobian becomes 1.5–6× slower; the column is one axpy of a slice (G22).
+- Status (2026-11-26, NumLean `fb851c2f`). Closed by NumLean's `TriangularIndex d 1 .lower .colMajor`
+  (`Gmm.LTri`): `l : R^[k + 1, LTri d]`, reads `l[ik, ltri j i _]`, the position one `USize` formula.
+  `Tensor.ofFn` over it is G35.
+
+## G35: `Tensor.ofFn` over an index type decodes every position with `fromFin`
+
+- What. `Tensor.ofFn f` over `TriangularIndex` calls `fromFin` per entry, and its `fromFin` is a
+  `Nat.sqrt` (`NumLean/Index/Triangular.lean`): about 50 ns per entry. gmm's copy of a component's
+  row of `l` (`Tensor.ofFn fun t : LTri d => l[ik, t]`, per point and component) made the objective
+  16× and the Jacobian 6× slower at d = 64 than the flat `R^[triSize d]` it replaced (2026-11-26).
+- Where hit: `Benchmarks/NumLeanADGradBench/Gmm.lean` (`compTerm`, `logWishartPrior`).
+- Workaround: no copies of rows: `compTerm` reads `l[ik, ltri j i _]` where it is used, the prior
+  takes `‖l‖²` of the whole matrix. A copy through the flat storage (`reindex`) is not an option in
+  AD code (E41).
+- Proposed. `Tensor.ofFn` walks the index type in storage order without decoding
+  (`IndexType.foldl`/`forIn` with an in-order walk: nested loops for a triangle, the running position
+  of the C++), or a `fromFin` in `USize` without `Nat.sqrt`.
+
+## G36: `compile_ofFn` (`Tensor.ofFnK`): what the GradBench bodies need
+
+- What, met writing the `Float64` fast paths (`NumLeanADGradBench/Kernel.lean`, 2026-11-26):
+  1. the kernel is compiled to C only at a concrete `Float32`/`Float64` when the term is elaborated;
+     a primal generic in `R` runs the interpreter of `KernelOps R`, so every fast path is a second
+     definition at `Float64` with a theorem relating it to the generic primal;
+  2. an index that is a structure (`TriangularIndex.mk`, `ltri j i h`) is refused (`unsupported
+     index`): the reads go through `@[kernel_rewrite]` equations to the storage at `toFin`
+     (`getElem_triangular`, `getElem_prod_triangular`);
+  3. a fold (`Fin.foldl`) is taken as a statement, not as an operand (`min m (sum …)`, `a + sum …`,
+     `(sum …) / 2` are refused): the folds are `let` values;
+  4. the `@[kernel_rewrite]` equations are applied before the body's definitions are inlined, so a
+     `sum` inside a definition (`sqDist`, `Gmm.mainTerm`) is reached only through an unfolding
+     equation tagged `@[kernel_rewrite]` per definition (`sqDist_eq_sum`, `mainTerm_eq`);
+  5. no conversion `Nat → real` and only scalar or small-tensor elements: an `argmin` (kmeans'
+     assignment) cannot be a kernel output; the kernel writes the distances and the argmin is a loop
+     of Lean.
+- Proposed. (1) a way to attach a compiled kernel to a generic definition at `Float64` (a
+  `@[csimp]`-like specialization by scalar); (2) `IndexType.toFin` of a structure index translated
+  by unfolding; (3) folds as expressions (a fresh local); (4) the rewrites applied again after
+  inlining; (5) `real(i)` (the IR has it) for an index cast.
 
 ## G32: no squared-distance kernel (`dist2`)
 
@@ -1169,6 +1208,38 @@ Mathlib's `fun_prop` is the model for the structure: a theorem records its `main
   (`ai/notes/performance_2026-11-17.md`, E4).
 - Proposed. Allow data binders whose type depends on the recursion variable: they are not
   differentiated, so the induction of the uncurried theorem carries them as parameters of the motive.
+
+## E40: a rule whose index type appears only inside a product instance is not compiled
+
+- What. `SparseMatrix.matMul.arg_B.*_rule` stated for `B : Tensor R (J × L)` with a generic `L`
+  (`[IndexType L nL]`) is registered with kind `other` and never selected: `compileHead` reports the
+  variable `IndexType L nL` unseen (`trace.Meta.debug`), since it occurs only inside the instance
+  `instProd J L`, which the pattern turns into a hole.
+- Where hit: `NumLeanAD/Rules/NumLean/SparseMatMul.lean`.
+- Workaround: the columns are `Fin l` (the rule is for `R^[J, l]`).
+- Proposed. Expose the arguments of an instance application in the pattern (or the copies of
+  `selectCopies`) when they are variables of the rule.
+
+## E41: the default discharger does not close `a = a`; `reindex` in AD code
+
+- What. `Tensor.reindex.arg_x.*_rule` carries `h : nI = nI` as a side condition; for
+  `(k * TriangularIndex.size d 1) = (k * TriangularIndex.size d 1)` the default discharger fails, and
+  `(disch := rfl)` on `autodiff` did not close it either. With `TensorOpsRuleTest`'s note (the engine's
+  proof of a rule whose body carries a `Prop` argument is not kernel-checkable) `reindex` is not usable
+  in a primal that `autodiff` differentiates.
+- Where hit: `Benchmarks/NumLeanADGradBench/Gmm.lean` (the row copies through the flat storage, G35).
+
+## E42: forward mode of a `let`-bound tensor read under a nested loop in an `ofFn`
+
+- What. `compTerm` with `let xc := ofFn …` and `let qx := ofFn fun j => … + sum j.val fun i => l[…] *
+  xc[i]` synthesizes in reverse mode but not in forward mode: `no hypothesis HasFwdFDeriv R y✝ _ in
+  the context` for the `let` variable `xc` read inside the inner loop (the same read outside the loop
+  is taken).
+- Where hit: `Benchmarks/NumLeanADGradBench/Gmm.lean` (`compTerm`, `pointTerm`, `sumPoints` keep
+  `rules := rev tape`: nothing used their forward programs).
+- Also met again: E19 (a `sum` of products inside an `ofFn`, forward mode, `Ht.boneTransforms`:
+  written out as four products) and E20 (an `abbrev` in the loop state's type: `Gmm.LTri` is a
+  notation with an `app_unexpander`, not an `abbrev`).
 
 ## E39: a `let` whose value a later type needs is emitted as a `have`
 

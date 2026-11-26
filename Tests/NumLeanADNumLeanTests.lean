@@ -34,6 +34,8 @@ import NumLeanADNumLeanTests.TensorOpsRuleTest
 import NumLeanADNumLeanTests.TensorOpsTest
 import NumLeanADNumLeanTests.ReplicateRuleTest
 import NumLeanADNumLeanTests.ReplicateTest
+import NumLeanADNumLeanTests.SparseMatMulRuleTest
+import NumLeanADNumLeanTests.SparseMatMulTest
 import NumLeanADNumLeanTests.DivConstRuleTest
 import NumLeanADNumLeanTests.Vector3Test
 import NumLeanADNumLeanTests.ParticleTest
