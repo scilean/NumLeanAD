@@ -438,7 +438,8 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let corrMap ← mkLookup np nt corrNat
       let usT ← ofExcept (matrixOf "us" us np 2)
       if function = "objective" then
-        return some (ready fun _ => Ht.objectiveComplicated theta usT hmodel corrMap points)
+        -- the `Float64` fast path, the residuals as one kernel launch (`Ht.objectiveComplicatedK_eq`)
+        return some (ready fun _ => Ht.objectiveComplicatedK theta usT hmodel corrMap points)
       else
         let encode (J : Float64^[26, np, 3] × Float64^[np, 3, 2]) : Json :=
           toJson (Array.ofFn fun i : Fin np => Array.ofFn fun j : Fin 3 =>
