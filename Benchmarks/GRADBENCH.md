@@ -16,7 +16,7 @@ the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gap
 | ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.1 – 1.8 | `gradient` through `autodiff rk4Step in x y`, `autodiff odeFun in x y`, checked (4 files) | — |
 | det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | ok (3 files, ell ∈ {2, 3, 5}) | 0.2 – 6.5 | not yet | G5 |
 | kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | ok (2 files) | 0.2 – 0.6 | not yet | G1, G2, G12 |
-| gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | ok (2 files, d ∈ {2, 10}, k = 5, n = 10) | 2.5 – 15.3 | not yet | G1, G2, G6, G12 |
+| gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, LTri d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | ok (2 files, d ∈ {2, 10}, k = 5, n = 10) | 2.5 – 15.3 | not yet | G1, G2, G6, G12 |
 | lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b]) : R` | ok (3 files, l ∈ {2, 4}, c ∈ {4, 16}, b = 7) | 3.5 – 40.0 | not yet | G1, G7, G11, G12 |
 | ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | ok (ba1: n = 49, m = 7776, p = 31843) | 8910 | not yet | G8, G12 |
 | ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]`, `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)` | ok (hand1 small, simple and complicated) | 581 | not yet | G9, G12 |

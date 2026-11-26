@@ -24,28 +24,25 @@ namespace NumLeanADGradBench.Gmm
 
 open NumLean NumLeanAD
 
-/-- Entries of the strict lower triangle of a `d × d` matrix. -/
-@[inline] def triSize (d : Nat) : Nat := d * (d - 1) / 2
+/-- GradBench's packed strict lower triangle of a `d × d` matrix: the entries `(row, col)` with
+`col < row`, numbered column by column, as `Qtimesx` of `gmm.hpp` consumes `l` (column `c` holds
+rows `c + 1 … d − 1`). NumLean's `TriangularIndex` with `k = 1` (no diagonal), `.lower`, `.colMajor`:
+its flat position is the eval's `c (2d − c − 1)/2 + (r − c − 1)`, so a row `l_k` of the JSON input is
+the storage of an `R^[LTri d]` as it is. A notation, not an `abbrev`: the engine's matcher unfolds
+an abbreviation in the terms it matches but not in the types of a loop's state (as `Ht.nBones`). -/
+macro "LTri " d:term:max : term => `(TriangularIndex $d 1 .lower .colMajor)
 
-theorem triIdx_lt {d i j : Nat} (hij : i < j) (hj : j < d) :
-    i * (2 * d - i - 1) / 2 + (j - i - 1) < triSize d := by
-  unfold triSize
-  obtain ⟨a, rfl⟩ : ∃ a, d = i + a + 2 := ⟨d - i - 2, by omega⟩
-  obtain ⟨b, rfl⟩ : ∃ b, j = i + 1 + b := ⟨j - i - 1, by omega⟩
-  have h1 : 2 * (i + a + 2) - i - 1 = i + 2 * a + 3 := by omega
-  have h2 : i + 1 + b - i - 1 = b := by omega
-  have h3 : i + a + 2 - 1 = i + a + 1 := by omega
-  rw [h1, h2, h3]
-  have hb : b ≤ a := by omega
-  have key : i * (i + 2 * a + 3) + 2 * b + 2 ≤ (i + a + 2) * (i + a + 1) := by nlinarith
-  generalize i * (i + 2 * a + 3) = P at *
-  generalize (i + a + 2) * (i + a + 1) = Q at *
-  omega
+/-- `TriangularIndex d 1 .lower .colMajor` prints as `LTri d`. -/
+@[app_unexpander TriangularIndex] meta def unexpandLTri : Lean.PrettyPrinter.Unexpander
+  | `($_ $d 1 $p:ident $o:ident) =>
+    if p.getId.getString! == "lower" && o.getId.getString! == "colMajor" then `(LTri $d) else throw ()
+  | _ => throw ()
 
-/-- Position of the entry (row `j`, column `i`), `i < j`, in GradBench's packed strict lower
-triangle: column by column, as `Qtimesx` of `gmm.hpp` consumes `l`. -/
-@[inline] def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
-  ⟨i.val * (2 * d - i.val - 1) / 2 + (j.val - i.val - 1), triIdx_lt h j.isLt⟩
+/-- The number of entries of `LTri d`, `d (d − 1) / 2` (the length of a row `l_k` of the input). -/
+abbrev triSize (d : Nat) : Nat := TriangularIndex.size d 1
+
+/-- The entry (row `r`, column `c`), `c < r`, of the strict lower triangle. -/
+@[inline] def ltri {d : Nat} (r c : Fin d) (h : c.val < r.val) : LTri d := ⟨r, c, h⟩
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
@@ -72,32 +69,27 @@ def logGammaHalf : Nat → R
 def logGammaDistrib (nw d : Nat) : R :=
   ((d * (d - 1) : Nat) : R) / 4 * ROps.log ROps.pi + sum d fun j => logGammaHalf (nw - j.val)
 
-/-- `(Q x)_j = exp(q_j) x_j + Σ_{i<j} l_{idx(i,j)} x_i` for one component, given its rows
-`qrow = diag(exp q)` and `lrow = l` (`Qtimesx`, which takes pointers to the component's rows):
-the cotangents of the pullback are rows, not the parameters of every component. -/
-@[autodiff qrow lrow xc (rules := rev fwd tape)]
-def qTimesX {d : Nat} (qrow : R^[d]) (lrow : R^[triSize d]) (xc : R^[d]) : R^[d] :=
-  Tensor.ofFn fun j =>
-    qrow[j] * xc[j] +
-      sum j.val fun i =>
-        lrow[triIdx (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) j i.isLt] *
-          xc[(⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)]
-
-/-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j`;
-`p = (am, ql)`, `am = (as, μ)`, `ql = (diag(exp q), l)`. One argument, so that the pullback
-accumulates in place at a projection chain of a loop's variable (E17, not yet for several
-arguments). -/
-@[autodiff p (rules := rev fwd tape)]
-def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, triSize d]))
+/-- `main_term[ik]` of point `ix`: `as_ik − ½ ‖Q_ik (x_ix − μ_ik)‖²` with `as = α + Σ_j q_·j` and
+`(Q xc)_j = exp(q_j) xc_j + Σ_{i<j} l_{(j,i)} xc_i` (`Qtimesx` of `gmm.hpp`); `p = (am, ql)`,
+`am = (as, μ)`, `ql = (diag(exp q), l)`. The entries of `diag(exp q)` and `l` are read where they are
+used, at a projection chain of `p`, so that each read pulls back as one in-place update of the
+accumulator (no copy of the component's rows, no zero cotangent of every component; E2, E17).
+One argument, so that the pullback accumulates in place at a projection chain of a loop's variable
+(E17, not yet for several arguments). -/
+@[autodiff p (rules := rev tape)]
+def compTerm {k d n : Nat} (p : (R^[k] × R^[k, d]) × (R^[k, d] × R^[k, LTri d]))
     (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
-  let qrow := Tensor.ofFn fun j : Fin d => p.2.1[ik, j]
-  let lrow := Tensor.ofFn fun t : Fin (triSize d) => p.2.2[ik, t]
-  let qx := qTimesX qrow lrow (Tensor.ofFn fun j => x[ix, j] - p.1.2[ik, j])
+  let xc := Tensor.ofFn fun j : Fin d => x[ix, j] - p.1.2[ik, j]
+  let qx := Tensor.ofFn fun j : Fin d =>
+    p.2.1[ik, j] * xc[j] +
+      sum j.val fun i =>
+        p.2.2[ik, ltri j (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) i.isLt] *
+          xc[(⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)]
   p.1.1[ik] - sqnorm qx / 2
 
 /-- The log-sum-exp over the components of point `ix` (`lsum` of `gmm.hpp`). -/
-@[autodiff p (rules := rev fwd tape)]
-def pointTerm {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d]))
+@[autodiff p (rules := rev tape)]
+def pointTerm {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, LTri d]))
     (x : R^[n, d]) (ix : Fin n) : R :=
   (Tensor.ofFn fun ik => compTerm p x ix ik).logSumExp
 
@@ -105,14 +97,12 @@ def pointTerm {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] ×
 once by the objective. Three named arguments (`autodiff` takes up to four). -/
 @[autodiff sumQs qdiag l]
 def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R^[k, d])
-    (l : R^[k, triSize d]) : R :=
+    (l : R^[k, LTri d]) : R :=
   let nw := d + m + 1
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
-  let prior := sum k fun ik =>
-    gamma * gamma / 2 *
-        (sqnorm (Tensor.ofFn fun j : Fin d => qdiag[ik, j]) +
-          sqnorm (Tensor.ofFn fun p : Fin (triSize d) => l[ik, p])) -
-      (m : R) * sumQs[ik]
+  -- `Σ_k ½ γ² (‖exp q_k‖² + ‖l_k‖²) − m Σ_k sumQs_k` with the sums over the components taken by the
+  -- norms of the whole matrices (one `dot` each, no copy of a row)
+  let prior := gamma * gamma / 2 * (sqnorm qdiag + sqnorm l) - (m : R) * sum k fun ik => sumQs[ik]
   (k : R) * C - prior
 
 /-- `diag(exp q)` of every component (`Qdiags` of `gmm.hpp`). -/
@@ -124,8 +114,8 @@ def expEntries {k d : Nat} (q : R^[k, d]) : R^[k, d] := Tensor.ofFn fun ij => RO
 def rowSums {k d : Nat} (q : R^[k, d]) : R^[k] := Tensor.ofFn fun ik => sum d fun j => q[ik, j]
 
 /-- `slse` of `gmm.hpp`: the sum of the points' log-sum-exp terms. -/
-@[autodiff p]
-def sumPoints {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d]))
+@[autodiff p (rules := rev)]
+def sumPoints {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, LTri d]))
     (x : R^[n, d]) : R :=
   sum n fun ix => pointTerm p x ix
 
@@ -133,7 +123,7 @@ def sumPoints {k d n : Nat} (p : (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] ×
 differentiated inputs are `alpha`, `mu`, `q`, `l`; `x`, `m`, `gamma` are data. `diag(exp q)` and
 the row sums of `q` are computed once and shared by the points and the prior. -/
 @[autodiff alpha mu q l (rules := rev)]
-def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
+def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : R :=
   let qdiag := expEntries q
   let sumQs := rowSums q
@@ -143,10 +133,10 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
 
 /-- The parameters of the mixture as one product: `((alpha, mu), (q, l))`. -/
 abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
-  (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d])
+  (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, LTri d])
 
 /-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`. -/
-def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, triSize d])
+def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d])
     (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
   let g := ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objective α μ q' l' x m gamma
   ((g.1, g.2.1), g.2.2)
@@ -160,8 +150,8 @@ info: @[irreducible] def NumLeanADGradBench.Gmm.objective.revDeriv : {R Rs : Typ
       R^[k + 1] →
         R^[k + 1, d] →
           R^[k + 1, d] →
-            R^[k + 1, triSize d] →
-              R^[n, d] → ℕ → R → R × (R → R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, triSize d]) :=
+            R^[k + 1, LTri d] →
+              R^[n, d] → ℕ → R → R × (R → R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, LTri d]) :=
 fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
   let y₁ := (mu, q, l);
   let x₁ := y₁.2;

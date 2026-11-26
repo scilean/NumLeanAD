@@ -197,7 +197,7 @@ def gmmRow (reps : Nat) (file : String) : IO Unit := do
     let alpha' ← ofExcept (vectorOf "alpha" alpha (k' + 1))
     let mu' ← ofExcept (matrixOf "mu" mu (k' + 1) d)
     let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
-    let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
+    let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
     let x' ← ofExcept (matrixOf "x" x n d)
     let (tc, rc) ← timeIt reps fun _ => Gmm.jacobian alpha' mu' q' l' x' m gamma
     let (tt, rt) ← timeIt reps fun _ =>

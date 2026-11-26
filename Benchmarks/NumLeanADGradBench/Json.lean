@@ -84,6 +84,13 @@ def matrixOf (what : String) (rows : Array (Array Float)) (r c : Nat) :
     else .error s!"{what}: ragged rows, expected width {c}"
   else .error s!"{what}: expected {r} rows, got {rows.size}"
 
+/-- `gmm`'s `l`: `r` rows of `d (d − 1) / 2` numbers, each the storage of the packed strict lower
+triangle `Float64^[LTri d]` (`Gmm.LTri`: its numbering is the input's). -/
+def triMatrixOf (what : String) (rows : Array (Array Float)) (r d : Nat) :
+    Except String (Float64^[r, LTri d]) := do
+  let m ← matrixOf what rows r (Gmm.triSize d)
+  return m.reindex rfl
+
 /-- `Float64^[r, c]` from a flat row-major array of exactly `r · c` numbers. -/
 def matrixOfFlat (what : String) (a : Array Float) (r c : Nat) : Except String (Float64^[r, c]) :=
   if h : a.size = r * c then
@@ -289,7 +296,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let alpha' ← ofExcept (vectorOf "alpha" alpha (k' + 1))
       let mu' ← ofExcept (matrixOf "mu" mu (k' + 1) d)
       let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
-      let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
+      let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
       let x' ← ofExcept (matrixOf "x" x n d)
       if function = "objective" then
         return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
@@ -297,7 +304,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         -- `gmm.hpp` `to_json`: `alpha` flat, `mu`, `q`, `l` as rows per component
         let encode (g : Gmm.Params Float64 d k') : Json :=
           Json.mkObj [("alpha", toJson g.1.1), ("mu", toRows g.1.2), ("q", toRows g.2.1),
-            ("l", toRows g.2.2)]
+            ("l", toRows (g.2.2.reindex (J := Fin (k' + 1) × Fin (Gmm.triSize d)) rfl))]
         return some fun _ => stage encode (Gmm.jacobian alpha' mu' q' l' x' m gamma)
   | "lstm", "objective" | "lstm", "jacobian" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
