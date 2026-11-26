@@ -120,6 +120,13 @@ limits of the engine met while writing the rules are in the second section.
   `@[csimp]`-like specialization by scalar); (2) `IndexType.toFin` of a structure index translated
   by unfolding; (3) folds as expressions (a fresh local); (4) the rewrites applied again after
   inlining; (5) `real(i)` (the IR has it) for an index cast.
+- Request (5), agreed with Tomas on 2026-11-26 as an addition to the IR's front end. `compile_ofFn`
+  translates `((e : Nat) : R)` (`Nat.cast`, also through `Fin.val`) to the IR's `real(e)`, with the
+  step lemma `Lemmas.natCast` (the cast of the evaluated integer, exact below `2^53` at `Float64`,
+  as the IR's semantics states it). With it kmeans' assignment is one kernel: a fold over the
+  centroids carrying the pair `(m, real(best))` as a `real[2]` small tensor (or two scalar
+  accumulators), the index read back with `Float.toUInt64` by the caller. Today the assignment is
+  a Lean loop over the distance matrix (`KMeans.dirK`), 2.2× the C++ on `dir`.
 
 ## G32: no squared-distance kernel (`dist2`)
 

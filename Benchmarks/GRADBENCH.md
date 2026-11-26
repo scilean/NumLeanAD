@@ -40,7 +40,7 @@ On NumLean `fb851c2f` (the kernel language in `NumLean/Kernel/`). What changed:
   * kmeans: `minDistsK` (the minimum over the centroids is a loop of the kernel) for `cost`, and
     `sqDistsK` (all distances) for `dir`'s assignment. `costK_eq` and `dirK_eq` are equalities at
     `Float64`.
-  * gmm: `mainTermsK`, every `main_term[ix, ik]` in one launch over `Fin n × Fin (k + 1)`.
+  * gmm (removed in the second pass, below): `mainTermsK`, every `main_term[ix, ik]` in one launch over `Fin n × Fin (k + 1)`.
     `mainTerm_eq_compTerm` holds at a lawful scalar; at `Float64` the results differ in the last
     bits (`dot` is NumLean's dispatch) and pass the reference checks.
   * ht: `baryResidualsK`, the residuals of the complicated variant in one launch over
@@ -82,11 +82,50 @@ these are indicative, not quiet. C++: the medians of GradBench's `manual` in tha
 | ht | jacobian | hand8_t26_c6400 | 249.62 ms | 71.44 ms | 3.5× | 6.50 ms | 11.0 |
 | ht | jacobian | hand12_t26_c100000 | 2338.44 ms | 854.58 ms | 2.7× | 33.23 ms | 25.7 |
 
-What is left: gmm's Jacobian (15–25× the C++; the engine's tape program, untouched here) and
-gmm's objective at large `d` (9×: the kernel recomputes `x − μ` and the triangle position in the
-innermost loop). Also ht's Jacobian (4.5–26×: per-point vectorized tangents of small tensors, and
-the 26-wide batches of the skinning go through `ofCols`, one sparse product per direction) and
-kmeans' `dir` (the assignment is a Lean loop over the distance matrix, G36).
+What was left after this pass, gmm's Jacobian and objective at large `d` and ht's Jacobian, is the
+next section.
+
+## gmm and ht by matrix products (2026-11-26, second pass)
+
+* **gmm** (`objective`, `jacobian`): `(Q_k (x_i − μ_k))_r = (x Q_kᵀ)_{i,r} − (Q_k μ_k)_r`, so all
+  the `n (k + 1) d` entries are one product `x *ᵥ W`, `W[j, (k, r)] = Q_k[r, j]` (`qBlocksT`), as
+  JAX's GradBench tool does. The `O(n k d²)` work runs in NumLean's matrix kernels, its pullback too
+  (`xᵀ *ᵥ dXW`). `matMul`'s rules now also exist for block columns `Fin a × Fin b`. The loop form
+  stays as `objectiveLoops`/`jacobianLoops` (TapeGmm's reference). `objectiveK`, the `Float64`
+  kernel of the loop form, is gone: the product form is faster at every size except `d = 2`.
+* **ht** (`jacobian`). Profiled by stage: vectorized forward mode of an entrywise `ofFn` allocates
+  one `R^[26]` per entry. The fixes:
+  * `pos = skin *ᵥ (B M) + 1 tᵀ`: the mirroring, rotation and scale fold into a `3 × 3` matrix `M`
+    applied to the `88 × 3` bone transforms, the translation is a rank-one product;
+  * the θ columns of the residuals are `points − bary *ᵥ pos`, `bary` the sparse barycentric matrix
+    (a constant in θ);
+  * the `us` columns are two whole-tensor forward passes (residual `i` depends on `us_i` only);
+  * the vectorized rule of a product with a constant left factor (sparse or dense) reads the batch
+    as a matrix and does one product (`getElem_reindex_assoc`);
+  * the θ block is returned in the batch's layout.
+
+Same setup as above (load average 3–4):
+
+| eval | function | input | `origin/main` | now | speed-up | C++ | now ÷ C++ |
+|---|---|---|---:|---:|---:|---:|---:|
+| gmm | objective | 2_5_1000 | 274 µs | 78 µs | 4× | 52 µs | 1.50 |
+| gmm | objective | 10_25_1000 | 5.17 ms | 446 µs | 12× | 1.16 ms | 0.38 |
+| gmm | objective | 64_10_1000 | 60.71 ms | 1.57 ms | 39× | 3.21 ms | 0.49 |
+| gmm | objective | 64_100_1000 | 604.92 ms | 14.47 ms | 42× | 33.47 ms | 0.43 |
+| gmm | jacobian | 2_5_1000 | 1.91 ms | 360 µs | 5× | 88 µs | 4.09 |
+| gmm | jacobian | 10_25_1000 | 39.58 ms | 2.74 ms | 14× | 1.98 ms | 1.38 |
+| gmm | jacobian | 64_10_1000 | 343.41 ms | 8.06 ms | 43× | 10.05 ms | 0.80 |
+| gmm | jacobian | 64_100_1000 | 3447.53 ms | 79.57 ms | 43× | 109.55 ms | 0.73 |
+| ht | objective | hand1_t26_c100 | 1.96 ms | 182 µs | 11× | 1.09 ms | 0.17 |
+| ht | objective | hand8_t26_c6400 | 2.98 ms | 235 µs | 13× | 1.11 ms | 0.21 |
+| ht | objective | hand12_t26_c100000 | 17.98 ms | 982 µs | 18× | 1.28 ms | 0.77 |
+| ht | jacobian | hand1_t26_c100 | 109.41 ms | 4.50 ms | 24× | 4.63 ms | 0.97 |
+| ht | jacobian | hand8_t26_c6400 | 258.50 ms | 6.61 ms | 39× | 6.50 ms | 1.02 |
+| ht | jacobian | hand12_t26_c100000 | 2404.24 ms | 35.41 ms | 68× | 33.23 ms | 1.07 |
+
+kmeans is unchanged from the table above. What is left: gmm's Jacobian at small `d` (`2_5_1000`:
+4×, the `O(n k d)` part of the program and `log-sum-exp` per point), ht's Jacobian is at the C++'s
+speed, kmeans' `dir` (2.2×) waits for the index cast in `compile_ofFn` (G36).
 
 ## Gradients
 
