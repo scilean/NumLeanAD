@@ -122,7 +122,7 @@ def checkGmm (file : String) : IO Unit := do
     let alpha' ← ofExcept (vectorOf "alpha" alpha (k' + 1))
     let mu' ← ofExcept (matrixOf "mu" mu (k' + 1) d)
     let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
-    let l' ← ofExcept (matrixOf "l" l (k' + 1) (Gmm.triSize d))
+    let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
     let x' ← ofExcept (matrixOf "x" x n d)
     let closure := Gmm.jacobian alpha' mu' q' l' x' m gamma
     let tape := NumLeanADNumLeanTests.Tape.Gmm.jacobianTape alpha' mu' q' l' x' m gamma
@@ -130,7 +130,7 @@ def checkGmm (file : String) : IO Unit := do
     for (name, g) in [("tape", tape), ("tapeRef", tapeRef)] do
       let fields : List (String × Array Float) :=
         [("alpha", toArray g.1.1), ("mu", toArrayMat g.1.2), ("q", toArrayMat g.2.1),
-          ("l", toArrayMat g.2.2)]
+          ("l", toArrayIdx g.2.2)]
       for (field, got) in fields do
         let expected := flattenJson (← ofExcept (outJ.getObjVal? field))
         if let some (i, a, b) := firstMismatch got expected then
