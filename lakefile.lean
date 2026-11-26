@@ -8,18 +8,18 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
--- NumLean's `parallel-host` at 9df52bd2 (kernel-port with the parallel host kernels, stage 1: the pool of threads
+-- NumLean's `parallel-host` at dcbf2a78 (kernel-port with the parallel host kernels, stages 1 and 3: the pool of threads
 -- `c/numlean_par.c`, linked by NumLean's own lakefile), which holds the kernel language (`NumLean/Kernel/`).
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "9df52bd2855f8bb6ff5c69ee8aa0afb29f9e5937"
+  "git@github.com:scilean/NumLean.git" @ "dcbf2a78ce1c964efbd8bcd62bc0fbb1ed9034a2"
 
--- NumLeanOpenCL's `parallel-host` at 01fd501 (pins the same NumLean): the OpenCL backend of the kernel language
+-- NumLeanOpenCL's `parallel-host` at aca49a2 (pins the same NumLean): the OpenCL backend of the kernel language
 -- (`KernelOps (CL Float32)`, `KernelOps (CL Float64)`), used only by `NumLeanADKernelDevice` and
 -- `kernelDeviceBench`. Lake has no per-target `require`: the package is fetched with the others, but nothing of
 -- it is built unless a target that imports it is (no default target does; its native library is linked only into
 -- its own precompiled modules and the executables that import them).
 require NumLeanOpenCL from git
-  "git@github.com:scilean/NumLeanOpenCL.git" @ "01fd5010b2287627ce609c48caa9807767aea1ef"
+  "git@github.com:scilean/NumLeanOpenCL.git" @ "aca49a264205644c0e6558903cdae9cefd5a8b10"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
