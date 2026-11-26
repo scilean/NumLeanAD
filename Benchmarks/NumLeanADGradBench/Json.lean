@@ -436,10 +436,10 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         -- the `Float64` fast path, the residuals as one kernel launch (`Ht.objectiveComplicatedK_eq`)
         return some (ready fun _ => Ht.objectiveComplicatedK theta usT hmodel corrMap points)
       else
-        let encode (J : Float64^[26, np, 3] × Float64^[np, 3, 2]) : Json :=
+        let encode (J : Tensor Float64 ((Fin np × Fin 3) × Fin 26) × Float64^[np, 3, 2]) : Json :=
           toJson (Array.ofFn fun i : Fin np => Array.ofFn fun j : Fin 3 =>
             #[J.2[i, j, (0 : Fin 2)], J.2[i, j, (1 : Fin 2)]] ++
-              Array.ofFn fun c : Fin 26 => J.1[c, i, j]).flatten
+              Array.ofFn fun c : Fin 26 => J.1[((i, j), c)]).flatten
         return some fun _ => stage encode (Ht.jacobianComplicated theta usT hmodel corrMap points)
   | "particle", "ff" | "particle", "fr" | "particle", "rf" | "particle", "rr" =>
     let w ← ofExcept (getField input "w" >>= getFloat)

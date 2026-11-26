@@ -29,7 +29,7 @@ directions of `theta` (`jacobianSimple`, `jacobianComplicated`), plus, in the co
 the two columns of each point's own barycentric coordinates (`baryResidual.fwdDeriv`). The skeleton
 fold is a `for_all_fast` loop over `boneStep` (one bone: relative, absolute, written into its row),
 the skinning one product of the sparse matrix of the weights times the base positions with the
-stacked bone transforms (`Model.skin`, `boneTransforms`).
+stacked bone transforms followed by the global map (`Model.skin`, `mappedTransforms`).
 `angleAxisToRotationMatrix` branches on the value `‖aa‖ < 10⁻⁴` and divides by `‖aa‖` in the other
 branch: its rules take the hypotheses `hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001`
 (selects the branch, so the program is the rotation) and `hpos : ∀ aa : R^[3], 0 < aa.dot aa`
@@ -216,31 +216,42 @@ def boneTransforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4])
       abs[b, j, (2 : Fin 4)] * model.inverseBaseAbsolutes[b, (2 : Fin 4), k] +
       abs[b, j, (3 : Fin 4)] * model.inverseBaseAbsolutes[b, (3 : Fin 4), k]
 
-/-- The skinned positions `Σ_b weight_{v,b} (transform_b p_v)_{0..2}`
-(`get_skinned_vertex_positions`): `pos[v, j] = Σ_{b,k} weight_{v,b} p_{v,k} transform_b[j, k]`, one
-product of the sparse `model.skin` (`skinMatrixOf`) with the stacked transforms (`SparseMatrix.matMul`; its rules,
-`Rules/NumLean/SparseMatMul.lean`, take the sparse matrix as a constant). -/
-@[autodiff abs
-  (rules := fwd vfwd)]
-def skinnedPositions {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
-    R^[nv, 3] :=
-  model.skin *ᵥ boneTransforms model abs
+/-- The bone transforms followed by the global linear map `M` (mirroring, rotation, scale):
+`(B M)[(b, k), j] = Σ_c transform_b[c, k] M[c, j]`, an `88 × 3` matrix, the three terms written out
+(E19). -/
+@[autodiff abs M (rules := fwd vfwd)]
+def mappedTransforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (M : R^[3, 3]) :
+    R^[Fin 22 × Fin 4, Fin 3] :=
+  let B := boneTransforms model abs
+  Tensor.ofFn fun bkj : (Fin 22 × Fin 4) × Fin 3 =>
+    B[bkj.1, (0 : Fin 3)] * M[(0 : Fin 3), bkj.2] + B[bkj.1, (1 : Fin 3)] * M[(1 : Fin 3), bkj.2] +
+      B[bkj.1, (2 : Fin 3)] * M[(2 : Fin 3), bkj.2]
 
-/-- `get_skinned_vertex_positions` with the global transform: `R^[nv, 3]`. -/
+/-- `diag(−1, 1, 1)` if the model is mirrored, else the identity. -/
+def mirrorMatrix {nv nt : Nat} (model : Model R Rs nv nt) : R^[3, 3] :=
+  Tensor.ofFn fun ij =>
+    if ij.1 = ij.2 then (if model.isMirrored ∧ ij.1.val = 0 then -1 else 1) else 0
+
+/-- The column of ones, `R^[nv, 1]`. -/
+def onesCol (nv : Nat) : R^[nv, 1] := Tensor.replicate 1
+
+/-- `get_skinned_vertex_positions` with the global transform: `R^[nv, 3]`. The skinned position
+`Σ_b weight_{v,b} (transform_b p_v)_{0..2}`, mirrored, rotated by `Rg · diag(scale)` and translated,
+as `pos = S (B M) + 1 tᵀ`: `S = model.skin` (the weights times the base positions, sparse), `B` the
+stacked bone transforms, `M = mirror · (Rg · diag(scale))ᵀ` (`3 × 3`), `t` the translation. The
+per-vertex work is one sparse product and one rank-one product, so vectorized forward mode carries
+the 26 tangents through `88 × 3` and `3 × 3` matrices, not through `nv × 3` entrywise maps. -/
 @[autodiff pose
   (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
                (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
   (rules := fwd vfwd)]
 def skinnedVertexPositions {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     R^[nv, 3] :=
-  let positions := skinnedPositions model (absolutes model pose)
-  let mirrored : R^[nv, 3] := Tensor.ofFn fun vj =>
-    if model.isMirrored ∧ vj.2.val = 0 then -positions[vj] else positions[vj]
   let Rg := angleAxisToRotationMatrix (Tensor.ofFn fun r => pose[r, (0 : Fin 25)])
-  -- `(Rg · diag(scale))ᵀ`, so that all vertices rotate in one matrix product
   let RgT : R^[3, 3] := Tensor.ofFn fun ij => Rg[ij.2, ij.1] * pose[ij.1, (1 : Fin 25)]
-  let rotated := mirrored *ᵥ RgT
-  Tensor.ofFn fun vj => rotated[vj] + pose[vj.2, (2 : Fin 25)]
+  let BM := mappedTransforms model (absolutes model pose) (mirrorMatrix model *ᵥ RgT)
+  let tRow : R^[1, 3] := Tensor.ofFn fun ij => pose[ij.2, (2 : Fin 25)]
+  model.skin *ᵥ BM + (onesCol (R := R) nv) *ᵥ tRow
 
 /-- GradBench `ht/objective`, simple variant (`us` empty): `points_i − pos_{corr i}`. The
 differentiated input is `theta`. -/
@@ -341,23 +352,62 @@ def jacobianSimple {nv nt np : Nat} (theta : R^[26]) (model : Model R Rs nv nt)
   let J := (objectiveSimple.vecFwdDeriv theta model corr points (Fin 26) 26 eye26).2
   Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)]
 
-/-- GradBench `ht/jacobian`, complicated variant: the `theta` columns as `R^[26, np, 3]` and the
-two barycentric columns of every point as `R^[np, 3, 2]` (`Ju[i, j, k] = ∂ err_{i,j} / ∂ us_{i,k}`,
-the derivative of `baryResidual` in `u` at the point's own triangle; the other points' coordinates
-do not enter row `i`). -/
+/-- The barycentric combination of the complicated variant as a sparse matrix: row `i` holds `u₀`,
+`u₁`, `1 − u₀ − u₁` at the three vertices of triangle `corr i` (the entries summed and sorted,
+`SparseMatrix.ofCoo`), so that the positions on the triangles are `bary *ᵥ pos`. A constant of the
+`theta` columns of the Jacobian. -/
+def baryMatrix {nv nt np : Nat} (us : R^[np, 2]) (model : Model R Rs nv nt)
+    (corr : Tensor.LookupMap np nt) : CsrMatrix R (Fin np) (Fin nv) :=
+  SparseMatrix.ofCoo (CooTensor.ofFn fun e : Fin (np * 3) =>
+    let ik : Fin np × Fin 3 := IndexType.fromFin e
+    let t := corr.get ik.1
+    let u₀ := us[ik.1, (0 : Fin 2)]
+    let u₁ := us[ik.1, (1 : Fin 2)]
+    if ik.2.val = 0 then ((ik.1, model.tri0.get t), u₀)
+    else if ik.2.val = 1 then ((ik.1, model.tri1.get t), u₁)
+    else ((ik.1, model.tri2.get t), 1 - u₀ - u₁))
+
+/-- The residuals of the complicated variant with the barycentric combination as a matrix:
+`points − bary *ᵥ pos`. `objectiveComplicated` when `bary = baryMatrix us model corr` (in exact
+arithmetic: the matrix sums its entries in column order). Differentiated in `theta`, `bary` a
+constant: the per-point work of vectorized forward mode is one sparse product. -/
+@[autodiff theta
+  (assuming := (hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.dot aa) < 0.0001)
+               (hpos : ∀ aa : R^[3], 0 < aa.dot aa))
+  (rules := vfwd)]
+def residualsBary {nv nt np : Nat} (theta : R^[26]) (bary : CsrMatrix R (Fin np) (Fin nv))
+    (model : Model R Rs nv nt) (points : R^[np, 3]) : R^[np, 3] :=
+  points - bary *ᵥ skinnedVertexPositions model (toPoseParams theta)
+
+/-- The residuals as functions of all the barycentric coordinates at once, the positions given. -/
+@[autodiff us (rules := fwd)]
+def baryResiduals {nv nt np : Nat} (us : R^[np, 2]) (model : Model R Rs nv nt)
+    (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) (pos : R^[nv, 3]) : R^[np, 3] :=
+  Tensor.ofFn fun ij =>
+    let t := corr.get ij.1
+    points[ij] - (us[ij.1, (0 : Fin 2)] * pos[model.tri0.get t, ij.2] +
+      us[ij.1, (1 : Fin 2)] * pos[model.tri1.get t, ij.2] +
+      (1 - us[ij.1, (0 : Fin 2)] - us[ij.1, (1 : Fin 2)]) * pos[model.tri2.get t, ij.2])
+
+/-- GradBench `ht/jacobian`, complicated variant: the `theta` columns as the batch
+`((Fin np × Fin 3) × Fin 26)` of the vectorized pass (`J[((i, j), c)] = ∂ err_{i,j} / ∂ θ_c`, the
+layout the tool writes row by row) and the two barycentric columns of every point as `R^[np, 3, 2]` (`Ju[i, j, k] = ∂ err_{i,j} / ∂ us_{i,k}`).
+The `theta` columns are one vectorized pass of `residualsBary` at `eye26`. Residual `i` depends on
+`us_i` only, so the barycentric columns are two forward passes of `baryResiduals`, in the
+directions `e_k` of every point at once (`ofFn fun ik' => if ik'.2 = k then 1 else 0`): entry
+`(i, j)` of pass `k` is `∂ err_{i,j} / ∂ us_{i,k}`. -/
 def jacobianComplicated {nv nt np : Nat} (theta : R^[26]) (us : R^[np, 2])
     (model : Model R Rs nv nt) (corr : Tensor.LookupMap np nt) (points : R^[np, 3]) :
-    R^[26, np, 3] × R^[np, 3, 2] :=
+    Tensor R ((Fin np × Fin 3) × Fin 26) × R^[np, 3, 2] :=
   let pos := skinnedVertexPositions model (toPoseParams theta)
-  let J := (objectiveComplicated.vecFwdDeriv theta us model corr points (Fin 26) 26 eye26).2
-  (Tensor.ofFn fun cij : Fin 26 × (Fin np × Fin 3) => J[(cij.2, cij.1)],
-   (Tensor.ofFn fun i : Fin np =>
-      let u : R^[2] := Tensor.ofFn fun k => us[i, k]
-      let P := triangleRows model pos (corr.get i)
-      let point : R^[3] := Tensor.ofFn fun j => points[i, j]
-      let d0 := (baryResidual.fwdDeriv u P point (Tensor.ofFn fun k => if k.val = 0 then 1 else 0, 0)).2
-      let d1 := (baryResidual.fwdDeriv u P point (Tensor.ofFn fun k => if k.val = 1 then 1 else 0, 0)).2
-      (Tensor.ofFn fun jk : Fin 3 × Fin 2 => if jk.2.val = 0 then d0[jk.1] else d1[jk.1])).uncurry)
+  let J := (residualsBary.vecFwdDeriv theta (baryMatrix us model corr) model points (Fin 26) 26 eye26).2
+  let d0 := (baryResiduals.fwdDeriv us model corr points pos
+    (Tensor.ofFn fun ik => if ik.2.val = 0 then 1 else 0)).2
+  let d1 := (baryResiduals.fwdDeriv us model corr points pos
+    (Tensor.ofFn fun ik => if ik.2.val = 1 then 1 else 0)).2
+  (J,
+   Tensor.ofFn fun ijk : Fin np × Fin 3 × Fin 2 =>
+     if ijk.2.2.val = 0 then d0[(ijk.1, ijk.2.1)] else d1[(ijk.1, ijk.2.1)])
 
 /-- The hypotheses of the Jacobian's rules on the data: the global rotation `theta_{0..2}` (the one
 argument of `angleAxisToRotationMatrix`) satisfies `0 < aa.dot aa` and `¬ ‖aa‖ < 0.0001`. -/
@@ -368,9 +418,11 @@ def domainCheck (theta : R^[26]) : Bool :=
 -- AD rules the Jacobian needs, all through `autodiff` primitives with their forward rules:
 -- `toPoseParams` (`ofFn` with `ite` on indices), `rotAxis`, `eulerAnglesToRotationMatrix`
 -- (`Tensor.matMul`), `homogeneous` (`dite` on indices), `boneStep` (a `dite` on the parent, the
--- row write as `ofFn`), `absolutes` (the `for_all_fast` loop), `skinStep` (matrix products),
--- `skinnedPositions` (the skinning loop), `angleAxisToRotationMatrix` (`Tensor.dot`, `ROps.sqrt`, `ROps.sin`,
--- `ROps.cos`, division under `hpos`, the branch under `hnorm`), `skinnedVertexPositions`,
--- `baryResidual`, `triangleRows`, `objectiveSimple`, `objectiveComplicated`.
+-- row write as `ofFn`), `absolutes` (the `for_all_fast` loop), `boneTransforms`, `mappedTransforms`
+-- (`ofFn` of products), the sparse products `model.skin *ᵥ …`, `bary *ᵥ …` and the dense
+-- `onesCol nv *ᵥ tRow` (`Rules/NumLean/SparseMatMul.lean`: one product of the batch read as a
+-- matrix), `angleAxisToRotationMatrix` (`Tensor.dot`, `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division
+-- under `hpos`, the branch under `hnorm`), `skinnedVertexPositions`, `baryResidual`, `triangleRows`,
+-- `objectiveSimple`, `objectiveComplicated`, `residualsBary`, `baryResiduals`.
 
 end NumLeanADGradBench.Ht

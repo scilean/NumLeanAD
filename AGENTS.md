@@ -296,7 +296,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `MatVecMul.lean` — `A *ᵥ x`; `Tensor.finiteDimensional`, `inner_eq_sum`, the bounded-bilinear route.
 - `VecMatMul.lean` — `x *ᵥ A`.
 - `MatMul.lean` — `A *ᵥ B` over `R^[n, m]`, `R^[m, k]`; transposes as `ofFn`.
-- `SparseMatMul.lean` — `A *ᵥ B` for a constant sparse `A : SparseMatrix o R I J` (NumLean's CSR/CSC) and a dense `B : R^[J, l]`: forward (`A *ᵥ dB`) and vectorized forward (`A *ᵥ` each tangent, `ofCols`) rules through the continuous linear map `sparseMatMulL`, `sparseMatMul_zero_right` on emit; no reverse rule (it needs the transpose of the pattern). The columns are `Fin l` (E40). Used by `ht` (`Ht.skinnedPositions`).
+- `SparseMatMul.lean` — `A *ᵥ B` for a constant sparse `A : SparseMatrix o R I J` (NumLean's CSR/CSC) and a dense `B : R^[J, l]`: forward (`A *ᵥ dB`) and vectorized forward rules through the continuous linear map `sparseMatMulL`, `sparseMatMul_zero_right` on emit; no reverse rule (it needs the transpose of the pattern). The columns are `Fin l` (E40). The vectorized rule reads the batch `((J × Fin l) × M)` as the matrix `J × (Fin l × M)` (`getElem_reindex_assoc`), one product for all the tangents; `Tensor.matMul.arg_a1.HasVecFwdFDeriv_rule` (priority 1100) does the same for a constant dense left factor. Used by `ht` (`skinnedVertexPositions`, `residualsBary`).
 - `LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), the scalar transport `hasDerivAt_of_toReal`, `has*FDeriv_comp_grad` for any scalar function of a tensor.
 - `VecFwd.lean` — vectorized forward mode on `Tensor`: the batches `R^[M]`, `R^[J, M]`, the rules of
   `dot`, `x[i]`, `ofFn`, `exp`/`sin`/`cos`/`sqrt`/`log`, `*ᵥ` (per column), `•` of a tensor, the
