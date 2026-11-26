@@ -409,6 +409,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
         pure { parents := ← mkLookup Ht.nBones (Ht.nBones + 1)
                  (parents.map fun x => if x < 0 then Ht.nBones else x.toNat)
                baseRelatives := rel, inverseBaseAbsolutes := inv, basePositions, weights
+               skin := Ht.skinMatrixOf weights basePositions, skin_eq := rfl
                tri0 := ← tri 0, tri1 := ← tri 1, tri2 := ← tri 2
                isMirrored := mirrored }
       else throw (IO.userError "ht: a triangle without three vertices")
