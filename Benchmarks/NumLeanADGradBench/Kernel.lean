@@ -36,6 +36,15 @@ open NumLean NumLeanAD
   rw [sum_eq_forAllInAcc, forAllInAcc_zero_range_eq_fin_foldl]
   rfl
 
+/-- At a lawful real scalar, `sum n f` is Mathlib's `∑ i, f i`. -/
+theorem sum_eq_finset_sum {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]
+    (n : Nat) (f : Fin n → R) :
+    letI := rclikeOfOps R
+    sum n f = ∑ i, f i := by
+  let := rclikeOfOps R
+  rw [sum_eq_foldl, Fin.foldl_add_eq_add_sum']
+  simp
+
 variable {X Xs : Type} [HasDefaultFlatRepr X Xs] [ArrayType Xs X]
   {n k : Nat} {p : TriangularIndex.Part} {o : TriangularIndex.Order}
 

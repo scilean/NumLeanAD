@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLeanADGradBench.Common
+public import NumLeanADGradBench.Kernel
 
 @[expose] public section
 
@@ -144,6 +145,79 @@ def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k +
     (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
   let g := ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objective α μ q' l' x m gamma
   ((g.1, g.2.1), g.2.2)
+
+/-! ### At `Float64`: the main terms as one kernel launch
+
+The objective is `O(n k d²)` in `compTerm`, the rest `O(n k + k d²)`. `mainTermsK` computes every
+`main_term[ix, ik]` in one launch over `Fin n × Fin (k + 1)` of a kernel compiled to C
+(`Tensor.ofFnK`, `NumLeanADGradBench/Kernel.lean`): `as_ik − ½ Σ_j t_j²` with
+`t_j = exp(q_kj) xc_j + Σ_{i<j} l_{k,(j,i)} xc_i` and `xc = x_ix − μ_ik`, the loops of the kernel.
+It is `compTerm` with `sqnorm qx = qx.dot qx` written as the loop `Σ_j t_j²` and `xc` read where it
+is used: equal to it in exact arithmetic (`mainTerm_eq_compTerm`, at a lawful scalar), not to the
+bit at `Float64`, where `dot` is NumLean's dispatch (its own order of the sum); the tool's results
+are checked against the references (`NumLeanADGradBenchTests`). The Jacobian is the engine's
+program of `objective`. -/
+
+/-- `main_term[ix, ik]` as a scalar expression: `compTerm` without its two temporaries. -/
+@[inline] def mainTerm {k d n : Nat} (as : R^[k]) (mu qdiag : R^[k, d]) (l : R^[k, LTri d])
+    (x : R^[n, d]) (ix : Fin n) (ik : Fin k) : R :=
+  -- the folds as `let` values: `compile_ofFn` takes a fold as a statement, not as an operand
+  let s := sum d fun j =>
+    let lx := sum j.val fun i =>
+      l[ik, ltri j (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) i.isLt] *
+        (x[ix, (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)] -
+          mu[ik, (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)])
+    let t := qdiag[ik, j] * (x[ix, j] - mu[ik, j]) + lx
+    t * t
+  as[ik] - s / 2
+
+/-- `mainTerm` unfolded, for `compile_ofFn` (it rewrites with `@[kernel_rewrite]` before it inlines
+the body's definitions, so the `sum`s inside `mainTerm` are reached through this equation). -/
+@[kernel_rewrite] theorem mainTerm_eq {k d n : Nat} (as : R^[k]) (mu qdiag : R^[k, d])
+    (l : R^[k, LTri d]) (x : R^[n, d]) (ix : Fin n) (ik : Fin k) :
+    mainTerm as mu qdiag l x ix ik =
+      let s := sum d fun j =>
+        let lx := sum j.val fun i =>
+          l[ik, ltri j (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d) i.isLt] *
+            (x[ix, (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)] -
+              mu[ik, (⟨i.val, Nat.lt_trans i.isLt j.isLt⟩ : Fin d)])
+        let t := qdiag[ik, j] * (x[ix, j] - mu[ik, j]) + lx
+        t * t
+      as[ik] - s / 2 :=
+  rfl
+
+/-- `mainTerm` is `compTerm` at a lawful real scalar: `‖qx‖² = qx.dot qx = Σ_j qx_j²`. -/
+theorem mainTerm_eq_compTerm [ToReal R] [LawfulRealModelOps R] {k d n : Nat} (as : R^[k])
+    (mu qdiag : R^[k, d]) (l : R^[k, LTri d]) (x : R^[n, d]) (ix : Fin n) (ik : Fin k) :
+    mainTerm as mu qdiag l x ix ik = compTerm ((as, mu), (qdiag, l)) x ix ik := by
+  let := rclikeOfOps R
+  simp only [mainTerm, compTerm, sqnorm]
+  congr 2
+  rw [sum_eq_finset_sum]
+  rw [show ∀ v : R^[d], v.dot v = inner R v v from fun _ => rfl, NumLeanAD.Tensor.inner_eq_sum]
+  simp [Tensor.Lemmas.getElem_ofFn]
+
+/-- Every main term, one launch over `Fin n × Fin (k + 1)`. -/
+def mainTermsK {d k n : Nat} (as : Float64^[k + 1]) (mu qdiag : Float64^[k + 1, d])
+    (l : Float64^[k + 1, LTri d]) (x : Float64^[n, d]) : Float64^[n, k + 1] :=
+  Tensor.ofFnK fun ij => mainTerm as mu qdiag l x ij.1 ij.2
+
+/-- GradBench `gmm/objective` at `Float64` through `mainTermsK`: `objective` with the points' terms
+from the launch. -/
+def objectiveK {d k n : Nat} (alpha : Float64^[k + 1]) (mu q : Float64^[k + 1, d])
+    (l : Float64^[k + 1, LTri d]) (x : Float64^[n, d]) (m : Nat) (gamma : Float64) : Float64 :=
+  let qdiag := expEntries q
+  let sumQs := rowSums q
+  let constant : Float64 := -((n * d : Nat) : Float64) / 2 * ROps.log (2 * ROps.pi)
+  let M := mainTermsK (alpha + sumQs) mu qdiag l x
+  let slse := sum n fun ix => (Tensor.ofFn fun ik : Fin (k + 1) => M[ix, ik]).logSumExp
+  constant + slse - (n : Float64) * alpha.logSumExp + logWishartPrior m gamma sumQs qdiag l
+
+/-- The launch computes `mainTerm` at every work item. -/
+theorem mainTermsK_eq {d k n : Nat} (as : Float64^[k + 1]) (mu qdiag : Float64^[k + 1, d])
+    (l : Float64^[k + 1, LTri d]) (x : Float64^[n, d]) :
+    mainTermsK as mu qdiag l x = Tensor.ofFn fun ij => mainTerm as mu qdiag l x ij.1 ij.2 :=
+  Tensor.Lemmas.ofFnK_eq _ _
 
 -- The synthesized program: the four `let` values call their programs (`sumPoints.revDeriv` holds
 -- the stack of the points' tapes), the log-sum-exp of `alpha` pulls back as `softmax`.
