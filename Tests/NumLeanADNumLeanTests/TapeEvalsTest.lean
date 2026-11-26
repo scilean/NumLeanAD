@@ -18,7 +18,7 @@ meta import NumLean
 
 `dirTape`/`dirTapeRef` (`TapeKMeans.lean`) against the closure-form `KMeans.dir`,
 `lseGradientTape` against `Lse.gradient`, `jacobianTape`/`jacobianTapeRef` (`TapeGmm.lean`)
-against `Gmm.jacobian`, and the three `lstm` tape forms (`TapeLstm.lean`) against `Lstm.jacobian`,
+against `Gmm.jacobianLoops`, and the three `lstm` tape forms (`TapeLstm.lean`) against `Lstm.jacobian`,
 on the reference files of `Benchmarks/gradbench/reference` (GradBench's criterion,
 `NumLeanADGradBenchTests.check`) and entry by entry against the closure form: identical to the
 last bit where the operations are the same in the same order (`lstm`'s one-pass backward
@@ -120,7 +120,7 @@ def checkGmm (file : String) : IO Unit := do
     let q' ← ofExcept (matrixOf "q" q (k' + 1) d)
     let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
     let x' ← ofExcept (matrixOf "x" x n d)
-    let closure := Gmm.jacobian alpha' mu' q' l' x' m gamma
+    let closure := Gmm.jacobianLoops alpha' mu' q' l' x' m gamma
     let tape := NumLeanADNumLeanTests.Tape.Gmm.jacobianTape alpha' mu' q' l' x' m gamma
     let tapeRef := NumLeanADNumLeanTests.Tape.Gmm.jacobianTapeRef alpha' mu' q' l' x' m gamma
     for (name, g) in [("tape", tape), ("tapeRef", tapeRef)] do

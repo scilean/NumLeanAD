@@ -7,8 +7,8 @@ public import NumLeanADGradBench.Gmm
 /-!
 # Hand-written tape-form gradient: `gmm`
 
-`Gmm.jacobian` in the shape of the tape rules, to be measured against the closure form in
-`tapebench`. The closure form's algorithm is kept operation by operation (`#print jacobian` and
+`Gmm.jacobianLoops` in the shape of the tape rules, to be measured against the closure form in
+`tapebench`. The closure form's algorithm is kept operation by operation (`#print jacobianLoops` and
 the `revDeriv` programs of its primitives); only the closures become tapes:
 
 * `expEntries`: the backward pass multiplies by `exp q[i]`, which the closure form recomputes; the

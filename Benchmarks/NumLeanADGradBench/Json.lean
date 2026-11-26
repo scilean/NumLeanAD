@@ -300,8 +300,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let l' ← ofExcept (triMatrixOf "l" l (k' + 1) d)
       let x' ← ofExcept (matrixOf "x" x n d)
       if function = "objective" then
-        -- the `Float64` fast path, the main terms as one kernel launch (`Gmm.mainTermsK`)
-        return some (ready fun _ => Gmm.objectiveK alpha' mu' q' l' x' m gamma)
+        return some (ready fun _ => Gmm.objective alpha' mu' q' l' x' m gamma)
       else
         -- `gmm.hpp` `to_json`: `alpha` flat, `mu`, `q`, `l` as rows per component
         let encode (g : Gmm.Params Float64 d k') : Json :=
