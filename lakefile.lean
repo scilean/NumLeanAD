@@ -47,6 +47,9 @@ lean_lib «NumLeanADKernelDevice» where
 `lstm`, `ba`, `ht`, `particle`, `saddle`; see `Benchmarks/GRADBENCH.md`. -/
 lean_lib «NumLeanADGradBench» where
   srcDir := "Benchmarks"
+  -- the `Float64` fast paths launch kernels compiled by `@[kernel_extern]` inside the C of their
+  -- modules; `#eval` in the reference tests calls them through the library's shared library
+  precompileLibrary := true
   roots := #[`NumLeanADGradBench]
   globs := #[Glob.one `NumLeanADGradBench]
 

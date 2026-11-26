@@ -275,10 +275,11 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "kmeans: no centroids")
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
+      -- the `Float64` fast paths, the distances as kernel launches (`KMeans.costK_eq`, `dirK_eq`)
       if function = "cost" then
-        return some (ready fun _ => KMeans.cost P C)
+        return some (ready fun _ => KMeans.costK P C)
       else
-        return some fun _ => stage toRows (KMeans.dir P C)
+        return some fun _ => stage toRows (KMeans.dirK P C)
   | "gmm", "objective" | "gmm", "jacobian" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
