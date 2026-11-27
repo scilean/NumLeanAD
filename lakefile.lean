@@ -11,7 +11,7 @@ require mathlib from git
 -- NumLean's `parallel-host` at 692080b4 (kernel-port with the parallel host kernels, stages 1 to 3: the pool of threads
 -- `c/numlean_par.c`, linked by NumLean's own lakefile), which holds the kernel language (`NumLean/Kernel/`).
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "692080b4411711463e3b2a806eddf434b2c52dcd"
+  "git@github.com:scilean/NumLean.git" @ "de9a522b8565bea590b69db0a37d1f07439b8bc0"
 
 -- NumLeanOpenCL's `parallel-host` at 721ff31 (pins the same NumLean): the OpenCL backend of the kernel language
 -- (`KernelOps (CL Float32)`, `KernelOps (CL Float64)`), used only by `NumLeanADKernelDevice` and
@@ -19,7 +19,7 @@ require NumLean from git
 -- it is built unless a target that imports it is (no default target does; its native library is linked only into
 -- its own precompiled modules and the executables that import them).
 require NumLeanOpenCL from git
-  "git@github.com:scilean/NumLeanOpenCL.git" @ "721ff31a9a6b88dc21358c6d49ada02cf1a66638"
+  "git@github.com:scilean/NumLeanOpenCL.git" @ "c288f58da1209dd7d423ada7ec9a090b157116ad"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
