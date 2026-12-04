@@ -37,7 +37,7 @@ namespace NumLeanADNumLeanTests.Tape.Gmm
 open NumLean NumLeanAD
 open NumLeanADGradBench.Gmm (triSize triIdx qTimesX expEntries rowSums logGammaDistrib Params)
 
-variable {R Rs : Type} [RealModelOps R Rs]
+variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
 
 /-! ### `qTimesX` and `compTerm` -/
 
@@ -68,7 +68,7 @@ def qTimesXB {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (xc : 
     return ((dqd, dl), dxc)) ((0, 0), 0)
 
 /-- The tape of `compTerm` for one component: the difference `xc = x − μ` and `qx = Q xc`. -/
-abbrev CompTape (R : Type) {Rs : Type} [RealModelOps R Rs] (d : Nat) : Type := R^[d] × R^[d]
+abbrev CompTape (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (d : Nat) : Type := R^[d] × R^[d]
 
 /-- The forward pass of `compTerm am ql x ix ik`: the value and the tape. -/
 def compTermP {k d n : Nat} (am : R^[k] × R^[k, d]) (ql : R^[k, d] × R^[k, triSize d])
@@ -98,7 +98,7 @@ def compTermB {k d : Nat} (ql : R^[k, d] × R^[k, triSize d]) (ik : Fin k) (t : 
 
 /-- The tape of `pointTerm` for one point: the component values (the input of `logSumExp`) and the
 components' tapes. -/
-abbrev PointTape (R : Type) {Rs : Type} [RealModelOps R Rs] (d K : Nat) : Type :=
+abbrev PointTape (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (d K : Nat) : Type :=
   R^[K] × (Tensor (R^[d]) (Fin K) × Tensor (R^[d]) (Fin K))
 
 /-- The forward pass of `pointTerm am ql x ix`: the components' forward passes in one loop writing
@@ -152,7 +152,7 @@ def sumPointsB {k d n : Nat} {S : Type} [TapeStack (PointTape R d (k + 1)) n S]
 /-! ### `logWishartPrior`, `expEntries`, `rowSums` -/
 
 /-- The tape of the prior's step: the rows of `qdiag` and `l` of the component. -/
-abbrev WishartTape (R : Type) {Rs : Type} [RealModelOps R Rs] (d : Nat) : Type :=
+abbrev WishartTape (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (d : Nat) : Type :=
   R^[d] × R^[triSize d]
 
 /-- The forward pass of `logWishartPrior`'s loop: the rows of every component, stacked. -/

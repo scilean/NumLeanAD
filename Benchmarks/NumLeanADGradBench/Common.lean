@@ -42,7 +42,7 @@ open NumLean
 /-- `‖v‖²` (`sqnorm` of the C++ evals), an AD primitive so that its argument is computed once and
 its pullback is one `axpy`-like update. -/
 @[autodiff v (rules := rev fwd tape)]
-def sqnorm {R Rs : Type} [RealModelOps R Rs] {n : Nat} (v : R^[n]) : R := v.dot v
+def sqnorm {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n : Nat} (v : R^[n]) : R := v.dot v
 
 /-- `sum n f` as the engine's loop (`forAllInAcc`, `NumLeanAD/Rules/NumLean/ForAllIn.lean`). -/
 @[for_all_simp] theorem sum_eq_forAllInAcc {R : Type} [Add R] [Zero R] (n : Nat) (f : Fin n → R) :

@@ -42,13 +42,13 @@ open NumLean NumLeanAD
 open NumLeanADGradBench.Lstm (Params writeLayer inScale outAffine weight bias forget ingate
   outgate change hiddenIx cellIx inWeight outWeight outBias)
 
-variable {R Rs : Type} [RealModelOps R Rs]
+variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
 
 /-! ### One layer -/
 
 /-- The tape of one layer: the slabs `(h, c, input)`, `(ef, onef, f, eg, oneg, g, u)`, the new
 cell, `(eo, oneo, o, tc)`. -/
-abbrev LayerTape (R : Type) {Rs : Type} [RealModelOps R Rs] (b : Nat) : Type :=
+abbrev LayerTape (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (b : Nat) : Type :=
   Tensor (R^[b]) (Fin 3) × Tensor (R^[b]) (Fin 7) × R^[b] × Tensor (R^[b]) (Fin 4)
 
 /-- The forward pass of `cellStep W i ((h, c), input)` with its intermediates, one loop over `j`:
@@ -251,7 +251,7 @@ def layerB {l b : Nat} (W : R^[l, 2, 4, b]) (i : Fin l) (t : LayerTape R b) (dhi
 /-! ### One step -/
 
 /-- The tape of a step: the layers' stack, the slab `(inp, hL, ypred, gold)`, `Σ exp ypred + 2`. -/
-abbrev StepTape (R : Type) {Rs : Type} [RealModelOps R Rs] (b : Nat) (Sl : Type) : Type :=
+abbrev StepTape (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (b : Nat) (Sl : Type) : Type :=
   Sl × Tensor (R^[b]) (Fin 4) × R
 
 /-- The forward pass of `stepBody (W, E) (total, st) seq t` with the layers' tapes in `Sl`: the new
@@ -394,12 +394,12 @@ def jacobianTapeWith {l b c : Nat} {Sl Sc : Type} [TapeStack (LayerTape R b) l S
   return dx
 
 /-- The dense stack of the layers' tapes. -/
-abbrev LayerStack (R : Type) {Rs : Type} [RealModelOps R Rs] (b l : Nat) : Type :=
+abbrev LayerStack (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (b l : Nat) : Type :=
   Tensor (Tensor (R^[b]) (Fin 3)) (Fin l) × Tensor (Tensor (R^[b]) (Fin 7)) (Fin l) ×
     Tensor (R^[b]) (Fin l) × Tensor (Tensor (R^[b]) (Fin 4)) (Fin l)
 
 /-- The dense stack of the steps' tapes over the dense layer stacks. -/
-abbrev StepStack (R : Type) {Rs : Type} [RealModelOps R Rs] (b l c : Nat) : Type :=
+abbrev StepStack (R : Type) {Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (b l c : Nat) : Type :=
   (Tensor (Tensor (Tensor (R^[b]) (Fin 3)) (Fin l)) (Fin c) ×
     Tensor (Tensor (Tensor (R^[b]) (Fin 7)) (Fin l)) (Fin c) ×
     Tensor (Tensor (R^[b]) (Fin l)) (Fin c) ×

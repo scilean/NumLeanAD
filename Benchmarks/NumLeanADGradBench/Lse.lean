@@ -20,7 +20,7 @@ namespace NumLeanADGradBench.Lse
 
 open NumLean NumLeanAD
 
-variable {R Rs : Type} [RealModelOps R Rs]
+variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
 
 set_default_scalar R
 

@@ -8,10 +8,9 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
--- NumLean's `parallel-host` at 692080b4 (kernel-port with the parallel host kernels, stages 1 to 3: the pool of threads
--- `c/numlean_par.c`, linked by NumLean's own lakefile), which holds the kernel language (`NumLean/Kernel/`).
+-- NumLean main 8ce137ad (2026-12-02), which holds the kernel language (`NumLean/Kernel/`).
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "de9a522b8565bea590b69db0a37d1f07439b8bc0"
+  "git@github.com:scilean/NumLean.git" @ "8ce137ad7362b2def1214511b5a1c4da899e9496"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/

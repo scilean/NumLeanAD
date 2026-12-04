@@ -24,7 +24,7 @@ open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests N
 
 namespace NumLeanADKernel.CommandExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
   [KernelOps R] {n : Nat}
 
 /-- `a x + y` by a launch of `axpy` in groups of 64. -/

@@ -1365,7 +1365,15 @@ def elabAutodiffOne (req : Request) : TermElabM Unit := do
     let lawful' ← `(bracketedBinder| [NumLean.LawfulROps $Rstx])
     let lawful'' ← `(bracketedBinder| [NumLean.LawfulTensorRingOps $Rs $Rstx])
     let lawfulKernel ← `(bracketedBinder| [NumLean.LawfulTensorKernelOps $Rs $Rstx])
-    elabBinders ((#[lawful, lawful', lawful'', lawfulKernel] ++ req.extra).map (·.raw)) fun zs => do
+    -- TEMPORARY (2026-12-04, Tomáš: hopefully a temporary hack): the explicit `TensorKernelOps`
+    -- binders exist because Lean cannot enforce full specialization of kernel-generic code from `main`
+    -- (NumLean roadmap node `full-specialization`). Remove this case analysis with it.
+    -- `RealModelOps` does not carry the kernel operations: the lawful kernel tier is bound only when
+    -- `foo`'s context has `TensorKernelOps Rs R` (a function that maps no kernel, e.g. `x * x`, has
+    -- none, and a binder its body does not determine would make the rule unselectable)
+    let kernelTy ← elabType (← `(NumLean.TensorKernelOps $Rs $Rstx))
+    let kernelBinders := if (← synthInstance? kernelTy).isSome then #[lawfulKernel] else #[]
+    elabBinders ((#[lawful, lawful', lawful''] ++ kernelBinders ++ req.extra).map (·.raw)) fun zs => do
       -- one context for every program, statement and proof of the primitive: the scalar's
       -- `RCLike` a let-bound local instance, inlined in what is elaborated under it
       -- (`inlineScalarInsts`), so that an instance problem is solved once (the cache is by local

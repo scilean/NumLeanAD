@@ -11,11 +11,12 @@ import NumLeanADNumLeanTests.DataSynthTrace
 elementwise `exp`, the gradient of `logSumExp` is `softmax`.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps TensorKernelOps LawfulTensorKernelOps)
 open scoped NumLean
 open NumLeanAD NumLeanADNumLeanTests
 
-variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}
+variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] [ToReal R] [LawfulRealModelOps R]
+  [LawfulTensorKernelOps Rs R] {n : ℕ}
 
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => x.sumExp) f' := ⟨_, by data_synth⟩

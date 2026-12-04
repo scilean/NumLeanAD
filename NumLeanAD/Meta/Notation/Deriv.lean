@@ -85,6 +85,8 @@ open Lean.Parser.Tactic.Conv in
 assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in t rewrite_by conv
 ```
 
+with `[LawfulTensorKernelOps Rs R]` too when the context has `[TensorKernelOps Rs R]` (`kernelStorage?`).
+
 Computes `t` (typically a derivative, which needs `R` to be a real field) treating `R` as one, and
 checks that the result is a program over `R`'s operations only, which runs at `Float64`. The `!`
 derivative notation (`∇!`, `<∂!`, `∂>!`) adds it by itself when the context has only
@@ -92,13 +94,37 @@ derivative notation (`∇!`, `<∂!`, `∂>!`) adds it by itself when the contex
 syntax (name := assumingLawful)
   "assuming " &"lawful " term:max " in " term:2 (" rewrite_by " convSeq)? : term
 
-macro_rules
-  | `(assuming lawful $R in $t rewrite_by $cs) =>
-    `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
-        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in $t rewrite_by $cs)
-  | `(assuming lawful $R in $t) =>
-    `(assuming [NumLean.ToReal $R] [NumLean.LawfulRealModelOps $R]
-        (_ : RCLike $R := NumLeanAD.rclikeOfOps $R) in $t)
+open Elab Term Meta in
+-- TEMPORARY (2026-12-04, Tomáš: hopefully a temporary hack): the explicit `TensorKernelOps` binders exist
+-- because Lean cannot enforce full specialization of kernel-generic code from `main` (NumLean roadmap node
+-- `full-specialization`). `kernelStorage?` and its use in `assuming lawful` go away with them.
+/-- The storage `Rs` of `R` when the context has `[TensorKernelOps Rs R]`: then `assuming lawful R`
+also assumes `[LawfulTensorKernelOps Rs R]`. `RealModelOps` does not carry the kernel operations,
+so code that maps kernels has the instance as an argument of its own. -/
+def kernelStorage? (R : Expr) : TermElabM (Option Expr) := do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.isAppOf ``NumLean.TensorKernelOps && ty.getAppNumArgs ≥ 2 then
+      let args := ty.getAppArgs
+      if ← isDefEq args[1]! R then return some args[0]!
+  return none
+
+open Elab Term Meta in
+@[term_elab assumingLawful] def elabAssumingLawful : TermElab := fun stx expected? => do
+  match stx with
+  | `(assuming lawful $R in $t $[rewrite_by $cs]?) =>
+    let Re ← elabType R
+    let kernel ← match ← kernelStorage? Re with
+      | some Rs => pure #[← `(bracketedBinder| [NumLean.LawfulTensorKernelOps $(← exprToSyntax Rs) $R])]
+      | none => pure #[]
+    let binders := #[← `(bracketedBinder| [NumLean.ToReal $R]),
+      ← `(bracketedBinder| [NumLean.LawfulRealModelOps $R])] ++ kernel ++
+      #[← `(bracketedBinder| (_ : RCLike $R := NumLeanAD.rclikeOfOps $R))]
+    match cs with
+    | some cs => elabTerm (← `(assuming $binders* in $t rewrite_by $cs)) expected?
+    | none => elabTerm (← `(assuming $binders* in $t)) expected?
+  | _ => throwUnsupportedSyntax
 
 /-- The type of a variable of the derivative notation: `x : X`. -/
 syntax diffBinderType := " : " term
