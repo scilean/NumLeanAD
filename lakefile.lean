@@ -13,14 +13,6 @@ require mathlib from git
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "de9a522b8565bea590b69db0a37d1f07439b8bc0"
 
--- NumLeanOpenCL's `parallel-host` at 721ff31 (pins the same NumLean): the OpenCL backend of the kernel language
--- (`KernelOps (CL Float32)`, `KernelOps (CL Float64)`), used only by `NumLeanADKernelDevice` and
--- `kernelDeviceBench`. Lake has no per-target `require`: the package is fetched with the others, but nothing of
--- it is built unless a target that imports it is (no default target does; its native library is linked only into
--- its own precompiled modules and the executables that import them).
-require NumLeanOpenCL from git
-  "git@github.com:scilean/NumLeanOpenCL.git" @ "c288f58da1209dd7d423ada7ec9a090b157116ad"
-
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
 @[default_target] lean_lib «NumLeanAD» where
@@ -32,14 +24,6 @@ and the derivative notation. -/
 @[default_target] lean_lib «NumLeanADKernel» where
   roots := #[`NumLeanADKernel]
   globs := #[Glob.andSubmodules `NumLeanADKernel]
-
-/-- The derivative launches on an OpenCL device against the host (`Tests/NumLeanADKernelDevice.lean` and
-`Tests/NumLeanADKernelDevice/`), checked at build time: not a default target, it needs an OpenCL device with
-`cl_khr_fp64` (`lake build NumLeanADKernelDevice`). Imports NumLeanOpenCL. -/
-lean_lib «NumLeanADKernelDevice» where
-  srcDir := "Tests"
-  roots := #[`NumLeanADKernelDevice]
-  globs := #[Glob.andSubmodules `NumLeanADKernelDevice]
 
 @[default_target] lean_lib «NumLeanADTests» where
   srcDir := "Tests"
@@ -93,15 +77,6 @@ lean_exe «tapebench» where
   srcDir := "Benchmarks"
   root := `NumLeanADTapeBench
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
-
-/-- The five-point nonlinear stencil `flux2` and its derivatives (the tangent, the pullback by the tape, by
-forward runs per slot and by the one launch) on an OpenCL device (`CL Float64`, `CL Float32`, through
-NumLeanOpenCL) against the host `Float64`; see `Benchmarks/KernelDeviceBench.lean`. Not a default target. -/
-lean_exe «kernelDeviceBench» where
-  srcDir := "Benchmarks"
-  root := `KernelDeviceBench
-  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib",
-    "-Wl,-rpath,$ORIGIN/../../packages/NumLeanOpenCL/.lake/build/lib"]
 
 /-- NumLean's index paths (`Fin`, `Nat`, `Idx64` loops and reads, `ofFn` over a product, `setElem`)
 against raw `USize` loops; imports `NumLean` only. See `Benchmarks/FinIndexBench.lean`. -/

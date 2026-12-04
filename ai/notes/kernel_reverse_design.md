@@ -225,6 +225,9 @@ In the interpreter the absolute numbers are large; the ratios are what the choic
 
 ## State (2026-11-23, branch `kernel-port`): the derivatives on the GPU through NumLeanOpenCL
 
+**Retired 2026-12-04:** the NumLeanOpenCL dependency, `NumLeanADKernelDevice` and `kernelDeviceBench` were
+removed from `main`; the code below is on the branch `archive/kernel-device`.
+
 **Ported.** NumLeanAD requires NumLeanOpenCL (`kernel-port` at `3c0e378e`, pinned by its full hash, the same
 NumLean `fb851c2f`). Only the library `NumLeanADKernelDevice` (`Tests/NumLeanADKernelDevice/`) and the executable
 `kernelDeviceBench` import it; Lake has no per-target `require`, so the package is fetched for every user, but none
