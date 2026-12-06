@@ -12,6 +12,8 @@ import NumLeanADNumLeanTests.TrigRuleTest
 import NumLeanADNumLeanTests.TrigTest
 import NumLeanADNumLeanTests.IteRuleTest
 import NumLeanADNumLeanTests.IteTest
+import NumLeanADNumLeanTests.PlatformRuleTest
+import NumLeanADNumLeanTests.PlatformTest
 import NumLeanADNumLeanTests.ForAllInRuleTest
 import NumLeanADNumLeanTests.ForAllInTest
 import NumLeanADNumLeanTests.OfFnRuleTest

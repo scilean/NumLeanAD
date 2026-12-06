@@ -44,6 +44,7 @@ public import NumLeanAD.Rules.NumLean.Set
 public import NumLeanAD.Rules.NumLean.RealFun
 public import NumLeanAD.Rules.NumLean.Trig
 public import NumLeanAD.Rules.NumLean.Ite
+public import NumLeanAD.Rules.NumLean.Platform
 public import NumLeanAD.Rules.NumLean.ForAllIn
 public import NumLeanAD.Rules.NumLean.MProd
 public import NumLeanAD.Rules.NumLean.OfFn

@@ -311,6 +311,7 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
   merge of two maps), `ofFn` (`SparseBatch.stack`, the union of the entries' directions), the
   `for_all_fast` loop; the `ops_simp` forms of the operations and the zero laws on emit.
 - `Ite.lean` — `if c then f x else g x` with `c` independent of `x` (Mathlib-generic, pair shape); `dite` with the branches under the proof binder (a binders-first slot, `Rule.slotFirst`).
+- `Platform.lean` — NumLean's `Platform.select R (cpu := a) (gpu := b)` (a different algorithm per platform of the scalar): the `data_synth` rules of `fun x => Platform.select R (f x) (g x)` for `HasFwdFDeriv`, `HasRevFDeriv`, `HasRevFDerivUpdate`, `HasVecFwdFDeriv` (a premise on each branch, the output the selection of the two derivatives in the `ite` rules' pair shape; no rule drops a branch), `fderiv_select`, `fwdFDeriv_select`, `revFDeriv_select`, `revFDerivUpdate_select` (no differentiability needed), `IsContinuousLinearMap.select_rule`; `Continuous`/`Differentiable` are NumLean's (`Platform.Lemmas`).
 - `MProd.lean` — `MProd α β` (the state of a `for_all_fast` loop with several mutable variables) in the analytic hierarchy: the componentwise operations, `AddCommGroup`/`Module`/`NormedAddCommGroup`/`NormedSpace`/`AdjointSpace` along `toProd` (a linear isometry equivalence to `α × β`), the `MProd.mk`/`fst`/`snd` rules mirroring the `Prod` ones, and the two-variable loop as `forAllInAcc` (`@[for_all_simp] forAllIn'_mprod2_eq_forAllInAcc`).
 - `ForAllIn.lean` — `for_all_fast` loops: `forAllInAcc` (NumLean's `ForAllIn'.forAllIn'` over a native range `Std.Rco α` with the accumulator first, the engine's packed-slot shape), its three rules in the `Fin.foldl` shape with the membership proof a binder of the premise, the `@[for_all_simp]` set (the `do` block's `Id` wrappers, `forAllIn'` as `forAllInAcc`, a `Nat`-indexed read as a `Fin` read) and `finOfMem`; proved through `forAllInAcc_eq_fin_foldl` (NumLean's `foldRcoNativeLoop_eq_foldl`).
 - `Scalar.lean` — `conj_eq_self`, the `ops_simp` lemmas, `Scalar.hasDerivAt_of_toReal` and the scalar derivatives at a lawful real scalar.
@@ -340,10 +341,10 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` — `data_synth_trace`, `data_synth` followed by the synthesized function as a message.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`: one `#guard_msgs` pin of the raw output (`data_synth_trace`) per file, the normalized outputs pinned as equalities closed by `revFDeriv_simproc`/`fwdFDeriv_simproc` (with `ops_simp` where the scalar tier shows): `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`,
-  `Ite`, `Scalar`, `OfFn`, `Replicate`, `Set`, `ForAllIn` (a `for_all_fast` sum and a two-variable
+  `Ite`, `Platform`, `Scalar`, `OfFn`, `Replicate`, `Set`, `ForAllIn` (a `for_all_fast` sum and a two-variable
   `MProd` loop, `for_all_simp` first).
 - `<Op>Test.lean` — the pullback extracted with `assuming` as an Ops-tier program, pinned by `rfl`, run at `Float64` against the exact gradient and central finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
-  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `Set` (a write of a
+  `RealFun` (the scalar domain `R` itself), `Ite` (tensor branches, E3), `Platform` (the program generic in the model is the selection, at `Float64` the `cpu` branch by `rfl`, at `ℝ` still the selection: a theorem proved for both branches by `split_platform`), `Set` (a write of a
   value depending on the tensor, then a contraction), `ForAllIn` (a
   `for_all_fast` sum of squares and a two-variable sum-plus-product, the closure-form tapes pinned
   by `rfl`).
