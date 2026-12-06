@@ -12,24 +12,24 @@ meta import NumLean
 against the forward program run once per direction.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps TensorKernelOps LawfulTensorKernelOps)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
 open NumLeanAD
 open scoped NumLean
 
 /-- `c ⟪x, x⟫`, a vectorized primitive. -/
 @[autodiff x (rules := fwd vfwd svfwd)]
-def vq {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n : ℕ} (x : R^[n]) (c : R) : R := c * x.dot x
+def vq {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (c : R) : R := c * x.dot x
 
 /-- `(exp x₀ · x₀, …) ` and `vq` of it: the program of the batch. -/
-def vjac {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n m : ℕ} (c : R) (x : R^[n]) (dX : R^[n, m]) :
+def vjac {R Rs : Type} [RealModelOps R Rs] {n m : ℕ} (c : R) (x : R^[n]) (dX : R^[n, m]) :
     R × R^[m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] [LawfulTensorKernelOps Rs R] (_ : RCLike R := rclikeOfOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     vecFwdFDeriv R (Fin m) (fun x : R^[n] => vq (Tensor.ofFn fun i : Fin n => ROps.exp x[i] * x[i]) c) x dX
   rewrite_by simp -zeta only [vecFwdFDeriv_simproc]
 
 /-- The same function in forward mode, one direction. -/
-def fjac {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n : ℕ} (c : R) (x dx : R^[n]) : R × R :=
-  assuming [ToReal R] [LawfulRealModelOps R] [LawfulTensorKernelOps Rs R] (_ : RCLike R := rclikeOfOps R) in
+def fjac {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (c : R) (x dx : R^[n]) : R × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     fwdFDeriv R (fun x : R^[n] => vq (Tensor.ofFn fun i : Fin n => ROps.exp x[i] * x[i]) c) x dx
   rewrite_by simp -zeta only [fwdFDeriv_simproc]
 
@@ -51,9 +51,9 @@ def eye3 : Float64^[3, 3] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 
 set_option linter.unusedVariables false in
 /-- The pullback of a batch of cotangents of `x ↦ A *ᵥ x` (rows of the Jacobian, transposed). -/
-def vrev {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n k m : ℕ} (A : R^[k, n]) (x : R^[n]) (dY : R^[k, m]) :
+def vrev {R Rs : Type} [RealModelOps R Rs] {n k m : ℕ} (A : R^[k, n]) (x : R^[n]) (dY : R^[k, m]) :
     R^[n, m] :=
-  assuming [ToReal R] [LawfulRealModelOps R] [LawfulTensorKernelOps Rs R] (_ : RCLike R := rclikeOfOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (vecRevFDeriv R (Fin m) (fun x : R^[n] => A *ᵥ x) x).2 dY
   rewrite_by simp only [vecRevFDeriv_eq_revFDeriv, revFDeriv_simproc, ops_simp]
 
@@ -72,9 +72,9 @@ info: [1.000000,4.000000]
 
 /-- `x ↦ x₀ x₁ + x₀` over a sparse batch of 3 directions (`data_synth%`: `vecFwdFDeriv` needs a
 batch determined by its columns). -/
-def sjac {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (x : R × R) (dX : SparseBatch 3 R × SparseBatch 3 R) :
+def sjac {R Rs : Type} [RealModelOps R Rs] (x : R × R) (dX : SparseBatch 3 R × SparseBatch 3 R) :
     R × SparseBatch 3 R :=
-  assuming [ToReal R] [LawfulRealModelOps R] [LawfulTensorKernelOps Rs R] (_ : RCLike R := rclikeOfOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (data_synth% (HasVecFwdFDeriv R (SparseDir 3) (fun x : R × R => x.1 * x.2 + x.1))) x dX
   rewrite_by simp -zeta only [ops_simp]
 
@@ -85,9 +85,9 @@ def sjac {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] (x : R × R) (
 #eval sjac ((2.0 : Float64), (5.0 : Float64)) ([(0, 1.0), (2, -1.0)], [(1, 1.0)])
 
 /-- The `vjac` function over a sparse batch (`vq` through its `svfwd` rule). -/
-def sjac3 {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n : ℕ} (c : R) (x : R^[n]) (dX : SparseBatch 3 (R^[n])) :
+def sjac3 {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (c : R) (x : R^[n]) (dX : SparseBatch 3 (R^[n])) :
     R × SparseBatch 3 R :=
-  assuming [ToReal R] [LawfulRealModelOps R] [LawfulTensorKernelOps Rs R] (_ : RCLike R := rclikeOfOps R) in
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (data_synth% (HasVecFwdFDeriv R (SparseDir 3)
       (fun x : R^[n] => vq (Tensor.ofFn fun i : Fin n => ROps.exp x[i] * x[i]) c))) x dX
   rewrite_by simp -zeta only [ops_simp]

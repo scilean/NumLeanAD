@@ -21,12 +21,12 @@ the tape form (`quad.Tape`, `quad.revDerivPrimal`, `quad.revDerivPullback`, the 
 runs it at `Float64` against the closure form.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps TensorKernelOps)
+open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64 ROps)
 open NumLeanAD NumLeanADNumLeanTests
 
 section Generic
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `a • x`: a two-argument function of a scalar and a tensor. -/
 def scale {n : ℕ} (a : R) (x : R^[n]) : R^[n] := a • x
@@ -69,9 +69,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a x p' =>
 -- The rule: one premise per named argument, the pullback calls `scale.revDeriv`.
 /--
 info: @scale.arg_ax.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
-  [inst_5 : NormedSpace R V] [inst_6 : AdjointSpace R V] (f : V → R) (g : V → R^[n]) {f' : V → R × (R → V)}
-  {g' : V → R^[n] × (R^[n] → V → V)},
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R)
+  (g : V → R^[n]) {f' : V → R × (R → V)} {g' : V → R^[n] × (R^[n] → V → V)},
   HasRevFDeriv R f f' →
     HasRevFDerivUpdate R g g' →
       HasRevFDeriv R (fun v => scale (f v) (g v)) fun v =>
@@ -117,8 +117,9 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 -- The one-argument rule: `comp_rule` with `normSq.revDeriv`.
 /--
 info: @normSq.arg_x.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
-  [inst_5 : NormedSpace R V] [inst_6 : AdjointSpace R V] (f : V → R^[n]) {f' : V → R^[n] × (R^[n] → V)},
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R^[n])
+  {f' : V → R^[n] × (R^[n] → V)},
   HasRevFDeriv R f f' →
     HasRevFDeriv R (fun v => normSq (f v)) fun v =>
       let x := f' v;
@@ -154,7 +155,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 
 /--
 info: @normSq.arg_x.HasRevFDerivUpdate_simple_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R],
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R],
   HasRevFDerivUpdate R (fun x => normSq x) fun x =>
     let x := normSq.revDerivUpdate x;
     let w := x.1;
@@ -194,9 +195,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
 -- peeled as `(da, dbc)`, `(db, dc)`.
 /--
 info: @axpy3.arg_axy.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
-  [inst_5 : NormedSpace R V] [inst_6 : AdjointSpace R V] (f : V → R) (g h : V → R^[n]) {f' : V → R × (R → V)}
-  {g' h' : V → R^[n] × (R^[n] → V → V)},
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R)
+  (g h : V → R^[n]) {f' : V → R × (R → V)} {g' h' : V → R^[n] × (R^[n] → V → V)},
   HasRevFDeriv R f f' →
     HasRevFDerivUpdate R g g' →
       HasRevFDerivUpdate R h h' →
@@ -260,8 +261,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a b x y =>
 -- The forward rule: four premises, the tangents as the nested tuple `(da, db, dc, dd)`.
 /--
 info: @lin4.arg_abxy.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] {V : Type} [inst_4 : NormedAddCommGroup V]
-  [inst_5 : NormedSpace R V] (f g : V → R) (h k : V → R^[n]) {f' g' : V → V → R × R} {h' k' : V → V → R^[n] × R^[n]},
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] (f g : V → R) (h k : V → R^[n])
+  {f' g' : V → V → R × R} {h' k' : V → V → R^[n] × R^[n]},
   HasFwdFDeriv R f f' →
     HasFwdFDeriv R g g' →
       HasFwdFDeriv R h h' →
@@ -445,7 +447,7 @@ end Generic
 
 section Rejections
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `x ^ n` by recursion on `n`. -/
 def powR (x : R) : ℕ → R
@@ -479,7 +481,7 @@ end Rejections
 
 section Side
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `x / 2`: a division of the differentiated quantity by a numeral. -/
 def half (x : R) : R := x / 2
@@ -529,8 +531,8 @@ fun {R Rs} [RealModelOps R Rs] x =>
 
 /--
 info: half.arg_x.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs] [ToReal R] [NumLean.LawfulROps R]
-  [NumLean.LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V] [NormedSpace R V] [AdjointSpace R V] (f : V → R)
-  {f' : V → R × (R → V)} (hf : HasRevFDeriv R f f') :
+  [NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R] {V : Type} [NormedAddCommGroup V]
+  [NormedSpace R V] [AdjointSpace R V] (f : V → R) {f' : V → R × (R → V)} (hf : HasRevFDeriv R f f') :
   HasRevFDeriv R (fun v => half (f v)) fun v =>
     let x := f' v;
     let a := x.1;
@@ -552,7 +554,7 @@ end Side
 
 section Options
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `x + x`. -/
 def twice {n : ℕ} (x : R^[n]) : R^[n] := x + x
@@ -590,7 +592,7 @@ end Options
 
 section Tape
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- `let y := x.dot x; let z := a * y; z * y`: a let telescope whose pullback reads `x`, `y`, `a`
 and `z`. -/
@@ -645,7 +647,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x t dy =>
 -- The closure theorem over the two programs, by `rfl`.
 /--
 info: @quad.arg_ax.HasRevFDeriv_tape_uncurried : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
-  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R],
+  [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R],
   HasRevFDeriv R (fun p => quad p.1 p.2) fun p =>
     let x := (fun p => quad.revDerivPrimal p.1 p.2) p;
     let w := x.1;
@@ -734,7 +736,7 @@ def ones3 : Float64^[3] := ⊞[1.0, 1.0, 1.0]
 /-! ### `(unsafe := true)`: a side condition left as `sorry`, reported -/
 
 /-- A division whose denominator is not known to be nonzero. -/
-def invDot {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {n : ℕ} (a : R) (x : R^[n]) : R := a / x.dot x
+def invDot {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R) (x : R^[n]) : R := a / x.dot x
 
 -- (one warning per derivation, `HasRevFDeriv` and `HasRevFDerivUpdate`: the program and its
 -- theorem hold the one auxiliary theorem of the derivation, `DataSynth.withMemo`)
@@ -751,7 +753,7 @@ autodiff invDot in a x (rules := rev) (unsafe := true)
 
 /-- `x^(n+1)` of a vector's squared norm, by recursion on `n`. -/
 @[autodiff x]
-def recPow {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] {d : ℕ} : (n : ℕ) → (x : R^[d]) → R
+def recPow {R Rs : Type} [RealModelOps R Rs] {d : ℕ} : (n : ℕ) → (x : R^[d]) → R
   | 0, x => x.dot x
   | n + 1, x => x.dot x * recPow n x
 
@@ -787,7 +789,7 @@ info: '_private.NumLeanADNumLeanTests.AutodiffTest.0.recPow.arg_x.HasRevFDeriv_u
 /-- error: autodiff: everyOther is recursive, but not by the two equations `0` and `n + 1` of one natural number; other loops are `for_all_fast`, which have their rules -/
 #guard_msgs in
 @[autodiff x]
-def everyOther {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] : (n : ℕ) → (x : R) → R
+def everyOther {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
   | 0, x => x
   | 1, x => x
   | n + 2, x => x * everyOther n x
@@ -803,7 +805,7 @@ not reach into a nested primitive: `subOuter.arg_b` is clean because `subTwo` ha
 
 section Subsets
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- A read of one entry of each argument. -/
 def subTwo {n : ℕ} (i : Fin n) (a b : R^[n]) : R := a[i] * b[i]
@@ -955,7 +957,7 @@ end Subsets
 /-- error: autodiff: `(subsets := true)` is not supported for a recursive function -/
 #guard_msgs (error, drop all) in
 @[autodiff x (subsets := true)]
-def subRec {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R] : (n : ℕ) → (x : R) → R
+def subRec {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
   | 0, x => x
   | n + 1, x => x * subRec n x
 

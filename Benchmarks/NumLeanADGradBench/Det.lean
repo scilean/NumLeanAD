@@ -22,7 +22,7 @@ namespace NumLeanADGradBench.Det
 
 open NumLean NumLeanAD
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 

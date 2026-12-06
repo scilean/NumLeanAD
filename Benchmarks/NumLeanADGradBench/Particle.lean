@@ -26,7 +26,7 @@ namespace NumLeanADGradBench.Particle
 
 open NumLean NumLeanAD GradientDescent
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- The potential of one charge at `(cx, cy)`. -/
 @[ad_inline] def charge (cx cy : R) (x : R × R) : R :=

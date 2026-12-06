@@ -47,7 +47,7 @@ triangle: column by column, as `Qtimesx` of `gmm.hpp` consumes `l`. -/
 @[inline] def triIdx {d : Nat} (i j : Fin d) (h : i.val < j.val) : Fin (triSize d) :=
   ⟨i.val * (2 * d - i.val - 1) / 2 + (j.val - i.val - 1), triIdx_lt h j.isLt⟩
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 
@@ -142,7 +142,7 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
   constant + slse - (n : R) * alpha.logSumExp + logWishartPrior m gamma sumQs qdiag l
 
 /-- The parameters of the mixture as one product: `((alpha, mu), (q, l))`. -/
-abbrev Params (R : Type) [RealModelOps R Rs] [TensorKernelOps Rs R] (d k : Nat) : Type :=
+abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
   (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, triSize d])
 
 /-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`. -/
@@ -156,14 +156,13 @@ def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k +
 /--
 info: @[irreducible] def NumLeanADGradBench.Gmm.objective.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
-    [TensorKernelOps Rs R] →
-      {d k n : ℕ} →
-        R^[k + 1] →
+    {d k n : ℕ} →
+      R^[k + 1] →
+        R^[k + 1, d] →
           R^[k + 1, d] →
-            R^[k + 1, d] →
-              R^[k + 1, triSize d] →
-                R^[n, d] → ℕ → R → R × (R → R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, triSize d]) :=
-fun {R Rs} [RealModelOps R Rs] [TensorKernelOps Rs R] {d k n} alpha mu q l x m gamma =>
+            R^[k + 1, triSize d] →
+              R^[n, d] → ℕ → R → R × (R → R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, triSize d]) :=
+fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
   let y₁ := (mu, q, l);
   let x₁ := y₁.2;
   let x₁ := x₁.1;

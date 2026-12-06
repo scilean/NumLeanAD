@@ -31,7 +31,7 @@ namespace NumLeanADNumLeanTests.Tape
 open NumLean NumLeanAD
 open NumLeanADGradBench.KMeans (sqDist argmin)
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-! ### `kmeans` -/
 

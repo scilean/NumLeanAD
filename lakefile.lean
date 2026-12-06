@@ -8,9 +8,10 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
--- NumLean main 8ce137ad (2026-12-02), which holds the kernel language (`NumLean/Kernel/`).
+-- NumLean `lane/host-jit` 8ec0fd5c (2026-12-06; dry run of NumLeanAD:jit-platform, not on NumLean main): the host JIT, `RealModelOps`
+-- carries `TensorKernelOps` and the small tensors again. The kernel language is in `NumLean/Kernel/`.
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "8ce137ad7362b2def1214511b5a1c4da899e9496"
+  "git@github.com:scilean/NumLean.git" @ "8ec0fd5c3c3b3153a9fb454bac9dede200d5d11c"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/

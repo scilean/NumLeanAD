@@ -425,16 +425,6 @@ tensor-valued statement is under `letI := rclikeOfOps R`). The scalar facts come
 - `lean_sym_simp_tohave_bug.md` — a Lean bug report draft (`Sym.simp` on `have` telescopes); `DataSynthSymmProbe.lean` — its probe.
 - `ai/data-synth-symm-4.34.1-investigation.md` — the source investigation of `SymM` behind the engine.
 
-## Temporary: explicit `TensorKernelOps` binders (2026-12-04)
-
-**Hopefully a temporary hack (Tomáš).** Since NumLean `8ce137ad` there is no generic `TensorKernelOps` instance
-(`RealModelOps` has not carried it since `445e9bc3`), so code generic in the scalar that maps kernels takes
-`[TensorKernelOps Rs R]` itself. Adapted for it: the tests and GradBench primals (the binder), `@[autodiff]`
-(`Meta/Autodiff.lean`: the lawful kernel tier only when the context has the instance) and `assuming lawful`
-(`Meta/Notation/Deriv.lean`, `kernelStorage?`: also assumes `LawfulTensorKernelOps`). The goal is that the compiler
-fully specializes kernel-generic code from the final `main`; Lean cannot enforce that today (NumLean roadmap node
-`full-specialization`). When it can, these binders and the two engine changes go.
-
 ## How to work here
 
 - Build: `lake build` (the default targets: the library and the two test libraries, the engine's

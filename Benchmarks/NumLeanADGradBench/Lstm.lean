@@ -31,7 +31,7 @@ namespace NumLeanADGradBench.Lstm
 
 open NumLean NumLeanAD
 
-variable {R Rs : Type} [RealModelOps R Rs] [TensorKernelOps Rs R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 
@@ -50,7 +50,7 @@ abbrev outWeight : Fin 3 := 1
 abbrev outBias : Fin 3 := 2
 
 /-- The parameters `(main_params, extra_params)`, the differentiated input. -/
-abbrev Params (R : Type) [RealModelOps R Rs] [TensorKernelOps Rs R] (l b : Nat) : Type := R^[l, 2, 4, b] × R^[3, b]
+abbrev Params (R : Type) [RealModelOps R Rs] (l b : Nat) : Type := R^[l, 2, 4, b] × R^[3, b]
 
 /-- `1 / (1 + exp(−x))`; unfolded into the gates (one level less in the chain of primitives, E13),
 where the division's side condition `1 + exp(−x) ≠ 0` holds by positivity (`scalar_ne_zero`). -/
