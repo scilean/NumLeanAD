@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 # The `llsq` example side by side: our driver (`BENCH_SECTION="example llsq"`, dry, as in s6) and
 # SciLean's `data_synth` on the same function (Benchmarks/scripts/scilean_llsq.sh), composed into one
 # `## example llsq` section of Benchmarks/RESULTS.md (replacing s6's), plan step s7.

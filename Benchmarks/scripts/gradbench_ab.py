@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """A/B of two `gradbench-time` binaries on GradBench messages (`gradbench_messages.py`), interleaved.
 
     python3 -I Benchmarks/scripts/gradbench_ab.py A_BIN B_BIN MSG_DIR [--cpu 2] [--rounds 3]

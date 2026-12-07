@@ -80,3 +80,7 @@ to them too.
 
 This README is short on purpose. The rest is in `docs/`, starting with `docs/README.md`; `AGENTS.md` points there
 too.
+
+## License
+
+Copyright 2026 NumLeanAD contributors. Licensed under the Apache License, Version 2.0; see `LICENSE`.

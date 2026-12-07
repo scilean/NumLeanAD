@@ -1,3 +1,7 @@
+/*
+Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+*/
 /* A sampling profiler for programs that may not use `perf` (perf_event_paranoid > 2):
    LD_PRELOAD=sampler.so PROF_OUT=/path/prefix ./program
    Every PROF_US microseconds of CPU time (default 200) the SIGPROF handler records the interrupted

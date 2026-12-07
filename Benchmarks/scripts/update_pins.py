@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Update `#guard_msgs` docstrings from a build log's diffs: `update_pins.py LOG`.
 
 Each mismatch in LOG (`error: FILE:LINE:COL: ❌️ Docstring on #guard_msgs does not match …` followed by

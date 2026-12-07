@@ -1,4 +1,8 @@
 /-
+Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+/-
 The GradBench `llsq` example through SciLean's `data_synth` (plan step s7; reference only, not a gate).
 
 This file is elaborated against a read-only, prebuilt SciLean checkout, never built into it:

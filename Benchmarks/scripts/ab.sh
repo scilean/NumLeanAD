@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 # A/B of the current checkout against an older commit on a few benchmark rows, interleaved per
 # family on one quiet machine; writes the section `## ab-phase4` of Benchmarks/RESULTS.md.
 # Run from the repository root. Environment (all optional):

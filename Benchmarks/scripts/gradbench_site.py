@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Build a local results page from GradBench logs: one tool against others, side by side.
 
     python3 -I Benchmarks/scripts/gradbench_site.py RUN_DIR OUT_DIR [--tools scilean,manual]

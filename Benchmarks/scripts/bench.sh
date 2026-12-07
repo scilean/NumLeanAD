@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 # Builds the library and tests, runs the benchmark driver and updates Benchmarks/RESULTS.md.
 # Run from the repository root. Environment (all optional):
 #   BENCH_SYNTH     space-separated synthesizer names (default "fast"; `naive` and the spikes are still selectable)

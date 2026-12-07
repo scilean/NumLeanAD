@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 # Merges the sections of a benchmark run into Benchmarks/RESULTS.md and prints nothing.
 # Usage: Benchmarks/scripts/merge_results.sh <sections-file>
 # RESULTS.md consists of `## <name>` sections; the sections named in <sections-file> replace the

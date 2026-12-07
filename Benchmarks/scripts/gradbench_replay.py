@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Replay GradBench evaluations from a log against a tool binary: exact eval inputs, no eval process.
 
     python3 -I Benchmarks/scripts/gradbench_replay.py LOG.jsonl [--function F] [--desc D] [--runs N]

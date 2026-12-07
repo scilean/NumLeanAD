@@ -1,3 +1,5 @@
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Run one GradBench eval against the NumLean tool, without the gradbench CLI (stdlib only).
 
 Usage: python3 -I Benchmarks/scripts/gradbench_run.py <eval> [eval args...]

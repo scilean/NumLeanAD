@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Extract the `evaluate` messages of GradBench logs into one file each, for
 `gradbench-time --message FILE` (the computation alone, for timing and profiles).
 

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Generate GradBench-style inputs and reference outputs from the C++ tools/manual binaries.
 
 NOTE: With custom (default) sizes the inputs are drawn freshly after

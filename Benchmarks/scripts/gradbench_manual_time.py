@@ -1,3 +1,5 @@
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Time GradBench's C++ `tools/manual` binaries on the reference inputs, for comparison with `gradbench-time`.
 
 Each reference file (`Benchmarks/gradbench/reference/*.json`) holds the eval's input; the binary gets it with

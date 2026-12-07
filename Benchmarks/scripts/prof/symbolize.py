@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Flat profile from `sampler.so`'s output: `symbolize.py PREFIX [--top N] [--lines]`.
 
 Each sample is mapped to its file through PREFIX.maps, then to the enclosing function through the
