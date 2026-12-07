@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.Rules
-import NumLean.Kernel.Run.TensorLemmas
+import NumLean.Kernel.Run.LaunchLemmas
 import NumLean.Kernel.Run.BuffersLemmas
 
 /-!

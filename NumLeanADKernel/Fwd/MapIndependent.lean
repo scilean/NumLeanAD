@@ -1,6 +1,6 @@
 import NumLean.Kernel.IR.Steps
-import NumLean.Kernel.Run.TensorLemmas
-import NumLean.Kernel.Run.TensorLemmas
+import NumLean.Kernel.Run.LaunchLemmas
+import NumLean.Kernel.Run.LaunchLemmas
 
 /-!
 # The independence of a launch that stores once per work item
@@ -51,38 +51,38 @@ macro "map_independent " k:ident : command => do
     have h0 : ($k l).evalGroup params bufs gdims g =
         ([] : List (Write R ($k l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
           Write.toOuts (($step l).writes
-            (wctx gdims params bufs g () ($k l).initState.sh lid.val)
+            (stepCtx gdims params bufs g () ($k l).initState.sh lid.val)
             (($k l).initState (R := R)).pv[lid]) :=
       Prog.Lemmas.out_eval_step l gdims params bufs g ($step l) ()
         ($k l).initState
-    refine ⟨fun lid => K.eval (wctx gdims params bufs g ()
+    refine ⟨fun lid => K.eval (stepCtx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid],
-      fun lid => E.eval (wctx gdims params bufs g ()
+      fun lid => E.eval (stepCtx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid], ?_⟩
     rw [h0, List.nil_append, List.flatMap_assoc]
     congr 1
     funext lid
     rw [hs]
     show List.flatMap (Write.scalarsAt 0) (Write.toOuts (S := ($k l).sig) (shared := [])
-        (bif K.eval (wctx gdims params bufs g ()
+        (bif K.eval (stepCtx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] then
           [{ target := Var.here, idx := (g : Int) * (l : Int) + (lid.val : Int),
-             val := E.eval (wctx gdims params bufs g ()
+             val := E.eval (stepCtx gdims params bufs g ()
                ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] }]
         else [])) =
-      bif K.eval (wctx gdims params bufs g ()
+      bif K.eval (stepCtx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] then
-        [((g : Int) * (l : Int) + (lid.val : Int), E.eval (wctx gdims params bufs g ()
+        [((g : Int) * (l : Int) + (lid.val : Int), E.eval (stepCtx gdims params bufs g ()
           ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid])]
       else []
-    cases K.eval (wctx gdims params bufs g ()
+    cases K.eval (stepCtx gdims params bufs g ()
         ($k l).initState.sh lid.val) (($k l).initState (R := R)).pv[lid] <;> rfl
 
   /-- **The launch is independent**, for every input, group size, grid and output size (`map_independent`). -/
   theorem $indep {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (l : Nat)
       (params : Env R ($k l).sig.params) (bufs : Bufs R ($k l).sig.bufs) (gdims : List Nat) (m : Nat) :
       ($k l).Independent params bufs gdims m := by
-    refine Kernel.Lemmas.independent_of (fun g _ => Prog.Lemmas.raceFree_of_allSteps ($k l).lsize gdims
+    refine Kernel.Lemmas.independent_of (fun g _ => Prog.Lemmas.raceFree_of_allSteps ($k l).groupSize gdims
       params bufs g ($k l).body ?_ () ($k l).initState) ?_
     · show Prog.AllSteps _ ((Prog.step ($step l)).seq Prog.skip)
       exact ⟨Prog.Lemmas.stepSafe_of_noShared _ _ _ _ _ _ rfl, trivial⟩

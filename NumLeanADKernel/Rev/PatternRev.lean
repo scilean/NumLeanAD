@@ -2,7 +2,7 @@ import NumLeanADKernel.Rev.PatternRun
 import NumLeanADKernel.Rev.PatternDeriv
 import NumLeanADKernel.Rev.Parts
 import NumLeanADKernel.Fwd.Tensor
-import NumLean.Kernel.Scatter.RelationLemmas
+import NumLean.Kernel.Relation.RelLemmas
 import NumLeanAD
 
 /-!

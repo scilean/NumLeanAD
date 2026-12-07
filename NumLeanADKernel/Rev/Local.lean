@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.ProgCorrect
-import NumLean.Kernel.Run.TensorLemmas
+import NumLean.Kernel.Run.LaunchLemmas
 import NumLean.Kernel.IR.LoadsLemmas
 
 /-!
@@ -31,7 +31,7 @@ variable {S : Sig} {Γ : List Ty}
 /-! ### The check -/
 
 /-- The expression is `gid * l + lid`, the index of the work item `lid` of the group `gid` of groups of `l` work
-items: `lid` is the first parameter of a step (`wsig`). When a group has one work item (`l = 1`, the programs of
+items: `lid` is the first parameter of a step (`stepSig`). When a group has one work item (`l = 1`, the programs of
 per-element kernels), `gid` alone is the index of the work item. -/
 def Expr.isOwn (l : Nat) : {τ : Ty} → Expr S Γ τ → Bool
   | _, .ibin .add (.ibin .mul .gid (.litInt m)) (.param v) => m == (l : Int) && v.idx == 0
@@ -90,11 +90,11 @@ def Prog.localAt (act : Nat → Bool) (l : Nat) : {d : Nat} → {Γ : List Ty} �
 /-- **The program reads the buffers that `act` marks at the work item's own index only, and stores at it**; it
 has no shared array. -/
 def Kernel.localAt (k : Kernel) (act : Nat → Bool) : Bool :=
-  k.shared.isEmpty && k.body.localAt act k.lsize
+  k.shared.isEmpty && k.body.localAt act k.groupSize
 
 /-! ### Two contexts that agree where the program looks -/
 
-/-- The first parameter when it is an integer (in `wsig`: the position of the work item in its group); `0`
+/-- The first parameter when it is an integer (in `stepSig`: the position of the work item in its group); `0`
 otherwise. -/
 def Env.headInt : {Γ : List Ty} → Env R Γ → Int
   | .int :: _, ρ => ρ.1
@@ -293,17 +293,17 @@ theorem Write.mem_toOuts {ws : List (Write R (shared ++ S.outs))} {x : Write R S
   · cases e
   · cases e; rfl
 
-variable {lsize : Nat} {gdims : List Nat} {params : Env R S.params} {B₁ B₂ : Bufs R S.bufs} {g i₀ : Nat}
+variable {groupSize : Nat} {gdims : List Nat} {params : Env R S.params} {B₁ B₂ : Bufs R S.bufs} {g i₀ : Nat}
 
 /-- What the work item `i₀` sees in two launches whose marked buffers agree at `i₀`. -/
-theorem CtxAgree.wctx (hsize : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).size = (B₂.get b).size)
+theorem CtxAgree.stepCtx (hsize : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).size = (B₂.get b).size)
     (hdims : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).dims = (B₂.get b).dims)
     (hin : ∀ {τ : Ty} (b : Var S.bufs τ), act b.idx = false → ∀ i : Int, (B₁.get b).read i = (B₂.get b).read i)
     (hown : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).read (i₀ : Int) = (B₂.get b).read (i₀ : Int))
-    {d : Nat} (δ : Env R (counters d)) (sh₁ sh₂ : Bufs R ([] : List Ty)) (lid : Nat) (hlt : lid < lsize)
-    (hl : g * lsize + lid = i₀) :
-    CtxAgree (S := wsig S [] d) act lsize true (NumLean.KernelLang.wctx gdims params B₁ g δ sh₁ lid)
-      (NumLean.KernelLang.wctx gdims params B₂ g δ sh₂ lid) where
+    {d : Nat} (δ : Env R (counters d)) (sh₁ sh₂ : Bufs R ([] : List Ty)) (lid : Nat) (hlt : lid < groupSize)
+    (hl : g * groupSize + lid = i₀) :
+    CtxAgree (S := stepSig S [] d) act groupSize true (NumLean.KernelLang.stepCtx gdims params B₁ g δ sh₁ lid)
+      (NumLean.KernelLang.stepCtx gdims params B₂ g δ sh₂ lid) where
   params := rfl
   gid := rfl
   odims := rfl
@@ -316,9 +316,9 @@ theorem CtxAgree.wctx (hsize : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).s
     rw [this]
     rfl
   own := fun _ {τ} b => by
-    have e : (g : Int) * (lsize : Int) + (lid : Int) = (i₀ : Int) := by exact_mod_cast hl
-    show (B₁.get b).read ((g : Int) * (lsize : Int) + (lid : Int)) =
-      (B₂.get b).read ((g : Int) * (lsize : Int) + (lid : Int))
+    have e : (g : Int) * (groupSize : Int) + (lid : Int) = (i₀ : Int) := by exact_mod_cast hl
+    show (B₁.get b).read ((g : Int) * (groupSize : Int) + (lid : Int)) =
+      (B₂.get b).read ((g : Int) * (groupSize : Int) + (lid : Int))
     rw [e]
     exact hown b
 
@@ -332,14 +332,14 @@ theorem Prog.Lemmas.eval_localAt
     (hdims : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).dims = (B₂.get b).dims)
     (hin : ∀ {τ : Ty} (b : Var S.bufs τ), act b.idx = false → ∀ i : Int, (B₁.get b).read i = (B₂.get b).read i)
     (hown : ∀ {τ : Ty} (b : Var S.bufs τ), (B₁.get b).read (i₀ : Int) = (B₂.get b).read (i₀ : Int))
-    {d : Nat} {Γ : List Ty} (w : Prog S [] d Γ) (hw : w.localAt act lsize = true) :
-    ∀ (δ : Env R (counters d)) (st₁ st₂ : GroupState R [] S.outs lsize Γ),
-      (∀ lid : Fin lsize, g * lsize + lid.val = i₀ → st₁.pv[lid] = st₂.pv[lid]) →
+    {d : Nat} {Γ : List Ty} (w : Prog S [] d Γ) (hw : w.localAt act groupSize = true) :
+    ∀ (δ : Env R (counters d)) (st₁ st₂ : GroupState R [] S.outs groupSize Γ),
+      (∀ lid : Fin groupSize, g * groupSize + lid.val = i₀ → st₁.pv[lid] = st₂.pv[lid]) →
       (∀ x ∈ st₁.out, x.idx = (i₀ : Int) → x ∈ st₂.out) →
-      (∀ lid : Fin lsize, g * lsize + lid.val = i₀ →
-        (w.eval lsize gdims params B₁ g δ st₁).pv[lid] = (w.eval lsize gdims params B₂ g δ st₂).pv[lid]) ∧
-      (∀ x ∈ (w.eval lsize gdims params B₁ g δ st₁).out, x.idx = (i₀ : Int) →
-        x ∈ (w.eval lsize gdims params B₂ g δ st₂).out) := by
+      (∀ lid : Fin groupSize, g * groupSize + lid.val = i₀ →
+        (w.eval groupSize gdims params B₁ g δ st₁).pv[lid] = (w.eval groupSize gdims params B₂ g δ st₂).pv[lid]) ∧
+      (∀ x ∈ (w.eval groupSize gdims params B₁ g δ st₁).out, x.idx = (i₀ : Int) →
+        x ∈ (w.eval groupSize gdims params B₂ g δ st₂).out) := by
   induction w with
   | skip => exact fun _ _ _ hpv hout => ⟨hpv, hout⟩
   | seq a b iha ihb =>
@@ -350,8 +350,8 @@ theorem Prog.Lemmas.eval_localAt
   | @step d Γ s =>
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt] at hw
-    have hctx := fun (lid : Fin lsize) (hl : g * lsize + lid.val = i₀) =>
-      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
+    have hctx := fun (lid : Fin groupSize) (hl : g * groupSize + lid.val = i₀) =>
+      CtxAgree.stepCtx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
     refine ⟨fun lid hl => ?_, fun x hx hi => ?_⟩
     · rw [Prog.Lemmas.pv_step, Prog.Lemmas.pv_step, hpv lid hl]
       exact (Stmt.eval_localAt (hctx lid hl) s hw _).1
@@ -361,14 +361,14 @@ theorem Prog.Lemmas.eval_localAt
       · exact List.mem_append_left _ (hout x h1 hi)
       · obtain ⟨lid, _, hx'⟩ := List.mem_flatMap.mp h2
         obtain ⟨y, hy, hyi⟩ := Write.mem_toOuts hx'
-        have hg := Stmt.idx_of_localAt (NumLean.KernelLang.wctx gdims params B₁ g δ st₁.sh lid.val)
+        have hg := Stmt.idx_of_localAt (NumLean.KernelLang.stepCtx gdims params B₁ g δ st₁.sh lid.val)
           (fun h1 => by
             show (lid.val : Int) = 0
             have : lid.val = 0 := by have := lid.isLt; omega
             rw [this]
             rfl) s hw _ y hy
-        have hl : g * lsize + lid.val = i₀ := by
-          have e : (g : Int) * (lsize : Int) + (lid.val : Int) = (i₀ : Int) := hg.symm.trans (hyi.trans hi)
+        have hl : g * groupSize + lid.val = i₀ := by
+          have e : (g : Int) * (groupSize : Int) + (lid.val : Int) = (i₀ : Int) := hg.symm.trans (hyi.trans hi)
           exact_mod_cast e
         refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨lid, List.mem_finRange lid, ?_⟩)
         rw [← hpv lid hl, ← (Stmt.eval_localAt (hctx lid hl) s hw _).2]
@@ -376,13 +376,13 @@ theorem Prog.Lemmas.eval_localAt
   | @letMut d Γ τ e rest ih =>
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt, Bool.and_eq_true] at hw
-    have hctx := fun (lid : Fin lsize) (hl : g * lsize + lid.val = i₀) =>
-      CtxAgree.wctx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
+    have hctx := fun (lid : Fin groupSize) (hl : g * groupSize + lid.val = i₀) =>
+      CtxAgree.stepCtx (gdims := gdims) (params := params) hsize hdims hin hown δ st₁.sh st₂.sh lid.val lid.isLt hl
     have h3 := ih hw.2 δ
-      { st₁ with pv := Vector.ofFn fun lid : Fin lsize =>
-        (e.eval (wctx gdims params B₁ g δ st₁.sh lid.val) st₁.pv[lid], st₁.pv[lid]) }
-      { st₂ with pv := Vector.ofFn fun lid : Fin lsize =>
-        (e.eval (wctx gdims params B₂ g δ st₂.sh lid.val) st₂.pv[lid], st₂.pv[lid]) }
+      { st₁ with pv := Vector.ofFn fun lid : Fin groupSize =>
+        (e.eval (stepCtx gdims params B₁ g δ st₁.sh lid.val) st₁.pv[lid], st₁.pv[lid]) }
+      { st₂ with pv := Vector.ofFn fun lid : Fin groupSize =>
+        (e.eval (stepCtx gdims params B₂ g δ st₂.sh lid.val) st₂.pv[lid], st₂.pv[lid]) }
       (fun lid hl => by
         have hp := hpv lid hl
         simp only [Fin.getElem_fin] at hp
@@ -396,33 +396,33 @@ theorem Prog.Lemmas.eval_localAt
   | @forRange d Γ lo hi body ih =>
     intro δ st₁ st₂ hpv hout
     simp only [Prog.localAt, Bool.and_eq_true] at hw
-    have hu : CtxAgree act lsize false (uctx gdims params B₁ g δ) (uctx gdims params B₂ g δ) :=
+    have hu : CtxAgree act groupSize false (uniformCtx gdims params B₁ g δ) (uniformCtx gdims params B₂ g δ) :=
       ⟨rfl, rfl, rfl, fun b => hsize b, fun b => hdims b, fun b hb i => hin b hb i, (fun h => nomatch h),
         (fun h => nomatch h)⟩
     have el := Expr.eval_localAt hu () lo hw.1.1
     have eh := Expr.eval_localAt hu () hi hw.1.2
     have key : ∀ n : Nat,
-        (∀ lid : Fin lsize, g * lsize + lid.val = i₀ →
-          (forLoop (lo.eval (uctx gdims params B₁ g δ) ()) n
-            (fun i st => body.eval lsize gdims params B₁ g (i, δ) st) st₁).pv[lid] =
-          (forLoop (lo.eval (uctx gdims params B₁ g δ) ()) n
-            (fun i st => body.eval lsize gdims params B₂ g (i, δ) st) st₂).pv[lid]) ∧
-        (∀ x ∈ (forLoop (lo.eval (uctx gdims params B₁ g δ) ()) n
-            (fun i st => body.eval lsize gdims params B₁ g (i, δ) st) st₁).out, x.idx = (i₀ : Int) →
-          x ∈ (forLoop (lo.eval (uctx gdims params B₁ g δ) ()) n
-            (fun i st => body.eval lsize gdims params B₂ g (i, δ) st) st₂).out) := by
+        (∀ lid : Fin groupSize, g * groupSize + lid.val = i₀ →
+          (forLoop (lo.eval (uniformCtx gdims params B₁ g δ) ()) n
+            (fun i st => body.eval groupSize gdims params B₁ g (i, δ) st) st₁).pv[lid] =
+          (forLoop (lo.eval (uniformCtx gdims params B₁ g δ) ()) n
+            (fun i st => body.eval groupSize gdims params B₂ g (i, δ) st) st₂).pv[lid]) ∧
+        (∀ x ∈ (forLoop (lo.eval (uniformCtx gdims params B₁ g δ) ()) n
+            (fun i st => body.eval groupSize gdims params B₁ g (i, δ) st) st₁).out, x.idx = (i₀ : Int) →
+          x ∈ (forLoop (lo.eval (uniformCtx gdims params B₁ g δ) ()) n
+            (fun i st => body.eval groupSize gdims params B₂ g (i, δ) st) st₂).out) := by
       intro n
       induction n with
       | zero => exact ⟨hpv, hout⟩
       | succ n ihn =>
         simp only [Lemmas.forLoop_succ]
         exact ih hw.2 (_, δ) _ _ ihn.1 ihn.2
-    have e2 : (Prog.forRange lo hi body).eval lsize gdims params B₂ g δ st₂ =
-        forLoop (lo.eval (uctx gdims params B₁ g δ) ())
-          (hi.eval (uctx gdims params B₁ g δ) () - lo.eval (uctx gdims params B₁ g δ) ()).toNat
-          (fun i st => body.eval lsize gdims params B₂ g (i, δ) st) st₂ := by
-      show forLoop (lo.eval (uctx gdims params B₂ g δ) ())
-        (hi.eval (uctx gdims params B₂ g δ) () - lo.eval (uctx gdims params B₂ g δ) ()).toNat _ st₂ = _
+    have e2 : (Prog.forRange lo hi body).eval groupSize gdims params B₂ g δ st₂ =
+        forLoop (lo.eval (uniformCtx gdims params B₁ g δ) ())
+          (hi.eval (uniformCtx gdims params B₁ g δ) () - lo.eval (uniformCtx gdims params B₁ g δ) ()).toNat
+          (fun i st => body.eval groupSize gdims params B₂ g (i, δ) st) st₂ := by
+      show forLoop (lo.eval (uniformCtx gdims params B₂ g δ) ())
+        (hi.eval (uniformCtx gdims params B₂ g δ) () - lo.eval (uniformCtx gdims params B₂ g δ) ()).toNat _ st₂ = _
       rw [el, eh]
     rw [e2]
     exact key _
@@ -440,7 +440,7 @@ theorem Kernel.Lemmas.mem_stores_localAt (k : Kernel) (act : Nat → Bool) (hl :
       ∀ i : Int, (B₁.get b).read i = (B₂.get b).read i)
     (hown : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (B₁.get b).read (i₀ : Int) = (B₂.get b).read (i₀ : Int)) :
     ∀ x ∈ k.stores params B₁ gdims, x.idx = (i₀ : Int) → x ∈ k.stores params B₂ gdims := by
-  obtain ⟨sig, shared, ssize, laxes, body⟩ := k
+  obtain ⟨sig, shared, sharedSizes, groupAxes, body⟩ := k
   simp only [Kernel.localAt, Bool.and_eq_true, List.isEmpty_iff] at hl
   obtain ⟨hs, hb⟩ := hl
   subst hs
@@ -449,7 +449,7 @@ theorem Kernel.Lemmas.mem_stores_localAt (k : Kernel) (act : Nat → Bool) (hl :
   obtain ⟨g, hg, hx'⟩ := List.mem_flatMap.mp hx
   refine List.mem_flatMap.mpr ⟨g, hg, ?_⟩
   exact (Prog.Lemmas.eval_localAt (S := sig)
-    (lsize := axesSize laxes) (g := g) hsize hdims hin hown body hb () _ _ (fun _ _ => rfl)
+    (groupSize := axesSize groupAxes) (g := g) hsize hdims hin hown body hb () _ _ (fun _ _ => rfl)
     (fun x hx => absurd hx List.not_mem_nil)).2 x hx' hi
 
 /-! ### Buffers that agree at an index, entry by entry of the tuple -/

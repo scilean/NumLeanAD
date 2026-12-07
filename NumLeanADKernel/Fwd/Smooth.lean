@@ -115,36 +115,36 @@ variable {shared shared' : List Ty}
 
 /-- **The run of the synchronised statements of a group meets no point without a derivative**: every step, for
 every work item, in the state the step runs in. -/
-def Prog.Smooth (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat) (gdims : List Nat)
+def Prog.Smooth (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (groupSize : Nat) (gdims : List Nat)
     (params : Env R S.params)
     (bufs : Bufs R S.bufs) (g : Nat) :
     {d : Nat} → {Γ Γ' : List Ty} → VMap Γ Γ' → Prog S shared d Γ → Env R (counters d) →
-      GroupState R shared S.outs lsize Γ → Prop
+      GroupState R shared S.outs groupSize Γ → Prop
   | _, _, _, _, .skip, _, _ => True
   | _, _, _, m, .seq a b, δ, st =>
-    a.Smooth σ acts sh lsize gdims params bufs g m δ st ∧
-      b.Smooth σ acts sh lsize gdims params bufs g m δ (a.eval lsize gdims params bufs g δ st)
+    a.Smooth σ acts sh groupSize gdims params bufs g m δ st ∧
+      b.Smooth σ acts sh groupSize gdims params bufs g m δ (a.eval groupSize gdims params bufs g δ st)
   | d, _, _, m, .step s, δ, st =>
-    ∀ lid : Fin lsize, s.Smooth (σ.work sh d) acts (wctx gdims params bufs g δ st.sh lid.val) m st.pv[lid]
+    ∀ lid : Fin groupSize, s.Smooth (σ.work sh d) acts (stepCtx gdims params bufs g δ st.sh lid.val) m st.pv[lid]
   | d, Γ, _, m, .letMut (τ := τ) e rest, δ, st =>
-    (∀ lid : Fin lsize, e.Smooth (σ.work sh d) m (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid]) ∧
+    (∀ lid : Fin groupSize, e.Smooth (σ.work sh d) m (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid]) ∧
       match τ.isDiff && acts Γ.length with
       | true =>
-        rest.Smooth σ acts sh lsize gdims params bufs g (m.dual τ) δ
-          { st with pv := Vector.ofFn fun lid : Fin lsize =>
-              (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+        rest.Smooth σ acts sh groupSize gdims params bufs g (m.dual τ) δ
+          { st with pv := Vector.ofFn fun lid : Fin groupSize =>
+              (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
       | false =>
-        rest.Smooth σ acts sh lsize gdims params bufs g (m.keep τ) δ
-          { st with pv := Vector.ofFn fun lid : Fin lsize =>
-              (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+        rest.Smooth σ acts sh groupSize gdims params bufs g (m.keep τ) δ
+          { st with pv := Vector.ofFn fun lid : Fin groupSize =>
+              (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
   | d, _, _, m, .forRange lo hi body, δ, st =>
-    let l : Int := lo.eval (uctx gdims params bufs g δ) ()
-    let h : Int := hi.eval (uctx gdims params bufs g δ) ()
-    lo.Smooth (σ.uniform d) VMap.id (uctx gdims params bufs g δ) () ∧
-    hi.Smooth (σ.uniform d) VMap.id (uctx gdims params bufs g δ) () ∧
+    let l : Int := lo.eval (uniformCtx gdims params bufs g δ) ()
+    let h : Int := hi.eval (uniformCtx gdims params bufs g δ) ()
+    lo.Smooth (σ.uniform d) VMap.id (uniformCtx gdims params bufs g δ) () ∧
+    hi.Smooth (σ.uniform d) VMap.id (uniformCtx gdims params bufs g δ) () ∧
     ∀ k : Nat, k < (h - l).toNat →
-      body.Smooth σ acts sh lsize gdims params bufs g m (l + k, δ)
-        (forLoop l k (fun i st => body.eval lsize gdims params bufs g (i, δ) st) st)
+      body.Smooth σ acts sh groupSize gdims params bufs g m (l + k, δ)
+        (forLoop l k (fun i st => body.eval groupSize gdims params bufs g (i, δ) st) st)
 
 /-- **The launch meets no point without a derivative**: every group of the grid. Under this proposition the
 derivative program `k.fwd pa ba rules acts` computes the derivative of `k` at these inputs. The flags, the rules
@@ -152,7 +152,7 @@ and the choice of the active variables are those of `Kernel.fwd`. -/
 def Kernel.Smooth (k : Kernel) (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims : List Nat)
     (pa ba : List Bool := []) (rules : List PrimRule := []) (acts : Nat → Bool := k.activity pa ba rules) : Prop :=
   ∀ g, g < axesSize gdims →
-    k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize gdims params
+    k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.groupSize gdims params
       bufs g VMap.id () k.initState
 
 end NumLean.KernelLang

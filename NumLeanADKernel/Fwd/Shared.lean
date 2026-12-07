@@ -6,7 +6,7 @@ import NumLeanADKernel.Fwd.StmtCorrect
 What the proof of a step needs about two lists side by side (`Var.inl`, `Var.inr`, `VMap.append`, `VMap.pre`) and
 about the stores of a step:
 
-* `VMap.BufsRel.append`, `VMap.Rel.pre`: the buffers and the parameters that a work item sees (`wctx`);
+* `VMap.BufsRel.append`, `VMap.Rel.pre`: the buffers and the parameters that a work item sees (`stepCtx`);
 * `WritesRel.valueAt`: **what a shared array holds after the stores of a step**: the derivative program's array has
   the value of the family at the point, and its tangent array has the tangent;
 * `WritesRel.toOuts`, `WritesRel.flatMap`: the stores to the outputs of the launch, over the work items.

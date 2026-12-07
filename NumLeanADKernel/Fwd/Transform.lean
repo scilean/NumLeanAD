@@ -252,17 +252,17 @@ def Stmt.newActive (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} �
 
 variable {shared shared' : List Ty}
 
-/-- The maps of the code of a work item inside `d` uniform loops (`wsig`): the local index and the counters are
+/-- The maps of the code of a work item inside `d` uniform loops (`stepSig`): the local index and the counters are
 kept; the shared arrays come before the buffers and before the outputs. The position of the group is not a
 parameter (`Expr.gid`, `Expr.gaxis`): it is the same in the derivative program. -/
-def SMap.work (σ : SMap S S') (sh : VMap shared shared') (d : Nat) : SMap (wsig S shared d) (wsig S' shared' d) where
+def SMap.work (σ : SMap S S') (sh : VMap shared shared') (d : Nat) : SMap (stepSig S shared d) (stepSig S' shared' d) where
   params := (VMap.pre (counters d) σ.params).keep .int
   bufs := sh.append σ.bufs
   outs := sh.append σ.outs
   rules := σ.rules
 
-/-- The maps of a uniform expression (`usig`). -/
-def SMap.uniform (σ : SMap S S') (d : Nat) : SMap (usig S d) (usig S' d) where
+/-- The maps of a uniform expression (`uniformSig`). -/
+def SMap.uniform (σ : SMap S S') (d : Nat) : SMap (uniformSig S d) (uniformSig S' d) where
   params := VMap.pre (counters d) σ.params
   bufs := σ.bufs
   outs := VMap.id
@@ -356,8 +356,8 @@ def Kernel.fwd (k : Kernel) (params bufs : List Bool := []) (rules : List PrimRu
     (acts : Nat → Bool := k.activity params bufs rules) : Kernel :=
   { sig := k.sig.fwd (maskOf params) (maskOf bufs)
     shared := dualList allActive k.shared
-    ssize := dualSizes allActive k.shared k.ssize
-    laxes := k.laxes
+    sharedSizes := dualSizes allActive k.shared k.sharedSizes
+    groupAxes := k.groupAxes
     body := k.body.fwd (k.amap params bufs rules) acts (VMap.ofMask allActive k.shared) VMap.id }
 
 end NumLean.KernelLang

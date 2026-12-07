@@ -36,7 +36,7 @@ def groupDotFwd (l : Nat) : Kernel := (groupDot l).fwd (bufs := [true, true])
 
 example (l : Nat) : (groupDotFwd l).sig.bufs = [.real, .real, .real, .real] := rfl
 example (l : Nat) : (groupDotFwd l).shared = [.real, .real] := rfl
-example (l : Nat) : (groupDotFwd l).ssize = [l, l] := rfl
+example (l : Nat) : (groupDotFwd l).sharedSizes = [l, l] := rfl
 
 /-! ### The proposition, discharged -/
 
@@ -269,7 +269,7 @@ def mat2 (a b c d : Float64) : BufView Float64 .real := { size := 4, get := fun 
 
 /-! ### The register-blocked matrix product
 
-`gemmRegB wy wx gm gn kv v al`: NumLean's register-blocked product of a batch (the launch of `Ops.gemmNew` on a
+`gemmRegB wy wx gm gn kv v al`: NumLean's register-blocked product of a batch (the launch of `Ops.gemmNewByBlocks` on a
 device, `alpha` in the kernel): small matrices as private variables, vector loads, staged loops and the fused
 multiply-add. Its parameters are `I`, `J`, `K`, `GY` (rows of groups per batch element) and `alpha`. With
 symbolic sizes its staged loops have a symbolic number of statements; the two walking tactics go through them by

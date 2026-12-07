@@ -166,12 +166,12 @@ theorem Stmt.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) 
 
 variable {shared' : List Ty}
 
-theorem Prog.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (lsize : Nat)
+theorem Prog.Lemmas.smooth_of_smoothFree (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared') (groupSize : Nat)
     (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
     (w : Prog S shared d Γ)
     (h : w.SmoothFree σ.rules) :
-    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env R (counters d)) (st : GroupState R shared S.outs lsize Γ),
-      w.Smooth σ acts sh lsize gdims params bufs g m δ st := by
+    ∀ {Γ' : List Ty} (m : VMap Γ Γ') (δ : Env R (counters d)) (st : GroupState R shared S.outs groupSize Γ),
+      w.Smooth σ acts sh groupSize gdims params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ => trivial
   | seq a b iha ihb => exact fun m δ st => ⟨iha h.1 m δ st, ihb h.2 m δ _⟩
@@ -360,11 +360,11 @@ theorem Stmt.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool)
     exact ⟨Expr.Lemmas.smooth_of_smoothCheck σ m c ρ i h.1, Expr.Lemmas.smooth_of_smoothCheck σ m c ρ e h.2⟩
 
 theorem Prog.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (acts : Nat → Bool) (sh : VMap shared shared')
-    (lsize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
+    (groupSize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty}
     (w : Prog S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ'), w.smoothCheck σ acts sh m = true →
-      ∀ (δ : Env R (counters d)) (st : GroupState R shared S.outs lsize Γ),
-        w.Smooth σ acts sh lsize gdims params bufs g m δ st := by
+      ∀ (δ : Env R (counters d)) (st : GroupState R shared S.outs groupSize Γ),
+        w.Smooth σ acts sh groupSize gdims params bufs g m δ st := by
   induction w with
   | skip => exact fun _ _ _ _ => trivial
   | seq a b iha ihb =>

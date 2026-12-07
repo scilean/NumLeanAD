@@ -192,31 +192,31 @@ variable {σ : SMap S S'} {params : Env R S.params} {params' : Env R S'.params}
 /-- **The derivative of a race-free program is race-free**: in every step the stores of the derivative program
 to shared arrays go to different locations. -/
 theorem Prog.Lemmas.fwd_raceFree (hp : σ.params.PrimEq params params') (hb : σ.bufs.BufsSh bufs bufs')
-    (hsh : shm.Wf) (acts : Nat → Bool) (lsize : Nat) (gdims : List Nat) (g : Nat) {d : Nat} {Γ : List Ty} (w : Prog S shared d Γ) :
+    (hsh : shm.Wf) (acts : Nat → Bool) (groupSize : Nat) (gdims : List Nat) (g : Nat) {d : Nat} {Γ : List Ty} (w : Prog S shared d Γ) :
     ∀ {Γ' : List Ty} (m : VMap Γ Γ') (_ : m.Wf) (δ : Env R (counters d))
-      (st : GroupState R shared S.outs lsize Γ) (st' : GroupState R shared' S'.outs lsize Γ'),
+      (st : GroupState R shared S.outs groupSize Γ) (st' : GroupState R shared' S'.outs groupSize Γ'),
       StSh shm σ.outs m st st' →
-      w.RaceFree lsize gdims params bufs g δ st →
-      (w.fwd σ acts shm m).RaceFree lsize gdims params' bufs' g δ st' := by
+      w.RaceFree groupSize gdims params bufs g δ st →
+      (w.fwd σ acts shm m).RaceFree groupSize gdims params' bufs' g δ st' := by
   induction w with
   | skip => exact fun _ _ _ _ _ _ _ => trivial
   | seq a b iha ihb =>
     intro Γ' m hw δ st st' h hrf
-    exact ⟨iha m hw δ st st' h hrf.1, ihb m hw δ _ _ (Prog.fwd_sh hp hb hsh acts lsize gdims g a m hw δ st st' h) hrf.2⟩
+    exact ⟨iha m hw δ st st' h hrf.1, ihb m hw δ _ _ (Prog.fwd_sh hp hb hsh acts groupSize gdims g a m hw δ st st' h) hrf.2⟩
   | @step d Γ s =>
     intro Γ' m hw δ st st' h hrf
-    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh gdims g δ lid.val
-    have hst := fun lid : Fin lsize => Stmt.fwd_sh (σ := σ.work shm d) (hctx lid) acts s m hw _ _ (h.pv lid)
-    have hW := WritesSh.flatMap (List.finRange lsize) _ _ fun lid _ => (hst lid).2
-    show ((List.finRange lsize).flatMap fun lid => Write.sharedKeys st'.sh
-      ((s.fwd (σ.work shm d) acts m).writes (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid])).Nodup
+    have hctx := fun lid : Fin groupSize => CtxSh.stepCtx (σ := σ) hp hb h.sh gdims g δ lid.val
+    have hst := fun lid : Fin groupSize => Stmt.fwd_sh (σ := σ.work shm d) (hctx lid) acts s m hw _ _ (h.pv lid)
+    have hW := WritesSh.flatMap (List.finRange groupSize) _ _ fun lid _ => (hst lid).2
+    show ((List.finRange groupSize).flatMap fun lid => Write.sharedKeys st'.sh
+      ((s.fwd (σ.work shm d) acts m).writes (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid])).Nodup
     rw [← Write.Lemmas.sharedKeys_flatMap]
     refine hW.sharedKeys_nodup hsh st.sh st'.sh (fun u => h.sh.size u) (fun u du hdu => h.sh.tsize u du hdu) ?_
     rw [Write.Lemmas.sharedKeys_flatMap]
     exact hrf
   | @letMut d Γ τ e rest ih =>
     intro Γ' m hw δ st st' h hrf
-    have hctx := fun lid : Fin lsize => CtxSh.wctx (σ := σ) hp hb h.sh gdims g δ lid.val
+    have hctx := fun lid : Fin groupSize => CtxSh.stepCtx (σ := σ) hp hb h.sh gdims g δ lid.val
     cases hD : (τ.isDiff && acts Γ.length) with
     | true =>
       have hev : (Prog.letMut e rest).fwd σ acts shm m =
@@ -225,23 +225,23 @@ theorem Prog.Lemmas.fwd_raceFree (hp : σ.params.PrimEq params params') (hb : σ
         simp only [Prog.fwd, hD]
       rw [hev]
       have h2 : StSh shm σ.outs (m.dual τ)
-          { st with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
-          { st' with pv := Vector.ofFn fun lid : Fin lsize =>
-            ((e.prim (σ.work shm d) (m.weaken τ)).eval (wctx gdims params' bufs' g δ st'.sh lid.val)
-                (Vector.ofFn fun lid : Fin lsize =>
-                  ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+          { st with pv := Vector.ofFn fun lid : Fin groupSize =>
+            (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+          { st' with pv := Vector.ofFn fun lid : Fin groupSize =>
+            ((e.prim (σ.work shm d) (m.weaken τ)).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val)
+                (Vector.ofFn fun lid : Fin groupSize =>
+                  ((e.tan (σ.work shm d) m).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
                     st'.pv[lid]))[lid],
-              (Vector.ofFn fun lid : Fin lsize =>
-                  ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+              (Vector.ofFn fun lid : Fin groupSize =>
+                  ((e.tan (σ.work shm d) m).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
                     st'.pv[lid]))[lid]) } :=
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).dual (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid])
-              ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid])
+            have := (h.pv lid).dual (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])
+              ((e.tan (σ.work shm d) m).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid])
             have e1 := Expr.prim_eval_sh (hctx lid) (m := m.weaken τ)
-              (ρ' := ((e.tan (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid.val],
+              (ρ' := ((e.tan (σ.work shm d) m).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid.val],
                 st'.pv[lid.val]))
               (ρ := st.pv[lid.val]) ((h.pv lid).weaken _) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
@@ -254,15 +254,15 @@ theorem Prog.Lemmas.fwd_raceFree (hp : σ.params.PrimEq params params') (hb : σ
         simp only [Prog.fwd, hD]
       rw [hev]
       have h2 : StSh shm σ.outs (m.keep τ)
-          { st with pv := Vector.ofFn fun lid : Fin lsize =>
-            (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
-          { st' with pv := Vector.ofFn fun lid : Fin lsize =>
-            ((e.prim (σ.work shm d) m).eval (wctx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
+          { st with pv := Vector.ofFn fun lid : Fin groupSize =>
+            (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+          { st' with pv := Vector.ofFn fun lid : Fin groupSize =>
+            ((e.prim (σ.work shm d) m).eval (stepCtx gdims params' bufs' g δ st'.sh lid.val) st'.pv[lid],
               st'.pv[lid]) } :=
         { sh := h.sh
           outs := h.outs
           pv := fun lid => by
-            have := (h.pv lid).keep (e.eval (wctx gdims params bufs g δ st.sh lid.val) st.pv[lid])
+            have := (h.pv lid).keep (e.eval (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])
             have e1 := Expr.prim_eval_sh (hctx lid) (m := m) (ρ' := st'.pv[lid.val]) (ρ := st.pv[lid.val])
               (h.pv lid) e
             simp only [Fin.getElem_fin, Vector.getElem_ofFn] at this ⊢
@@ -271,33 +271,33 @@ theorem Prog.Lemmas.fwd_raceFree (hp : σ.params.PrimEq params params') (hb : σ
       exact ih (m.keep τ) (hw.keep τ) δ _ _ h2 hrf
   | @forRange d Γ lo hi body ih =>
     intro Γ' m hw δ st st' h hrf
-    have hu := CtxSh.uctx (σ := σ) hp hb gdims g δ
+    have hu := CtxSh.uniformCtx (σ := σ) hp hb gdims g δ
     have hnil : (VMap.id : VMap [] []).PrimEq (R := R) (Rt := Rt) () () := ⟨fun v => by cases v⟩
-    have el : (lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () =
-        lo.eval (uctx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil lo
-    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () =
-        hi.eval (uctx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil hi
+    have el : (lo.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) () =
+        lo.eval (uniformCtx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil lo
+    have eh : (hi.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) () =
+        hi.eval (uniformCtx gdims params bufs g δ) () := Expr.prim_eval_sh hu hnil hi
     have key : ∀ n : Nat,
         StSh shm σ.outs m
-          (forLoop (lo.eval (uctx gdims params bufs g δ) ()) n
-            (fun i st => body.eval lsize gdims params bufs g (i, δ) st) st)
-          (forLoop (lo.eval (uctx gdims params bufs g δ) ()) n
-            (fun i st => (body.fwd σ acts shm m).eval lsize gdims params' bufs' g (i, δ) st) st') := by
+          (forLoop (lo.eval (uniformCtx gdims params bufs g δ) ()) n
+            (fun i st => body.eval groupSize gdims params bufs g (i, δ) st) st)
+          (forLoop (lo.eval (uniformCtx gdims params bufs g δ) ()) n
+            (fun i st => (body.fwd σ acts shm m).eval groupSize gdims params' bufs' g (i, δ) st) st') := by
       intro n
       induction n with
       | zero => exact h
       | succ n ihn =>
         simp only [Lemmas.forLoop_succ]
-        exact Prog.fwd_sh hp hb hsh acts lsize gdims g body m hw (_, δ) _ _ ihn
+        exact Prog.fwd_sh hp hb hsh acts groupSize gdims g body m hw (_, δ) _ _ ihn
     intro k hk
-    have hk' : k < (hi.eval (uctx gdims params bufs g δ) () - lo.eval (uctx gdims params bufs g δ) ()).toNat := by
-      have : k < ((hi.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () -
-        (lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) ()).toNat := hk
+    have hk' : k < (hi.eval (uniformCtx gdims params bufs g δ) () - lo.eval (uniformCtx gdims params bufs g δ) ()).toNat := by
+      have : k < ((hi.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) () -
+        (lo.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) ()).toNat := hk
       rwa [el, eh] at this
-    show (body.fwd σ acts shm m).RaceFree lsize gdims params' bufs' g
-      ((lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) () + k, δ)
-      (forLoop ((lo.prim (σ.uniform d) VMap.id).eval (uctx gdims params' bufs' g δ) ()) k
-        (fun i st => (body.fwd σ acts shm m).eval lsize gdims params' bufs' g (i, δ) st) st')
+    show (body.fwd σ acts shm m).RaceFree groupSize gdims params' bufs' g
+      ((lo.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) () + k, δ)
+      (forLoop ((lo.prim (σ.uniform d) VMap.id).eval (uniformCtx gdims params' bufs' g δ) ()) k
+        (fun i st => (body.fwd σ acts shm m).eval groupSize gdims params' bufs' g (i, δ) st) st')
     rw [el]
     exact ih m hw (_, δ) _ _ (key k) (hrf k hk')
 
@@ -360,12 +360,12 @@ variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat �
 model, for every input whose values are the inputs of the program, and every choice of the active variables. -/
 theorem fwd_raceFree (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsSh bufs bufs') (gdims : List Nat) (g : Nat)
-    (hrf : k.body.RaceFree k.lsize gdims params bufs g () k.initState) :
-    (k.fwd pa ba rules acts).body.RaceFree (k.fwd pa ba rules acts).lsize gdims params' bufs' g ()
+    (hrf : k.body.RaceFree k.groupSize gdims params bufs g () k.initState) :
+    (k.fwd pa ba rules acts).body.RaceFree (k.fwd pa ba rules acts).groupSize gdims params' bufs' g ()
       (k.fwd pa ba rules acts).initState :=
   Prog.Lemmas.fwd_raceFree (σ := k.amap pa ba rules) (params := params) (bufs := bufs) (params' := params')
     (bufs' := bufs') hp hb (VMap.Wf.ofMask_allActive k.shared)
-    acts k.lsize gdims g k.body VMap.id (VMap.Wf.id_counters _) () k.initState _ (initState_sh k pa ba rules acts) hrf
+    acts k.groupSize gdims g k.body VMap.id (VMap.Wf.id_counters _) () k.initState _ (initState_sh k pa ba rules acts) hrf
 
 /-- **The stores of the derivative program to the output `b` and to its tangent output are independent when
 those of the program to `b` are.** -/
@@ -388,7 +388,7 @@ theorem fwd_independent (hp : (VMap.ofMask (maskOf pa) k.sig.params).PrimEq para
     (b : Var k.sig.outs τ) (db : Var (k.fwd pa ba rules acts).sig.outs τ) (hdb : (VMap.ofMask allActive k.sig.outs).tan b = some db)
     (m : Nat)
     (hrf : ∀ g, g < axesSize gdims →
-      k.body.RaceFree k.lsize gdims params bufs g () k.initState)
+      k.body.RaceFree k.groupSize gdims params bufs g () k.initState)
     (ho : Stores.Independent m (k.outStores params bufs gdims b.idx)) :
     ((k.fwd pa ba rules acts).selectOut db).Independent params' bufs' gdims m :=
   independent_selectOut (k.fwd pa ba rules acts) db params' bufs' gdims m

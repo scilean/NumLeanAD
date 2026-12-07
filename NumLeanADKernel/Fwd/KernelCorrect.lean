@@ -185,27 +185,27 @@ theorem BufsRel.keep_zero (h : m.BufsRel p₀ dp B B') (τ : Ty) (n : Nat) :
   h.keep_const _
 
 /-- **The shared arrays before the first step**: zeros, and zeros for their tangents. -/
-theorem BufsRel.zerosN : ∀ (shared : List Ty) (ssize : List Nat),
-    (VMap.ofMask allActive shared).BufsRel p₀ dp (fun _ => (Bufs.zerosN shared ssize : Bufs R shared))
-      (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared ssize))
+theorem BufsRel.zerosN : ∀ (shared : List Ty) (sharedSizes : List Nat),
+    (VMap.ofMask allActive shared).BufsRel p₀ dp (fun _ => (Bufs.zerosN shared sharedSizes : Bufs R shared))
+      (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared sharedSizes))
   | [], _ =>
     { size := fun b => by cases b
       dims := fun b => by cases b
       prim := fun b => by cases b
       tsize := fun b => by cases b
       tan := fun b => by cases b }
-  | τ :: shared, ssize => by
+  | τ :: shared, sharedSizes => by
     have ih : (VMap.ofMask allActive shared).BufsRel p₀ dp
-        (fun _ => (Bufs.zerosN shared ssize.tail : Bufs R shared))
-        (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared ssize.tail)) :=
-      BufsRel.zerosN shared ssize.tail
+        (fun _ => (Bufs.zerosN shared sharedSizes.tail : Bufs R shared))
+        (Bufs.zerosN (dualList allActive shared) (dualSizes allActive shared sharedSizes.tail)) :=
+      BufsRel.zerosN shared sharedSizes.tail
     cases τ with
-    | real => exact ih.dual_zero .real (ssize.headD 0)
-    | arr s => exact ih.dual_zero (.arr s) (ssize.headD 0)
-    | int => exact ih.keep_zero .int (ssize.headD 0)
-    | bool => exact ih.keep_zero .bool (ssize.headD 0)
-    | uint b => exact ih.keep_zero (.uint b) (ssize.headD 0)
-    | iarr s => exact ih.keep_zero (.iarr s) (ssize.headD 0)
+    | real => exact ih.dual_zero .real (sharedSizes.headD 0)
+    | arr s => exact ih.dual_zero (.arr s) (sharedSizes.headD 0)
+    | int => exact ih.keep_zero .int (sharedSizes.headD 0)
+    | bool => exact ih.keep_zero .bool (sharedSizes.headD 0)
+    | uint b => exact ih.keep_zero (.uint b) (sharedSizes.headD 0)
+    | iarr s => exact ih.keep_zero (.iarr s) (sharedSizes.headD 0)
 
 end VMap
 
@@ -336,20 +336,20 @@ variable (k : Kernel) (pa ba : List Bool) (rules : List PrimRule) (acts : Nat �
 theorem fwd_evalGroup (hr : ∀ r ∈ rules, r.Correct) (hcl : k.Closed pa ba rules acts = true)
     (hp : (VMap.ofMask (maskOf pa) k.sig.params).Rel p₀ dp params params')
     (hb : (VMap.ofMask (maskOf ba) k.sig.bufs).BufsRel p₀ dp bufs bufs') (gdims : List Nat) (g : Nat)
-    (hs : k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.lsize gdims
+    (hs : k.body.Smooth (k.amap pa ba rules) acts (VMap.ofMask allActive k.shared) k.groupSize gdims
       (params p₀) (bufs p₀) g VMap.id () k.initState) :
     WritesRel p₀ dp (VMap.ofMask allActive k.sig.outs) (fun q => k.evalGroup (params q) (bufs q) gdims g)
       ((k.fwd pa ba rules acts).evalGroup params' bufs' gdims g) := by
   have hinit : StRel p₀ dp (VMap.ofMask allActive k.shared) (VMap.ofMask allActive k.sig.outs)
-      (VMap.id : VMap (counters k.laxes.length) (counters k.laxes.length))
-      (fun _ : P => (k.initState : GroupState R k.shared k.sig.outs k.lsize _))
-      ((k.fwd pa ba rules acts).initState : GroupState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.lsize _) :=
-    { sh := VMap.BufsRel.zerosN k.shared k.ssize
+      (VMap.id : VMap (counters k.groupAxes.length) (counters k.groupAxes.length))
+      (fun _ : P => (k.initState : GroupState R k.shared k.sig.outs k.groupSize _))
+      ((k.fwd pa ba rules acts).initState : GroupState R (k.fwd pa ba rules acts).shared (k.fwd pa ba rules acts).sig.outs k.groupSize _) :=
+    { sh := VMap.BufsRel.zerosN k.shared k.sharedSizes
       pv := fun _ => VMap.Rel.id_const _
       outs := .nil (.of_forall fun _ => rfl) }
   exact (Prog.fwd_correct (σ := k.amap pa ba rules) (params := params) (bufs := bufs)
     (params' := params') (bufs' := bufs') hr hp hb
-    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.lsize gdims g k.body VMap.id
+    (VMap.Wf.ofMask_allActive k.shared) (VMap.Full.ofMask_allActive k.shared) acts k.groupSize gdims g k.body VMap.id
     (VMap.Wf.id_counters _) hcl ()
     (fun _ => k.initState) _ hinit hs).outs
 

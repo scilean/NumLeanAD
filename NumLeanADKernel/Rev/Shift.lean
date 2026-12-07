@@ -47,7 +47,7 @@ theorem shift_group (l : Nat) (n off : Int) (x : BufView R .real) (gdims : List 
   have h0 : (shiftKer l).evalGroup (R := R) (n, off, ()) (x, ()) gdims g =
       ([] : List (Write R (shiftKer l).sig.outs)) ++ (List.finRange l).flatMap fun lid =>
         Write.toOuts (S := (shiftKer l).sig) ((shiftKer.step0 l).writes
-          (wctx (S := (shiftKer l).sig) gdims (n, off, ()) (x, ()) g () (shiftKer l).initState.sh lid.val)
+          (stepCtx (S := (shiftKer l).sig) gdims (n, off, ()) (x, ()) g () (shiftKer l).initState.sh lid.val)
           ((shiftKer l).initState (R := R)).pv[lid]) :=
     Prog.Lemmas.out_eval_step (S := (shiftKer l).sig) l gdims (n, off, ()) (x, ()) g (shiftKer.step0 l) ()
       (shiftKer l).initState

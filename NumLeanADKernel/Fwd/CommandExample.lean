@@ -252,7 +252,7 @@ of the launch. -/
 /-- `A B`, row-major, by one launch of the tiled product with tiles of 4. -/
 def gemmM {I J K : Nat} (A : R^[I, K]) (B : R^[K, J]) : R^[I * J] :=
   (gemmTiled 4).run ((I : Int), (J : Int), (K : Int), ()) (↑A, ↑B, ()) [(I + 3) / 4, (J + 3) / 4] 0
-    (Gemm.Lemmas.independent 4 I J K _ _ _ _ (I * J))
+    (Gemm.Lemmas.tiled_independent 4 I J K _ _ _ _ (I * J))
 
 kernel_fwd gemmM in A B
 

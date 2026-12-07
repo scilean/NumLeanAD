@@ -1,5 +1,5 @@
 import NumLeanADKernel.Fwd.Transform
-import NumLean.Kernel.Scatter.AccessPatternLemmas
+import NumLean.Kernel.Relation.AccessPatternLemmas
 import NumLean.Kernel.IR.SubstLemmas
 import NumLean.Kernel.Run.ElemKernel
 

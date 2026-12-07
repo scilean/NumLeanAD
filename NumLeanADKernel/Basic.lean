@@ -1,7 +1,7 @@
 import NumLeanAD
 import NumLean.Kernel.Notation.Kernel
 import NumLean.Kernel.IR.Steps
-import NumLean.Kernel.Run.Tensor
+import NumLean.Kernel.Run.Launch
 
 /-!
 # AD of kernels: the setup

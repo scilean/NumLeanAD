@@ -175,8 +175,8 @@ def Prog.selOuts (f : OutSel O O') :
   | _, _, .forRange lo hi body => .forRange lo hi (body.selOuts f)
 
 /-- The state of a group with the stores to the kept outputs. -/
-def GroupState.sel (f : OutSel O O') {lsize : Nat} {Γ : List Ty} (st : GroupState R shared O lsize Γ) :
-    GroupState R shared O' lsize Γ :=
+def GroupState.sel (f : OutSel O O') {groupSize : Nat} {Γ : List Ty} (st : GroupState R shared O groupSize Γ) :
+    GroupState R shared O' groupSize Γ :=
   ⟨st.sh, st.pv, st.out.filterMap (Write.sel f)⟩
 
 omit [ROps R] in
@@ -218,30 +218,30 @@ theorem Write.Lemmas.toOuts_sel (f : OutSel O O') : ∀ ws : List (Write R (shar
         simp only [Option.map_some, List.filterMap_cons, Var.split_inr_eq]
         exact congrArg _ ih
 
-theorem Prog.Lemmas.eval_selOuts (f : OutSel O O') (lsize : Nat) (gdims : List Nat) (params : Env R P) (bufs : Bufs R B) (g : Nat)
+theorem Prog.Lemmas.eval_selOuts (f : OutSel O O') (groupSize : Nat) (gdims : List Nat) (params : Env R P) (bufs : Bufs R B) (g : Nat)
     {d : Nat} {Γ : List Ty} (w : Prog ⟨P, B, O⟩ shared d Γ) :
-    ∀ (δ : Env R (counters d)) (st : GroupState R shared O lsize Γ),
-      (w.selOuts f).eval lsize gdims params bufs g δ (st.sel f) = (w.eval lsize gdims params bufs g δ st).sel f := by
+    ∀ (δ : Env R (counters d)) (st : GroupState R shared O groupSize Γ),
+      (w.selOuts f).eval groupSize gdims params bufs g δ (st.sel f) = (w.eval groupSize gdims params bufs g δ st).sel f := by
   induction w with
   | skip => exact fun _ _ => rfl
   | seq a b iha ihb =>
     intro δ st
-    show (b.selOuts f).eval lsize gdims params bufs g δ ((a.selOuts f).eval lsize gdims params bufs g δ (st.sel f)) = _
+    show (b.selOuts f).eval groupSize gdims params bufs g δ ((a.selOuts f).eval groupSize gdims params bufs g δ (st.sel f)) = _
     rw [iha, ihb]
     rfl
   | @step d Γ s =>
     intro δ st
-    have hw : ∀ lid : Fin lsize,
+    have hw : ∀ lid : Fin groupSize,
         (Stmt.selOuts (P := .int :: (counters d ++ P)) (B := shared ++ B) (OutSel.withShared shared f) s).writes
-          (wctx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
-        (s.writes (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid]).filterMap
+          (stepCtx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
+        (s.writes (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid]).filterMap
           (Write.sel (OutSel.withShared shared f)) := fun lid =>
-      Stmt.Lemmas.writes_selOuts (OutSel.withShared shared f) (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
-    have he : ∀ lid : Fin lsize,
+      Stmt.Lemmas.writes_selOuts (OutSel.withShared shared f) (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
+    have he : ∀ lid : Fin groupSize,
         (Stmt.selOuts (P := .int :: (counters d ++ P)) (B := shared ++ B) (OutSel.withShared shared f) s).eval
-          (wctx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
-        s.eval (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
-      Stmt.Lemmas.eval_selOuts (OutSel.withShared shared f) (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
+          (stepCtx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
+        s.eval (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
+      Stmt.Lemmas.eval_selOuts (OutSel.withShared shared f) (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
     simp only [Prog.selOuts, Prog.eval, GroupState.sel, Fin.getElem_fin, Vector.getElem_ofFn] at hw he ⊢
     simp only [hw, he]
     rw [GroupState.mk.injEq]
@@ -255,13 +255,13 @@ theorem Prog.Lemmas.eval_selOuts (f : OutSel O O') (lsize : Nat) (gdims : List N
       exact Write.Lemmas.toOuts_sel f _
   | @letMut d Γ τ e rest ih =>
     intro δ st
-    have he : ∀ lid : Fin lsize,
+    have he : ∀ lid : Fin groupSize,
         (Expr.reOuts (P := .int :: (counters d ++ P)) (B := shared ++ B) (O' := shared ++ O') e).eval
-          (wctx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
-        e.eval (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
-      Expr.Lemmas.eval_reOuts (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) _ e
-    have := ih δ { st with pv := Vector.ofFn fun lid : Fin lsize =>
-      (e.eval (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
+          (stepCtx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
+        e.eval (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
+      Expr.Lemmas.eval_reOuts (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) _ e
+    have := ih δ { st with pv := Vector.ofFn fun lid : Fin groupSize =>
+      (e.eval (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid], st.pv[lid]) }
     simp only [Prog.selOuts, Prog.eval, GroupState.sel, he] at this ⊢
     rw [this]
   | forRange lo hi body ih =>
@@ -290,10 +290,10 @@ theorem Write.Lemmas.sharedKeysAll_sel (f : OutSel O O') : ∀ ws : List (Write 
 
 /-- Erasing stores to outputs changes nothing about the stores to shared arrays: the program is race-free as it
 was. -/
-theorem Prog.Lemmas.raceFree_selOuts (f : OutSel O O') (lsize : Nat) (gdims : List Nat) (params : Env R P) (bufs : Bufs R B)
+theorem Prog.Lemmas.raceFree_selOuts (f : OutSel O O') (groupSize : Nat) (gdims : List Nat) (params : Env R P) (bufs : Bufs R B)
     (g : Nat) {d : Nat} {Γ : List Ty} (w : Prog ⟨P, B, O⟩ shared d Γ) :
-    ∀ (δ : Env R (counters d)) (st : GroupState R shared O lsize Γ),
-      w.RaceFree lsize gdims params bufs g δ st → (w.selOuts f).RaceFree lsize gdims params bufs g δ (st.sel f) := by
+    ∀ (δ : Env R (counters d)) (st : GroupState R shared O groupSize Γ),
+      w.RaceFree groupSize gdims params bufs g δ st → (w.selOuts f).RaceFree groupSize gdims params bufs g δ (st.sel f) := by
   induction w with
   | skip => exact fun _ _ _ => trivial
   | seq a b iha ihb =>
@@ -303,13 +303,13 @@ theorem Prog.Lemmas.raceFree_selOuts (f : OutSel O O') (lsize : Nat) (gdims : Li
     exact ihb δ _ h.2
   | @step d Γ s =>
     intro δ st h
-    have hw : ∀ lid : Fin lsize,
+    have hw : ∀ lid : Fin groupSize,
         (Stmt.selOuts (P := .int :: (counters d ++ P)) (B := shared ++ B) (OutSel.withShared shared f)
-            s).writes (wctx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
-        (s.writes (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid]).filterMap
+            s).writes (stepCtx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
+        (s.writes (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid]).filterMap
           (Write.sel (OutSel.withShared shared f)) := fun lid =>
       Stmt.Lemmas.writes_selOuts (OutSel.withShared shared f)
-        (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
+        (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) s _
     simp only [Prog.selOuts, Prog.RaceFree, GroupState.sel, Write.sharedKeys, Fin.getElem_fin] at hw h ⊢
     simp only [hw]
     refine (congrArg List.Nodup ?_).mpr h
@@ -319,22 +319,22 @@ theorem Prog.Lemmas.raceFree_selOuts (f : OutSel O O') (lsize : Nat) (gdims : Li
     exact Write.Lemmas.sharedKeysAll_sel f _
   | @letMut d Γ τ e rest ih =>
     intro δ st h
-    have he : ∀ lid : Fin lsize,
+    have he : ∀ lid : Fin groupSize,
         (Expr.reOuts (P := .int :: (counters d ++ P)) (B := shared ++ B) (O' := shared ++ O') e).eval
-          (wctx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
-        e.eval (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
-      Expr.Lemmas.eval_reOuts (wctx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) _ e
+          (stepCtx (S := ⟨P, B, O'⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] =
+        e.eval (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) st.pv[lid] := fun lid =>
+      Expr.Lemmas.eval_reOuts (stepCtx (S := ⟨P, B, O⟩) gdims params bufs g δ st.sh lid.val) _ e
     have := ih δ _ h
     simp only [Prog.selOuts, Prog.RaceFree, GroupState.sel, he] at this ⊢
     exact this
   | forRange lo hi body ih =>
     intro δ st h k hk
-    have e := Lemmas.forLoop_map (GroupState.sel f) (lo.eval (uctx (S := ⟨P, B, O⟩) gdims params bufs g δ) ()) k
-      (fun i st => body.eval lsize gdims params bufs g (i, δ) st)
-      (fun i st => (body.selOuts f).eval lsize gdims params bufs g (i, δ) st)
-      (fun i st' => (Prog.Lemmas.eval_selOuts f lsize gdims params bufs g body (i, δ) st').symm) st
-    exact (congrArg (fun s => (body.selOuts f).RaceFree lsize gdims params bufs g
-      (lo.eval (uctx (S := ⟨P, B, O⟩) gdims params bufs g δ) () + k, δ) s) e).mp (ih _ _ (h k hk))
+    have e := Lemmas.forLoop_map (GroupState.sel f) (lo.eval (uniformCtx (S := ⟨P, B, O⟩) gdims params bufs g δ) ()) k
+      (fun i st => body.eval groupSize gdims params bufs g (i, δ) st)
+      (fun i st => (body.selOuts f).eval groupSize gdims params bufs g (i, δ) st)
+      (fun i st' => (Prog.Lemmas.eval_selOuts f groupSize gdims params bufs g body (i, δ) st').symm) st
+    exact (congrArg (fun s => (body.selOuts f).RaceFree groupSize gdims params bufs g
+      (lo.eval (uniformCtx (S := ⟨P, B, O⟩) gdims params bufs g δ) () + k, δ) s) e).mp (ih _ _ (h k hk))
 
 /-! ### The program of one output -/
 
@@ -358,8 +358,8 @@ theorem Var.only_ne : ∀ {O : List Ty} {σ τ : Ty} (j : Var O σ) (t : Var O �
 def Kernel.selectOut (k : Kernel) {σ : Ty} (j : Var k.sig.outs σ) : Kernel :=
   { sig := ⟨k.sig.params, k.sig.bufs, [σ]⟩
     shared := k.shared
-    ssize := k.ssize
-    laxes := k.laxes
+    sharedSizes := k.sharedSizes
+    groupAxes := k.groupAxes
     body := Prog.selOuts (P := k.sig.params) (B := k.sig.bufs) (O := k.sig.outs)
       (fun v => Var.only j v) k.body }
 
@@ -372,7 +372,7 @@ theorem evalGroup_selectOut (g : Nat) :
     (k.selectOut j).evalGroup params bufs gdims g =
       (k.evalGroup params bufs gdims g).filterMap (Write.sel fun v => Var.only j v) :=
   congrArg (·.out) (Prog.Lemmas.eval_selOuts (P := k.sig.params) (B := k.sig.bufs)
-    (fun v => Var.only j v) k.lsize gdims params bufs g k.body () k.initState)
+    (fun v => Var.only j v) k.groupSize gdims params bufs g k.body () k.initState)
 
 /-- **The stores of the launch of the program of one output**: the stores of the launch to that output. -/
 theorem stores_selectOut :
@@ -427,11 +427,11 @@ theorem outStores_selectOut :
 arrays and the stores to the output `j` go to different locations. -/
 theorem independent_selectOut (m : Nat)
     (hr : ∀ g, g < axesSize gdims →
-      k.body.RaceFree k.lsize gdims params bufs g () k.initState)
+      k.body.RaceFree k.groupSize gdims params bufs g () k.initState)
     (ho : Stores.Independent m (k.outStores params bufs gdims j.idx)) :
     (k.selectOut j).Independent params bufs gdims m :=
   Kernel.Lemmas.independent_of (fun g hg => Prog.Lemmas.raceFree_selOuts (P := k.sig.params) (B := k.sig.bufs)
-    (fun v => Var.only j v) k.lsize gdims params bufs g k.body () k.initState (hr g hg))
+    (fun v => Var.only j v) k.groupSize gdims params bufs g k.body () k.initState (hr g hg))
     (by rw [outStores_selectOut]; exact ho)
 
 end Kernel.Lemmas

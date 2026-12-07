@@ -11,7 +11,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 # The derivative rules of `Platform.select`
 
 `fun x => Platform.select R (f x) (g x)`: code that runs a different algorithm per platform of the
-scalar `R` (NumLean's `Scalar/Platform.lean`, `ai/notes/platform.md` there). Every rule takes **both
+scalar `R` (NumLean's `Scalar/Platform.lean`, `docs/design/platform.md` there). Every rule takes **both
 branches**: the derivative is the selection of the two derivatives, under a premise on each branch.
 At `Float32`/`Float64` the selection is its `cpu` branch by `rfl` (`select_float64`), so the
 derivative program reduces to the `cpu` branch's; at `ℝ` the platform is `Platform.undetermined`,
