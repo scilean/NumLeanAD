@@ -202,8 +202,8 @@ drops nor shares the pure `p ()` between iterations; `call p` for `p : Prepared`
 returns the encoding thunk, `call fun _ => t.get` forces it. -/
 @[noinline] def call {α : Type} (p : Unit → α) : IO α := pure (p ())
 
-/-- Decode `input` and select the primal of `module`/`function`; `none` if the function is not
-implemented (the gradients, jacobians and `dir`), an `IO` error if the input does not decode. -/
+/-- Decode `input` and select the primal of `module`/`function`; `none` for a module or a
+function it does not know, an `IO` error if the input does not decode. -/
 def prepare (module function : String) (input : Json) : IO (Option Prepared) := do
   match module, function with
   | "hello", "square" =>

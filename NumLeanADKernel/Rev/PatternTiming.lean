@@ -9,7 +9,7 @@ launch B (`slots`), launch A by the tape then launch B (`tape`), and one launch 
 prints the milliseconds of `reps` pullbacks per method, and the maximal difference to the tape (the three compute
 the same sums, in the same order for the gather, so the differences are rounding).
 
-Run it with `#eval NumLeanADKernel.PatternTiming.timeAdjoints 96 3` in a file that imports this one; the results
+Run it with `#eval NumLeanADKernel.PatternTiming.timeAdjoints 64 3` in a file that imports this one; the results
 of 2026-11-22 are in `docs/design/kernels.md`, "Timings of 2026-11-22". Nothing runs at build time.
 -/
 

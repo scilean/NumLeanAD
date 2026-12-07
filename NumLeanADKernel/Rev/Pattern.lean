@@ -8,7 +8,7 @@ import NumLean.Kernel.Run.ElemKernel
 
 The kernels that reverse mode covers beyond the own-index case are not raw programs. A `PatternKernel` is
 
-* **a list of access patterns** `pats` (`AccessPattern`, NumLean's `Scatter/AccessPattern.lean`), one per
+* **a list of access patterns** `pats` (`AccessPattern`, NumLean's `Relation/AccessPattern.lean`), one per
   differentiated input: which entries of the input the item `i` reads, slot by slot, given in both directions;
 * **a local function** `fn`: what one item computes from the values in its slots. It is the body of a per-element
   kernel whose first parameters are the small arrays of the slot values, one array per differentiated input

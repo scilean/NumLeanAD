@@ -6,7 +6,7 @@ import NumLeanADKernel.Rev.PatternRev
 
 Launch A of a `PatternKernel` `K` (`K.slotCot`, `Rev/Pattern.lean`) computes the cotangents of the slots of an
 item by `K.slots` runs of the forward derivative of the local function, one per slot. Here they are computed by
-**one reverse sweep** of the local function (`Body.revB`, `Rev/Sweep.lean`):
+**one reverse sweep** of the local function (`Stmt.revC`, `Rev/SweepStmt.lean`):
 
 ```
 o := 0; dV := 0; V := the slot values; dd := w[gid * outs + ·]; d := 0; k := 0
@@ -22,14 +22,14 @@ The program lives in the locals of the forward derivative of the local function 
 tangent of the result holds the cotangents `w[i, ·]` of the outputs, the place of the tangent of the slot values
 holds their cotangents.
 
-* `PatternKernel.tapeStmt`: the transpose (`none` outside the grammar of `Body.revB`: a body with a statement,
-  a returned expression that is not `vec(…)`, a `let` with a call of a primitive, a vector operation or `dot` at
-  an active position); `PatternKernel.tapeK`: the per-element kernel of launch A; `PatternKernel.slotBufTape`:
+* `PatternKernel.tapeStmt`: the transpose (`none` outside the grammar of `Stmt.revC`: a store, an assignment
+  to a component of a small array, a loop whose bounds are not literals, a call of a primitive, a vector
+  operation or `dot` at an active position); `PatternKernel.tapeK`: the per-element kernel of launch A; `PatternKernel.slotBufTape`:
   its launch (the slot buffer, as `PatternKernel.slotBuf`).
 * `Lemmas.tapeK_evalAt`: **the item returns, at the slot `k`, the derivatives of the outputs in the direction of
   the slot `k` times the cotangents of the outputs, summed**: the statement of `slotCot_evalAt`, **under the
   hypotheses of `slotCot_evalAt`** (`K.closed`, `K.SmoothAt` of the kernel itself). The proof is the identity
-  of the transpose (`Body.Lemmas.revB_spec`, algebra) against the forward derivative, whose value is the
+  of the transpose (`Stmt.Lemmas.revC_spec`, algebra) against the forward derivative, whose value is the
   derivative (`Lemmas.tanStmt_correct`).
 * `Lemmas.hasAdjoint_tanRun_tape`: reverse mode with launch A by the tape, the statement of `hasAdjoint_tanRun`
   with the same hypotheses.
@@ -55,7 +55,7 @@ variable (K : PatternKernel)
 def tapeMask : Mask K.tanCtx := fun v => v.idx == 4
 
 /-- **The transpose of the local function** in the locals of its forward derivative `K.tanStmt rules acts`
-(`Body.revB`): the place of the tangent of the result (`dd`, the local number `2`) holds the cotangents of the
+(`Stmt.revC`): the place of the tangent of the result (`dd`, the local number `2`) holds the cotangents of the
 outputs, the place of the tangent of the slot values (`dV`, number `4`) receives the cotangents of the slots.
 `none` outside the grammar of the sweep. -/
 def tapeStmt (rules : List PrimRule := []) (acts : Nat → Bool := allActive) : Option (Stmt K.base K.tanCtx) :=

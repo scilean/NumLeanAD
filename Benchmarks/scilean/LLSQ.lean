@@ -2,7 +2,7 @@
 The GradBench `llsq` example through SciLean's `data_synth` (plan step s7; reference only, not a gate).
 
 This file is elaborated against a read-only, prebuilt SciLean checkout, never built into it:
-  lake +leanprover/lean4:v4.28.0-rc1 -d "$SCILEAN_DIR" env lean "$PWD/benchmarks/scilean/LLSQ.lean"
+  lake +leanprover/lean4:v4.28.0-rc1 -d "$SCILEAN_DIR" env lean "$PWD/Benchmarks/scilean/LLSQ.lean"
 (Benchmarks/scripts/scilean_llsq.sh). It is a Lean 4.28.0-rc1 file, not part of this project's build.
 
 For each m in `LLSQ_SIZES` it defines `llsq_m`, the same function as the project's `llsq` family

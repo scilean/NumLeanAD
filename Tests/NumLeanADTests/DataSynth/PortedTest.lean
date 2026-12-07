@@ -13,8 +13,8 @@ engine (the tier on), its proof kernel-checked, and `f'` pinned: printed under
 `∃ f', R ℝ f f'` is closed by `data_synth`. The outputs are this engine's normal forms, not
 SciLean's text (names and splitting differ). The local-hypothesis cases are in `LocalHypTest`.
 
-Not ported: `x ^ 2` (no `HPow` rule), `let _ : Nat := 42; x` (no `let_skip_rule`) and `match` on
-a pair (no rule for `match`).
+Not ported: `x ^ 2`, `let _ : Nat := 42; x`, and `match` on a pair (no rule for
+`match`).
 -/
 
 open Lean Meta Elab NumLeanAD NumLeanAD.DataSynth NumLeanADTests

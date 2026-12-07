@@ -21,7 +21,7 @@ Instances:
   `HasRevFDerivM` of `f` is the inner relation of `fun (x, s) => (f x).run s` (`StateT.revRun`).
 - `ReaderT ρ m`: `m' = ReaderT ρ m'` for the forward pass; the environment's cotangent is a result of
   the pullback, so the pullback lives in `StateT ρ m'`… which is not `m'`. The reader case therefore
-  goes through `StateT` (an environment is a state nobody sets): `ReaderT.run_rule`.
+  goes through `StateT` (an environment is a state nobody sets): `ReaderT.run_rev_rule`.
 -/
 
 @[expose] public section

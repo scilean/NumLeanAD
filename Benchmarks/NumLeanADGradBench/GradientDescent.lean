@@ -12,8 +12,8 @@ after `etaPeriod` accepted steps double `eta`; try `x' = x − eta gx`, stop if 
 accept if `f x' < fx` (and recompute `gx`), else halve `eta`. `argmax fuel f g = argmin fuel (−f) (−g)`.
 The reference loops until convergence; here the iteration is a structural recursion on `fuel`,
 which the callers set (a bound the GradBench inputs never reach); when the fuel runs out the current
-iterate is returned. The gradient `g` is supplied by the caller: a hand-written derivative until
-`data_synth` provides nested AD. Norms are NumLean's `RNorm.rnorm`.
+iterate is returned. The gradient `g` is supplied by the caller (the callers pass derivatives
+synthesized by the engine). Norms are NumLean's `RNorm.rnorm`.
 -/
 
 namespace NumLeanADGradBench.GradientDescent

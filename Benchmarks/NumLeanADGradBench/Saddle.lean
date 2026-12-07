@@ -13,7 +13,7 @@ start point `s`; step 2: `y* = argmax_y f(x*, y)` from `s`. Output `(x*, y*)` as
 four GradBench functions `ff`, `fr`, `rf`, `rr` are the AD modes of the two derivatives, each
 synthesized (the first letter the argmin's, the second the argmax's). The argmin's derivative of the
 inner maximum is `∂ₓ f` at the inner maximiser (the envelope theorem), not the derivative through
-the solver's iterations, so this is not yet the nested AD the eval asks for: see `outerGrad`.
+the solver's iterations, so this is not the nested AD the eval asks for: see `solve`.
 -/
 
 namespace NumLeanADGradBench.Saddle

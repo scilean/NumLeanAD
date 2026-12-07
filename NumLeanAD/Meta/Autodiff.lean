@@ -55,7 +55,7 @@ every other binder is fixed; three and four arguments take the right-nested pair
    `HasRevFDeriv R (fun v => foo … (f v) (g v) …) (fun v => let' (a, df) := f' v; let' (b, dg) :=
    g' v; let' (w, dfoo) := foo.revDeriv … a b …; (w, fun dw => let' (da, db) := dfoo dw; dg db
    (df da)))` (the `Update` form accumulates into `dv`), derived from the uncurried theorem by the
-   arity lemmas of `Autodiff/Lemmas.lean`. A program that calls `foo` then differentiates through
+   arity lemmas of `AD/*/Uncurry.lean`. A program that calls `foo` then differentiates through
    the rule, with `foo.revDeriv` in its output and no inlined body.
 4. **the accumulating form** for one named argument (E17; with `(rules := tape)` also in tape form,
    `foo.UpdateTape`, `foo.revDerivUpdatePrimal`, `foo.revDerivUpdatePullback` and a local `simple` rule): the program `foo.revDerivUpdate :
@@ -395,7 +395,7 @@ structure Idents where
   /-- Their pullbacks `df dg dh dk`. -/
   dfs : Array Ident := #[`df, `dg, `dh, `dk].map mkIdent
 
-/-- The largest arity (`Autodiff/Lemmas.lean` has the lemmas `fn_rule_of_uncurried₁` to `₄`). -/
+/-- The largest arity (`AD/*/Uncurry.lean` have the lemmas `fn_rule_of_uncurried₁` to `₄`). -/
 def maxArity : Nat := 4
 
 /-- The subscripts of the arity lemmas. -/

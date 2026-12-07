@@ -9,7 +9,7 @@ public import NumLeanADGradBench.Common
 
 `y' = f(x, y)` with `f(x, y)_0 = x_0`, `f(x, y)_i = x_i y_{i−1}`, from `y(0) = 0` to `t = 2` in `s`
 steps of RK4, `h = 2/s`; the output is the final `y` (`evals/ode/README.md`,
-`cpp/gradbench/evals/ode.hpp`). Each stage is a `Tensor.ofFn`; the `s` steps are a `Fin.foldl`
+`cpp/gradbench/evals/ode.hpp`). The stages are tensor sums and scalings; the `s` steps are a `Fin.foldl`
 whose body ignores the step index.
 
 The gradient is of the last component of the final `y` with respect to `x`. `odeFun` and
@@ -35,9 +35,9 @@ def odeFun {n : Nat} (x y : R^[n]) : R^[n] :=
     if i.val = 0 then x[i] else x[i] * y[(⟨i.val - 1, by omega⟩ : Fin n)]
 
 /-- One RK4 step of size `h` from `y`: the stages are tensor sums and scalings (`y + (h / 2) • k1`),
-not entrywise `ofFn`s: the engine differentiates the entrywise form (`h * k1[i] / 2`, the `let`s
-of the stages), but `autodiff`'s uncurried theorem does not close the program against the engine's
-output within the heartbeat budget on four such stages (`docs/design/engine-limits.md`, E13). -/
+not entrywise `ofFn`s: the entrywise form elaborates and its primal is faster, but its gradient is
+slower, since the reverse `ofFn` rule pulls back entry by entry (`docs/performance/primals.md`,
+2026-11-17, E7). -/
 @[autodiff x y]
 def rk4Step {n : Nat} (x : R^[n]) (h : R) (y : R^[n]) : R^[n] :=
   let k1 := odeFun x y

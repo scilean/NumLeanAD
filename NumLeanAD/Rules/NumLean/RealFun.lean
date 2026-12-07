@@ -14,8 +14,8 @@ A lawful real scalar `R` is `ℝ` through `toReal`, and every scalar function is
 through it (`LawfulROps.exp_eq_ofReal`, …); `Scalar.hasDerivAt_of_toReal` (`Rules/Scalar.lean`)
 transports Mathlib's `HasDerivAt` of the real function to `R`. `exp` is a `simple` rule; `log` and
 `sqrt` are `fn` rules (`fun x => ROps.log (f x)`) with the domain `f x ≠ 0` as a side condition,
-Mathlib's own hypothesis of `Real.hasDerivAt_log`/`Real.hasDerivAt_sqrt` (discharged by the caller
-or left to the engine's `sorry` fallback, as `HDiv.hDiv`'s). The pullback through a scalar function
+Mathlib's own hypothesis of `Real.hasDerivAt_log`/`Real.hasDerivAt_sqrt` (discharged by the caller;
+an undischarged one fails the rule, as `HDiv.hDiv`'s). The pullback through a scalar function
 of derivative `c` is `dy ↦ df (dy * c)`; at a real scalar `conj c = c`, so the rules write `dy * c`.
 -/
 

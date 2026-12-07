@@ -10,8 +10,8 @@ public import NumLeanAD.AD.HasRevFDeriv.Basic
 pullback of a batch of cotangents. `vecRevFDeriv_eq_revFDeriv` (by `rfl`) states it through
 `revFDeriv`, so `simp only [vecRevFDeriv_eq_revFDeriv, revFDeriv_simproc]` synthesizes it with the
 reverse engine: the forward pass (and its closures or tape, `(rules := tape)`) runs once, the
-backward pass once per cotangent column. That is the gain of `ba` (two cotangents per
-observation: one forward pass instead of two).
+backward pass once per cotangent column. A function with two cotangents per input (`ba`'s
+observations) would run one forward pass instead of two; no benchmark uses it.
 
 A batched backward pass (the batch flowing through the pullbacks, `A†` applied to the cotangent
 matrix as one `matMul`) needs the reverse engine on a relation with batched cotangents, as the
