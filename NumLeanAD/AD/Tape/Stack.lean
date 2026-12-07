@@ -224,7 +224,7 @@ set_option linter.unusedVariables false in
 The step is an ordinary closure premise with a split (`TapeSplit`), so the forward pass writes the
 tapes to a `TapeStack` and the backward pass reads them; `init` stays a closure, since it runs once.
 The storage is decided by `TapeStack`'s instance search. Not a default rule: the tape loses on a
-step that is one call on small tensors (`ai/notes/tape_reverse_mode.md`), so a program opts in. -/
+step that is one call on small tensors (`docs/design/tape.md`), so a program opts in. -/
 theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ} {X A : Type u}
     [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
     [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]

@@ -19,7 +19,7 @@ the state of one variable runs `foldRcoNativeLoop`, the base loop, through
 The body of `forAllIn'` takes the index, the membership proof and then the accumulator,
 `fun i h acc => …`; the engine's packed slot (`Rule.slotPacked`, the shape of the `Fin.foldl`
 rules) takes the accumulator first, `fun acc is => f x acc is`, so a rule stated on `forAllIn'`
-compiles to no rule (gaps note E12). `forAllInAcc xs init (fun acc i h => …)` is the same loop
+compiles to no rule (`docs/design/engine-limits.md`, E12). `forAllInAcc xs init (fun acc i h => …)` is the same loop
 with the accumulator first, and the rules are stated on it; `@[for_all_simp]` brings a
 `for_all_fast` block to that shape: the `Id` wrappers (`Id.run`, `bind`, `pure`), `forAllIn'` as
 `forAllInAcc` (`rfl`) and a `Nat`-indexed read `x[i]` on `R^[n]` as the `Fin n` read it is

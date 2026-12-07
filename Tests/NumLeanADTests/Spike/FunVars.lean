@@ -25,7 +25,7 @@ the work per binding is a constant number of small terms.
   kernel checks each equation by one unfolding of `Fᵢ`, `Fᵢ'`, `yᵢ`, `pᵢ` and identifies the type
   of each telescope (`let y₁ := …; Fₙ x = yₙ`) with `Fₙ x = f x` by zeta.
 
-The spike table is in the plan note.
+The spike's measurements are `## spike-fnvars` in `Benchmarks/RESULTS.md`.
 -/
 
 namespace NumLeanADTests.Spike.FunVars

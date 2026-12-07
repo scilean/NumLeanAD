@@ -53,7 +53,7 @@ set_default_scalar R
 
 -- gmm's entries have expensive forward passes and its loops call primitives, so it runs in tape
 -- form: one forward pass per entry or step, the tapes in `TapeStack`s, no closure per entry or step
--- (`Benchmarks/GRADBENCH.md`). `sqnorm` is in tape form here only (`kmeans` keeps its in-place
+-- (`docs/performance/gradbench.md`). `sqnorm` is in tape form here only (`kmeans` keeps its in-place
 -- `revDerivUpdate`).
 attribute [local data_synth 1200] Tensor.ofFn.arg_f.HasRevFDerivUpdate_stack_rule
   forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule

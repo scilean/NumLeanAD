@@ -19,7 +19,7 @@ column by column:
 One pass computes the primal once and all the tangents together; a Jacobian `Y ⊗ X` is the pass at
 the batch of the basis vectors (`ht`: 26 directions in one pass instead of 26 passes). The design
 follows old SciLean's `HasVecFwdFDeriv` (over a `TensorProductType X W XW`), with a smaller class
-and the column specification instead of the tensor product. `ai/notes/vectorized_ad.md`.
+and the column specification instead of the tensor product. `docs/design/vectorized.md`.
 -/
 
 @[expose] public section

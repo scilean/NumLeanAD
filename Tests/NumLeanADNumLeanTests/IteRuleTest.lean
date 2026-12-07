@@ -15,7 +15,7 @@ function slots sit under the proof binder `h` (`Rule.slotFirst`), the engine vis
 a scope with `h` as a parameter and the output keeps the `dite`, the branch proof passed to the
 branch's pullback (`x[⟨i.val - 1, by omega⟩]` inside `Tensor.ofFn`, the shape of `ode`'s
 right-hand side). Also pinned: the scalar-state `Fin.foldl` over a tensor variable, which fails
-before the `ite` on `NormedAddCommGroup (R^[3] × R)` (gaps note E1).
+before the `ite` on `NormedAddCommGroup (R^[3] × R)` (`docs/design/engine-limits.md`, E1).
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps)

@@ -10,7 +10,7 @@ prints the milliseconds of `reps` pullbacks per method, and the maximal differen
 the same sums, in the same order for the gather, so the differences are rounding).
 
 Run it with `#eval NumLeanADKernel.PatternTiming.timeAdjoints 96 3` in a file that imports this one; the results
-of 2026-11-22 are in `ai/notes/kernel_reverse_design.md`. Nothing runs at build time.
+of 2026-11-22 are in `docs/design/kernels.md`, "Timings of 2026-11-22". Nothing runs at build time.
 -/
 
 open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests NumLeanADKernel

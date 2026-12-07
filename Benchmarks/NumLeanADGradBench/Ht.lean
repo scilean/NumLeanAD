@@ -34,7 +34,7 @@ branch: its rules take the hypotheses `hnorm : ∀ aa : R^[3], ¬ ROps.sqrt (aa.
 (discharges `‖aa‖² ≠ 0` and `‖aa‖ ≠ 0` through `Rules/Domain.lean`; implied by `hnorm` but not
 provable from it at the operations tier, where the literal `0.0001` has no `toReal` lemma). Both
 are false as universal statements: the quantifier is the packaging the global relation forces
-(`ai/notes/domain_restricted_ad.md`). The proofs use them only at the arguments where each condition
+(`docs/design/tensor-rules.md`, "Open"). The proofs use them only at the arguments where each condition
 arises, never to derive a contradiction (`Tests/NumLeanADGradBenchTests/HypothesesUseTest.lean` checks the
 proof terms); the tool asserts both on the global rotation `theta_{0..2}`
 of its input before serving the Jacobian (`domainCheck`, thrown in `prepare`; both reference

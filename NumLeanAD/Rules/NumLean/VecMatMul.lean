@@ -11,7 +11,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 by finite dimension, as `matVecMul` (`Rules/MatVecMul.lean`), with the derivative
 `(dx, dA) ↦ dx *ᵥ A + x *ᵥ dA`. Its adjoint is `dy ↦ (A *ᵥ dy, x ⊗ dy)`: the pullback to `x` is the
 kernel `matVecMul`; the pullback to `A` is the outer product `x ⊗ dy`, an `ofFn` for want of a
-kernel (`ai/notes/numlean_gaps.md`). The rules have the shape of `Tensor.vecMatMul.arg_a0a1.*`.
+kernel (a NumLean gap). The rules have the shape of `Tensor.vecMatMul.arg_a0a1.*`.
 -/
 
 @[expose] public section

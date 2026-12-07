@@ -12,7 +12,7 @@ The batch index `SparseDir n`, the batch of `Y` the stored `(direction, tangent)
 `SparseBatch n Y` (`Data/Sparse/Batch.lean`). A linear step is a `map` over the stored directions
 (the forward tangent per direction), a sum of two batches their merge: the directions that do not
 move a value cost nothing. `ofFn` assembles the entries' batches over the union of their directions.
-The rules mirror the dense ones (`VecFwd.lean`). `ai/notes/sparse.md`.
+The rules mirror the dense ones (`VecFwd.lean`). `docs/design/vectorized.md`.
 -/
 
 @[expose] public section

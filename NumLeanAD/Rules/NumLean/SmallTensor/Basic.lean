@@ -17,7 +17,7 @@ NumLeanAD's generic instance. At a lawful real scalar (`letI := rclikeOfOps R`) 
 product is `SmallTensor.dot` (`inner_eq_dot`).
 
 Why: `ba`'s 2-, 3- and 11-vectors as `SmallTensor` make its primal 7.25× faster, as fast as the C++
-(`ai/notes/performance_2026-11-17.md`, E5); the AD rules are in `SmallTensor/Rules.lean`.
+(`docs/performance/primals.md`, 2026-11-17, E5); the AD rules are in `SmallTensor/Rules.lean`.
 -/
 
 @[expose] public section

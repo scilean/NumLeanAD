@@ -15,8 +15,8 @@ let a := dxy.1; let a' := a.set i (a[i] + dz); let b := dxy.2; (a', b)
 While `dxy` is alive (its projection `dxy.2` comes after the update) the compiled `a` has two
 references, so `set` copies the whole tensor: once per call or per step of a fold, a copy of a
 cotangent per update (`gmm`: the `R^[k+1, d]` cotangent copied at every step of `compTerm`'s
-pullback, the cause of the Jacobian's cost growing with `k`; `ai/notes/performance_2026-11-17.md`,
-F3).
+pullback, the cause of the Jacobian's cost growing with `k`; `docs/performance/primals.md`,
+2026-11-17, F3).
 
 `hoistProjections` moves, in every straight-line `let` telescope, the projections `let b := s.i`
 of a variable `s` that is used only through such projections to right after the binding of `s`

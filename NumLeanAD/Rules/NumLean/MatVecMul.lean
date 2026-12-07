@@ -14,7 +14,7 @@ lawful real scalar `R` every tensor is finite-dimensional (`Tensor.finiteDimensi
 (`LinearMap.isBoundedBilinearMap_of_finiteDimensional`) with the derivative
 `(dA, dx) ↦ A *ᵥ dx + dA *ᵥ x`. Its adjoint is `dy ↦ (dy ⊗ x, dy *ᵥ A)`: the pullback to `x` is the
 kernel `vecMatMul`; the pullback to `A` is the outer product `dy ⊗ x`, for which NumLean has no
-`Tensor`-level kernel (`tensorGer` exists only on flat buffers; `ai/notes/numlean_gaps.md`), so it
+`Tensor`-level kernel (`tensorGer` exists only on flat buffers), so it
 is `Tensor.ofFn fun ij => dy[ij.1] * x[ij.2]`.
 
 The rules are `fn` rules in the shape of `Tensor.dot.arg_a0a1.*` (`Rules/Dot.lean`): one rule

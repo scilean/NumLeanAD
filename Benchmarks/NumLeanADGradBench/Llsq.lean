@@ -36,7 +36,7 @@ def sign (t : R) : R :=
     acc := acc * t + x[(finOfMem j h).rev]
   return acc
 
--- Long loops of cheap steps: the tape form is ten times the closure form here (`Benchmarks/GRADBENCH.md`).
+-- Long loops of cheap steps: the tape form is ten times the closure form here (`docs/performance/gradbench.md`).
 attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
 
 /-- GradBench `llsq/primal`: `y(x) = ½ Σ_{i<n} (s_i − Σ_j x_j t_i^j)²`. -/

@@ -13,7 +13,7 @@ centroid `0` and folds `ROps.min` over the rest (the reference starts at `+∞`)
 
 `dir = J H⁻¹` with `J = ∇_C cost` and `H` the diagonal of the Hessian (`evals/kmeans/README.md`;
 the reference tool `tools/manual/kmeans.cpp` writes it as `C_j − mean of the cluster of j`). The
-derivative of `min` at a tie has no honest rule (G2), so, as the reference does, the closest
+derivative of `min` at a tie has no honest rule, so, as the reference does, the closest
 centroid of every point is selected first on the primal values (`argmin`, data), and the cost with
 that assignment fixed, `Σ_i ‖P_i − C_{a i}‖²`, is differentiated (`assignedCost`, through the
 `sqDist` rule); `J` is its synthesized gradient. `H` is `2 · (size of the cluster of j)` in every
@@ -30,12 +30,12 @@ variable {R Rs : Type} [RealModelOps R Rs]
 set_default_scalar R
 
 -- the coordinate loop of `sqDist` in tape form: one stack of `d` scalars per call, no closure per
--- coordinate (`Benchmarks/GRADBENCH.md`)
+-- coordinate (`docs/performance/gradbench.md`)
 attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
 
 /-- `‖P_i − C_j‖²`, a sum over the coordinates (no temporary `P_i − C_j`: it is evaluated
 `n (k + 1)` times by `argmin` and `cost`). To be `dist2 P[i, :]& C[j, :]&` once NumLean has a
-squared-distance kernel over views (`ai/notes/numlean_gaps.md`, G32, G22). -/
+squared-distance kernel over views (a NumLean gap). -/
 @[autodiff centroids]
 def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
     (j : Fin (k + 1)) : R :=

@@ -7,8 +7,8 @@ public import NumLean
 
 Tomas's format (2026-11-06): a sparse vector of `R^[n]` is the strictly increasing array of the
 indices of its stored entries and the array of their values; a sparse tensor of higher rank is an
-array of these. A prototype for NumLean (where it belongs: `ai/notes/numlean_gaps.md`), here to
-explore sparse tangents in vectorized forward mode (`ai/notes/sparse.md`).
+array of these. A prototype for NumLean (where it belongs), here to
+explore sparse tangents in vectorized forward mode (`docs/design/vectorized.md`).
 
 The operations a tangent needs: the dense form (`toDense`, the specification), the sum (a merge of
 the two index arrays), the scaling, the inner product with a dense vector, the accumulation into a

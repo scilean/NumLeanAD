@@ -9,7 +9,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.HoistProj
 The pass every `autodiff` program goes through (`Autodiff.addDefinition`): in each `let` telescope,
 the projections (and projection chains) of a variable used only through them move to right after its
 binding, so that the variable dies before an update of a component, which is then unshared at run
-time (`ai/notes/performance_2026-11-17.md`, F3). A variable also used whole keeps its order; under a
+time (`docs/performance/primals.md`, 2026-11-17, F3). A variable also used whole keeps its order; under a
 binder the telescope is the binder's own. The result is definitionally equal to the input.
 -/
 

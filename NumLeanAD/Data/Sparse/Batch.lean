@@ -18,7 +18,7 @@ stored zero, an unmerged entry) are harmless, there is no canonical form. Not `V
 The batch index is `SparseDir n` (a direction), so that `VecTangent K (SparseDir n) X
 (SparseRep n X)` holds for every `X` beside the dense batches of `Tensor`. Where it pays: `ht`,
 whose bone transforms move only under the parameters of their ancestors (about 5 of 26 directions).
-`ai/notes/sparse.md`.
+`docs/design/vectorized.md`.
 -/
 
 @[expose] public section

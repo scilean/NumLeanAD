@@ -15,7 +15,7 @@ observation: one forward pass instead of two).
 
 A batched backward pass (the batch flowing through the pullbacks, `A†` applied to the cotangent
 matrix as one `matMul`) needs the reverse engine on a relation with batched cotangents, as the
-forward engine runs `HasVecFwdFDeriv`; `ai/notes/vectorized_ad.md`.
+forward engine runs `HasVecFwdFDeriv`; `docs/design/vectorized.md`.
 -/
 
 @[expose] public section

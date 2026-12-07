@@ -36,7 +36,7 @@ and the derivative notation. -/
   globs := #[Glob.one `NumLeanADNumLeanTests]
 
 /-- GradBench primals over NumLean's `Tensor`: `hello`, `llsq`, `lse`, `ode`, `det`, `kmeans`, `gmm`,
-`lstm`, `ba`, `ht`, `particle`, `saddle`; see `Benchmarks/GRADBENCH.md`. -/
+`lstm`, `ba`, `ht`, `particle`, `saddle`; see `docs/design/gradbench.md`. -/
 lean_lib «NumLeanADGradBench» where
   srcDir := "Benchmarks"
   roots := #[`NumLeanADGradBench]

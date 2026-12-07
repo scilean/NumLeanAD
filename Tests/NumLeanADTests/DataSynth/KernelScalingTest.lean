@@ -10,7 +10,7 @@ A proof of the engine is checked by the kernel in time linear in the number of n
 comparison the kernel makes is between terms that are syntactically equal after its top-level beta
 and zeta, and no telescope's type has to be rebuilt per binding (`Rev.lean`'s invariant,
 `Close.lean`'s split telescopes). Nothing fails when the invariant is broken: the proof still
-checks, more slowly, and the three breaches found on 2026-11-10 (`ai/notes/engine_review.md`) had
+checks, more slowly, and the three breaches found on 2026-11-10 (`docs/performance/engine.md`) had
 cost a factor of 5 to 30 at 512 nodes unnoticed. These tests make a breach an error. They count
 the kernel's heartbeats (small allocations), which are the same on every run and machine, so they
 do not depend on the load.

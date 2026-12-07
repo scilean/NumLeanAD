@@ -19,7 +19,7 @@ and its tangent (a constant `v` resets the tangent to `0`).
 The guarantee is the model's: a program polymorphic in the monad, run in `IO` with the references
 of `DiffRefs`, computes what the model computes as long as `IO.Ref` behaves as a store (get after
 set, independence of distinct references), the usual assumption on `IO`, not provable inside
-Lean. `ai/notes/monadic_ad.md`.
+Lean. `docs/design/monadic.md`.
 -/
 
 @[expose] public section

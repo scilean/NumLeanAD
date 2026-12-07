@@ -12,7 +12,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 `c ↦ Tensor.replicate c : R → Tensor R I` (the constant tensor, `(replicate c)[i] = c`) is
 `R`-linear, `replicate c = c • replicate 1` (`smul_replicate_one`), so continuous
 (`replicateCLM`), and its adjoint is the sum of the entries, `dy ↦ ∑ i, dy[i]`, which NumLean
-has no `Tensor`-level kernel for (`ai/notes/numlean_gaps.md`, G21), so it is the kernel
+has no `Tensor`-level kernel for (a NumLean gap), so it is the kernel
 `dy.dot (replicate 1)` (`dot_replicate_one`). The rules are `simple` rules (the shape
 `fun c => replicate c`, applied through the `comp` rule), as the `getElem` rules are: the reverse
 pullback is `dy ↦ dy.dot (replicate 1)`, the update form adds it to the accumulator. A constant

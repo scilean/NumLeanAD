@@ -20,7 +20,7 @@ inner product space. All are instance-reducible, with `toAdd`, `toZero`, `toNeg`
 The derivative rules of a structure are the `Prod` rules transported along the equivalence:
 `e` and `e.symm` are their own derivatives and each other's adjoint (`hasRevFDeriv_toFun`, …),
 so `fun s => s.x = fun s => (e s).1` and `fun s => ⟨f s, g s⟩ = fun s => e.symm (f s, g s)` get
-their rules from `comp_rule` and the `Prod` rules (`ai/notes/derive_ad_structure.md`). `P`
+their rules from `comp_rule` and the `Prod` rules (`docs/design/autodiff.md`). `P`
 carries the max norm and `S` the `L₂` one, so `e` is not an isometry but a norm equivalence; its
 continuity goes through `AdjointSpace.fromL2`/`toL2` (`S → WithLp 2 P` is an isometry).
 -/

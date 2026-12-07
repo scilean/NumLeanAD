@@ -70,7 +70,7 @@ every other binder is fixed; three and four arguments take the right-nested pair
    into it and adding it; elsewhere the `fn` rule of 3 applies. Several named arguments keep the
    `fn` rules (the accumulator of several projection chains is not routed yet).
 
-5. **the tape form** with `(rules := tape)` (`ai/notes/tape_reverse_mode.md`; implies `rev`, the
+5. **the tape form** with `(rules := tape)` (`docs/design/tape.md`; implies `rev`, the
    closure form stays the default): `foo.Tape`, the product of the live values of `foo.revDeriv`'s
    pullback (what its closure captures beside its inputs), `foo.revDerivPrimal : W × foo.Tape` (the primal telescope
    returning the tuple) and `foo.revDerivPullback : … → foo.Tape → W → X` (the pullback's body over the
@@ -99,7 +99,7 @@ no discharger proves with `sorry` (`data_synth.sorrySides`; Lean reports the `so
 once its own theorems are proved (its uncurried theorem's `rfl` sees the body; the rules compare
 its calls by their arguments): the proofs of the rules of a primitive that calls `foo` otherwise
 unfold `foo.revDeriv`, whose body holds the programs of the primitives it calls, and their time
-doubled with every level of nesting (E13, `ai/notes/numlean_gaps.md`).
+doubled with every level of nesting (E13, `docs/design/engine-limits.md`).
 A `foo` defined by structural recursion on a natural number (the two equations `0` and `n + 1`)
 gets `foo.revDeriv.base`, `foo.revDeriv.step` and `foo.revDeriv` over `natRecOn`, proved by
 induction (`Context.addRecursive`). Rejected: other recursion, a named argument that is not an
@@ -331,7 +331,7 @@ def addTheorem (name : Name) (xs : Array Expr) (stmt proof : Term) (doc : String
 /-- Adds and compiles the definition `name := fun xs => value`. With `inline` (every program, not
 `foo.Tape`) it is `@[inline]` for the compiler: a caller is compiled with the program's body in
 place, so a value it does not use is not computed and the pullback closure it applies at once is
-not allocated (`ai/notes/performance.md`, E32). Irreducibility for the elaborator is apart
+not allocated (`docs/design/engine-limits.md`, E32). Irreducibility for the elaborator is apart
 (`sealProgram`). -/
 def addDefinition (name : Name) (xs : Array Expr) (value : Expr) (doc : String)
     (expose := false) (inline := true) : TermElabM Unit := do
@@ -748,7 +748,7 @@ partial def withLetValues (names : Array Name) (vals : Array Expr) (i : Nat) (vs
       withLetValues names vals (i + 1) (vs.push fv) k
   else k vs
 
-/-- The tape form of the reverse derivative (`(rules := tape)`, `ai/notes/tape_reverse_mode.md`),
+/-- The tape form of the reverse derivative (`(rules := tape)`, `docs/design/tape.md`),
 read off the closure program `revName := fun xs => lets; (y, fun dw => body)` (`value`, over
 `foo`'s binders): the *live set* is the variables of `body` among the lets, except a named argument
 or a projection chain of one, which the caller has (what the pullback closure captures beside its
@@ -1163,7 +1163,7 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   if c.recVar?.isNone then
     if c.arity == 1 then c.generateRevUpdate ys else c.generateRevUpdateTuple ys
 
-/-- Vectorized forward mode (`(rules := vfwd)`, `ai/notes/vectorized_ad.md`): under a batch index
+/-- Vectorized forward mode (`(rules := vfwd)`, `docs/design/vectorized.md`): under a batch index
 `M` (`IndexType M nM`), the program `foo.vecFwdDeriv` (`vecFwdFDeriv R M` of `foo` at the named
 arguments: the value and a batch of tangents, the batch types found by `VecTangent`), its uncurried
 theorem and the `fn` rule `HasVecFwdFDeriv R M (fun v => foo (f v) …)` with one premise per named

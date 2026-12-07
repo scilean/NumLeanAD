@@ -18,7 +18,7 @@ derive_ad_structure Particle (scalar := R)
 ```
 
 For a structure `S` with type parameters and fields whose types are the parameters or concrete
-types, the command generates (`ai/notes/derive_ad_structure.md`):
+types, the command generates (`docs/design/autodiff.md`):
 
 1. the Ops-tier instances `S.instAdd`, `instSub`, `instNeg`, `instZero`, `instSMul`,
    `instInhabited`, componentwise, over `[Add P]`, … for the parameters `P` that are field types
@@ -294,7 +294,7 @@ def emitOps (i : Info) : CommandElabM Unit := do
 /-- The equivalence with the product and the Mathlib-tier instances. The equivalence is built here
 (projections out, the anonymous constructor back, every law by `rfl`) rather than taken from
 NumLean's `ensureProxyEquivExposed`, whose structure path packs as `Sigma` whatever the configured
-proxy (`ai/notes/numlean_gaps.md`, G26); the AD rules need the product. -/
+proxy (a NumLean gap); the AD rules need the product. -/
 def emitMathlib (i : Info) : CommandElabM Unit := do
   let self ← i.selfType
   let bs := (← i.paramBinders) ++ (← i.mathlibBinders)

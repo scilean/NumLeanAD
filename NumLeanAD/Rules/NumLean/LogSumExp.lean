@@ -16,7 +16,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.Attr
 
 `x.sumExp = ∑ i, exp x[i]` (`sumExp_eq_sum`: the left fold is the sum) has the derivative
 `dx ↦ ⟪exp x, dx⟫` with `exp x := Tensor.ofFn fun i => exp x[i]` (NumLean has no elementwise
-`exp`; `ai/notes/numlean_gaps.md`). `x.logSumExp` is `m + log (∑ i, exp (x[i] - m))` with
+`exp`). `x.logSumExp` is `m + log (∑ i, exp (x[i] - m))` with
 `m = x.maxEntry`, which is not differentiable, but `logSumExp x = log (∑ i, exp x[i])`
 (`logSumExp_eq_log_sum`, proved here from `LawfulROps`), one smooth function with the derivative
 `dx ↦ ⟪softmax x, dx⟫` (`softmax_eq`: the max shift cancels in `softmax` too).

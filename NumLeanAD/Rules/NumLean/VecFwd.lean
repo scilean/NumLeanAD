@@ -345,7 +345,7 @@ theorem Tensor.ofFn.arg_f.HasVecFwdFDeriv_rule :
 set_option linter.unusedVariables false in
 /-- `f x *ᵥ g x` (matrix–matrix, `R^[n, m]` by `R^[m, k]`): per tangent `q` of the batch,
 `y *ᵥ col dZ q + col dY q *ᵥ z` (two `matMul`s), the columns assembled by `ofCols`. A batched kernel
-contracting the batch matrices directly is NumLean's gap G33. -/
+contracting the batch matrices directly is a NumLean gap. -/
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.HasVecFwdFDeriv_rule {n m k : ℕ} :
     letI := rclikeOfOps R

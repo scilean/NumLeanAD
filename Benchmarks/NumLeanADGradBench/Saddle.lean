@@ -65,7 +65,7 @@ def outer (gy : R^[2] → R^[2] → R^[2]) (s x : R^[2]) : R × R^[2] :=
 
 /-- `(x*, y*)` with the derivative `gx` in the argmin and `gy` in the argmax. The argmin's derivative
 of the inner maximum is `∂ₓ f(x, y*(x))` at the inner maximiser (the envelope theorem), **not** the
-derivative through the solver's iterations, which branch on values (gaps note E27). -/
+derivative through the solver's iterations, which branch on values (`docs/design/engine-limits.md`, E27). -/
 def solve (gx gy : R^[2] → R^[2] → R^[2]) (s : R^[2]) : R^[2] × R^[2] :=
   let x := argmin solverFuel (outer gy s) (fun y x => gx x y) s
   (x, innerArgmax gy s x)

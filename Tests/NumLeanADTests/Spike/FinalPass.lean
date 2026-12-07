@@ -20,7 +20,7 @@ the kernel's definitional check stands for `Eq.refl`), and the result is
 Lean 4.34.1's `Sym.Simp.toHave` (`Meta/Sym/Simp/Have.lean`) reverses the dependencies of a have value
 that depends on two or more earlier haves (`betaRev` is given them in forward order), so
 `Sym.simp`'s `simpLet` returns a wrong term with a proof the kernel rejects as soon as such a value
-is rewritten (`ai/notes/lean_sym_simp_tohave_bug.md`). `simpHaveFixed` below is its have-telescope
+is rewritten (a `Sym.simp` bug of Lean 4.34.1). `simpHaveFixed` below is its have-telescope
 simplifier with that one line corrected; it is installed as `pre` and replaces `simpLet`.
 Also, the sharing table ignores the `nondep` flag of a `let` (`AlphaShareCommon.lean`), so it hands
 back a `let` for the `have` of the same structure that `shareCommon` is asked for; hence a fresh

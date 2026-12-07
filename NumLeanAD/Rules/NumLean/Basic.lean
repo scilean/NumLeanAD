@@ -15,7 +15,7 @@ With `letI := rclikeOfRCOps R` in scope, `R^[n]` is a `NormedSpace R`, an `Inner
 `AdjointSpace R` (`_root_.AdjointSpace`, NumLeanAD's). The `example`s below pin that, at a generic
 `R` and at `ℝ`, where `rclikeOfRCOps ℝ` is Mathlib's `RCLike ℝ` at instance transparency.
 
-NumLean has its own `NumLean.AdjointSpace` and `NumLean.HasAdjoint` (`ai/notes/numlean_gaps.md`);
+NumLean has its own `NumLean.AdjointSpace` and `NumLean.HasAdjoint` (a NumLean gap);
 the modules under `NumLeanAD/Rules/NumLean/` name NumLeanAD's (`_root_.AdjointSpace`) explicitly and
 never `open NumLean` wholesale.
 -/
@@ -29,7 +29,7 @@ open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps LawfulROps rcli
 /-- NumLean's `rclikeOfRCOps R` at the real scalar `R` itself, with the reducibility of an
 instance. `rclikeOfRCOps` is `@[reducible]`, which the engine's matcher (`Sym`) unfolds in a
 pattern into a structure literal with binders, so a rule stated with it cannot expose the
-arguments `[ToReal R] [LawfulROps R]` to the pattern compiler (`ai/notes/numlean_gaps.md`); at
+arguments `[ToReal R] [LawfulROps R]` to the pattern compiler (a NumLean gap); at
 `instances` transparency this wrapper still unfolds, so `assuming`'s normalization and the `rfl`s
 at `ℝ` see through it. Every rule, test and `assuming` binder is stated with
 `letI := rclikeOfOps R`. -/
@@ -44,7 +44,7 @@ million heartbeats where this instance takes 5 thousand. `Star R` is a premise o
 `Tensor.instAddCommGroup`, so of every `AddZeroClass`, `AddCommMonoid` and `AddCommGroup` of a
 tensor and of a product with one (`AddZeroClass (R^[b])`: 2642 thousand heartbeats to 92), which
 the engine's simp tier and every generated statement of `autodiff` ask for (2026-11-11,
-`ai/notes/engine_review.md`; NumLean: G34). The instance found is the operations' `star`, the one a
+`docs/design/engine.md`; a NumLean gap). The instance found is the operations' `star`, the one a
 term elaborated without the laws has, so `assuming` has one instance fewer to normalize. -/
 instance (priority := high) starOfRCOps.{u, v} {R : Type u} {K : Type v} [NumLean.FieldOps R]
     [NumLean.RCOps R K] : Star K := NumLean.RCOps.toStar

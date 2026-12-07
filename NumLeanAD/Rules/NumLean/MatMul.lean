@@ -10,7 +10,7 @@ meta import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr
 `A *ᵥ B` (`matMul`, `(A *ᵥ B)[i, l] = ∑ j, A[i, j] * B[j, l]`) is `R`-bilinear in `(A, B)` and
 bounded by finite dimension, as `matVecMul` (`Rules/MatVecMul.lean`), with the derivative
 `(dA, dB) ↦ A *ᵥ dB + dA *ᵥ B`. Its adjoint is `dC ↦ (dC *ᵥ Bᵀ, Aᵀ *ᵥ dC)`: two `matMul`s of a
-transpose. NumLean has no `Tensor.transpose` (`ai/notes/numlean_gaps.md`), so the transposes are
+transpose. NumLean has no `Tensor.transpose` (a NumLean gap), so the transposes are
 copies by `Tensor.ofFn fun ji => A[ji.2, ji.1]`. The rules have the shape of
 `Tensor.matVecMul.arg_a0a1.*`.
 
@@ -119,8 +119,8 @@ theorem hasAdjoint_matMul_left (B : Tensor R (J × L)) :
 
 The tangent of a constant operand is `0`, so forward mode emits `A *ᵥ 0` and `0 *ᵥ B`; these are
 `@[data_synth_simp]`, applied as the derivative is emitted. They hold at a lawful scalar only
-(at `Float`, `0 * ∞` is `NaN`) and belong in NumLean's Lawful tier (`ai/notes/numlean_gaps.md`,
-G30). -/
+(at `Float`, `0 * ∞` is `NaN`) and belong in NumLean's Lawful tier (a NumLean
+gap). -/
 
 @[data_synth_simp]
 theorem matMul_zero_right (A : Tensor R (I × J)) : A *ᵥ (0 : Tensor R (J × L)) = 0 := by

@@ -23,7 +23,7 @@ sparse Jacobian (`jacobian`) is assembled from the per-observation `2 × 15` blo
 `SparseMat` does. Two steps of `project` are smooth only on part of their domain: the Rodrigues
 rotation divides by `‖rot‖` inside the branch `0 < ‖rot‖²`, and the projection divides by the depth
 `Xcam₂`. Their rules take these facts as hypotheses on the data (`(assuming := …)`,
-`ai/notes/domain_restricted_ad.md`): `hrot : ∀ rot : R^[3], 0 < rot.dot rot` (under which the
+`docs/design/tensor-rules.md`, "Open"): `hrot : ∀ rot : R^[3], 0 < rot.dot rot` (under which the
 `conv` rewrites the branch to the smooth one, so the program is exactly that branch; it also
 discharges `‖rot‖² ≠ 0` and `‖rot‖ ≠ 0` through `Scalar.ne_zero_of_pos`,
 `Scalar.sqrt_ne_zero_of_pos`) and `hdepth : ∀ X : R^[3], X[2] ≠ 0`. As universal statements over
@@ -50,14 +50,14 @@ structure Obs (n m p : Nat) where
 def rot3 (i : Fin 3) (k : Nat) : Fin 3 := ⟨(i.val + k) % 3, Nat.mod_lt _ (by decide)⟩
 
 /-! The vectors of one observation are NumLean's small tensors (`SmallTensor R h(3)`, unrolled
-straight-line code at `Float64`, `ai/notes/performance_2026-11-17.md`, E5/E6); the data stays in
+straight-line code at `Float64`, `docs/performance/primals.md`, 2026-11-17, E5/E6); the data stays in
 `Tensor`s and each observation gathers its camera and point into small tensors. -/
 
 variable {R Rs : Type} [RealModelOps R Rs] {Rs' : {r : Rank} → Shape r → Type}
   [SmallTensorOps R Rs']
 
 /-- `1 / ‖rot‖`, its own primitive so that the division's side condition `‖rot‖ ≠ 0` is stated on
-`rot` (E18, E16, E22, `ai/notes/numlean_gaps.md`). -/
+`rot` (E18, E16, E22, `docs/design/engine-limits.md`). -/
 @[autodiff rot
   (disch := intros
             first

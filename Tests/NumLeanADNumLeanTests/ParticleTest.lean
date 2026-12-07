@@ -90,7 +90,7 @@ example : (letI := rclikeOfOps R;
 -- The engine alone on the `let` form: `let_rule` introduces the intermediate type
 -- `Particle (R^[3])`, whose `NormedAddCommGroup` instance takes the scalar `R` as an argument that
 -- the type does not determine; the goal's `letI := rclikeOfOps R` is inlined, not a local
--- instance, so the synthesis has no `RCLike ?R` to pick `R` from (`numlean_gaps.md`, E8). Under
+-- instance, so the synthesis has no `RCLike ?R` to pick `R` from (`docs/design/engine-limits.md`, E8). Under
 -- `assuming` the let-bound assumption is a local instance and the same program is extracted below.
 /--
 error: data_synth: failed to synthesize

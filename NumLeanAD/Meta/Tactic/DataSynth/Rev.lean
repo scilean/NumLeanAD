@@ -31,7 +31,7 @@ every proof term is O(1) per node (`outputRev`).
 The root is finished in two parts behind one interface, the `Tape`, so that the proof shape can
 be replaced without touching the emitter and tape code (the owner's guidance of 2026-10-14: the
 shape below, opaque continuations, `hf'`, the `v` equalities, is provisional; revisited on
-2026-11-10, the review in `ai/notes/engine_review.md`):
+2026-11-10, `docs/design/engine.md`, "The kernel's cost"):
 
 * the data side (`forceLevel`, `forceChain`, `closeOut`): the chain is forced level by level
   under fresh binders `dz` (and `dx` for an Update goal), with the tier on and the primal atoms
@@ -79,7 +79,7 @@ subtree that does not change is one node in both levels' layouts: one projection
 `p₂`, `q`, one tuple term, one set of instances (`blockInstsOf`). The depth of an entry is the
 logarithm of the width, and a level costs that much, not the width (all bindings live, 32 of
 them: synthesis 68.4 → 8.9 million heartbeats, kernel 34.9 → 5.3; 2026-11-12,
-`ai/notes/engine_review.md`).
+`docs/performance/engine.md`).
 Proof side of the chain (the
 plan's `### Spike` choice): each continuation `F_k` is an opaque alias `let F := (sealed value).1`
 with `let dF : F = value := (sealed value).2` (`sealed` an `opaque` constant, `Binder.sealed`; a
@@ -115,7 +115,7 @@ root `Eq.refl` is one linear def-eq of the output chain, and the telescope's bod
 its lets (the s3.1.2 diagnosis), which the chain's extra binders make worse. The superlinear part
 of the chain was the kernel's and is gone since 2026-11-10 (the split telescopes and the flat
 aliases: kernel heartbeats of the let chain at 64 / 128 / 256 / 512 from 1544 / 4022 / 11988 /
-40011 thousand to 1066 / 2068 / 4100 / 8307, `ai/notes/engine_review.md`).
+40011 thousand to 1066 / 2068 / 4100 / 8307, `docs/performance/engine.md`).
 
 Premises under binders (Phase 5, s5): a `fn` rule's binder slot (the sum) and the `pi` rule use
 the forward engine's scopes and families (`Fwd.lean`: `binderSlot`, `famNode`, `piNode`) with the
@@ -282,7 +282,7 @@ def shareOk (e : Expr) : FwdM Bool := do
 
 /-- The let telescope `x; vals; body` (the values under `x` and the lets before them, the body
 under all, as loose bound variables, `peelLets`) with every value that depends on the telescope's
-variables and is used more than once let-bound (E16, `ai/notes/numlean_gaps.md`): the reverse
+variables and is used more than once let-bound (E16, `docs/design/engine-limits.md`): the reverse
 rules compose the pullbacks along the rule tree, so a shared node (a fold whose result is consumed
 as `a.1` and `a.2`, a residual `r` in `r * r`) is pulled back once per use, while the `let_rule`
 sums the cotangents of a let-bound variable first and pulls back once. Rounds to a fixpoint: the
@@ -360,7 +360,7 @@ a value does not depend on the variable, else no rule applies to it at all), and
 variable or a projection chain of one (`let mut s := st` in a primitive over the tuple of its
 arguments, `have s := p.1`): as a level it got a cotangent of its own, seeded with `0` and added
 back into the variable's at the end, a whole-tensor add per call (`writeLayer`,
-`ai/notes/performance_2026-11-17.md`); substituted, its uses pull back through the projection
+`docs/performance/primals.md`, 2026-11-17, E12); substituted, its uses pull back through the projection
 directly. -/
 partial def inlineDiscrete (e : Expr) : FwdM Expr := do
   match e with
@@ -380,7 +380,7 @@ that an unchanged part of the context is one projection chain, one term and one 
 its size. Up to three entries the tree is the right-nested tuple, newest entry first; a fourth and
 later one is pushed from the front down into the smaller component (`Layout.push`), so the depth of
 an entry is logarithmic in the largest width the telescope has had
-(`ai/notes/engine_review.md`: a right-nested context made an access as deep as the tuple). -/
+(`docs/design/engine.md`: a right-nested context made an access as deep as the tuple). -/
 inductive Layout where
   | leaf (j : Nat) (ty : Expr)
   | node (id : Nat) (l r : Layout) (ty mk : Expr) (size : Nat)

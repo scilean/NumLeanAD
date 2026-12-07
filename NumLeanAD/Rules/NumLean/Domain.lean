@@ -11,7 +11,7 @@ The division, `log` and `sqrt` rules carry the side condition `∀ x, g x ≠ 0`
 of the function (`AD/HasRevFDeriv.lean`, `Rules/RealFun.lean`). When it holds only on the data
 (the depth of a point in front of a camera, the length of a rotation vector), the eval states it as
 a hypothesis of its `autodiff` primitives (`(assuming := (h : ∀ rot : R^[3], 0 < rot.dot rot))`,
-`ai/notes/domain_restricted_ad.md`), asserts it on its inputs at run time, and discharges the
+`docs/design/tensor-rules.md`, "Open"), asserts it on its inputs at run time, and discharges the
 rules' conditions from it with `(disch := intros; first | assumption | exact
 Scalar.ne_zero_of_pos (h _) | exact Scalar.sqrt_ne_zero_of_pos (h _))`: the lemmas here turn the
 positivity of a scalar into the `≠ 0` of the scalar and of its square root, at a lawful real

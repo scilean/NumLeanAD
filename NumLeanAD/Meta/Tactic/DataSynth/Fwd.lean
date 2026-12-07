@@ -10,7 +10,7 @@ public import NumLeanAD.Meta.Tactic.DataSynth.Attr
 # Forward engine
 
 `synthFwd goal` for `goal = @R K _ X _ _ Y _ _ f` returns `f'` and a proof of `goal f'`. The
-strategy is the one of the spike (plan note, Phase 1): function variables, connected to the
+strategy is the one of the spike (`Tests/NumLeanADTests/Spike/FunVars.lean`): function variables, connected to the
 statement by per-binding equalities. A *node* stands for `x`, a constant or one subterm `v` of the
 body of `f = fun x => body`: its atom `y` in open terms, its output variable `p`, the function
 variables `F`, `F'`, `h : R K F F'` and the equations `e : F x = y`, `e' : F' x dx = p`. Subterms
@@ -67,7 +67,7 @@ instance cache over the run, both read once at the end; instances come from the 
 the rules' conclusions, for the type of a constant from `synthInst` (once per type and class),
 and for a firing rewrite from the simp theorem's instance arguments.
 
-Cost model (the engine is interpreted; see the plan note). A rule at given universe levels is
+Cost model (the engine is interpreted; see `docs/design/engine.md`). A rule at given universe levels is
 compiled once per run into an `InstTmpl` by running the construction on placeholder variables and
 abstracting them: a rule instance (a new value of the pattern variables, for instance a new
 product type) is then one instantiation of `instPack`, and a node one instantiation of

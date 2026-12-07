@@ -22,7 +22,7 @@ Instances:
 
 The `run` functions connect a monadic derivative to a pure one: `HasFwdFDerivM` of `StateT`
 is, by definition, the inner monad's relation of `fun (x, s) => (f x).run s`.
-`ai/notes/monadic_ad.md` (IO with differentiable references).
+`docs/design/monadic.md` (IO with differentiable references).
 -/
 
 @[expose] public section

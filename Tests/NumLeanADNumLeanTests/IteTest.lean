@@ -11,7 +11,7 @@ The engine's pullback of `x ↦ (if n = 0 then x + x else x).dot x`, synthesized
 assumptions and freed of them, runs at `Float64` against the exact gradients (`4 • x`, `2 • x`) and
 against central finite differences in both branches. The branches are tensors: a scalar `ite` over
 entries (`if n = 0 then x[0] * x[0] else x[1]`) is synthesized but its product leaves a
-`NonAssocSemiring R` that `assuming` cannot normalize (gaps note E3); `IteRuleTest.lean` pins the
+`NonAssocSemiring R` that `assuming` cannot normalize (`docs/design/engine-limits.md`, E3); `IteRuleTest.lean` pins the
 scalar forms through the simproc.
 -/
 

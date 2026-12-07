@@ -161,4 +161,4 @@ example : letI := rclikeOfOps R
 No pin here: the rules fire (`TensorOpsTest`, `pullbackReshapeMatVec`, whose extracted program
 is pinned by `rfl` and checked against finite differences), but the engine's proof term for a rule
 whose body carries a `Prop` argument (`matching_size`) is not kernel-checkable
-(`ai/notes/numlean_gaps.md`, engine entries), so `data_synth` and the simproc forms fail here. -/
+(`docs/design/engine-limits.md`, E2), so `data_synth` and the simproc forms fail here. -/

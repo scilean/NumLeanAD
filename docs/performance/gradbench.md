@@ -1,39 +1,59 @@
-# GradBench evals in NumLeanAD
+# GradBench run times: NumLeanAD against GradBench's C++ `manual`
 
-Primals: `Benchmarks/NumLeanADGradBench/<Eval>.lean` (`lean_lib NumLeanADGradBench`), generic over the scalar
-(`{R Rs : Type} [RealModelOps R Rs]`, no `ToReal`), in the surface `data_synth` differentiates. Reference
-checks: `lake build NumLeanADGradBenchTests` (through the tool's decoders, pinned with `#guard_msgs`;
-`Benchmarks/gradbench/reference/*.json`, GradBench `tools/manual` 4bac478 or the evals' own constants).
-Tool: `lake build gradbench` → `.lake/build/bin/gradbench`; shim `Benchmarks/scripts/gradbench_run.py`; timing
-`lake build gradbench-time && taskset -c 3 .lake/build/bin/gradbench-time`. Notes on the tool, the shim and
-the decisions: `ai/notes/gradbench_tool.md`; NumLean gaps: `ai/notes/numlean_gaps.md`.
+The run times of the GradBench primals and their derivatives at `Float64`, on GradBench's reference inputs
+(`Benchmarks/gradbench/reference/`), against GradBench's hand-written C++ tool `tools/manual` on the same inputs. What
+the tool, the timing driver and the scripts are, and how to run them: `docs/design/gradbench.md`. Where the time
+goes and what was changed because of it, and the runs at GradBench's default sizes: `docs/performance/primals.md`.
 
-| eval | primal signature | reference check | primal µs (quiet) | gradient | gaps |
-|---|---|---|---:|---|---|
-| hello | `square (x : R) : R` | ok (2 files) | 0.1 | `gradient` synthesized (`x + x`), checked | — |
-| llsq | `primal (x : R^[m]) (n : Nat) : R` | ok (12 files, n ∈ {16, 64}, m ∈ {4…128}) | 0.2 – 8.5 | `gradient` synthesized, checked (12 files) | G1, G4 |
-| lse | `primal (x : R^[n+1]) : R` (`Tensor.logSumExp`) | ok (3 files, n ∈ {4, 16, 128}) | 0.1 – 0.7 | `gradient` synthesized (`softmax`), checked (3 files) | — |
-| ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | ok (4 files, n ∈ {4, 16}, s ∈ {1, 10}) | 0.1 – 1.8 | `gradient` through `autodiff rk4Step in x y`, `autodiff odeFun in x y`, checked (4 files) | — |
-| det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | ok (3 files, ell ∈ {2, 3, 5}) | 0.2 – 6.5 | not yet | G5 |
-| kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | ok (2 files) | 0.2 – 0.6 | not yet | G1, G2, G12 |
-| gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | ok (2 files, d ∈ {2, 10}, k = 5, n = 10) | 2.5 – 15.3 | not yet | G1, G2, G6, G12 |
-| lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b]) : R` | ok (3 files, l ∈ {2, 4}, c ∈ {4, 16}, b = 7) | 3.5 – 40.0 | not yet | G1, G7, G11, G12 |
-| ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | ok (ba1: n = 49, m = 7776, p = 31843) | 8910 | not yet | G8, G12 |
-| ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]`, `objectiveComplicated … (us : R^[np, 2]) … (corr : LookupMap np nt)` | ok (hand1 small, simple and complicated) | 581 | not yet | G9, G12 |
-| particle | `primal (w₀ : R) : R` | ok (w₀ = 0, the eval's constant) | 5478 | inner derivatives hand-written (stand-ins) | G10 |
-| saddle | `primal (s : R^[2]) : R^[2] × R^[2]` | ok (s = (1, 1), the eval's constant) | 1087 | inner derivatives hand-written (stand-ins) | G10 |
+This document is written by hand; no script writes it. Each section is one run, with its date, commit and machine; a
+section that does not say which machine is marked "machine not recorded". The sections are in the order of the runs,
+and each says which earlier rows it replaces. The code a section describes is the code at its commit: several
+programs have changed since (the forms of the gradients, the loops, the small tensors of `ba`).
 
-Primal µs: medians of the quiet table below (`gradbench-time`, 50 reps, computation only); ranges span the files of the eval.
+How to read the numbers:
 
-## Gradients
+* NumLean's times are from `gradbench-time` (`lake build gradbench-time && taskset -c 3
+  .lake/build/bin/gradbench-time --reps 50`): the computation alone, the JSON encoding timed apart. The C++ times
+  are from `Benchmarks/scripts/gradbench_manual_time.py --reps 50 --taskset 3`: the protocol's `evaluate`
+  nanoseconds, which also exclude the output. Both are pinned to CPU 3 and give medians in µs.
+* C++ times under about 1 µs are at the clock's resolution: read those ratios as orders of magnitude.
+* Not like for like: `ode`'s C++ `gradient` is the closed form of the exact solution (0.0 µs, independent of the
+  steps), so it has no ratio. `kmeans`'s C++ `dir` is the closed-form Newton step in one pass; NumLeanAD's is the
+  assignment, the synthesized gradient and a counting pass.
+* "Quiet" means pinned to one core with no other `lean` or `lake` running; the load average is given where it was
+  recorded.
+* The labels E9, E10, E13, E15, E16, E17 are the engine limits of `docs/design/engine-limits.md`.
 
-`def gradient` in `Benchmarks/NumLeanADGradBench/<Eval>.lean`: `assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R :=
-rclikeOfOps R) in (revFDeriv R f x).2 1 rewrite_by simp -zeta only [f, revFDeriv_simproc, ops_simp]`, a program over
-`[RealModelOps R Rs]` only, served by the tool (`registry`/`prepare`) and checked against the reference gradients
-(`outputs.gradient` of the JSON files) by `lake build NumLeanADGradBenchTests`. Elaboration: `lake env lean --profile`
-on the eval's file (the `simp` line covers the `rewrite_by` of every definition of the file; a `gradient` is the only
-simp call of its file unless said otherwise). Size: the `let` bindings of `#print gradient`. Run time: the quiet
-`gradbench-time` tables below (the gradients are registered there with the primals).
+## Validity through the shim (2026-11-05)
+
+Machine not recorded. `Benchmarks/scripts/gradbench_run.py` with each eval's default arguments, against the
+`tools/manual` binaries (`particle` and `saddle` against their `run.py` constants). Every evaluation valid. The
+seconds are the wall time of the eval, which repeats each function for `--min-seconds 1`.
+
+| eval | args | evaluations valid | failed | seconds |
+|---|---|---:|---:|---:|
+| hello | default | 8 | 0 | 0 |
+| llsq | default | 22 | 0 | 23 |
+| lse | default | 20 | 0 | 75 |
+| det | default | 14 | 0 | 27 |
+| ode | default | 18 | 0 | 22 |
+| kmeans | default | 24 | 0 | 29 |
+| gmm | default | 50 | 0 | 92 |
+| lstm | default | 18 | 0 | 20 |
+| ba | default | 28 | 0 | 35 |
+| ht | --model big --variant simple | 24 | 0 | 134 |
+| ht | --model big --variant complicated | 24 | 0 | 162 |
+| ht | --model small --variant simple | 24 | 0 | 126 |
+| ht | --model small --variant complicated | 24 | 0 | 154 |
+| particle | default | 4 | 0 | 4 |
+| saddle | default | 4 | 0 | 4 |
+
+## Elaboration of the first synthesized gradients (2026-11-03 to 2026-11-04)
+
+Machine not recorded. The gradients were then written as `(revFDeriv R f x).2 1 rewrite_by simp -zeta only [f,
+revFDeriv_simproc, ops_simp]` under `assuming`; the code writes them with `∇!`. Elaboration: `lake env lean --profile` on the
+eval's file (the `simp` time covers the `rewrite_by` of every definition of the file). Size: the `let` bindings of
+`#print gradient`.
 
 | eval | rules added for it | synthesized pullback (shape) | reference check | elaboration (simp) | size | commit |
 |---|---|---|---|---:|---:|---|
@@ -42,95 +62,17 @@ simp call of its file unless said otherwise). Size: the `let` bindings of `#prin
 | lse | `Tensor.logSumExp` (`NumLeanAD/Rules/NumLean/LogSumExp.lean`, proved); `rclikeOfOps`; `one_smul` in `ops_simp` | `x.softmax` (the primal is `x.logSumExp`; the maximum's shift cancels in the rule) | ok, 3 files | 1.3 ms simp, 135 ms typeclass (whole file) | 0 lets (`x.softmax`) | dd3d70f |
 | ode | `Tensor.ofFn` (pi form, the eval's one `sorry`: ofFn as a CLM with adjoint `dy ↦ (dy[i])ᵢ`, composed with the pre-existing sorry'd `pi_rule`); engine: instance copies from the conclusion's codomain (`Rule.hasCod`) | `dsimp` inlines `rk4Step`'s four stages (`k₄ ⊃ k₃ ⊃ k₂ ⊃ k₁`, no `let` under the fold's binder); the `s` steps taped by the fold; each `ofFn` pulled back entry by entry with one-hot adds | not finished: `OdeTest` stopped after 10.9 h, definition not committed | 155 ms simp (whole file; `revFDeriv_simproc` interpretation 0.7 s) | 213 `have`s (280 lines of `#print`) | |
 
-Run time against GradBench's hand-written C++ (`tools/manual`), same inputs, both pinned to CPU 3, 50 runs each,
-quiet machine (load 0.85 0.89 1.00, 2026-11-04 08:41, commit 54fdbea; NumLean: `gradbench-time`, computation only, the JSON
-encoding timed apart; C++: `Benchmarks/scripts/gradbench_manual_time.py`, the protocol's `evaluate` nanoseconds, which also exclude the
-output). Medians, µs; the full tables are below.
+The `ode` row is the form before `rk4Step` and `odeFun` became `autodiff` primitives: inlined into the fold's
+binder, the four stages blew up, and a `Float64` check of that form ran 10.9 h and was stopped. With the primitives
+(commit `90e277d`) the whole `NumLeanADGradBenchTests` build with the `ode` checks took 17 s.
 
-| eval, function | input | NumLean | C++ | ratio |
-|---|---|---:|---:|---:|
-| llsq primal | n64 m128 | 8.8 | 4.5 | 2.0 |
-| llsq gradient | n16 m4 | 2.9 (5.0 before the restriction step) | 0.1 | 29 |
-| llsq gradient | n64 m128 | 479 (1955 before the restriction step) | 9.2 | 52 |
-| lse primal | n128 | 0.6 | 0.6 | 1.0 |
-| lse gradient (`softmax`) | n128 | 1.0 | 0.4 | 2.5 |
-| ode primal | n16 s10 | 1.8 (1.3 before the `autodiff` reformulation of `rk4Step`) | 0.4 | 4.5 |
-| ode gradient (`autodiff rk4Step`, `odeFun`) | n16 s10 | 6.1 | 0.0 (closed form) | — |
-| det primal | ell 5 | 6.3 | 0.5 | 12.6 |
-| kmeans cost | k3 n16 d4 | 0.9 | 0.1 | 9 |
-| gmm objective | d10 k5 n10 | 15.4 | 2.6 | 5.9 |
-| lstm objective | l4 c16 | 41.3 | 13.1 | 3.2 |
-| ba objective | ba1 | 8910 | 613 | 14.5 |
-| ht objective | simple | 581 | 60 | 9.7 |
+## The primals, quiet (2026-11-04 08:41, commit `54fdbea`)
 
-Reading. The llsq gradient is the AD side. Until 34c19ce each `x[j]` read inside the folds was `getElem xa.1 j` on the
-fold rule's pair `xa : X × A`, not at the engine's variable, so it went through `comp`, whose `f` premise is the plain
-`HasRevFDeriv` form of `getElem`: a one-hot `(0).set j dr` per read, added into `dx.1` by the projection's update (`O(m)`
-per read, `O(m²)` per Horner), 1955 µs at n64 m128. The restriction step (`HasRevFDerivUpdate.restrict_fst`/`restrict_snd`,
-`tryRule` applying a simple rule at a projection chain of the variable) makes every read one `dx.set j (dx[j] + dr)`:
-479 µs at n64 m128, 2.9 at n16 m4 (quiet, 09:56, commit 3afc948; n16: m4 2.9, m8 4.7, m16 9.3, m32 24.7, m64 55.8,
-m128 118.8 µs, linear in `m`). The remaining 29–52× over C++ is the tape: the reverse `Fin.foldl` rule stores one closure
-per iteration of each fold (`m` per Horner, `n` outer), each a heap allocation, where C++ runs two loops over scalars. The lse gradient (`x.softmax`) is within
-2.5× once the encoding is timed apart. The primals are NumLean's own cost: 2–15×, largest where the code reads tensors with
-pair indices (`A[i, j]`) in inner loops (det, kmeans, ba, ht). The microbenchmark below attributes it: a product index
-costs 4× over a flat index in both `Tensor.ofFn` and `getElem` (`IndexType.instProd`'s `toFin`/`fromFin` run in boxed
-`Nat`: `usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` per element), `Fin.foldl`'s counter is a boxed
-`Nat` (1.5× over a `USize` loop), and an `ofFn` temporary costs about 12% over the fused loop. Flat-index NumLean code runs
-within 1.5× of a raw `USize` loop.
+AMD Ryzen 9 9950X3D, `taskset -c 3`, nothing else running, load average 0.85 0.89 1.00. NumLean: `gradbench-time`,
+50 reps after one warm-up. C++: `tools/manual` at GradBench `4bac478` through the protocol, `min_runs` 50. At this
+commit only the gradients of `hello`, `llsq` and `lse` were served.
 
-`ode` (`autodiff rk4Step in x y`, `autodiff odeFun in x y`, `NumLeanAD/Meta/Autodiff.lean`): the fold body is one
-`rk4Step.revDeriv` call per step, the four stages shared inside it (a function boundary makes them top-level `let`s, which
-reverse mode takes; inlined into the fold's binder they had blown up: a Float64 check of that form ran 10.9 h and was
-stopped). Whole `NumLeanADGradBenchTests` build with the ode checks: 17 s. Quiet run (11:26, commit 90e277d): gradient
-0.5 / 0.7 / 3.7 / 6.1 µs on n4-s1 / n16-s1 / n4-s10 / n16-s10 against the primal's 0.1 / 0.3 / 1.1 / 1.8; GradBench's C++
-`gradient` is a closed form (0.0 µs), so no ratio. `rk4Step` is written with tensor sums and scalings (`y + (h/2) • k`):
-entrywise `ofFn` stages hit E10 and a division by `2` the side-condition limit E9. `det`, `kmeans`, `gmm`, `lstm` not started.
-
-`for_all_fast` (0e87ee0, quiet 11:51, 50 reps, CPU 3): the primals' loops rewritten from `Fin.foldl` to NumLean's
-`for_all_fast` (`sum`, Horner, kmeans, ht, det and lstm with two `mut`s as `MProd`), rules for `ForAllIn'.forAllIn'`
-through `forAllInAcc` and the `for_all_simp` set; reference outputs bit-identical. Run time unchanged within noise: det l5
-6.3 → 5.5 µs, llsq gradient n64 m128 479 → 474, llsq primal n64 m128 8.6 → 8.6, gmm d10 15.4 → 15.4, lstm l4 c16 41.3 →
-41.1, kmeans k3 0.9 → 0.9, ht 582 → 598. The counter's boxed `Nat` (1.5× in the microbenchmark on a two-operation body)
-is not what these loops pay for; the pair-index reads inside the bodies are. `for_all_fast` stays as the primals' loop
-(NumLean's intended surface, unboxed multi-variable state), not as a speed-up.
-
-## NumLean per-element cost (`microbench`)
-
-`lake build microbench && taskset -c 3 .lake/build/bin/microbench` (`Benchmarks/NumLeanADMicroBench.lean`): `Tensor` on `Float64`
-against raw `FloatArray` loops, 20 reps after one warm-up, quiet machine (load 0.85 0.89 1.00, 2026-11-04 08:41). "ok":
-the tensor result's sum equals the raw loop's bit for bit. `for` loops have a boxed `Nat` counter; the `USize` rows are the
-C-like baseline.
-
-| case | elements | median µs | min µs | ns/elem | check |
-|---|---:|---:|---:|---:|---|
-| 1 ofFn product `Fin n × Fin m` 64×64 | 4096 | 9.8 | 9.8 | 2.40 | 16773.120000 ok |
-| 2 ofFn flat `Fin (n * m)` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 16773.120000 ok |
-| 3 raw FloatArray push loop, `for` 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
-| 3u raw FloatArray push loop, USize 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
-| 4 getElem sum, pair index 64×64 | 4096 | 9.0 | 9.0 | 2.21 | 8386.560000 ok |
-| 5 getElem sum, flat index 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
-| 6 raw FloatArray sum loop, `for` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
-| 6u raw FloatArray sum loop, USize 64×64 | 4096 | 1.5 | 1.5 | 0.37 | 8386.560000 ok |
-| 1 ofFn product `Fin n × Fin m` 512×512 | 262144 | 636.8 | 632.2 | 2.43 | 68719214.592000 ok |
-| 2 ofFn flat `Fin (n * m)` 512×512 | 262144 | 129.2 | 126.3 | 0.49 | 68719214.592000 ok |
-| 3 raw FloatArray push loop, `for` 512×512 | 262144 | 340.2 | 334.2 | 1.30 | 68719214.592000 ok |
-| 3u raw FloatArray push loop, USize 512×512 | 262144 | 340.6 | 338.2 | 1.30 | 68719214.592000 ok |
-| 4 getElem sum, pair index 512×512 | 262144 | 574.9 | 570.5 | 2.19 | 34359607.296000 ok |
-| 5 getElem sum, flat index 512×512 | 262144 | 142.3 | 142.2 | 0.54 | 34359607.296000 ok |
-| 6 raw FloatArray sum loop, `for` 512×512 | 262144 | 145.6 | 144.2 | 0.56 | 34359607.296000 ok |
-| 6u raw FloatArray sum loop, USize 512×512 | 262144 | 94.8 | 94.8 | 0.36 | 34359607.296000 ok |
-| 7a kmeans ofFn temporary + dot n=1024 d=16 k=8 | 131072 | 286.1 | 281.6 | 2.18 | 11591395.311616 ≈ (rel 0.00e-16) |
-| 7b kmeans fused Fin.foldl getElem n=1024 d=16 k=8 | 131072 | 259.2 | 257.8 | 1.98 | 11591395.311616 ok |
-| 7c kmeans raw FloatArray triple loop, `for` n=1024 d=16 k=8 | 131072 | 306.2 | 298.2 | 2.34 | 11591395.311616 ok |
-| 7cu kmeans raw FloatArray triple loop, USize n=1024 d=16 k=8 | 131072 | 38.7 | 38.5 | 0.30 | 11591395.311616 ok |
-
-## Run time at Float64, quiet machine
-
-AMD Ryzen 9 9950X3D, `taskset -c 3`, nothing else running, 2026-11-04 08:41, commit 54fdbea. NumLean: the compiled
-`gradbench-time` driver, 50 reps after one warm-up, the computation (`median`, `min`) and the JSON encoding (`encode`) timed
-apart. C++: GradBench `tools/manual` (4bac478) through the protocol, `min_runs` 50, `evaluate` medians.
-
-NumLean (`gradbench-time`):
+### NumLean (`gradbench-time`)
 
 | eval | function | input | median µs | min µs | encode µs | output |
 |---|---|---|---:|---:|---:|---|
@@ -194,7 +136,7 @@ NumLean (`gradbench-time`):
 | saddle | fr | saddle-s1.json | 1273.4 | 1270.2 | 1.1 | `[0.0000082` |
 | saddle | rf | saddle-s1.json | 1273.6 | 1270.6 | 1.1 | `[0.0000082` |
 
-C++ (`Benchmarks/scripts/gradbench_manual_time.py`):
+### C++ (`gradbench_manual_time.py`)
 
 | eval | input | function | median µs | min µs |
 |---|---|---|---:|---:|
@@ -267,11 +209,96 @@ C++ (`Benchmarks/scripts/gradbench_manual_time.py`):
 | ht | ht-complicated-small-hand1.json | objective | 57.8 | 57.6 |
 | ht | ht-complicated-small-hand1.json | jacobian | 250.8 | 249.0 |
 
-## Quiet run after the `ad/ba-ht` merge and the `ofFn` sweep (2026-11-04 18:25, commit 45275eb)
+### Reading
 
-Replaces the smoke numbers above for these inputs. `gradbench-time --reps 50`, load 0.36 1.16 0.96 at the start, 0.46 1.16 0.96 at
-the end, CPU 3, no other `lean`/`lake`; C++ `Benchmarks/scripts/gradbench_manual_time.py --reps 50`. `ode`'s C++ gradient is a closed form, so
-no ratio; C++ values under about 1 µs are at the clock's resolution, so read those ratios as orders of magnitude.
+The primals cost 2–15× the C++, most where the code reads tensors with pair indices (`A[i, j]`) in inner loops
+(`det`, `kmeans`, `ba`, `ht`); the microbenchmark below attributes it. The `llsq` gradient (1955 µs at n64 m128) is
+the AD side: each `x[j]` read inside the folds was `getElem` on the fold's pair `xa : X × A`, not at the engine's
+variable, so it went through `comp` with the plain rule of `getElem`: a one-hot `(0).set j dr` per read added into
+`dx.1`, `O(m)` per read and `O(m²)` per Horner pass. The `lse` gradient (`x.softmax`, 1.0 µs at n128 against the C++'s
+0.4) is within 2.5× once the encoding is timed apart.
+
+### NumLean per-element cost (`microbench`)
+
+The same session (same time and load average; AMD Ryzen 9 9950X3D). `lake build microbench && taskset -c 3
+.lake/build/bin/microbench` (`Benchmarks/NumLeanADMicroBench.lean`): `Tensor` at `Float64` against raw `FloatArray`
+loops, 20 reps after one warm-up. "ok": the tensor result's sum equals the raw loop's bit for bit. `for` loops have a
+boxed `Nat` counter; the `USize` rows are the C-like baseline.
+
+| case | elements | median µs | min µs | ns/elem | check |
+|---|---:|---:|---:|---:|---|
+| 1 ofFn product `Fin n × Fin m` 64×64 | 4096 | 9.8 | 9.8 | 2.40 | 16773.120000 ok |
+| 2 ofFn flat `Fin (n * m)` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 16773.120000 ok |
+| 3 raw FloatArray push loop, `for` 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
+| 3u raw FloatArray push loop, USize 64×64 | 4096 | 5.2 | 5.2 | 1.28 | 16773.120000 ok |
+| 4 getElem sum, pair index 64×64 | 4096 | 9.0 | 9.0 | 2.21 | 8386.560000 ok |
+| 5 getElem sum, flat index 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
+| 6 raw FloatArray sum loop, `for` 64×64 | 4096 | 2.2 | 2.2 | 0.55 | 8386.560000 ok |
+| 6u raw FloatArray sum loop, USize 64×64 | 4096 | 1.5 | 1.5 | 0.37 | 8386.560000 ok |
+| 1 ofFn product `Fin n × Fin m` 512×512 | 262144 | 636.8 | 632.2 | 2.43 | 68719214.592000 ok |
+| 2 ofFn flat `Fin (n * m)` 512×512 | 262144 | 129.2 | 126.3 | 0.49 | 68719214.592000 ok |
+| 3 raw FloatArray push loop, `for` 512×512 | 262144 | 340.2 | 334.2 | 1.30 | 68719214.592000 ok |
+| 3u raw FloatArray push loop, USize 512×512 | 262144 | 340.6 | 338.2 | 1.30 | 68719214.592000 ok |
+| 4 getElem sum, pair index 512×512 | 262144 | 574.9 | 570.5 | 2.19 | 34359607.296000 ok |
+| 5 getElem sum, flat index 512×512 | 262144 | 142.3 | 142.2 | 0.54 | 34359607.296000 ok |
+| 6 raw FloatArray sum loop, `for` 512×512 | 262144 | 145.6 | 144.2 | 0.56 | 34359607.296000 ok |
+| 6u raw FloatArray sum loop, USize 512×512 | 262144 | 94.8 | 94.8 | 0.36 | 34359607.296000 ok |
+| 7a kmeans ofFn temporary + dot n=1024 d=16 k=8 | 131072 | 286.1 | 281.6 | 2.18 | 11591395.311616 ≈ (rel 0.00e-16) |
+| 7b kmeans fused Fin.foldl getElem n=1024 d=16 k=8 | 131072 | 259.2 | 257.8 | 1.98 | 11591395.311616 ok |
+| 7c kmeans raw FloatArray triple loop, `for` n=1024 d=16 k=8 | 131072 | 306.2 | 298.2 | 2.34 | 11591395.311616 ok |
+| 7cu kmeans raw FloatArray triple loop, USize n=1024 d=16 k=8 | 131072 | 38.7 | 38.5 | 0.30 | 11591395.311616 ok |
+
+A product index costs 4× a flat index in both `Tensor.ofFn` and `getElem`: `IndexType.instProd`'s `toFin` and
+`fromFin` ran in boxed `Nat` (`usize_to_nat`, `nat_div`, `nat_mod`, `nat_mul`, `nat_add`, `unbox` per element).
+`Fin.foldl`'s counter is a boxed `Nat` (1.5× a `USize` loop), and an `ofFn` temporary costs about 12% over the fused
+loop. Flat-index code runs within 1.5× of a raw `USize` loop.
+
+## The `llsq` restriction step, the `ode` gradient, `for_all_fast` (2026-11-04, 09:56 to 11:51)
+
+Machine not recorded; quiet, `taskset -c 3`, 50 reps.
+
+**The restriction step** (commit `34c19ce`, timed at `3afc948`, 09:56): `HasRevFDerivUpdate.restrict.Prod.fst`/`snd`,
+and `tryRule` applying a simple rule at a projection chain of the variable, make every `x[j]` read in `llsq`'s
+gradient one `dx.set j (dx[j] + dr)`. Gradient at n64 m128: 1955 → 479 µs (C++ 9.2, ratio 52); n16 m4: 5.0 → 2.9 µs
+(C++ 0.1, ratio 29). At n16: m4 2.9, m8 4.7, m16 9.3, m32 24.7, m64 55.8, m128 118.8 µs, linear in `m`. The remaining
+factor over the C++ was the closure form of the reverse `Fin.foldl` rule: one closure per iteration of each fold (`m`
+per Horner pass, `n` outer), each a heap allocation, where the C++ runs two loops over scalars.
+
+**The `ode` gradient** (commit `90e277d`, 11:26): `autodiff rk4Step in x y` and `autodiff odeFun in x y`, so that the
+fold's body is one `rk4Step.revDeriv` call per step with the four stages shared inside it.
+
+| input | gradient µs | primal µs |
+|---|---:|---:|
+| n4 s1 | 0.5 | 0.1 |
+| n16 s1 | 0.7 | 0.3 |
+| n4 s10 | 3.7 | 1.1 |
+| n16 s10 | 6.1 | 1.8 |
+
+The primal at n16 s10 was 1.3 µs before `rk4Step` was written with tensor sums and scalings (`y + (h/2) • k`) for
+`autodiff`; the C++ primal is 0.4 µs (ratio 4.5). Entrywise `ofFn` stages met E10, and a division by `2` met E9.
+
+**`for_all_fast`** (commit `0e87ee0`, 11:51): the primals' loops rewritten from `Fin.foldl` to NumLean's
+`for_all_fast` (`sum`, Horner, `kmeans`, `ht`, `det`, and `lstm` with two `mut`s as `MProd`), with rules for
+`ForAllIn'.forAllIn'` through `forAllInAcc`; reference outputs bit-identical. Run time unchanged within noise:
+
+| row | before µs | after µs |
+|---|---:|---:|
+| `det` primal l5 | 6.3 | 5.5 |
+| `llsq` gradient n64 m128 | 479 | 474 |
+| `llsq` primal n64 m128 | 8.6 | 8.6 |
+| `gmm` objective d10 | 15.4 | 15.4 |
+| `lstm` objective l4 c16 | 41.3 | 41.1 |
+| `kmeans` cost k3 | 0.9 | 0.9 |
+| `ht` objective | 582 | 598 |
+
+The counter's boxed `Nat` is not what these loops pay for; the pair-index reads inside the bodies are.
+`for_all_fast` is the primals' loop as NumLean's intended surface (unboxed multi-variable state), not as a speed-up.
+
+## After the `ad/ba-ht` merge and the `ofFn` sweep (2026-11-04 18:25, commit `45275eb`)
+
+Machine not recorded. Replaces the rows of 08:41 for these inputs. `gradbench-time --reps 50`, CPU 3, no other `lean`
+or `lake`, load average 0.36 1.16 0.96 at the start and 0.46 1.16 0.96 at the end; C++ `gradbench_manual_time.py
+--reps 50` in the same session.
 
 | eval | function | input | NumLean µs | C++ µs | ratio |
 |---|---|---|---:|---:|---:|
@@ -300,9 +327,11 @@ no ratio; C++ values under about 1 µs are at the clock's resolution, so read th
 | ht | objective | ht-complicated-small-hand1 | 272.5 | 58.2 | 4.7 |
 | ht | jacobian | ht-complicated-small-hand1 | 23837.9 | 245.6 | 97.1 |
 
-**A regression, from E15's stored pairs.** Reference checks cannot see it: the results are unchanged.
-`gradbench-time --inputs ode,kmeans,gmm,lstm --reps 50`, CPU 3, each commit built then timed under the quiet rule (load 0.67 to 1.43 at
-the start of each, higher than the run above because of the build just before):
+### A regression from E15's stored pairs
+
+The reference checks cannot see it: the results are unchanged. `gradbench-time --inputs ode,kmeans,gmm,lstm --reps
+50`, CPU 3, each commit built and then timed (load average 0.67 to 1.43 at the start of each, higher than above
+because of the build just before), µs:
 
 | commit | ode n16 s10 | kmeans k3 n16 d4 dir | gmm d10 jacobian | lstm l4 c16 jacobian |
 |---|---:|---:|---:|---:|
@@ -312,13 +341,19 @@ the start of each, higher than the run above because of the build just before):
 | tape form (e1b3c3b) | 5.9 | 2.6 | 268.3 | 140.0 |
 | `ad/ba-ht` merged, sweep (45275eb) | 34.2 | 4.6 | 194.5 | 373.0 |
 
-So E16 gives lstm 1.6×, E17 gives kmeans 1.2×, and E15 gives gmm 1.4× but costs ode 5.7×, lstm 2.7×, kmeans 1.8×: every `ofFn` entry
-now allocates a closure into a `Vector`, which pays only when the entry's forward pass is expensive. The attribution to E15 rests on
-the printed `odeFun.revDeriv`, the pinned `sqDist` change and the fact that the sweep does not touch these evals; E15 was not timed
-alone. It also explains `tapebench`'s `ode`, where the tape form now wins 5× against the 0.95 of `ai/notes/tape_reverse_mode.md`: the
-closure form got slower, the tape form did not.
+E16 gives `lstm` 1.6× and E17 gives `kmeans` 1.2×. E15 (the `ofFn` pullback storing each entry's pair instead of
+recomputing it) gives `gmm` 1.4× but costs `ode` 5.7×, `lstm` 2.7× and `kmeans` 1.8×: every `ofFn` entry allocates a
+closure into a `Vector`, which pays only when the entry's forward pass is expensive. The attribution to E15 rests on
+the printed `odeFun.revDeriv`, the pinned `sqDist` change, and the sweep not touching these evals; E15 was not timed
+alone. It also explains `tapebench`'s `ode` row below, where the tape form wins 5×: the closure form got slower, the
+tape form did not.
 
-`tapebench`, same commit, 50 reps:
+### `tapebench` (same commit, 50 reps)
+
+`lake build tapebench && taskset -c 3 .lake/build/bin/tapebench` (`Benchmarks/NumLeanADTapeBench.lean`): the
+gradient the engine emitted (closure form) against hand-written tape forms
+(`Tests/NumLeanADNumLeanTests/Tape*.lean`); `variant` is the second tape form of a row, `tape2` (`lstm`) the dense
+tape with the closure form's two passes through the layers.
 
 ```
 Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-up, load average 0.76 1.35 1.01
@@ -353,11 +388,12 @@ Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-
 | lstm | lstm-l4-c16.json | 363.14 | 360.05 | 177.65 | 176.72 | 2.04 | 154.43 | 153.53 | 2.35 | tape2: 268.95 | 267.03 (1.35) | 0.000000 |
 ```
 
-## Current numbers: recompute default, `gmm` opting in (2026-11-04 18:35)
+## Recompute by default, `gmm` opting in (2026-11-04 18:35, commit `fd083e3`)
 
-Replaces the 45275eb tables above, which stay as the record of the regression. The stored rules (E15) are opt-in now. `gradbench-time
---reps 50` and `tapebench`, CPU 3, no other `lean`/`lake`, load 0.74 1.49 1.26 at the start (the 5-minute figure only just inside the
-rule) and 0.78 1.48 1.26 at the end. Timed on the working tree that became this commit, before its comment-only edits. C++ values from the 45275eb run, unchanged binaries.
+Machine not recorded. Replaces the 45275eb rows above, which stay as the record of the regression. The stored rules
+of E15 are opt-in from this commit (the working tree that became `fd083e3`, timed before its comment-only edits).
+`gradbench-time --reps 50` and `tapebench`, CPU 3, no other `lean` or `lake`, load average 0.74 1.49 1.26 at the
+start and 0.78 1.48 1.26 at the end. C++ values from the 45275eb run (unchanged binaries).
 
 | eval | function | input | NumLean µs | C++ µs | ratio |
 |---|---|---|---:|---:|---:|
@@ -386,11 +422,11 @@ rule) and 0.78 1.48 1.26 at the end. Timed on the working tree that became this 
 | ht | objective | ht-complicated-small-hand1 | 274.3 | 58.2 | 4.7 |
 | ht | jacobian | ht-complicated-small-hand1 | 23884.8 | 245.6 | 97.3 |
 
-Against the 45275eb column: `ode` n16 s10 35.1 → 6.0, `lstm` l4 c16 377 → 141, `kmeans` k3 4.6 → 2.7, `det` l5 39.0 → 20.5, `ba` jacobian
-65349 → 42861, llsq n64 m128 506 → 478; `gmm` d10 192 → 188 and `ht` (forward mode) unchanged within noise. C++ values under about 1 µs
-are at the clock's resolution. `ht`'s jacobian at 74–97× is the largest gap left.
+Against the 45275eb column: `ode` n16 s10 35.1 → 6.0, `lstm` l4 c16 377 → 141, `kmeans` k3 4.6 → 2.7, `det` l5 39.0
+→ 20.5, `ba` Jacobian 65349 → 42861, `llsq` n64 m128 506 → 478; `gmm` d10 192 → 188 and `ht` (forward mode)
+unchanged within noise. `ht`'s Jacobian at 74–97× the C++ was the largest gap.
 
-`tapebench`, same run:
+### `tapebench` (same run)
 
 ```
 Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-up, load average 0.78 1.48 1.26
@@ -425,52 +461,63 @@ Tape form against closure form at Float64 (`tapebench`), 50 reps after one warm-
 | lstm | lstm-l4-c16.json | 140.22 | 139.40 | 181.93 | 180.28 | 0.77 | 161.41 | 158.90 | 0.87 | tape2: 280.22 | 278.24 (0.50) | 0.000000 |
 ```
 
-## Tape form through the engine (2026-11-05, `ad/tape-folds`)
+## The tape form through the engine (2026-11-05, branch `ad/tape-folds`)
 
-Old (`fd083e3`) and new binaries interleaved, three rounds of 50 reps each on CPU 3, load under 1.5, medians of the three medians, µs. Unlisted gradients moved under 3%.
-`particle` showed 5-7% against yesterday's baseline, but under 3% interleaved, so comparing across days has about that much noise.
+Machine not recorded. The binaries of `fd083e3` ("before") and of the branch interleaved, three rounds of 50 reps each
+on CPU 3, load average under 1.5, the median of the three medians, µs. Gradients not listed moved under 3%. `particle`
+showed 5–7% against the previous day's baseline but under 3% interleaved, so comparing across days has about that much
+noise.
 
-| gradient | before | now | factor | hand-written tape |
+| gradient | before | after | factor | hand-written tape |
 |---|---:|---:|---:|---:|
 | `llsq` n16 m128 | 118.8 | 70.5 | 0.59 | |
 | `llsq` n64 m128 | 482 | 299 | 0.62 | |
 | `gmm` d2 | 28.9 | 18.3 | 0.63 | 13 |
 | `gmm` d10 | 192 | 96.2 | 0.50 | 58 |
 
-`llsq`'s line is the closure form (`Llsq.gradientClosure`), improved by the `let`s under binders. `llsq` is now served in tape form (`Llsq.gradient`, the reference checks pass): three rounds, medians,
-n16 m4 0.7 µs (was 2.7), n16 m128 7.4 (was 118.8), n64 m128 **29.1** (was 482): 16× at the largest input, and 3.2× C++ (9.2, was 52×). Hand-written `gradientTape` 15.5, so 1.9× of that.
+The `llsq` rows are the closure form (`Llsq.gradientClosure`, defined in
+`Tests/NumLeanADNumLeanTests/TapeEngine.lean`), improved by the `let`s under binders. `llsq`'s `gradient` is served
+in tape form from this branch on (three rounds, medians): n16 m4 0.7 µs (was 2.7), n16 m128 7.4 (was 118.8), n64 m128
+29.1 (was 482). That is 16× at the largest input and 3.2× the C++ (9.2 µs; it was 52×); the hand-written
+`gradientTape` is 15.5 µs, so the engine's tape form is 1.9× of it.
 
-Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%.
+Tried and not kept, each measured: `det` in tape form, l5 20.5 → 25.5 µs; `lstm` keeping its `let`s, +3%. `lstm`'s
+`stepBody` taking `((W, E), s)` as one tuple (the loop's packed variable, so that its pullback accumulates in place):
+about 1%.
 
-`lstm`'s `stepBody` takes `((W, E), s)` as one tuple, the loop's packed variable (structure eta, `Fwd.etaPair`), so its pullback accumulates in place: about 1% (below).
+The branch's head (`7739c61`) against `fd083e3`, quiet, interleaved, three rounds of 50, every gradient over 1 µs.
+Moved: `llsq` n64 m128 481 → 28.6, `gmm` d10 191 → 98, `gmm` d2 28.8 → 18.5, `kmeans` k2 1.2 → 1.1 and k3 2.7 → 2.6
+(near the printed resolution). Within 3%: `ode`, `det`, `lstm`, `ba`, `ht`, `saddle`, and `particle` (one of its four
+functions, `fr`, at 1.03).
 
-Head (7739c61) against `fd083e3`, quiet, interleaved, three rounds of 50, every gradient over 1 µs. Moved: `llsq` n64 m128 481 → 28.6, `gmm` d10 191 → 98, `gmm` d2 28.8 → 18.5, `kmeans` k2 1.2 → 1.1 and k3 2.7 → 2.6
-(values near the printed resolution). Within 3%: `ode`, `det`, `lstm`, `ba`, `ht`, `saddle` and `particle` (one of its four pairings, `fr`, at 1.03).
+## Idiomatic programs (2026-11-05, branch `ad/gradbench-pass`)
 
-## Idiomatic programs (2026-11-05, `ad/gradbench-pass`)
+Machine not recorded; not quiet (load average about 2, a browser and an editor running): read within about 3%. Every
+benchmark became a primal with `@[autodiff …]` annotations; `det` and `particle` differentiate a recursion. CPU 3,
+30–50 reps, against the last quiet column (`fd083e3` and the `ad/tape-folds` rows):
 
-Every benchmark is now a primal with `@[autodiff …]` annotations; `det` and `particle` differentiate a recursion. CPU 3, 30-50 reps, load about 2 (a browser and an editor running), so not quiet: read within about 3%. Against the last quiet column:
-
-| function | input | before µs | now µs | C++ µs | now / C++ | why |
+| function | input | before µs | after µs | C++ µs | after / C++ | why |
 |---|---|---:|---:|---:|---:|---|
 | `ba` objective | ba1 | 8144 | 4549 | 613 | 7.4 | one projection per observation |
-| `ba` jacobian | ba1 | 42861 | 44386 | 4016 | 11.1 | within noise of the load |
-| `det` gradient | l5 | 20.5 | 20.8 | 2.7 | 7.7 | recursion instead of unrolling: no cost |
-| `lse` gradient | n128 | 1.0 | 1.6 | 0.4 | 4.0 | **worse**: the program computes the primal the gradient drops |
+| `ba` jacobian | ba1 | 42861 | 44386 | 4016 | 11.1 | within the noise of the load |
+| `det` gradient | l5 | 20.5 | 20.8 | 2.7 | 7.7 | the recursion instead of unrolling costs nothing |
+| `lse` gradient | n128 | 1.0 | 1.6 | 0.4 | 4.0 | worse: the program computed the primal the gradient drops |
 | `llsq` gradient | n64 m128 | 29.1 | 28.6 | 9.2 | 3.1 | |
 | `gmm` jacobian | d10 | 96.2 | 96.3 | 4.2 | 22.9 | |
 | `lstm` jacobian | l4 c16 | 140.9 | 142.5 | 116.2 | 1.2 | |
 | `ht` jacobian | simple, small | 18442 | 18182 | 249 | 73.0 | |
 
-`saddle` and `particle`, old and new binaries interleaved, µs. **A first rewrite was about 2× slower than the previous code and reached `master`**: its value ran the primal twice and each gradient decided again what the value had already decided. The solver's objective now returns what it decided (`A`: the steps before the crossing, the inner maximiser) and the gradient is taken at that.
+`saddle` and `particle`, the binaries interleaved, µs. A first rewrite was about 2× slower than the code before it:
+its value ran the primal twice, and each gradient decided again what the value had already decided. In the fix, the
+solver's objective returns what it decided (the steps before the crossing, the inner maximiser) and the gradient is
+taken at that.
 
-| function | previous code | first rewrite | now |
+| function | code before | first rewrite | fixed |
 |---|---:|---:|---:|
 | `saddle` rr | 2956 | 5576 | 2817 |
 | `saddle` ff | 3906 | 6781 | 3400 |
 | `particle` rr | 9050 | 16656 | 11015 |
 | `particle` ff | 6500 | 13770 | 7870 |
 
-`particle` stays about 20% over the hand-written derivative driver it replaced (not investigated: the recursion's closure per level is a candidate).
-
-What is expected to block the rest, read off the programs and not profiled (`perf` is not permitted here): `ba`, `gmm` and `kmeans` build gathers with `ofFn` (slices of a row, a camera), which want views in NumLean (G22); the pair-index read cost is measured (`microbench`). `ht`'s jacobian wants vectorized forward mode and sparsity (Tomas: low priority); about a third of it is the primal recomputed per column. `lstm` is at 1.2×.
+`particle` stayed about 20% over the hand-written derivative driver it replaced (not investigated: the recursion's
+closure per level is a candidate). The later runs, from 2026-11-06, are in `docs/performance/primals.md`.

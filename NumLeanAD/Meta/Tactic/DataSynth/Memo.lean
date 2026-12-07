@@ -10,7 +10,7 @@ public meta import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 of `revFDeriv_simproc` on the body of `foo`, and the theorem `HasRevFDeriv R foo foo.revDeriv` is
 proved by `data_synth` on the same body. Each used to synthesize it, and each proof went to the
 kernel whole (the equation of `rewrite_by` as an auxiliary theorem, then the theorem), which was two
-syntheses and two kernel checks of the largest terms of the file (`ai/notes/engine_review.md`).
+syntheses and two kernel checks of the largest terms of the file (`docs/design/engine.md`, "The kernel's cost").
 
 Inside `withMemo`, a derivation is kept by its goal (the relation applied to all but the output:
 equal goals are the same term, free variables included, when the consumers work in one local

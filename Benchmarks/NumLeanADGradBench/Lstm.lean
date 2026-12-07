@@ -24,7 +24,7 @@ state `(total, state)` (`stepBody`, with the layer loop `runLayers` unfolded int
 loop is the objective's own `for_all_fast`. A primitive with one argument, a pair, accumulates its
 pullback in place at a projection chain of the loop's variable (E17, not yet for several arguments):
 hence `stepBody`'s `Ps`. The row read and write are primitives until tensors
-have views (G22). The jacobian is the gradient with respect to `(W, E)`.
+have views (a NumLean gap). The jacobian is the gradient with respect to `(W, E)`.
 -/
 
 namespace NumLeanADGradBench.Lstm

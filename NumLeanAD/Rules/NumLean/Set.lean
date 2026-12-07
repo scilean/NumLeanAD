@@ -15,7 +15,7 @@ real scalar `R` (`letI := rclikeOfOps R`), forward, closure and accumulating.
 A loop writing entries of a tensor with `set` (`for_all … acc := acc.set i (f …)`, an in-place write
 when `acc` is unshared) then differentiates entry by entry: its pullback reads `dy[i]` and clears
 the entry, `dy.set i 0`, in place when the cotangent is unshared, instead of a whole-tensor rewrite
-by `ofFn` per write (lstm's `writeLayer`, `ai/notes/performance_2026-11-17.md`).
+by `ofFn` per write (lstm's `writeLayer`, `docs/performance/primals.md`, 2026-11-17, E10).
 -/
 
 @[expose] public section
