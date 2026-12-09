@@ -21,7 +21,9 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    that every item reads. For every active buffer, the first load of it in the program gives the kind
    (`ReadKind`): the read at the index of the work item, written `Expr.gid` or, in a launch with two axes,
    `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item
-   (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`).
+   (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`); and, in
+   a launch with two axes, the reads along one axis `gaxis 2 a` and `c + s * gaxis 2 a` (`x[i]`, `x[i, c]`,
+   `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`, `axisSnd`).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    that kind.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
@@ -33,7 +35,7 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    of the kernel of the site (`PatternKernel.Lemmas.ofSite_run`).
 4. **The rules.** `kernel_rev` of that launch in the active arguments (`Rev/PatternCommand.lean`), with the
    proofs that the patterns compute their relations (`identity_computes`, `block_computes`,
-   `broadcast_computes_toFin`).
+   `broadcast_computes_toFin`, `axisFst_computes`, `axisSnd_computes`).
 
 `patternLaunch?` returns the launch, or `none` with the reason in the trace `NumLeanAD.kernelSite`.
 -/
@@ -170,11 +172,19 @@ def isGidE (dims : Array (Nat × Nat)) (i : Expr) : Bool :=
     | some (a, p) => isAxis a 1 && dims.contains (p, 1)
     | none => false
 
-/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot` and `Expr.blockSlot`). -/
+/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot`, `Expr.blockSlot` and
+`Expr.axisSlot`). -/
 def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
   let block (s : Int) : Expr := mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
+  let axis (a : Nat) (s : Nat) : Expr :=
+    mkApp (mkConst (if a == 0 then ``NumLean.KernelLang.ReadKind.axisFst else ``NumLean.KernelLang.ReadKind.axisSnd))
+      (mkNatLit s)
   if isGidE dims i then
     return mkConst ``NumLean.KernelLang.ReadKind.own
+  for a in [0, 1] do
+    if isAxis i a then return axis a 1
+    if let some (_, s, e) := affine? i then
+      if isAxis e a && 0 < s then return axis a s.toNat
   if let some (a, p) := rowMajor? i then
     let (_, s, e) ← affine? a
     guard (isAxis e 1 && 0 < s && dims.contains (p, s.toNat))
@@ -201,12 +211,17 @@ def dimPairs (body : Expr) : MetaM (Array (Nat × Nat)) := do
 def mkTuple (es : Array Expr) : MetaM Expr := do
   es.foldrM (fun e acc => mkAppM ``Prod.mk #[e, acc]) (mkConst ``Unit.unit)
 
-/-- The pattern of a kind, as a term over the signature `B` (`m`: the number of items, an `IntExpr B`). -/
-def kindPat (B m kind : Expr) : MetaM Expr := do
+/-- The pattern of a kind, as a term over the signature `B` (`nm`: the number of items, `m`: the extent of the
+second axis, each an `IntExpr B`). -/
+def kindPat (B nm m kind : Expr) : MetaM Expr := do
   if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
     mkAppM ``NumLean.KernelLang.AccessPattern.identity #[B]
   else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
-    mkAppM ``NumLean.KernelLang.AccessPattern.broadcast #[B, m]
+    mkAppM ``NumLean.KernelLang.AccessPattern.broadcast #[B, nm]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
+    mkAppM ``NumLean.KernelLang.AccessPattern.axisFst #[B, kind.appArg!, m]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisSnd then
+    mkAppM ``NumLean.KernelLang.AccessPattern.axisSnd #[B, kind.appArg!, nm, m]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -218,9 +233,26 @@ def kindComputes (kind : Expr) : TermElabM Term := do
         (NumLean.KernelLang.AccessPattern.Lemmas.identity_computes Fin.val _) _ _ rfl rfl)
   else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.broadcast_computes_toFin _ _ _ (fun _ => rfl))
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl
+        (by first | rfl | exact (Nat.mul_one _).symm | ring))
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisSnd then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.axisSnd_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl)) _ _ rfl
+        (by first | rfl | exact (Nat.mul_one _).symm | ring))
   else
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.block_computes _ _ _) _ _ rfl (by first | rfl | ring))
+
+/-- The extent of the second axis of a launch with the shape `sh` (`1` with one axis): the second entry of
+`sh.toList`, as it is written in the shape. -/
+def secondExtent (sh : Expr) : MetaM Expr := do
+  let l ← whnfD (← mkAppM ``NumLean.HTuple.toList #[sh])
+  if l.isAppOfArity ``List.cons 3 then
+    let l' ← whnfD l.appArg!
+    if l'.isAppOfArity ``List.cons 3 then return l'.appFn!.appArg!
+  return mkNatLit 1
 
 /-- What `patternLaunch?` is given: the kernel of the site, its launch `ElemKernel.launch K params ins gdims m`
 (`prefixArgs`: the arguments before the kernel), the index type of the site, and the arguments of the launch of
@@ -352,16 +384,19 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     return none
   let hok ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq okE (mkConst ``Bool.true))
   -- the pattern kernel: a closed literal
-  let pTysK ← mkListLit tyE (Lean.mkConst ``NumLean.KernelLang.Ty.int :: pTyEs.toList)
+  let intTy := Lean.mkConst ``NumLean.KernelLang.Ty.int
+  let pTysK ← mkListLit tyE (intTy :: intTy :: pTyEs.toList)
   let B := mkApp3 (mkConst ``NumLean.KernelLang.Sig.mk) pTysK P (← mkListLit tyE [])
   let fn ← absNF (← mkAppM ``NumLean.KernelLang.Body.abs #[abs, body])
-  -- the number of items: the first parameter of the pattern kernel
-  let mE ← withoutErrToSorry (elabTermEnsuringType
-    (← `(fun {_} => NumLean.KernelLang.Expr.param NumLean.KernelLang.Var.here))
-    (← mkAppM ``NumLean.KernelLang.IntExpr #[B]))
-  synthesizeSyntheticMVarsNoPostponing
-  let mE ← instantiateMVars mE
-  let pats ← kinds.mapM fun κ => kindPat B mE κ
+  -- the number of items and the extent of the second axis: the first two parameters of the pattern kernel
+  let intExpr (stx : Term) : TermElabM Expr := do
+    let e ← withoutErrToSorry (elabTermEnsuringType stx (← mkAppM ``NumLean.KernelLang.IntExpr #[B]))
+    synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars e
+  let nmE ← intExpr (← `(fun {_} => NumLean.KernelLang.Expr.param NumLean.KernelLang.Var.here))
+  let mE ← intExpr (← `(fun {_} => NumLean.KernelLang.Expr.param
+    (NumLean.KernelLang.Var.there NumLean.KernelLang.Var.here)))
+  let pats ← kinds.mapM fun κ => kindPat B nmE mE κ
   let patsE ← mkListLit (← mkAppM ``NumLean.KernelLang.AccessPattern #[B]) pats.toList
   let PK₀ ← mkAppM ``NumLean.KernelLang.PatternKernel.ofReal #[pTysK, P, patsE, fn]
   let PK₀ ← instantiateMVars PK₀
@@ -385,13 +420,15 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   synthesizeSyntheticMVarsNoPostponing
   let scalarTy ← instantiateMVars scalarTy
   let mItems ← mkAppOptM ``Nat.cast #[Lean.mkConst ``Int, none, nJ]
+  let mSecond ← mkAppOptM ``Nat.cast #[Lean.mkConst ``Int, none, ← secondExtent inp.jArgs[4]!]
   -- the arguments of the pattern kernel, from the arguments `xs` of the launch of the site (all of them), where
   -- `ts[i]` is the tensor with one entry of the active parameter `i`: the parameters (the number of items, and
-  -- zero at an active parameter, which the local function does not read), the kept buffers, the inputs
+  -- the extent of the second axis, and zero at an active parameter, which the local function does not read), the
+  -- kept buffers, the inputs
   let mkArgs (xs : Array Expr) (ts : Array Expr) : MetaM (Expr × Expr × Expr × Expr) := do
     let zero ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit 0, none]
     let psK := (Array.range inp.np).map fun i => if inp.activeParams[i]! then zero else xs[i]!
-    let paramsK ← mkAppM ``Prod.mk #[mItems, inp.rebuild inp.params psK]
+    let paramsK ← mkAppM ``Prod.mk #[mItems, ← mkAppM ``Prod.mk #[mSecond, inp.rebuild inp.params psK]]
     let bs' := (inp.bEntries.zip (xs.extract inp.np xs.size)).map fun (b, x) =>
       if b.isAppOf ``NumLean.KernelLang.AnyBuf.ofTensor then mkApp b.appFn! x else x
     let ins' := inp.rebuild inp.ins bs'
@@ -451,7 +488,7 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     let stmt ← mkEq lhs rhs'
     -- the theorem up to the proof that the buffers are where their roles say, whose statement is read off it
     let thmArgs := (pre.map some) ++ #[some inp.K, some P, some kindsE, some dpE, some role, some prole, some hok,
-      some mItems, some params', some paramsK.appArg!, some ins', some insP, some xsT]
+      some mItems, some mSecond, some params', some paramsK.appArg!.appArg!, some ins', some insP, some xsT]
     let partialApp ← mkAppOptM ``NumLean.KernelLang.PatternKernel.Lemmas.ofSite_run thmArgs
     let .forallE _ holdsTy _ _ ← whnf (← inferType partialApp)
       | throwError "kernel site: `ofSite_run` has no hypothesis on the buffers"
@@ -473,7 +510,8 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
       | throwError "kernel site: `ofSite_run` has no hypothesis on the extent"
     let hdim ← withoutErrToSorry (elabTermEnsuringType (← `(by site_dim)) dimTy)
     synthesizeSyntheticMVarsNoPostponing
-    let proof := mkApp partialApp (← instantiateMVars hdim)
+    -- and that the second parameter holds the extent of the second axis: by evaluation of the shape
+    let proof := mkApp2 partialApp (← instantiateMVars hdim) (← mkEqRefl mSecond)
     let proof ← mkExpectedTypeHint (← instantiateMVars proof) stmt
     return (← mkForallFVars (#[ko] ++ ys) stmt, ← mkLambdaFVars (#[ko] ++ ys) proof)
   let thmType ← instantiateMVars thmType

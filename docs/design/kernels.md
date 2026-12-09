@@ -223,11 +223,16 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      two axes, where "the parameter `nx` is the extent" is the hypothesis `DimOK` of the theorem, proved at the
      site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`; in a launch
      with two axes also `(c + s · gaxis 2 1) + p · gaxis 2 0` with the parameter `p` holding `s` times the
-     extent, the read `x[i, j, c]`). An active
+     extent, the read `x[i, j, c]`). In a launch with two axes also the reads along one axis: `gaxis 2 a` and
+     `c + s · gaxis 2 a` (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`,
+     `axisSnd`, the patterns of `Rev/PatternAxis.lean`), whose transposes sum over the other axis. An active
      scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor
      with one entry, `Tensor.replicate a` at the site, which every item reads through the broadcast pattern; the
-     parameter itself is replaced by its slot in the local function, and the pattern kernel gets the number of
-     items as its first parameter (the transpose of the broadcast pattern sums over the items).
+     parameter itself is replaced by its slot in the local function. The pattern kernel gets the number of
+     items as its first parameter (the transpose of the broadcast pattern sums over the items) and the extent
+     of the second axis of the launch as its second (the axis patterns divide by it; `1` with one axis). They
+     are parameters, and not `Expr.odim`, because the gather is a launch over the entries of the input, whose
+     extents are not those of the items.
   6. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is left as it is.
      The preprocessor that runs last, `ofFnKSpec` of the core library (`NumLeanAD/Rules/NumLean/OfFnK.lean`),
      rewrites every remaining site to its specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine
@@ -262,7 +267,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | `x.map f`, `x.zipWith f y` (any index type; active tensors and captured scalars) | one launch of `Kernel.fwd` | own index: one launch of the derivative program per active argument |
   | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
-  | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input |
+  | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input (none for an input that has all the slots: `ofSlots`) |
+  | reads along one axis of a launch over pairs (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: an outer product, a matrix scaled along an axis, all pairs of rows), mixed with the above | one launch of `Kernel.fwd` | access patterns: the sweep, then per input a launch over its entries that sums the other axis |
   | another read (`x[j, i]` of the item `(i, j)`, a neighbour); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
@@ -306,8 +312,9 @@ the kernel was written:
 
    | class | index | delivery | state |
    |---|---|---|---|
-   | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for sites (`ReadKind.own`; `gid` also by the derivative program) |
-   | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`), delivered by a gather launch; the fused store is open |
+   | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for sites (`ReadKind.own`; `gid` also by the derivative program): the mode `one`, or the slot buffer itself |
+   | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`). An input that has all the slots of the kernel is delivered with no launch: the slot buffer is its cotangent (`PatternKernel.ofSlots`, `Rev/PatternDirect.lean`); with other inputs next to it, by a gather launch (a store from the sweep with several outputs is open, ask 4 and 7) |
+   | axis | one index of a pair (`x[i]`, `y[j, c]` of the item `(i, j)`) | a reduction over the other axis: one work item per entry sums its row (its column) of slots, the stores independent | done for sites over pairs (`ReadKind.axisFst`, `axisSnd`); three axes open |
    | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for the scalar parameters of sites (`ReadKind.scalar`); a small array is open |
    | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`) |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
@@ -357,7 +364,10 @@ it.
 2. *Compiled launches of a constant kernel from generic code* (`Kernel.run`, `runAll` of a closed kernel at a
    host float: now the uniform launch of `KernelOps`, compiled at the first call, about 2 µs of fixed cost; a
    compiler at run time). Hit: every derivative launch. Proposed: `@[jit_precompile]` (or an elaboration hook)
-   for a definition whose body is a launch of a closed kernel, as for `ofFnK` sites.
+   for a definition whose body is a launch of a closed kernel, as for `ofFnK` sites. The uniform launch also
+   runs on one thread (`team = 1` in `jitFresh`, `Host/Jit/KernelOps.lean`), whatever `NUMLEAN_THREADS` says:
+   the sweep and the gathers of a large site do not scale with the cores, the forward launch of the site does.
+   Proposed with the same change: the team of the typed launch.
 3. *`load x gid` for a read at the index of the launch*, whatever the index type (now the row-major arithmetic
    over `gaxis` and a parameter). Hit: `sq2` in `Site/Example.lean`; every site over a matrix.
 4. *A per-element kernel with several outputs* (already under "Open"): one launch for the sweep and the stores
@@ -463,6 +473,10 @@ its pattern:
   direct input with all the slots, the slot buffer over the index type of the input (`ofSlots`) is the adjoint,
   without launch B. `AccessPattern.Lemmas.Direct.bwd_eq` is what `Direct` says of a relation that the pattern
   computes.
+* `Rel.Lemmas.axisFst_transposed`, `axisSnd_transposed`, `AccessPattern.Lemmas.axisFst_computes`,
+  `axisSnd_computes` (`Rev/PatternAxis.lean`): the reads along one axis of a launch over pairs are relations with
+  their transposes, and the patterns compute them when their parameters hold the number of items and the extent
+  of the second axis. `ReadKind.Lemmas.slotVal_of_slot` has the two kinds, so `ofSite_run` covers them.
 * `Stmt.Lemmas.revC_spec`: the transpose is the adjoint of `Stmt.fwd`, for a pairing of tangents and cotangents
   over the locals of the source. It is algebra, with no smoothness hypothesis.
 * In every model: `gatherT_inPlace` and `oneK_inPlace` (the launches in place need no proof from the caller).

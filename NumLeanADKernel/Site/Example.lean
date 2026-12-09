@@ -148,13 +148,13 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
 -- the kernel of the site with its reads as slots: the row of `x` (the block pattern), the entry of `y`
 /--
 info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
-PatternKernel.ofReal [Ty.int, Ty.real] []
-  [AccessPattern.block { params := [Ty.int, Ty.real], bufs := [] } 2,
-    AccessPattern.identity { params := [Ty.int, Ty.real], bufs := [] }]
+PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
+  [AccessPattern.block { params := [Ty.int, Ty.int, Ty.real], bufs := [] } 2,
+    AccessPattern.identity { params := [Ty.int, Ty.int, Ty.real], bufs := [] }]
   (Body.ret
     (Expr.rbin RBin.add
       (Expr.rbin RBin.mul
-        (Expr.rbin RBin.mul (Expr.param Var.here.there.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
+        (Expr.rbin RBin.mul (Expr.param Var.here.there.there.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
         ((Expr.param Var.here.there).comp (Expr.litInt 0)))
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1)) ((Expr.param Var.here).comp (Expr.litInt 1)))))
 -/
@@ -169,16 +169,16 @@ info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.revDeriv : {R Rs
 fun {R Rs} [RealModelOps R Rs] {n} [KernelOps R] p0 b0 b1 =>
   (mix.jitOfFn_1.reads_b0b1 p0 b0 b1, fun w =>
     let A :=
-      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (↑n, p0, ()) ()
+      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (↑n, ↑1, p0, ()) ()
         (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n)
         (mix.jitOfFn_1.reads_b0b1.kernel.tapeK mix.jitOfFn_1.reads_b0b1.revTape).toKernel ⋯;
     (mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, p0, ()) () A 0
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, ↑1, p0, ()) () A 0
         (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
             (mix.jitOfFn_1.reads_b0b1.kernel.off 0)).toKernel
         ⋯,
       mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, p0, ()) () A 0
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, ↑1, p0, ()) () A 0
         (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
             (mix.jitOfFn_1.reads_b0b1.kernel.off 1)).toKernel
         ⋯))
@@ -209,7 +209,8 @@ autodiff weighted in x (rules := rev)
 -- `y` is the first buffer of the kernel of the site (`b0`), `x` the second
 /--
 info: def NumLeanADKernel.Site.Example.weighted.jitOfFn_1.reads_b1.kernel : PatternKernel :=
-PatternKernel.ofReal [Ty.int] [Ty.real] [AccessPattern.block { params := [Ty.int], bufs := [Ty.real] } 2]
+PatternKernel.ofReal [Ty.int, Ty.int] [Ty.real]
+  [AccessPattern.block { params := [Ty.int, Ty.int], bufs := [Ty.real] } 2]
   (Body.ret
     (Expr.rbin RBin.mul (Expr.load Var.here Expr.gid)
       (Expr.rbin RBin.add ((Expr.param Var.here).comp (Expr.litInt 0))
@@ -265,9 +266,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
 
 /--
 info: def NumLeanADKernel.Site.Example.scaled.jitOfFn_1.reads_p0b0.kernel : PatternKernel :=
-PatternKernel.ofReal [Ty.int, Ty.real] []
-  [AccessPattern.broadcast { params := [Ty.int, Ty.real], bufs := [] } fun {x} => Expr.param Var.here,
-    AccessPattern.block { params := [Ty.int, Ty.real], bufs := [] } 2]
+PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
+  [AccessPattern.broadcast { params := [Ty.int, Ty.int, Ty.real], bufs := [] } fun {x} => Expr.param Var.here,
+    AccessPattern.block { params := [Ty.int, Ty.int, Ty.real], bufs := [] } 2]
   (Body.ret
     (Expr.rbin RBin.add
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
@@ -339,7 +340,7 @@ info: def NumLeanADKernel.Site.Example.sq2.jitOfFn_1.reads_b0.revDeriv : {R Rs :
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 =>
   (sq2.jitOfFn_1.reads_b0 b0, fun w =>
     sq2.jitOfFn_1.reads_b0.kernel.pullOne (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
-      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m)
+      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m)
       (sq2.jitOfFn_1.reads_b0.kernel.oneK (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
           hp(•, •).size sq2.jitOfFn_1.reads_b0.fwdRules).toKernel
       ⋯)
@@ -392,7 +393,7 @@ info: def NumLeanADKernel.Site.Example.gray.jitOfFn_1.reads_b0.revDeriv : {R Rs 
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] p1 b0 =>
   (gray.jitOfFn_1.reads_b0 p1 b0, fun w =>
     let A :=
-      gray.jitOfFn_1.reads_b0.kernel.slotBufTape gray.jitOfFn_1.reads_b0.revTape (↑(n * m), ↑(m * 3), p1, ()) ()
+      gray.jitOfFn_1.reads_b0.kernel.slotBufTape gray.jitOfFn_1.reads_b0.revTape (↑(n * m), ↑m, ↑(m * 3), p1, ()) ()
         (AnyBuf.ofTensor b0, ()) w (Fin n × Fin m)
         (gray.jitOfFn_1.reads_b0.kernel.tapeK gray.jitOfFn_1.reads_b0.revTape).toKernel ⋯;
     gray.jitOfFn_1.reads_b0.kernel.ofSlots (Fin n × Fin m) A (Fin (n * (m * 3))) ⋯)
@@ -447,6 +448,156 @@ autodiff blend in a x y
       a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] * x[ij.1, ij.2, 2] * y[ij] - a * a * x[ij.1, ij.2, 1]
   let fd := (dotF (shifted h) w - dotF (shifted (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (blend.fwdDeriv a x y (da, dx, dy)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
+
+/-! ### Reads along one axis -/
+
+/-- The outer product of two vectors, with a term that is not linear: the item `(i, j)` reads `x[i]` and `y[j]`,
+each along one axis of the launch (`gaxis 2 0`, `gaxis 2 1`: `ReadKind.axisFst`, `axisSnd`). The cotangent of
+`x[i]` is a sum over the row `i` of items and that of `y[j]` a sum over the column `j`: one reverse sweep, then
+for each vector a launch with one work item per entry that adds its row (its column) of slot cotangents. -/
+def outer {n m : Nat} (x : R^[n]) (y : R^[m]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => x[ij.1] * y[ij.2] + x[ij.1] * y[ij.2] * y[ij.2]
+
+autodiff outer in x y
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.outer.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n] → R^[m] → R^[n, m] × (R^[n, m] → R^[n] × R^[m]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} x y =>
+  have y₁ := x;
+  have y₁_1 := y;
+  have x := outer.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    (db0, db1))
+-/
+#guard_msgs in
+#print outer.revDeriv
+
+/--
+info: def NumLeanADKernel.Site.Example.outer.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
+PatternKernel.ofReal [Ty.int, Ty.int] []
+  [AccessPattern.axisFst { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here.there,
+    AccessPattern.axisSnd { params := [Ty.int, Ty.int], bufs := [] } 1 (fun {x} => Expr.param Var.here) fun {x} =>
+      Expr.param Var.here.there]
+  (Body.ret
+    (Expr.rbin RBin.add
+      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
+        ((Expr.param Var.here.there).comp (Expr.litInt 0)))
+      (Expr.rbin RBin.mul
+        (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
+          ((Expr.param Var.here.there).comp (Expr.litInt 0)))
+        ((Expr.param Var.here.there).comp (Expr.litInt 0)))))
+-/
+#guard_msgs in
+#print outer.jitOfFn_1.reads_b0b1.kernel
+
+/--
+info: def NumLeanADKernel.Site.Example.outer.jitOfFn_1.reads_b0b1.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {n m : ℕ} → [inst_1 : KernelOps R] → R^[n] → R^[m] → R^[n, m] × (R^[n, m] → R^[n] × R^[m]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 b1 =>
+  (outer.jitOfFn_1.reads_b0b1 b0 b1, fun w =>
+    let A :=
+      outer.jitOfFn_1.reads_b0b1.kernel.slotBufTape outer.jitOfFn_1.reads_b0b1.revTape (↑(n * m), ↑m, ()) ()
+        (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n × Fin m)
+        (outer.jitOfFn_1.reads_b0b1.kernel.tapeK outer.jitOfFn_1.reads_b0b1.revTape).toKernel ⋯;
+    (outer.jitOfFn_1.reads_b0b1.kernel.gather (outer.jitOfFn_1.reads_b0b1.kernel.patAt 0)
+        (outer.jitOfFn_1.reads_b0b1.kernel.off 0) (↑(n * m), ↑m, ()) () A 0
+        (outer.jitOfFn_1.reads_b0b1.kernel.gatherT (outer.jitOfFn_1.reads_b0b1.kernel.patAt 0)
+            (outer.jitOfFn_1.reads_b0b1.kernel.off 0)).toKernel
+        ⋯,
+      outer.jitOfFn_1.reads_b0b1.kernel.gather (outer.jitOfFn_1.reads_b0b1.kernel.patAt 1)
+        (outer.jitOfFn_1.reads_b0b1.kernel.off 1) (↑(n * m), ↑m, ()) () A 0
+        (outer.jitOfFn_1.reads_b0b1.kernel.gatherT (outer.jitOfFn_1.reads_b0b1.kernel.patAt 1)
+            (outer.jitOfFn_1.reads_b0b1.kernel.off 1)).toKernel
+        ⋯))
+-/
+#guard_msgs in
+#print outer.jitOfFn_1.reads_b0b1.revDeriv
+
+-- `∂/∂x[i] = Σ_j w[i, j] (y[j] + y[j]²)`, `∂/∂y[j] = Σ_i w[i, j] x[i] (1 + 2 y[j])`, at `x = (1, 2)`,
+-- `y = (1, 2, 3)` and `w = 1`
+/-- info: ([20.000000,20.000000], [9.000000,15.000000,21.000000]) -/
+#guard_msgs in
+#eval (outer.revDeriv (⊞[1.0, 2.0] : Float64^[2]) (⊞[1.0, 2.0, 3.0] : Float64^[3])).2 (⊞ _ => (1 : Float))
+
+/-- The squared distances of all pairs of a point and a centre in the plane: the item `(i, j)` reads the row `i`
+of the points and the row `j` of the centres (`c + 2 * gaxis 2 0`, `c + 2 * gaxis 2 1`). The pullback in the
+centres is the sum over the points that a step of a clustering needs. -/
+def pdist {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
+  Tensor.ofFnK fun ij =>
+    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+
+autodiff pdist in P C
+
+-- `∂/∂C[j, ·] = −2 Σ_i w[i, j] (P[i, ·] − C[j, ·])`: one point `(1, 2)`, the centres `(0, 0)` and `(3, 1)`,
+-- `w = (1, 10)`
+/--
+info: ([[-38.000000,24.000000]], [-2.000000,-4.000000]
+[40.000000,-20.000000])
+-/
+#guard_msgs in
+#eval
+  let P : Float64^[1, 2] := ⊞ ic => (ic.2.val.toFloat + 1 : Float)
+  let C : Float64^[2, 2] := ⊞ jc => if jc.1.val = 0 then (0 : Float) else (3 - 2 * jc.2.val.toFloat : Float)
+  (pdist.revDeriv P C).2 (⊞ ij => (10 : Float) ^ ij.2.val.toFloat)
+
+/-- A matrix with its columns scaled, and a term in the row: the matrix is read at the index of the item, `v`
+along the second axis and `u` along the first. -/
+def scaleCols {n m : Nat} (A : R^[n, m]) (u : R^[n]) (v : R^[m]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => A[ij] * v[ij.2] * v[ij.2] + u[ij.1] * A[ij]
+
+autodiff scaleCols in A u v
+
+-- the pullbacks against the tangents and against central finite differences of the functions written with
+-- `Tensor.ofFn`
+/-- info: (true, true, true, true) -/
+#guard_msgs in
+#eval
+  let dotF {I : Type} {nI : Nat} [IndexType I nI] (u v : Tensor Float64 I) : Float64 :=
+    (List.finRange nI).foldl (fun s i => s + u[(IndexType.fromFin i : I)] * v[(IndexType.fromFin i : I)]) 0
+  let data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
+    Tensor.ofFn fun i => (Float.ofNat ((((IndexType.toFin i).val + seed) * 7919 + 13) % 4001) - 2000.0) * 0.0005
+  let shift {I : Type} {nI : Nat} [IndexType I nI] (x dx : Tensor Float64 I) (t : Float64) : Tensor Float64 I :=
+    Tensor.ofFn fun i => x[i] + t * dx[i]
+  let h : Float64 := 1e-4
+  let w := data 13 (Fin 6 × Fin 4)
+  -- all pairs of rows
+  let P := data 1 (Fin 6 × Fin 2)
+  let C := data 2 (Fin 4 × Fin 2)
+  let dP := data 3 (Fin 6 × Fin 2)
+  let dC := data 4 (Fin 4 × Fin 2)
+  let (gP, gC) := (pdist.revDeriv P C).2 w
+  let rhs := dotF dP gP + dotF dC gC
+  let pdistS (t : Float64) : Float64^[6, 4] :=
+    let P := shift P dP t
+    let C := shift C dC t
+    Tensor.ofFn fun ij =>
+      (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+  let fd := (dotF (pdistS h) w - dotF (pdistS (-h)) w) / (2 * h)
+  -- a matrix, a vector along each axis
+  let A := data 5 (Fin 6 × Fin 4)
+  let u := data 6 (Fin 6)
+  let v := data 7 (Fin 4)
+  let dA := data 8 (Fin 6 × Fin 4)
+  let du := data 9 (Fin 6)
+  let dv := data 10 (Fin 4)
+  let (gA, gu, gv) := (scaleCols.revDeriv A u v).2 w
+  let rhs' := dotF dA gA + dotF du gu + dotF dv gv
+  let scaleColsS (t : Float64) : Float64^[6, 4] :=
+    let A := shift A dA t
+    let u := shift u du t
+    let v := shift v dv t
+    Tensor.ofFn fun ij => A[ij] * v[ij.2] * v[ij.2] + u[ij.1] * A[ij]
+  let fd' := (dotF (scaleColsS h) w - dotF (scaleColsS (-h)) w) / (2 * h)
+  (decide (Float.abs (dotF (pdist.fwdDeriv P C (dP, dC)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8),
+    decide (Float.abs (dotF (scaleCols.fwdDeriv A u v (dA, du, dv)).2 w - rhs') < 1e-12),
+    decide (Float.abs (fd' - rhs') < 1e-8))
 
 /-! ### Maps -/
 

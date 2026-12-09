@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import NumLeanADKernel.Rev.PatternCommand
+public import NumLeanADKernel.Rev.PatternBroadcast
 
 /-!
 # The axis patterns: a read along one axis of a launch with two axes
