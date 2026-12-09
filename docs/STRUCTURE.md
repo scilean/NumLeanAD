@@ -91,7 +91,10 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`;
   `starOfRCOps`.
 - `Dot.lean` — `dot`, the pattern every Tensor rule follows.
-- `MatVecMul.lean`, `VecMatMul.lean`, `MatMul.lean` — `A *ᵥ x`, `x *ᵥ A`, `A *ᵥ B`.
+- `MatVecMul.lean`, `VecMatMul.lean`, `MatMul.lean` — `A *ᵥ x`, `x *ᵥ A`, `A *ᵥ B` (also with block columns
+  `Fin a × Fin b`).
+- `SparseMatMul.lean` — `A *ᵥ B` for a constant sparse `A` (NumLean's `SparseMatrix`): forward and vectorized
+  forward rules.
 - `LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), `has*FDeriv_comp_grad`.
 - `TensorOps.lean` — `•` at a real scalar, `Axpy.axpy`, `reindex`, `reshape`.
 - `GetElem.lean`, `Set.lean`, `OfFn.lean`, `Replicate.lean` — `x[i]`, `x.set i v`, `Tensor.ofFn`, `Tensor.replicate`.
@@ -182,6 +185,8 @@ alone. The design is `docs/design/kernels.md`.
 - `<Op>Test.lean` — the pullback extracted with `assuming`, pinned, run at `Float64` against the exact gradient and
   finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
   `RealFun`, `Ite`, `Platform`, `Set`, `ForAllIn`, `SmallTensor`, `VecFwd`.
+- `SparseMatMulRuleTest.lean`, `SparseMatMulTest.lean` — the sparse product's forward rules through the engine,
+  and its tangent at `Float64` against the exact one and central differences.
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure`.
 - `AutodiffTest.lean`, `NotationTest.lean`, `LetUnderBinderTest.lean` — `autodiff` end to end; the derivative
   notation; a `let` under a binder in reverse mode.
@@ -194,7 +199,8 @@ alone. The design is `docs/design/kernels.md`.
 
 - `Benchmarks/NumLeanADGradBench/` — `Common.lean`, `Json.lean`; one file per eval (`Hello`, `Llsq`, `Lse`, `Det`,
   `Ode`, `KMeans`, `Gmm`, `Lstm`, `Ba`, `Ht`, `Particle`, `Saddle`), generic over `[RealModelOps R Rs]`;
-  `GradientDescent.lean`, the solver of `particle` and `saddle`.
+  `GradientDescent.lean`, the solver of `particle` and `saddle`; `Kernel.lean`, the `@[kernel_rewrite]` equations of
+  the `Float64` fast paths (`<name>K`, kernels compiled from the primals' bodies by `Tensor.ofFnK`).
 - `Tests/NumLeanADGradBenchTests/` — `Common.lean`, `<Eval>Test.lean` (the reference checks at `Float64`),
   `HypothesesUseTest.lean` (how the proofs of `ba`, `ht` and `particle` use their data hypotheses).
 - `Benchmarks/gradbench/reference/*.json` — GradBench reference outputs, one file per eval and size.

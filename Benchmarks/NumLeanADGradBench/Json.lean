@@ -356,7 +356,8 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
           [("reproj_error", Json.mkObj
               [("elements", toJson #[re.getD 0 0, re.getD 1 0]), ("repeated", toJson p)]),
            ("w_err", Json.mkObj [("element", toJson ((toArray r.2).getD 0 0)), ("repeated", toJson p)])]
-      return some fun _ => stage encode (Ba.objective cams X ws feats obs)
+      -- the `Float64` fast path, one launch per output (`Ba.objectiveK_eq`)
+      return some fun _ => stage encode (Ba.objectiveK cams X ws feats obs)
     else
       -- the hypotheses of the Jacobian's rules (`Ba.lean`: `hrot`, `hdepth`), asserted on the data
       if let some i := Ba.domainCheck cams X obs then
