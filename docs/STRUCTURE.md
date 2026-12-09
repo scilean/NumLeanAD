@@ -161,6 +161,8 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `Stmt.Lemmas.revC_spec`), `Rev/PatternTape.lean`, `Rev/PatternTapeExample.lean` (launch A by one reverse sweep with
   a tape; `adjointCosts`).
 - Reverse mode, other adjoints: `Rev/PatternOne.lean`, `Rev/PatternOneExample.lean` (one launch per input);
+  `Rev/PatternDirect.lean` (`AccessPattern.Direct`, `PatternKernel.ofSlots`: no launch B for an input whose slots
+  are its entries in order);
   `Rev/PatternBroadcast.lean`, `Rev/PatternBroadcastExample.lean` (a scalar input).
 - Kernel sites (a `Tensor.ofFnK` inside a function that the engine differentiates): `Site/Launch.lean`
   (`ElemKernel.launch`, `Tensor.Lemmas.ofFnK_eq_launch`: a site is one launch of the work-group program of its

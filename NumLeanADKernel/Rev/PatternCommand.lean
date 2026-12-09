@@ -12,6 +12,8 @@ public import NumLeanADKernel.Rev.PatternTape
 public meta import NumLeanADKernel.Rev.PatternTape
 public import NumLeanADKernel.Rev.PatternOne
 public meta import NumLeanADKernel.Rev.PatternOne
+public import NumLeanADKernel.Rev.PatternDirect
+public meta import NumLeanADKernel.Rev.PatternDirect
 
 /-!
 # `kernel_fwd` and `kernel_rev` for a launch through access patterns
@@ -39,7 +41,10 @@ its pattern computes a relation with its transpose at the arguments of `foo`
 in the order of the named arguments):
 
 * `foo.revDeriv … : W × (W → X × Val)`: the value, and the pullback: **launch A once** (the slot buffer), then
-  **launch B once per named input**, from zero (`PatternKernel.slotBuf`, `PatternKernel.gather`);
+  **launch B once per named input**, from zero (`PatternKernel.slotBuf`, `PatternKernel.gather`). For a named
+  input whose slots are its entries in order and which has all the slots of the kernel (the own index, a row of
+  the item: `AccessPattern.Direct`, checked by evaluation), there is no launch B: the slot buffer is the
+  cotangent (`PatternKernel.ofSlots`, `Rev/PatternDirect.lean`);
 * `foo.pullbackInto … w dx dval`: the same launches with launch B storing into the buffers of `dx`, `dval`;
 * `foo.arg_xval.HasRevFDeriv_uncurried`, `foo.arg_xval.HasRevFDerivUpdate_inPlace`: the theorems, on the product
   of the named inputs;
@@ -410,8 +415,37 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
           let intoName := foo ++ `pullbackInto
           let wI := mkIdent `w
           let AI := mkIdent `A
-          let gatherAt (j : Nat) (d : Term) : TermElabM Term := do
+          -- a named argument whose slots are its entries in order, and which has all the slots: the slot buffer
+          -- is its cotangent, and launch B is not run (`Rev/PatternDirect.lean`). Decided by evaluation.
+          let hdS : Term ← `(⟨fun _ => rfl, fun _ _ => rfl⟩)
+          let slotsAt (j : Nat) : TermElabM Term :=
+            `((PatternKernel.ofSlots $KS $IS $AI _ : $(TSs[j]!)))
+          let mut direct : Array Bool := #[]
+          for j in [0:n] do
             let a := posOf named[j]!
+            let ok ← if mode == `one then pure false else do
+              let saved ← saveState
+              try
+                let hyp ← elabTerm (← `(
+                  show AccessPattern.Direct (PatternKernel.patAt $KS $(quote a)) ∧
+                      PatternKernel.slots $KS = AccessPattern.slots (PatternKernel.patAt $KS $(quote a)) ∧
+                      PatternKernel.off $KS $(quote a) = 0 from ⟨$hdS, rfl, rfl⟩)) none
+                let view ← elabTerm (← `(fun $AI => $(← slotsAt j))) none
+                synthesizeSyntheticMVarsNoPostponing
+                pure !((← instantiateMVars hyp).hasMVar || (← instantiateMVars view).hasMVar)
+              catch _ => pure false
+              finally saved.restore
+            direct := direct.push ok
+          let gatherAt (j : Nat) (d : Option Term) : TermElabM Term := do
+            let a := posOf named[j]!
+            if direct[j]! then
+              match d with
+              | none => slotsAt j
+              | some d => `($d + $(← slotsAt j))
+            else
+            let d ← match d with
+              | some d => pure d
+              | none => `((0 : $(TSs[j]!)))
             if mode == `one then
               `(PatternKernel.pullOne $KS (PatternKernel.patAt $KS $(quote a)) (PatternKernel.off $KS $(quote a))
                 $rulesS allActive $paramsS $bufsS $xsS $wI $d $IS)
@@ -425,14 +459,16 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
             if mode == `one then pure body else `(let $AI := $(← launchA w); $body)
           let how : String := match mode with
             | `tape => "launch A by one reverse sweep of the local function with a tape (the cotangents of the \
-                slots), then launch B (the transposed gather) of every named argument"
+                slots), then launch B (the transposed gather) of every named argument" ++
+                (if direct.any id then "; no launch B for an argument whose slots are its entries in order \
+                  (`PatternKernel.ofSlots`)" else "")
             | `one => "one launch per named argument, in which a source recomputes the cotangents of the slots \
                 that read it"
             | _ => "launch A by one run of the forward derivative of the local function per slot (the cotangents \
                 of the slots), then launch B (the transposed gather) of every named argument"
           let mut gs : Array Term := #[]
           for j in [0:n] do
-            gs := gs.push (← gatherAt j (← `((0 : $(TSs[j]!)))))
+            gs := gs.push (← gatherAt j none)
           let pbS ← withA (← nestedTuple gs) wI
           let revVal ← elabTerm (← `(($fooApp, fun ($wI : $outTS) => $pbS))) none
           synthesizeSyntheticMVarsNoPostponing
@@ -442,7 +478,7 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
           let intoVal ← withLocalDeclD `w (← inferType body) fun wE => withLocalDeclsDND dDecls fun dxs => do
             let mut gs : Array Term := #[]
             for j in [0:n] do
-              gs := gs.push (← gatherAt j (← exprToSyntax dxs[j]!))
+              gs := gs.push (← gatherAt j (some (← exprToSyntax dxs[j]!)))
             let e ← elabTerm (← `(let $wI := $(← exprToSyntax wE); $(← withA (← nestedTuple gs) wI))) none
             synthesizeSyntheticMVarsNoPostponing
             mkLambdaFVars (#[wE] ++ dxs) (← instantiateMVars e)
@@ -517,18 +553,30 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
             for _ in [0:a] do
               only ← `(InsOnly.there $only _)
             let Dt ← `(fun $dI : $(TSs[j]!) => ($(← tupleStx dt) : Ins $RS (PatternKernel.xTys $KS)))
-            match mode with
-            | `tape =>
+            match mode, direct[j]! with
+            | `tape, true =>
+              `(PatternKernel.Lemmas.hasAdjoint_tanRun_tape_direct $KS $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS (st := $tapeS) $hstS $paramsS
+                $bufsS ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
+                (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only)
+                (hd := $hdS) (hs := rfl) (ho := rfl) (hn := by pattern_slots))
+            | `slots, true =>
+              `(PatternKernel.Lemmas.hasAdjoint_tanRun_slots_direct $KS $rulesS allActive
+                (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
+                ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
+                (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only)
+                (hd := $hdS) (hs := rfl) (ho := rfl) (hn := by pattern_slots))
+            | `tape, _ =>
               `(PatternKernel.Lemmas.hasAdjoint_tanRun_tape $KS $rulesS allActive
                 (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS (st := $tapeS) $hstS $paramsS
                 $bufsS ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
                 (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only))
-            | `one =>
+            | `one, _ =>
               `(PatternKernel.Lemmas.hasAdjoint_tanRun_one $KS $rulesS allActive
                 (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
                 ($XSc $projs*) $IS $OS $houtS (fun _ _ => rfl) ($SM $projs*) (a := $(quote a))
                 (p := PatternKernel.patAt $KS $(quote a)) (ha := rfl) _ $(hCs[j]!) (D := $Dt) (hD := fun $dI => $only))
-            | _ =>
+            | _, _ =>
               `(PatternKernel.Lemmas.hasAdjoint_tanRun $KS $rulesS allActive
                 (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS
                 ($XSc $projs*) $IS $OS $houtS ($SM $projs*) (a := $(quote a))
@@ -554,7 +602,9 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
           let mut adds : Array Term := #[]
           for j in [0:n] do
             let a := posOf named[j]!
-            if mode == `one then
+            if direct[j]! then
+              adds := adds.push (← `(rfl))
+            else if mode == `one then
               adds := adds.push (← `(PatternKernel.Lemmas.pullOne_add $KS (PatternKernel.patAt $KS $(quote a))
                 (PatternKernel.off $KS $(quote a)) $rulesS allActive
                 (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r) $closedS $paramsS $bufsS _ _ _ $IS

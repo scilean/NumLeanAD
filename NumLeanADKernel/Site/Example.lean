@@ -361,7 +361,9 @@ info: ([2.000000,4.000000]
 
 /-- A function of the channels of every pixel: the item `(i, j)` reads the entries `(i, j, c)`, the row of the
 work item in a launch with two axes (`(c + 3 · j) + (3 m) · i`, with `3 m` a parameter of the kernel:
-`Expr.blockBase`). Reverse mode is the sweep and one gather. -/
+`Expr.blockBase`). The image is the only tensor with slots and the slots of a pixel are its channels in order, so
+reverse mode is one launch: the reverse sweep, whose slot buffer is the cotangent of the image
+(`PatternKernel.ofSlots`, no gather). -/
 def gray {n m : Nat} (x : R^[n, m, 3]) : R^[n, m] :=
   Tensor.ofFnK fun ij => x[ij.1, ij.2, 0] + 2 * x[ij.1, ij.2, 1] * x[ij.1, ij.2, 2]
 
@@ -382,6 +384,21 @@ fun {R Rs} [RealModelOps R Rs] {n m} x =>
 -/
 #guard_msgs in
 #print gray.revDeriv
+
+/--
+info: def NumLeanADKernel.Site.Example.gray.jitOfFn_1.reads_b0.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {n m : ℕ} → [inst_1 : KernelOps R] → R → R^[n * (m * 3)] → R^[n, m] × (R^[n, m] → R^[n * (m * 3)]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] p1 b0 =>
+  (gray.jitOfFn_1.reads_b0 p1 b0, fun w =>
+    let A :=
+      gray.jitOfFn_1.reads_b0.kernel.slotBufTape gray.jitOfFn_1.reads_b0.revTape (↑(n * m), ↑(m * 3), p1, ()) ()
+        (AnyBuf.ofTensor b0, ()) w (Fin n × Fin m)
+        (gray.jitOfFn_1.reads_b0.kernel.tapeK gray.jitOfFn_1.reads_b0.revTape).toKernel ⋯;
+    gray.jitOfFn_1.reads_b0.kernel.ofSlots (Fin n × Fin m) A (Fin (n * (m * 3))) ⋯)
+-/
+#guard_msgs in
+#print gray.jitOfFn_1.reads_b0.revDeriv
 
 -- `∂/∂x₀ = w`, `∂/∂x₁ = 2 x₂ w`, `∂/∂x₂ = 2 x₁ w`
 /--

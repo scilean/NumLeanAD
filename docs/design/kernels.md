@@ -120,6 +120,17 @@ The assembled programs, all per-element kernels:
   `dx[j] + ∑ a[bwd(j, k')]` over its backward slots, in their order. It runs in place into `dx`
   (`ElemKernel.runInPlace`); the in-place condition is proved once for every pattern (`gatherT_inPlace`).
 
+**No launch B for a direct input** (`Rev/PatternDirect.lean`). When the slots of an input are its entries in
+order, the slot buffer of launch A is already its cotangent and launch B would copy it. A pattern is
+`AccessPattern.Direct` when every source has one backward slot (`bcount j = 1`) that names the pair at the
+position of the source (`bwd j k' = j`): two equations of expressions, `rfl` for the identity and the block
+patterns. If the input also has all the slots of the kernel (`K.slots = p.slots`, so `K.off a = 0`), the pullback
+is `K.ofSlots I A J`, the slot buffer over the index type of the input, a view. `kernel_rev` decides this per
+named input by evaluation and proves the rule with `hasAdjoint_tanRun_tape_direct` (or `…_slots_direct`); the
+accumulating pullback is `dx + K.ofSlots …`. This is the usual case of a kernel site in one tensor: the own index,
+and the row of the item (the channels of a pixel). Two inputs with slots share the slot buffer, interleaved, and
+keep their launches B.
+
 Launch A has three forms; `kernel_rev … (adjoint := auto | tape | slots | one)` chooses:
 
 * **`slots`**: per slot, one run of the forward derivative of the local function in the direction of that slot,
@@ -391,26 +402,28 @@ through the differentiated specification (`autodiff.kernelSites false`, loops of
   of the items is `q.size` of the rank of the index type instead of `sh.toList.length`, which is not closed
   when the extents are variables.
 * **Three launches for a read of the item's own row.** The value, launch A (the cotangents of the slots) and
-  launch B (the gather). Open: when the slots of an input are its entries in order (the own index, a row read
-  with the row as the block), the slot buffer is the cotangent and launch B is a copy.
+  launch B (the gather), which for such an input copies the slot buffer. It is no longer run ("No launch B for
+  a direct input" above): the pullback is launch A and a view.
 
-Indicative numbers only: the machine was running other jobs (load average 2 to 5), one thread
+Indicative numbers only: the machine was running other jobs (load average 4 to 9), one thread
 (`NUMLEAN_THREADS=1`, pinned). µs, median of 20, value and pullback:
 
 | site | items | launches | specification |
 |---|---|---|---|
-| `gray` (row of three channels, two axes) | 1 024 | 15 | 10 |
-| | 16 384 | 82 | 156 |
-| | 262 144 | 1 326 | 2 299 |
-| `weighted` (row of two and a vector) | 1 024 | 15 | 3 |
-| | 16 384 | 98 | 53 |
-| | 262 144 | 1 373 | 813 |
-| `smooth` (map, `v² + 2 sin v`) | 1 024 | 19 | 16 |
-| | 16 384 | 257 | 246 |
-| | 262 144 | 4 166 | 3 740 |
+| `gray` (row of three channels, two axes) | 1 024 | 12 | 9 |
+| | 16 384 | 42 | 131 |
+| | 262 144 | 801 | 2 361 |
+| `weighted` (row of two and a vector) | 1 024 | 9 | 3 |
+| | 16 384 | 38 | 46 |
+| | 262 144 | 649 | 767 |
+| `smooth` (map, `v² + 2 sin v`) | 1 024 | 15 | 13 |
+| | 16 384 | 233 | 229 |
+| | 262 144 | 4 116 | 3 758 |
 
-Before the first two changes the same rows were 487, 821, 1 512 µs (`gray`), 323, 821, 1 625 µs (`weighted`) and
-13 ms, 367 ms, 929 ms (`smooth`) at 1 024, 16 384 and 65 536 items, for the pullback alone.
+Before these changes the pullback alone took 487, 821, 1 512 µs (`gray`), 323, 821, 1 625 µs (`weighted`) and
+13 ms, 367 ms, 929 ms (`smooth`) at 1 024, 16 384 and 65 536 items. With launch B still run, `weighted` took 98
+µs at 16 384 items and `gray` 82 µs. What is left at 1 024 items is the fixed cost of two launches of a kernel
+made at run time (item 2 asked of NumLean). `smooth` is two passes of `sin` and `cos` on either side.
 
 ## What is proved
 
@@ -446,6 +459,10 @@ its pattern:
   adjoint identity is NumLean's `Rel.Lemmas.Transposed.sum_eq`. The three forms of launch A are instances.
 * `Lemmas.hasAdjoint_tanRun` (`slots`), `hasAdjoint_tanRun_tape` (`tape`, with `tapeStmt = some st`; the same
   hypotheses as `slots`), `hasAdjoint_tanRun_one` (`one`, with `hO`).
+* `Lemmas.hasAdjoint_tanRun_direct`, `hasAdjoint_tanRun_tape_direct`, `hasAdjoint_tanRun_slots_direct`: for a
+  direct input with all the slots, the slot buffer over the index type of the input (`ofSlots`) is the adjoint,
+  without launch B. `AccessPattern.Lemmas.Direct.bwd_eq` is what `Direct` says of a relation that the pattern
+  computes.
 * `Stmt.Lemmas.revC_spec`: the transpose is the adjoint of `Stmt.fwd`, for a pairing of tangents and cotangents
   over the locals of the source. It is algebra, with no smoothness hypothesis.
 * In every model: `gatherT_inPlace` and `oneK_inPlace` (the launches in place need no proof from the caller).
