@@ -117,7 +117,7 @@ def checkMatch (thm : Name) (body : Expr) (slots : Array (Expr × Expr × Expr �
     let key ← Sym.shareCommon key
     modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
     let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
-    unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+    unless (← instCacheSize) == 0 do
       throwError "{thm}: the match synthesized an instance"
     unless (← getThe Sym.State).defEqI.isEmpty do
       throwError "{thm}: the match compared instances with `isDefEq`"
@@ -299,7 +299,7 @@ def withRevSlot (X Y : Expr) (k : Expr × Expr × Expr × Expr → MetaM α) : M
       let key ← Sym.shareCommon key
       modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
       let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
-      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+      unless (← instCacheSize) == 0 do
         throwError "{thm}: the match synthesized an instance"
       unless (← getThe Sym.State).defEqI.isEmpty do
         throwError "{thm}: the match compared instances with `isDefEq`"
@@ -406,7 +406,7 @@ open Elab Term in
       let key ← Sym.shareCommon key
       modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
       let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
-      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+      unless (← instCacheSize) == 0 do
         throwError "{thm}: the match synthesized an instance"
       unless (← getThe Sym.State).defEqI.isEmpty do
         throwError "{thm}: the match compared instances with `isDefEq`"
@@ -440,7 +440,7 @@ open Elab Term in
       let key ← Sym.shareCommon key
       modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
       let some res ← r.pattern.match? key | throwError "{thm}: no match with{indentExpr key}"
-      unless (← getThe Meta.State).cache.synthInstance.isEmpty do
+      unless (← instCacheSize) == 0 do
         throwError "{thm}: the match synthesized an instance"
       unless (← getThe Sym.State).defEqI.isEmpty do
         throwError "{thm}: the match compared instances with `isDefEq`"

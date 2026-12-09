@@ -64,7 +64,7 @@ def revCheck (f : Expr) (rel : Name := ``NumLeanAD.HasRevFDeriv) (sides := false
   let goal ← Bench.mkPre rel K f
   modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
   let r ← synthRev goal (discharge? := if sides then some silentSides else none)
-  let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
+  let syntheses := (← instCacheSize)
   unless syntheses == r.stats.instSyntheses do
     throwError "rev: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless r.stats.rewrites > 0 || r.stats.isDefEqFallbacks == 0 do

@@ -23,7 +23,7 @@ def elabIn (s : Syntax) : MetaM Expr :=
 
 /-- The number of entries of `Meta`'s instance cache. -/
 def instCount : MetaM Nat :=
-  return (← getThe Meta.State).cache.synthInstance.toList.length
+  instCacheSize
 
 /-- The sizes of the `Sym` pair cache and of `Meta`'s instance cache. -/
 def counts : Sym.SymM (Nat × Nat) :=

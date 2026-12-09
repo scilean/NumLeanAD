@@ -11,12 +11,12 @@ package «NumLeanAD» where
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
+  "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.0-rc2"
 
--- NumLean `main` cf444e91 (2026-12-07; host JIT + platform merged with the kernel renames of f08ef48e):
+-- NumLean `main` 07e8dc8e (2026-12-09; Lean and Mathlib v4.37.0-rc2, the host fast paths of the matrix product):
 -- `RealModelOps` carries `HasPlatform`, `TensorKernelOps` and the small tensors. The kernel language is in `NumLean/Kernel/`.
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "cf444e91c289be751a96b79f0524fff21e9b2254"
+  "git@github.com:scilean/NumLean.git" @ "07e8dc8e2efb986a0ab094f2d8c42f473c4a94f6"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/

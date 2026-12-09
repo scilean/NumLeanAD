@@ -732,7 +732,7 @@ def usedBinders (xs : Array Expr) (e : Expr) : MetaM (Array Expr) := do
     let x := xs[xs.size - 1 - i]!
     if deps.contains x.fvarId! then
       used := used.push x
-      deps := (collectFVars { fvarSet := deps } (← inferType x)).fvarSet
+      deps := (collectFVars (.ofFVarSet deps) (← inferType x)).fvarSet
   return used.reverse
 
 /-- `k` under the `let` telescope of `e` (the lets as local declarations, `vs`), on the body. -/

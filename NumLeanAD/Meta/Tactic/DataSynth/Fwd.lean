@@ -1000,8 +1000,10 @@ def synthInst (type : Expr) : FwdM Expr := do
   modify fun s => { s with instCache := s.instCache.insert ⟨type⟩ i }
   return i
 
-/-- The number of entries of `Meta`'s instance cache. -/
-def instCacheSize : MetaM Nat := return (← getThe Meta.State).cache.synthInstance.toList.length
+/-- The number of queries in `Meta`'s instance cache (both of its tiers). -/
+def instCacheSize : MetaM Nat := do
+  let c := (← getThe Meta.State).cache.synthInstance
+  return c.raw.foldl (fun n _ _ => n + 1) 0 + c.shared.foldl (fun n _ _ => n + 1) 0
 
 /-- A hypothesis of the rule `rule` that is neither a premise nor an instance: proved by the
 caller's discharger (a `Discharger`, run in the engine's context and `SymM`) if it gives a proof,
@@ -1015,7 +1017,7 @@ def discharge (type : Expr) (rule : Name) : FwdM Expr := do
     -- a discharger that throws has not proved it
     if let some p ← inCtx (try d type catch _ => pure none) then
       return ← shareCommon (← instantiateMVars p)
-  if (← inCtx (isClass? type)).isSome then
+  if (← inCtx (Meta.isClass? type)).isSome then
     if let some p ← inCtx (try Meta.synthInstance? type catch _ => pure none) then
       return ← shareCommon (← instantiateMVars p)
   if (← getOptions).getBool `data_synth.sorrySides then

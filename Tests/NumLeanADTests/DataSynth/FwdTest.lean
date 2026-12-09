@@ -38,7 +38,7 @@ def fwdCheck (f : Expr) (naive : Bool) (oracle := true) (simp := true) (fallback
   let goal ← Bench.mkPre rel K f
   modifyThe Meta.State fun s => { s with cache := { s.cache with synthInstance := {} } }
   let r ← synthFwd goal (simp := simp) (discharge? := discharge?)
-  let syntheses := (← getThe Meta.State).cache.synthInstance.toList.length
+  let syntheses := (← instCacheSize)
   unless syntheses == r.stats.instSyntheses do
     throwError "fast: {syntheses} instances synthesized, {r.stats.instSyntheses} counted"
   unless fallbacks || r.stats.isDefEqFallbacks == 0 do throwError "fast: isDefEq fallbacks"
