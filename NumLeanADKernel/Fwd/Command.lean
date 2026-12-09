@@ -35,6 +35,9 @@ the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for
 * `foo.fwdKernel_closed`, `foo.fwdKernel_smooth`: the checks of the program, by evaluation;
 * `foo.fwdKernel_independent`: the launch of the derivative program is independent, from the proof `h` of `foo`;
 * `foo.fwdDeriv … dx dy : W × W`: **one launch** of the derivative program, the value and the tangent;
+* `foo.tanKernel`, `foo.fwdDerivImpl`, `foo.fwdDeriv_eq_impl` (`@[csimp]`): its compiled code, the launch `foo`
+  and the launch of the program of the tangent output alone (`foo.tanKernel`, `Kernel.selectOut`), because the
+  host compiles a launch of one output and interprets a launch of two;
 * `foo.arg_xy.HasFwdFDeriv_rule`, a `@[data_synth]` rule with one premise per named argument: the engine
   differentiates functions that call `foo`.
 
@@ -342,6 +345,45 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
       addDefinition fwdName (xs ++ dxs) (← instantiateMVars value)
         s!"The forward derivative of the launch `{foo}` in `{namedNames.toList}` (`kernel_fwd`): one launch of \
           `{kernName}`, the value and the tangent." (inline := false)
+      -- its compiled code: the launch `foo` and the launch of the program of the tangent output, two launches of
+      -- one output (the host compiles a launch of one output and interprets a launch of two)
+      let implName := gen ++ `fwdDerivImpl
+      let tanName := gen ++ `tanKernel
+      addConst tanName (mkConst ``NumLean.KernelLang.Kernel)
+        (← instantiateMVars (← elabTerm (← `(Kernel.selectOut $kern (Var.there Var.here)))
+          (some (mkConst ``NumLean.KernelLang.Kernel))))
+        s!"The program of the tangent output of `{kernName}` (`Kernel.selectOut`, `kernel_fwd`): one output."
+      let tanKern := mkIdent tanName
+      let dinitS ← if initNamed then exprToSyntax (tanOf init) else pure zeroS
+      let fooS ← exprToSyntax (mkAppN (mkConst foo lvls) xs)
+      let implValue ← elabTerm (← `(
+        ($fooS, Kernel.run $tanKern
+          ($params'S : Env $RS (Kernel.sig $kern).params) ($ins'S : Ins $RS (Kernel.sig $kern).bufs) $gdimsS $dinitS
+          (Kernel.Lemmas.independent_selectOut_snd $kern $indep (Var.there Var.here) rfl)))) none
+      synthesizeSyntheticMVarsNoPostponing
+      addDefinition implName (xs ++ dxs) (← instantiateMVars implValue)
+        s!"The compiled code of `{fwdName}` (`@[csimp]`, `{fwdName}_eq_impl`): the launch `{foo}` and the launch \
+          of the program of the tangent output of `{kernName}`."
+      let implEq := fwdName.appendAfter "_eq_impl"
+      let eqProof ← elabTerm (← `(by
+        have hp : (VMap.ofMask (maskOf $paS) (Kernel.sig $kS).params).PrimEq (R := $RS)
+            ($(← exprToSyntax params) : Env $RS (Kernel.sig $kS).params) ($params'S : Env $RS (Kernel.sig $kern).params) := $hp
+        have hb : (VMap.ofMask (maskOf $baS) (Kernel.sig $kS).bufs).BufsSh (R := $RS)
+            ($(← tupleStx vs) : Bufs $RS (Kernel.sig $kS).bufs) ($(← tupleStx vs') : Bufs $RS (Kernel.sig $kern).bufs) := $hb
+        exact Prod.ext
+          (Kernel.Lemmas.fwd_runAll_fst $kS $paS $baS $rulesS $actsS
+            (ins := ($(← exprToSyntax ins) : Ins $RS (Kernel.sig $kS).bufs))
+            (ins' := ($ins'S : Ins $RS (Kernel.sig $kern).bufs)) hp hb $gdimsS .here rfl $initS $dinitS
+            $(← exprToSyntax h) $indep)
+          (Kernel.Lemmas.runAll_two_snd $kern _ _ $gdimsS $initS $dinitS $indep (Var.there Var.here) rfl)))
+        (← mkEq (mkAppN (mkConst fwdName lvls) (xs ++ dxs)) (mkAppN (mkConst implName lvls) (xs ++ dxs)))
+      synthesizeSyntheticMVarsNoPostponing
+      -- `@fwdDeriv = @fwdDerivImpl`, the form of a `@[csimp]` theorem
+      let eqAll ← (xs ++ dxs).foldrM (fun x p => do mkFunExt (← mkLambdaFVars #[x] p)) (← instantiateMVars eqProof)
+      let eqType ← mkEq (mkConst fwdName lvls) (mkConst implName lvls)
+      addDecl (.thmDecl { name := implEq, levelParams := info.levelParams, type := eqType, value := eqAll })
+      addDocStringCore implEq s!"The compiled code of `{fwdName}` is `{implName}` (`kernel_fwd`)."
+      Compiler.CSimp.add implEq .global
     -- the rule
     let RsS ← exprToSyntax Rs
     let classes ← [← `(NumLean.ToReal $RS), ← `(NumLean.LawfulROps $RS), ← `(NumLean.TensorRingOps $RsS $RS),

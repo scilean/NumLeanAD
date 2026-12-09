@@ -193,9 +193,10 @@ launch of the transpose `st` (`K.tapeStmt`). As for `PatternKernel.slotBuf`, the
 item at the row-major position `i` is its entry `i * K.slots + k`. -/
 def slotBufTape (st : Stmt K.base K.tanCtx) (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys)
     {O : Type} {nO : Nat} {qO : Rank} {shO : Shape qO} [IndexType O nO] [TensorIndexType O nO qO shO]
-    (w : Tensor R O) (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] :
+    (w : Tensor R O) (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh]
+    (obj : Kernel := (K.tapeK st).toKernel) (hobj : obj = (K.tapeK st).toKernel := by rfl) :
     R^[axesSize sh.toList * (Ty.vec K.slots).outWidth] :=
-  (K.tapeK st).runFlat params (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList
+  (K.tapeK st).runFlat params (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList obj hobj
 
 /-- **The slot buffer of the tape at the position of the slot `k` of the item `i`**: the component `k` of what
 the item `i` of the kernel returns. -/

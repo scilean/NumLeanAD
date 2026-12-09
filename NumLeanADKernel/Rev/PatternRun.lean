@@ -78,11 +78,18 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
   [ArrayType Rs R] [KernelOps R] (K : PatternKernel)
 
 /-- **The forward launch** of a pattern kernel: one item per index of `I` reads the inputs `xs` through the
-patterns. The outputs are a tensor over `O`: `K.outs` entries per item, in row-major order. -/
+patterns. The outputs are a tensor over `O`: `K.outs` entries per item, in row-major order.
+
+The kernel object `obj` (by default the program of the launch, as for `ElemKernel.run`) is what the compiled code
+launches. Its default is elaborated at the call, where `K` is a constant: a closed term, built once. Computed
+inside this function it would be a new object at every call, which the host compares with the one it kept. The
+other launches of a pattern kernel (`tanRun`, `slotBuf`, `slotBufTape`, `gather`, `pullOne`) take theirs the same
+way. -/
 def run (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys) (I : Type) {nI : Nat}
     [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] (O : Type) {nO : Nat} [IndexType O nO]
-    (h : nI * K.outs = nO := by pattern_out) : Tensor R O :=
-  (K.forward.runFlat params (Ins.append xs bufs) sh.toList).reindex (J := O) (by
+    (h : nI * K.outs = nO := by pattern_out) (obj : Kernel := K.forward.toKernel)
+    (hobj : obj = K.forward.toKernel := by rfl) : Tensor R O :=
+  (K.forward.runFlat params (Ins.append xs bufs) sh.toList obj hobj).reindex (J := O) (by
     show axesSize sh.toList * K.outs = nO
     rw [Lemmas.axesSize_shape I]
     exact h)
@@ -90,9 +97,10 @@ def run (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys) (I :
 /-- **The tangent launch** (forward mode): the tangents of the outputs for the tangents `dxs` of the inputs. -/
 def tanRun (rules : List PrimRule) (acts : Nat → Bool) (params : Env R K.params) (bufs : Ins R K.bufs)
     (xs dxs : Ins R K.xTys) (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q}
-    [TensorIndexType I nI q sh] (O : Type) {nO : Nat} [IndexType O nO] (h : nI * K.outs = nO := by pattern_out) :
+    [TensorIndexType I nI q sh] (O : Type) {nO : Nat} [IndexType O nO] (h : nI * K.outs = nO := by pattern_out)
+    (obj : Kernel := (K.tanK rules acts).toKernel) (hobj : obj = (K.tanK rules acts).toKernel := by rfl) :
     Tensor R O :=
-  ((K.tanK rules acts).runFlat params (Ins.append (Ins.append xs dxs) bufs) sh.toList).reindex (J := O) (by
+  ((K.tanK rules acts).runFlat params (Ins.append (Ins.append xs dxs) bufs) sh.toList obj hobj).reindex (J := O) (by
     show axesSize sh.toList * K.outs = nO
     rw [Lemmas.axesSize_shape I]
     exact h)
@@ -102,17 +110,20 @@ slot `k` of the item at the row-major position `i` is its entry `i * K.slots + k
 def slotBuf (rules : List PrimRule) (acts : Nat → Bool) (params : Env R K.params) (bufs : Ins R K.bufs)
     (xs : Ins R K.xTys) {O : Type} {nO : Nat} {qO : Rank} {shO : Shape qO} [IndexType O nO]
     [TensorIndexType O nO qO shO] (w : Tensor R O) (I : Type) {nI : Nat} [IndexType I nI] {q : Rank}
-    {sh : Shape q} [TensorIndexType I nI q sh] : R^[axesSize sh.toList * (Ty.vec K.slots).outWidth] :=
-  (K.slotCot rules acts).runFlat params (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList
+    {sh : Shape q} [TensorIndexType I nI q sh] (obj : Kernel := (K.slotCot rules acts).toKernel)
+    (hobj : obj = (K.slotCot rules acts).toKernel := by rfl) :
+    R^[axesSize sh.toList * (Ty.vec K.slots).outWidth] :=
+  (K.slotCot rules acts).runFlat params (AnyBuf.ofTensor w, Ins.append xs bufs) sh.toList obj hobj
 
 /-- **Launch B** for the input with the pattern `p`, whose slots start at `off`: for every entry `j` of `dx`, the
 entries of the slot buffer `A` of the slots that read `j` are added to `dx[j]`, in the order of the backward
 slots. The launch stores into the buffer of `dx`. -/
 def gather (p : AccessPattern K.base) (off : Nat) (params : Env R K.params) (bufs : Ins R K.bufs) {n : Nat}
     (A : R^[n]) {J : Type} {nJ : Nat} {qJ : Rank} {shJ : Shape qJ} [IndexType J nJ] [TensorIndexType J nJ qJ shJ]
-    (dx : Tensor R J) : Tensor R J :=
+    (dx : Tensor R J) (obj : Kernel := (K.gatherT p off).toKernel)
+    (hobj : obj = (K.gatherT p off).toKernel := by rfl) : Tensor R J :=
   ((K.gatherT p off).runInPlace params (AnyBuf.ofTensor A, AnyBuf.ofTensor dx, bufs) (.there .here)
-    (Lemmas.gatherT_inPlace K p off _ _ _ _)).reindex (I := Fin nJ) (J := J) rfl
+    (Lemmas.gatherT_inPlace K p off _ _ _ _) obj hobj).reindex (I := Fin nJ) (J := J) rfl
 
 namespace Lemmas
 

@@ -412,9 +412,11 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     let xs := full ys
     let (paramsK, _, insP, xsT) ← mkArgs xs xs
     let hout ← mkAppM ``Nat.mul_one #[nJ]
+    -- the kernel object of the launch: a closed term, which the compiled code builds once
+    let obj ← mkAppM ``NumLean.KernelLang.ElemKernel.toKernel #[← mkAppM ``NumLean.KernelLang.PatternKernel.forward #[PK]]
     let app ← mkAppOptM ``NumLean.KernelLang.PatternKernel.run
       (((inp.prefixArgs.set! 7 ko).map some) ++ #[some PK, some paramsK, some insP, some xsT] ++ (inp.jArgs.map some)
-        ++ #[some J, some nJ, some inp.jArgs[2]!, some hout])
+        ++ #[some J, some nJ, some inp.jArgs[2]!, some hout, some obj, some (← mkEqRefl obj)])
     mkLambdaFVars (#[ko] ++ ys) (← instantiateMVars app)
   let value ← instantiateMVars value
   if value.hasMVar then

@@ -170,11 +170,18 @@ fun {R Rs} [RealModelOps R Rs] {n} [KernelOps R] p0 b0 b1 =>
   (mix.jitOfFn_1.reads_b0b1 p0 b0 b1, fun w =>
     let A :=
       mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (↑n, p0, ()) ()
-        (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n);
+        (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n)
+        (mix.jitOfFn_1.reads_b0b1.kernel.tapeK mix.jitOfFn_1.reads_b0b1.revTape).toKernel ⋯;
     (mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, p0, ()) () A 0,
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, p0, ()) () A 0
+        (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
+            (mix.jitOfFn_1.reads_b0b1.kernel.off 0)).toKernel
+        ⋯,
       mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, p0, ()) () A 0))
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, p0, ()) () A 0
+        (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
+            (mix.jitOfFn_1.reads_b0b1.kernel.off 1)).toKernel
+        ⋯))
 -/
 #guard_msgs in
 #print mix.jitOfFn_1.reads_b0b1.revDeriv
@@ -332,7 +339,10 @@ info: def NumLeanADKernel.Site.Example.sq2.jitOfFn_1.reads_b0.revDeriv : {R Rs :
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 =>
   (sq2.jitOfFn_1.reads_b0 b0, fun w =>
     sq2.jitOfFn_1.reads_b0.kernel.pullOne (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
-      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m))
+      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m)
+      (sq2.jitOfFn_1.reads_b0.kernel.oneK (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
+          hp(•, •).size sq2.jitOfFn_1.reads_b0.fwdRules).toKernel
+      ⋯)
 -/
 #guard_msgs in
 #print sq2.jitOfFn_1.reads_b0.revDeriv

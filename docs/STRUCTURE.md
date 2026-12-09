@@ -20,6 +20,7 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 | `gradbench-time` | `lean_exe` | `Benchmarks/NumLeanADGradBenchTime.lean` | compiled timing of the served functions on the reference inputs |
 | `microbench` | `lean_exe` | `Benchmarks/NumLeanADMicroBench.lean` | per-element cost of `Tensor.ofFn`/`getElem` on `Float64` against raw `FloatArray` loops |
 | `tapebench` | `lean_exe` | `Benchmarks/NumLeanADTapeBench.lean` | the tape-form gradients against the closure form on the reference inputs |
+| `sitebench` | `lean_exe` | `Benchmarks/NumLeanADSiteBench.lean` | the reverse derivative of kernel sites through launches against the differentiated specification (`autodiff.kernelSites false`) |
 | `finindexbench` | `lean_exe` | `Benchmarks/FinIndexBench.lean` | NumLean's index paths (`Fin`, `Nat`, `Idx64`, `ofFn` over a product, `setElem`) against raw `USize` loops |
 
 ## `NumLeanAD/AD/` — the relations and the generic rules
@@ -233,6 +234,9 @@ proofs, the commands, the sites) are in the module system; the examples and the 
 - `Benchmarks/Run.lean` — the driver of the engine benchmarks; `Profile.lean` — where the time of one cell goes;
   `RevProf.lean` — a kernel-only decomposition of the reverse proof; `scilean/LLSQ.lean` — `llsq` through SciLean's
   `data_synth`, elaborated against a SciLean checkout.
+- `Benchmarks/NumLeanADSiteBench.lean` — `sitebench`: value and pullback of kernel sites (a row read, a read of
+  two inputs, a map), through launches and through the specification (`docs/design/kernels.md`, "Compiled
+  launches").
 - `Benchmarks/RESULTS.md` — the engine benchmark sections, written by the scripts.
 - `Benchmarks/scripts/bench.sh`, `ab.sh`, `merge_results.sh`, `example_llsq.sh`, `scilean_llsq.sh` — the engine
   benchmarks (`docs/performance/engine.md`).

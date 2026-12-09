@@ -658,15 +658,19 @@ entry `j` of `dx`, the cotangents of the slots that read `j` are added to `dx[j]
 slots, each recomputed from the data of the item that reads `j` (the inputs `xs` and the cotangent `w` of the
 outputs): no slot buffer and no launch over the items. `I` is the index type of the items of the forward
 launch; the first extents of `w` are those of `I` (`O = I` for one output, `O = I × Fin outs` in general). The
-launch stores into the buffer of `dx`; its proposition is proved for every pattern (`Lemmas.oneK_inPlace`). -/
+launch stores into the buffer of `dx`; its proposition is proved for every pattern (`Lemmas.oneK_inPlace`). The
+number of axes of the items is the size `q.size` of the rank of `I`, so that the program is a closed term at a
+call with a given index type, and its kernel object `obj` is built once by the compiled code. -/
 def pullOne (p : AccessPattern K.base) (off : Nat) (rules : List PrimRule) (acts : Nat → Bool)
     (params : Env R K.params) (bufs : Ins R K.bufs) (xs : Ins R K.xTys) {O : Type} {nO : Nat} {qO : Rank}
     {shO : Shape qO} [IndexType O nO] [TensorIndexType O nO qO shO] (w : Tensor R O) {J : Type} {nJ : Nat}
     {qJ : Rank} {shJ : Shape qJ} [IndexType J nJ] [TensorIndexType J nJ qJ shJ] (dx : Tensor R J) (I : Type)
-    {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] : Tensor R J :=
-  ((K.oneK p off sh.toList.length rules acts).runInPlace params
+    {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh]
+    (obj : Kernel := (K.oneK p off q.size rules acts).toKernel)
+    (hobj : obj = (K.oneK p off q.size rules acts).toKernel := by rfl) : Tensor R J :=
+  ((K.oneK p off q.size rules acts).runInPlace params
     (AnyBuf.ofTensor w, AnyBuf.ofTensor dx, Ins.append xs bufs) (.there .here)
-    (Lemmas.oneK_inPlace K p off _ rules acts _ _ _ _)).reindex (I := Fin nJ) (J := J) rfl
+    (Lemmas.oneK_inPlace K p off _ rules acts _ _ _ _) obj hobj).reindex (I := Fin nJ) (J := J) rfl
 
 namespace Lemmas
 
@@ -678,13 +682,13 @@ theorem getElem_pullOne (p : AccessPattern K.base) (off : Nat) (rules : List Pri
     {qJ : Rank} {shJ : Shape qJ} [IndexType J nJ] [TensorIndexType J nJ qJ shJ] (dx : Tensor R J) (I : Type)
     {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q} [TensorIndexType I nI q sh] (j : J) :
     (K.pullOne p off rules acts params bufs xs w dx I)[j]
-      = (K.oneK p off sh.toList.length rules acts).evalAt params
+      = (K.oneK p off q.size rules acts).evalAt params
           ((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor dx).view,
             Bufs.append (Ins.views K.xTys xs) (Ins.views K.bufs bufs)) (IndexType.toFin j).val [nJ] := by
-  refine (ElemKernel.Lemmas.getElem_runInPlace (K.oneK p off sh.toList.length rules acts) params
+  refine (ElemKernel.Lemmas.getElem_runInPlace (K.oneK p off q.size rules acts) params
     (AnyBuf.ofTensor w, AnyBuf.ofTensor dx, Ins.append xs bufs) (.there .here)
     (oneK_inPlace K p off _ rules acts _ _ _ _) (IndexType.toFin j)).trans ?_
-  show (K.oneK p off sh.toList.length rules acts).evalAt params
+  show (K.oneK p off q.size rules acts).evalAt params
     ((AnyBuf.ofTensor w).view, (AnyBuf.ofTensor dx).view, Ins.views (K.xTys ++ K.bufs) (Ins.append xs bufs))
     (IndexType.toFin j).val [nJ] = _
   rw [Ins.Lemmas.views_append]
@@ -725,8 +729,10 @@ theorem getElem_pullOne_sum (p : AccessPattern K.base) (off : Nat) (rules : List
       = dx[j] + ∑ k' ∈ Finset.range (rel.bcount j),
           rel.bterm (fun i k _ => K.cotOf φ' (AnyBuf.ofTensor w).view i (off + k)) j k' := by
   rw [getElem_pullOne, oneK_evalAt K p off _ rules acts hr hcl params _ _ _ _ _ [nJ] sh.toList rel
-    (fun i : I => (IndexType.toFin i).val) (fun j : J => (IndexType.toFin j).val) j rfl (hC _ _) rfl
-    (fun a ha => by rw [AnyBuf.Lemmas.view_dims]; exact hO a ha) (fun i => hS i) φ' hφ,
+    (fun i : I => (IndexType.toFin i).val) (fun j : J => (IndexType.toFin j).val) j rfl (hC _ _) (HTuple.Lemmas.length_toList sh)
+    (fun a ha => by
+      rw [AnyBuf.Lemmas.view_dims]
+      exact hO a (by rw [HTuple.Lemmas.length_toList]; exact ha)) (fun i => hS i) φ' hφ,
     AnyBuf.Lemmas.read_ofTensor_toFin dx j]
   simp only [cotOf_eq_sum]
 

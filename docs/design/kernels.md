@@ -364,6 +364,54 @@ it.
    written with `Tensor.ofFn`. Proposed: convert the scalar through `HostScalar` (or a boxed cast) instead of
    `unsafeCast` on an unboxed value.
 
+7. *A compiled launch with several outputs.* On the host, `Kernel.runAll` with two outputs is run by the
+   interpreter (`Host/Jit/KernelOps.lean`: compiled code for one output only), and the interpreter stops the
+   program above `semanticsSmall = 2^16` work items. Hit: the derivative program of forward mode, whose outputs
+   are the value and the tangent; before the work-around below, the pullback of a map over 16 000 entries took
+   0.37 s. Proposed: `launchNewWith`/`launchWith` compiled for a list of outputs. With it `fwdDerivImpl` goes
+   away and the value and the tangent are one pass again.
+
+## Compiled launches (2026-12-09)
+
+What the compiled code of a derivative runs, and three things that made it slow. Measured with `sitebench`
+(`Benchmarks/NumLeanADSiteBench.lean`): the value and the pullback of one cotangent, through the launches and
+through the differentiated specification (`autodiff.kernelSites false`, loops of the host).
+
+* **The launch of two outputs is interpreted** (item 7 above). `foo.fwdDeriv` is logically one launch of the
+  derivative program, `runAll`, and the theorems are about that. Its compiled code is `foo.fwdDerivImpl`
+  (`@[csimp]`, `foo.fwdDeriv_eq_impl`): the launch `foo` and the launch of the program of the tangent output
+  alone, `Kernel.selectOut` (`Kernel.Lemmas.runAll_two_snd`, `fwd_runAll_fst`, `Fwd/Launch.lean`). Two launches
+  of one output, both compiled; a pullback that uses the tangent only runs one of them.
+* **The kernel object of a pattern launch was built at every call.** `PatternKernel.run`, `tanRun`, `slotBuf`,
+  `slotBufTape`, `gather` and `pullOne` computed their program (`K.forward.toKernel`, `(K.tapeK st).toKernel`,
+  …) inside the function, where `K` is an argument; the memo of the host then hashed and compared the new object
+  with the kept one. About 100 µs per call. They now take the object as an argument with a default (`obj`,
+  `hobj : obj = …`, the idiom of `ElemKernel.run`): the default is elaborated at the call, where `K` is a
+  constant, so the object is a closed term that the compiled code builds once. For `pullOne` the number of axes
+  of the items is `q.size` of the rank of the index type instead of `sh.toList.length`, which is not closed
+  when the extents are variables.
+* **Three launches for a read of the item's own row.** The value, launch A (the cotangents of the slots) and
+  launch B (the gather). Open: when the slots of an input are its entries in order (the own index, a row read
+  with the row as the block), the slot buffer is the cotangent and launch B is a copy.
+
+Indicative numbers only: the machine was running other jobs (load average 2 to 5), one thread
+(`NUMLEAN_THREADS=1`, pinned). µs, median of 20, value and pullback:
+
+| site | items | launches | specification |
+|---|---|---|---|
+| `gray` (row of three channels, two axes) | 1 024 | 15 | 10 |
+| | 16 384 | 82 | 156 |
+| | 262 144 | 1 326 | 2 299 |
+| `weighted` (row of two and a vector) | 1 024 | 15 | 3 |
+| | 16 384 | 98 | 53 |
+| | 262 144 | 1 373 | 813 |
+| `smooth` (map, `v² + 2 sin v`) | 1 024 | 19 | 16 |
+| | 16 384 | 257 | 246 |
+| | 262 144 | 4 166 | 3 740 |
+
+Before the first two changes the same rows were 487, 821, 1 512 µs (`gray`), 323, 821, 1 625 µs (`weighted`) and
+13 ms, 367 ms, 929 ms (`smooth`) at 1 024, 16 384 and 65 536 items, for the pullback alone.
+
 ## What is proved
 
 There is no `sorry` in `NumLeanADKernel`. (`kernel_fwd.stage` is a debugging option that cuts a generated proof

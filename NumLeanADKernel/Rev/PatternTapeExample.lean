@@ -227,7 +227,7 @@ info: def NumLeanADKernel.PatternTapeExample.lap2O.revDeriv : {R Rs : Type} →
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
   (lap2O ny nx u, fun w =>
     flux2K.pullOne (flux2K.patAt 0) (flux2K.off 0) lap2O.fwdRules allActive (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w
-      0 (Fin ny × Fin nx))
+      0 (Fin ny × Fin nx) (flux2K.oneK (flux2K.patAt 0) (flux2K.off 0) hp(•, •).size lap2O.fwdRules).toKernel ⋯)
 -/
 #guard_msgs in
 #print lap2O.revDeriv
@@ -240,8 +240,11 @@ info: def NumLeanADKernel.PatternTapeExample.lap2T.revDeriv : {R Rs : Type} →
         [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
   (lap2T ny nx u, fun w =>
-    let A := flux2K.slotBufTape lap2T.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx);
-    flux2K.gather (flux2K.patAt 0) (flux2K.off 0) (↑ny, ↑nx, ()) () A 0)
+    let A :=
+      flux2K.slotBufTape lap2T.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx)
+        (flux2K.tapeK lap2T.revTape).toKernel ⋯;
+    flux2K.gather (flux2K.patAt 0) (flux2K.off 0) (↑ny, ↑nx, ()) () A 0
+      (flux2K.gatherT (flux2K.patAt 0) (flux2K.off 0)).toKernel ⋯)
 -/
 #guard_msgs in
 #print lap2T.revDeriv
@@ -286,8 +289,11 @@ info: def NumLeanADKernel.PatternTapeExample.dot1.revDeriv : {R Rs : Type} →
         [KernelOps R] → {n : ℕ} → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n] × R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x y =>
   (dot1 x y, fun w =>
-    let A := dotK.slotBuf dot1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, AnyBuf.ofTensor y, ()) w (Fin n);
-    (dotK.gather (dotK.patAt 0) (dotK.off 0) (↑n, ()) () A 0, dotK.gather (dotK.patAt 1) (dotK.off 1) (↑n, ()) () A 0))
+    let A :=
+      dotK.slotBuf dot1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, AnyBuf.ofTensor y, ()) w (Fin n)
+        (dotK.slotCot dot1.fwdRules).toKernel ⋯;
+    (dotK.gather (dotK.patAt 0) (dotK.off 0) (↑n, ()) () A 0 (dotK.gatherT (dotK.patAt 0) (dotK.off 0)).toKernel ⋯,
+      dotK.gather (dotK.patAt 1) (dotK.off 1) (↑n, ()) () A 0 (dotK.gatherT (dotK.patAt 1) (dotK.off 1)).toKernel ⋯))
 -/
 #guard_msgs in
 #print dot1.revDeriv

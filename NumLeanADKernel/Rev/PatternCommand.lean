@@ -92,7 +92,7 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs _ => do
     let body := (info.value.instantiateLevelParams info.levelParams lvls).beta xs
-    unless body.isAppOf ``NumLean.KernelLang.PatternKernel.run && body.getAppNumArgs == 22 do
+    unless body.isAppOf ``NumLean.KernelLang.PatternKernel.run && body.getAppNumArgs == 24 do
       throwError "{cmd}: the body of {.ofConstName foo} is not an application of `PatternKernel.run` (the \
         forward launch of a kernel given as access patterns and a local function):{indentExpr body}"
     let args := body.getAppArgs

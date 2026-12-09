@@ -72,6 +72,13 @@ lean_exe «gradbench-time» where
   root := `NumLeanADGradBenchTime
   moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
 
+/-- Reverse mode of kernel sites, the launches of the derivative kernels against the specification; see
+`Benchmarks/NumLeanADSiteBench.lean`. -/
+lean_exe «sitebench» where
+  srcDir := "Benchmarks"
+  root := `NumLeanADSiteBench
+  moreLinkArgs := #["-Wl,-rpath,$ORIGIN/../../packages/NumLean/.lake/build/lib"]
+
 /-- Per-element cost of `Tensor.ofFn`, `getElem` and `dot` on `Float64` against raw `FloatArray`
 loops; imports `NumLean` only. See `Benchmarks/NumLeanADMicroBench.lean`. -/
 lean_exe «microbench» where

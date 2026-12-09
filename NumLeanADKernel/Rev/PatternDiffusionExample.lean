@@ -77,9 +77,12 @@ info: def NumLeanADKernel.PatternDiffusionExample.step.revDeriv : {R Rs : Type} 
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u κ =>
   (step ny nx u κ, fun w =>
     let A :=
-      stepK.slotBufTape step.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, AnyBuf.ofTensor κ, ()) w (Fin ny × Fin nx);
-    (stepK.gather (stepK.patAt 0) (stepK.off 0) (↑ny, ↑nx, ()) () A 0,
-      stepK.gather (stepK.patAt 1) (stepK.off 1) (↑ny, ↑nx, ()) () A 0))
+      stepK.slotBufTape step.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, AnyBuf.ofTensor κ, ()) w (Fin ny × Fin nx)
+        (stepK.tapeK step.revTape).toKernel ⋯;
+    (stepK.gather (stepK.patAt 0) (stepK.off 0) (↑ny, ↑nx, ()) () A 0
+        (stepK.gatherT (stepK.patAt 0) (stepK.off 0)).toKernel ⋯,
+      stepK.gather (stepK.patAt 1) (stepK.off 1) (↑ny, ↑nx, ()) () A 0
+        (stepK.gatherT (stepK.patAt 1) (stepK.off 1)).toKernel ⋯))
 -/
 #guard_msgs in
 #print step.revDeriv

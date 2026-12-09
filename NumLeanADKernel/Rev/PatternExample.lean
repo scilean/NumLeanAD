@@ -104,8 +104,10 @@ info: def NumLeanADKernel.PatternExample.quad1.revDeriv : {R Rs : Type} →
       [inst_1 : SmallTensorOps R fun {r} => Rt] → [KernelOps R] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x =>
   (quad1 x, fun w =>
-    let A := quadK.slotBufTape quad1.revTape (↑n, ()) () (AnyBuf.ofTensor x, ()) w (Fin n);
-    quadK.gather (quadK.patAt 0) (quadK.off 0) (↑n, ()) () A 0)
+    let A :=
+      quadK.slotBufTape quad1.revTape (↑n, ()) () (AnyBuf.ofTensor x, ()) w (Fin n) (quadK.tapeK quad1.revTape).toKernel
+        ⋯;
+    quadK.gather (quadK.patAt 0) (quadK.off 0) (↑n, ()) () A 0 (quadK.gatherT (quadK.patAt 0) (quadK.off 0)).toKernel ⋯)
 -/
 #guard_msgs in
 #print quad1.revDeriv
@@ -117,8 +119,8 @@ info: def NumLeanADKernel.PatternExample.quad1.fwdDeriv : {R Rs : Type} →
       [inst_1 : SmallTensorOps R fun {r} => Rt] → [KernelOps R] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x dx =>
   (quad1 x,
-    quadK.tanRun quad1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, ()) (AnyBuf.ofTensor dx, ()) (Fin n) (Fin n)
-      ⋯)
+    quadK.tanRun quad1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, ()) (AnyBuf.ofTensor dx, ()) (Fin n) (Fin n) ⋯
+      (quadK.tanK quad1.fwdRules).toKernel ⋯)
 -/
 #guard_msgs in
 #print quad1.fwdDeriv
@@ -357,8 +359,11 @@ info: def NumLeanADKernel.PatternExample.lap2.revDeriv : {R Rs : Type} →
         [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
   (lap2 ny nx u, fun w =>
-    let A := lap2K.slotBufTape lap2.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx);
-    lap2K.gather (lap2K.patAt 0) (lap2K.off 0) (↑ny, ↑nx, ()) () A 0)
+    let A :=
+      lap2K.slotBufTape lap2.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx)
+        (lap2K.tapeK lap2.revTape).toKernel ⋯;
+    lap2K.gather (lap2K.patAt 0) (lap2K.off 0) (↑ny, ↑nx, ()) () A 0
+      (lap2K.gatherT (lap2K.patAt 0) (lap2K.off 0)).toKernel ⋯)
 -/
 #guard_msgs in
 #print lap2.revDeriv
@@ -588,9 +593,11 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
   (ellMul t colB ptrB itemsB x val, fun w =>
     let A :=
       ellK.slotBufTape ellMul.revTape (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
-        (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) w (Fin t.m);
-    (ellK.gather (ellK.patAt 0) (ellK.off 0) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0,
-      ellK.gather (ellK.patAt 1) (ellK.off 1) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0))
+        (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) w (Fin t.m) (ellK.tapeK ellMul.revTape).toKernel ⋯;
+    (ellK.gather (ellK.patAt 0) (ellK.off 0) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0
+        (ellK.gatherT (ellK.patAt 0) (ellK.off 0)).toKernel ⋯,
+      ellK.gather (ellK.patAt 1) (ellK.off 1) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0
+        (ellK.gatherT (ellK.patAt 1) (ellK.off 1)).toKernel ⋯))
 -/
 #guard_msgs in
 #print ellMul.revDeriv
@@ -607,7 +614,8 @@ info: def NumLeanADKernel.PatternExample.ellMul.fwdDeriv : {R Rs : Type} →
 fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] t colB ptrB itemsB x val dx dval =>
   (ellMul t colB ptrB itemsB x val,
     ellK.tanRun ellMul.fwdRules allActive (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
-      (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) (AnyBuf.ofTensor dx, AnyBuf.ofTensor dval, ()) (Fin t.m) (Fin t.m) ⋯)
+      (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) (AnyBuf.ofTensor dx, AnyBuf.ofTensor dval, ()) (Fin t.m) (Fin t.m) ⋯
+      (ellK.tanK ellMul.fwdRules).toKernel ⋯)
 -/
 #guard_msgs in
 #print ellMul.fwdDeriv
@@ -827,8 +835,9 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
   (ellMulV t colB ptrB itemsB x val, fun w =>
     let A :=
       ellK.slotBufTape ellMulV.revTape (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
-        (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) w (Fin t.m);
-    ellK.gather (ellK.patAt 1) (ellK.off 1) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0)
+        (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) w (Fin t.m) (ellK.tapeK ellMulV.revTape).toKernel ⋯;
+    ellK.gather (ellK.patAt 1) (ellK.off 1) (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ()) A 0
+      (ellK.gatherT (ellK.patAt 1) (ellK.off 1)).toKernel ⋯)
 -/
 #guard_msgs in
 #print ellMulV.revDeriv

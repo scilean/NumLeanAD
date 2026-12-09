@@ -19,6 +19,9 @@ the derivative program**, `(k.fwd …).runAll`, which returns the value and the 
   its inputs;
 * `Kernel.Lemmas.fwd_runAll_fst`: the first output of the launch of `k.fwd` is the launch of `k`, in every
   model;
+* `Kernel.Lemmas.runAll_two_snd`: the second output of a launch of two outputs is the launch of the program of
+  that output (`Kernel.selectOut`), a launch of one output; with `fwd_runAll_fst`, the compiled code of the
+  derivative launch (`foo.fwdDerivImpl` of `kernel_fwd`);
 * `Kernel.Lemmas.hasFwdFDeriv_run`: `HasFwdFDeriv R` of `fun x => k.run …`, with the derivative
   `fun x dx => (k.fwd …).runAll …`.
 -/
@@ -109,6 +112,29 @@ theorem runAll_two (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig
       (k.evalTensorAt params ins gdims 0 t₀, k.evalTensorAt params ins gdims 1 t₁, ()) := by
   rw [runAll_eq]
   rfl
+
+omit [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ToReal R] [LawfulROps R] [TensorRingOps Rs R]
+  [LawfulTensorRingOps Rs R] [KernelOps R] in
+/-- **The launch of the program of the second output is independent** when the launch of the two outputs is. -/
+theorem independent_selectOut_snd (k : Kernel) {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
+    {gdims : List Nat} {m₀ m₁ : Nat} (h : k.IndependentAll params bufs gdims [m₀, m₁]) (j : Var k.sig.outs .real)
+    (hj : j.idx = 1) : (k.selectOut j).Independent params bufs gdims m₁ :=
+  independent_selectOut k j params bufs gdims m₁ h.1 (by rw [hj]; exact h.2 1 (by simp))
+
+omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
+/-- **The second output of a launch that returns two outputs is the launch of the program of that output**
+(`Kernel.selectOut`), a launch of one output. A backend that compiles the launches of one output only (the
+host, `NumLean/Kernel/Host/Jit/KernelOps.lean`) runs the right-hand side compiled and the left-hand side by the
+interpreter. -/
+theorem runAll_two_snd (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat)
+    {m₀ m₁ : Nat} (t₀ : R^[m₀]) (t₁ : R^[m₁])
+    (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims [m₀, m₁]) (j : Var k.sig.outs .real)
+    (hj : j.idx = 1) :
+    (k.runAll params ins gdims (ms := [m₀, m₁]) (t₀, t₁, ()) h).2.1 =
+      (k.selectOut j).run params ins gdims t₁ (independent_selectOut_snd k h j hj) := by
+  rw [runAll_two]
+  refine Eq.trans ?_ (Kernel.Lemmas.run_eq (k.selectOut j) params ins gdims t₁ _).symm
+  rw [evalTensor_selectOut, hj]
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- **The first output of the launch of the derivative program is the launch of the program**, in every model
