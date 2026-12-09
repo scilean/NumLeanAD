@@ -435,6 +435,25 @@ Before these changes the pullback alone took 487, 821, 1 512 µs (`gray`), 323, 
 µs at 16 384 items and `gray` 82 µs. What is left at 1 024 items is the fixed cost of two launches of a kernel
 made at run time (item 2 asked of NumLean). `smooth` is two passes of `sin` and `cos` on either side.
 
+**A read along an axis is not faster than the specification yet** (2026-12-10; a later run of the same kind,
+load average 5, so compare the two columns of a row and not the rows of the two tables). `pdist`: the squared
+distances of all pairs of `n` points and `n` centres of the plane, differentiated in the centres.
+
+| site | items | launches | specification |
+|---|---|---|---|
+| `pdist` (rows of two along each axis, pullback in the second) | 1 024 | 29 | 13 |
+| | 16 384 | 159 | 201 |
+| | 262 144 | 4 264 | 3 206 |
+
+The pullback of the specification is one pass over the items that accumulates into the `2 n` entries of the
+centres. The launches are the sweep, which writes the cotangents of the slots of every item (`2 n²` numbers),
+and a launch over the entries of the centres, each of which walks a column of that buffer: at 262 144 items the
+buffer is 4 MB and the walk has a stride of 8 kB. A read along the first axis walks rows and has no such cost.
+What the class wants is the pass of the specification, as a launch: the sweep adding into the cotangent of the
+centres, per thread, and a sum of the threads at the end. That is the reduction of small arrays over the items
+asked of NumLean (item 5); until then the axis classes are covered and correct, and the scheme is the general
+one (one sweep, one delivery per input), not the fastest one for this class.
+
 ## What is proved
 
 There is no `sorry` in `NumLeanADKernel`. (`kernel_fwd.stage` is a debugging option that cuts a generated proof

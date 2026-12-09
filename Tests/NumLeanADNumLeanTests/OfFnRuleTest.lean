@@ -136,3 +136,25 @@ example {m : ℕ} :
         (Tensor.ofFn fun ij : Fin m × Fin n => x[ij] * dx[ij] + x[ij] * dx[ij] : R^[m, n]))) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
+
+/-! ### A read whose proof mentions the index of the fold
+
+`fun y : R^[n] => ⊞ ij => P[ij.1, 0] * y[ij.2]` with `P : R^[m, 2]`: the read `P[ij.1, 0]` is at the typed index
+`(ij.1, ⟨0, h ij⟩)`, with a proof that mentions `ij`. Under the `let i := fromFin j` of the pullback's fold,
+`Lean.Meta.letToHave` finds a dependence on the value of `i` that is not one, and `simp` rewrote nothing under
+it: the `conj y • dy` of the product rule stayed in the program, and `autodiff` refused the program. The output
+of the engine has that `let` as a `have` (`DataSynth.letsToHaves`), so the body is normalized. -/
+
+/-- The reverse output: no conjugation is left under the fold. -/
+example {m : ℕ} (P : R^[m, 2]) :
+    (letI := rclikeOfOps R;
+      revFDeriv R (fun y : R^[n] =>
+        (Tensor.ofFn fun ij : Fin m × Fin n => P[ij.1, 0] * y[ij.2] : R^[m, n]))) =
+    (letI := rclikeOfOps R; fun y =>
+      ((Tensor.ofFn fun ij : Fin m × Fin n => P[ij.1, 0] * y[ij.2] : R^[m, n]), fun dy =>
+        Fin.foldl (m * n) (fun dx j =>
+          let i : Fin m × Fin n := NumLean.IndexType.fromFin j
+          dx.set i.2 (dx[i.2] + P[i.1, 0] * dy[i])) (0 : R^[n]))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+  rfl

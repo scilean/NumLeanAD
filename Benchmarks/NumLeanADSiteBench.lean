@@ -18,7 +18,10 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
 * `gray`: a function of the three channels of every pixel of an image `n × n × 3` (the rows of the items of a
   launch with two axes: the reverse sweep and one gather);
 * `weighted`: a row of a matrix `n² × 2` and a vector at the index of the item;
-* `smooth`: a map over `n²` entries (the derivative program of the kernel of the tree).
+* `smooth`: a map over `n²` entries (the derivative program of the kernel of the tree);
+* `pdist`: the squared distances of all pairs of `n` points and `n` centres of the plane, differentiated in the
+  centres (a read along the second axis: the reverse sweep, and a launch over the entries of the centres that
+  sums over the points).
 
 Each row has the value and the pullback of one cotangent: one warm-up (the launches of the derivative kernels are
 compiled at their first call), then `reps` runs (default 20); the median and the minimum wall time in µs, the
@@ -54,15 +57,25 @@ def smooth {n : Nat} (x : R^[n]) : R^[n] :=
 def smoothSpec {n : Nat} (x : R^[n]) : R^[n] :=
   x.map fun v => v * v + 2 * ROps.sin v
 
+def pdist {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
+  Tensor.ofFnK fun ij =>
+    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+
+def pdistSpec {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
+  Tensor.ofFnK fun ij =>
+    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+
 autodiff gray in x (rules := rev)
 autodiff weighted in x (rules := rev)
 autodiff smooth in x (rules := rev)
+autodiff pdist in C (rules := rev)
 
 set_option autodiff.kernelSites false
 
 autodiff graySpec in x (rules := rev)
 autodiff weightedSpec in x (rules := rev)
 autodiff smoothSpec in x (rules := rev)
+autodiff pdistSpec in C (rules := rev)
 
 end Programs
 
@@ -144,6 +157,9 @@ def main (args : List String) : IO Unit := do
   let w := data 13 (Fin (n * n))
   row "weighted" reps (fun _ => both (weighted.revDeriv y x) w) (fun _ => both (weightedSpec.revDeriv y x) w)
   row "smooth" reps (fun _ => both (smooth.revDeriv y) w) (fun _ => both (smoothSpec.revDeriv y) w)
+  let pts := data 17 (Fin n × Fin 2)
+  let ctr := data 19 (Fin n × Fin 2)
+  row "pdist" reps (fun _ => both (pdist.revDeriv pts ctr) wImg) (fun _ => both (pdistSpec.revDeriv pts ctr) wImg)
 
 end NumLeanADSiteBench
 

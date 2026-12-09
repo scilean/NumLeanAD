@@ -23,7 +23,9 @@ with its rules (`NumLeanADKernel/Site/`).
 * `withPreprocess pre synth`: the registered preprocessors in the order of their priorities (the higher first),
   each on the function that the one before left, then `synth` on the last prefix, and the proof transported back
   to `f`. Every entry of the engine goes through it (the tactic,
-  `data_synth%`, the simprocs).
+  `data_synth%`, the simprocs);
+* `letsToHaves`: in what the engine returns, a `let` whose body does not depend on its value but which
+  `Lean.Meta.letToHave` does not recognise as such is a `have`, so that `simp` normalizes under it.
 
 A preprocessor runs on every goal, so it must return `none` fast when it has nothing to do.
 -/
@@ -79,10 +81,51 @@ private unsafe def evalPreprocessorUnsafe (n : Name) : CoreM Preprocessor :=
 @[implemented_by evalPreprocessorUnsafe]
 opaque evalPreprocessor (n : Name) : CoreM Preprocessor
 
+/-- **The `let`s that `Lean.Meta.letToHave` gets wrong, as `have`s.** `simp` rewrites under `let x := v; b` only
+after `letToHave` has turned it into a `have`, and falls back to definitional simplification otherwise. That
+procedure is conservative: it reports a dependence on `v` whenever checking `b` unfolds `x`, which the type of a
+proof that mentions a projection of `x` does. The pullback of `Tensor.ofFn` over pairs is such a term
+(`let i := fromFin j; … P[(i.1, ⟨0, (h i).2⟩)] …`, the read `P[ij.1, 0]`): under its `let` nothing was
+normalized, and `conj y • dy` of the product rule stayed in the program.
+
+Here a `let` that `letToHave` leaves is decided by typechecking its body with the variable opaque, and becomes a
+`have` when that passes. Every other `let` stays as the rules wrote it (`simp` converts those itself). The result
+is equal to the term by definition. -/
+partial def letsToHaves (e : Expr) : MetaM Expr := do
+  unless (e.find? fun s => s.isLet && !s.letNondep!).isSome do return e
+  let e' ← letToHave e
+  if (e'.find? fun s => s.isLet && !s.letNondep!).isNone then return e
+  go e e'
+where
+  /-- The traversal of the term `e` next to `e'`, what `letToHave` made of it (the same term up to the flags of
+  its `let`s). Where the two differ in shape the term is left as it is. -/
+  go (e e' : Expr) : MetaM Expr := do
+    match e, e' with
+    | .letE n t v b nondep, .letE _ _ v' b' nondep' =>
+      let v ← go v v'
+      -- a `let` that `letToHave` left: decided exactly
+      let nondep ← if nondep || nondep' then pure nondep else
+        withLocalDeclD n t fun x => isTypeCorrect (b.instantiate1 x)
+      let b ← withLetDecl n t v (nondep := nondep) fun x =>
+        return (← go (b.instantiate1 x) (b'.instantiate1 x)).abstract #[x]
+      return .letE n t v b nondep
+    | .lam n t b bi, .lam _ _ b' _ =>
+      let b ← withLocalDecl n bi t fun x =>
+        return (← go (b.instantiate1 x) (b'.instantiate1 x)).abstract #[x]
+      return .lam n t b bi
+    | .app f a, .app f' a' => return e.updateApp! (← go f f') (← go a a')
+    | .mdata _ b, .mdata _ b' => return e.updateMData! (← go b b')
+    | .proj _ _ b, .proj _ _ b' => return e.updateProj! (← go b b')
+    | _, _ => return e
+
 /-- `synth` on the goal `pre = R K … f` after the registered preprocessors: each may replace `f` by an equal
 function; the engine runs on the last one, and its proof of `R K … f̃ f'` is transported to `R K … f f'`
-along the equations (`Eq.mpr`), so the caller gets a result of the goal it asked for. -/
+along the equations (`Eq.mpr`), so the caller gets a result of the goal it asked for. The output goes through
+`letsToHaves`. -/
 def withPreprocess (pre : Expr) (synth : Expr → MetaM Result) : MetaM Result := do
+  let synth (pre : Expr) : MetaM Result := do
+    let r ← synth pre
+    return { r with «out» := ← letsToHaves r.out }
   let names := preprocessExt.getState (← getEnv)
   if names.isEmpty then return ← synth pre
   let mut cur := pre
