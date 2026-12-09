@@ -15,7 +15,7 @@ is the tensor `Tensor.ofFn f` (`NumLean.Tensor.Lemmas.ofFnK_eq`). So a function 
 differentiated as it is: the preprocessor `ofFnKSpec` rewrites every site that is still in the function of a goal
 to its specification, and the rules of `Tensor.ofFn` apply.
 
-It runs last (priority `100`). The library `NumLeanADKernel` registers a preprocessor before it that turns the
+It runs after the preprocessors of the kernel library (priority `100`). The library `NumLeanADKernel` registers a preprocessor before it that turns the
 sites it covers into launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`); what that
 one leaves, and every site when that library is not imported, is differentiated through the specification.
 

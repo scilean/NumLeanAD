@@ -1,0 +1,613 @@
+/-
+Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+import NumLeanADKernel.Rev.PatternRun
+import NumLeanADKernel.Site.Launch
+import NumLean.Kernel.IR.IndexLemmas
+
+/-!
+# The reads of a per-element kernel as slots
+
+A per-element kernel that `compile_ofFn` made from the body of a function reads its buffers where the body reads
+the tensors: `x[i]` of the item `i` is `Expr.load x Expr.gid`, the entry `c` of the row `i` of an `n × s` tensor
+is `Expr.load x (c + s * gid)`. Reverse mode of a launch needs the kernel in another form, **what an item reads
+and what it computes from the values it read** (`PatternKernel`, `Rev/Pattern.lean`): the reads are then access
+patterns, whose transposes say where the cotangent of a read goes, and the computation is a local function of
+the values, which is differentiated by itself.
+
+This file takes a per-element kernel to that form, and proves that the launch is the same.
+
+* `ReadAbs S S'`, `Expr.abs`, `Stmt.abs`, `Body.abs`: **the traversal**. A buffer of the kernel is kept (it is a
+  buffer of `S'`) or it is a differentiated input (`BufRole`); a load of an input at an index expression is
+  replaced by what `ReadAbs.read` gives for the expression. `Expr.absOk`, `Stmt.absOk`, `Body.absOk`: the check
+  that every read of an input was replaced, and that no input is looked at in another way (its length, a
+  vector load).
+* `ReadAbs.Sound`, `Expr.Lemmas.eval_abs`, `Stmt.Lemmas.eval_abs`, `Body.Lemmas.eval_abs`: a program that passes
+  the check computes the same after the traversal, in contexts in which the replacements have the values of the
+  loads.
+* `ReadKind`: **the reads that are recognised**: at the index of the work item (`own`, the identity pattern),
+  and at the entries of the row of the work item (`block s`, the block pattern). The index of the work item is
+  `gid`, or its row-major form in a launch with two axes (`Expr.isGid`), which names the parameter that holds
+  the extent of the second axis (`DimOK`).
+* `PatternKernel.ofSite k P kinds dp role`: **the pattern kernel of a per-element kernel**: the kept buffers `P`,
+  one pattern per input, and the body of `k` with a read of the slot `c` of the input `a` replaced by the
+  component `c` of the slot array `a`.
+* `PatternKernel.Lemmas.ofSite_run`: **the forward launch of the pattern kernel is the launch of `k`**.
+
+In every model, with no law of the scalar: nothing here is about derivatives.
+-/
+
+namespace NumLean.KernelLang
+
+open NumLean NumLean.Tensor
+
+/-! ### The traversal -/
+
+/-- **What a buffer of a kernel becomes**: a buffer of the new signature, or the differentiated input number
+`a` (a buffer of reals). In the universe of the programs, so that the roles of the buffers of a signature are
+written with `Var.cons`. -/
+inductive BufRole (bufs' : List Ty) : Ty → Type 2 where
+  | keep {τ : Ty} (b : Var bufs' τ) : BufRole bufs' τ
+  | input (a : Nat) : BufRole bufs' .real
+
+/-- **How the reads of a program over `S` are written over `S'`**: the parameters and the kept buffers are
+renamed, and a load of the input `a` at the index expression `i` is the expression `read a i` (none: the read is
+not recognised). -/
+structure ReadAbs (S S' : Sig) where
+  param : {τ : Ty} → Var S.params τ → Var S'.params τ
+  role : {τ : Ty} → Var S.bufs τ → BufRole S'.bufs τ
+  read : (a : Nat) → {Γ : List Ty} → Expr S Γ .int → Option (Expr S' Γ .real)
+
+variable {S S' : Sig}
+
+/-- The load of the buffer with the role `r` at the index `i` (`i'`: `i` after the traversal). -/
+def ReadAbs.load (A : ReadAbs S S') {Γ : List Ty} (i : Expr S Γ .int) (i' : Expr S' Γ .int) :
+    {τ : Ty} → BufRole S'.bufs τ → Expr S' Γ τ
+  | _, .keep b' => .load b' i'
+  | _, .input a => (A.read a i).getD (.litNat 0)
+
+/-- **The expression with its reads written over `S'`.** Where the check `Expr.absOk` fails the result is
+arbitrary. -/
+def Expr.abs (A : ReadAbs S S') {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Expr S' Γ τ
+  | _, .var v => .var v
+  | _, .param v => .param (A.param v)
+  | _, .gid => .gid
+  | _, .len b => match A.role b with
+    | .keep b' => .len b'
+    | .input _ => .litInt 0
+  | _, .dim b k => match A.role b with
+    | .keep b' => .dim b' k
+    | .input _ => .litInt 0
+  | _, .odim k => .odim k
+  | _, .loadv b n i => match A.role b with
+    | .keep b' => .loadv b' n (i.abs A)
+    | .input _ => .vconst (.litNat 0)
+  | _, .gaxis r k => .gaxis r k
+  | _, .load b i => A.load i (i.abs A) (A.role b)
+  | _, .litInt n => .litInt n
+  | _, .litNat n => .litNat n
+  | _, .litSci m s e => .litSci m s e
+  | _, .litBool b => .litBool b
+  | _, .runa op a => .runa op (a.abs A)
+  | _, .rbin op a b => .rbin op (a.abs A) (b.abs A)
+  | _, .ineg a => .ineg (a.abs A)
+  | _, .ibin op a b => .ibin op (a.abs A) (b.abs A)
+  | _, .rcmp op a b => .rcmp op (a.abs A) (b.abs A)
+  | _, .icmp op a b => .icmp op (a.abs A) (b.abs A)
+  | _, .not a => .not (a.abs A)
+  | _, .and a b => .and (a.abs A) (b.abs A)
+  | _, .or a b => .or (a.abs A) (b.abs A)
+  | _, .select c a b => .select (c.abs A) (a.abs A) (b.abs A)
+  | _, .toReal a => .toReal (a.abs A)
+  | _, .vofFn g => .vofFn fun j => (g j).abs A
+  | _, .vconst a => .vconst (a.abs A)
+  | _, .vuna op a => .vuna op (a.abs A)
+  | _, .vbin op a b => .vbin op (a.abs A) (b.abs A)
+  | _, .comp a k => .comp (a.abs A) (k.abs A)
+  | _, .call fn xs => .call fn fun i => (xs i).abs A
+  | _, .dot a b => .dot (a.abs A) (b.abs A)
+
+/-- The role is a kept buffer. -/
+def BufRole.isKeep {bufs' : List Ty} : {τ : Ty} → BufRole bufs' τ → Bool
+  | _, .keep _ => true
+  | _, .input _ => false
+
+/-- The check of a load: the index passes when the buffer is kept, and the read of an input is recognised. -/
+def ReadAbs.loadOk (A : ReadAbs S S') {Γ : List Ty} (i : Expr S Γ .int) (iOk : Bool) :
+    {τ : Ty} → BufRole S'.bufs τ → Bool
+  | _, .keep _ => iOk
+  | _, .input a => (A.read a i).isSome
+
+/-- **The check of the traversal**: every load of an input is a read that is recognised, and an input is not
+looked at in another way. -/
+def Expr.absOk (A : ReadAbs S S') {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+  | _, .var _ | _, .param _ | _, .gid | _, .odim _ | _, .gaxis _ _
+  | _, .litInt _ | _, .litNat _ | _, .litSci _ _ _ | _, .litBool _ => true
+  | _, .len b => (A.role b).isKeep
+  | _, .dim b _ => (A.role b).isKeep
+  | _, .loadv b _ i => (A.role b).isKeep && i.absOk A
+  | _, .load b i => A.loadOk i (i.absOk A) (A.role b)
+  | _, .runa _ a => a.absOk A
+  | _, .rbin _ a b => a.absOk A && b.absOk A
+  | _, .ineg a => a.absOk A
+  | _, .ibin _ a b => a.absOk A && b.absOk A
+  | _, .rcmp _ a b => a.absOk A && b.absOk A
+  | _, .icmp _ a b => a.absOk A && b.absOk A
+  | _, .not a => a.absOk A
+  | _, .and a b => a.absOk A && b.absOk A
+  | _, .or a b => a.absOk A && b.absOk A
+  | _, .select k a b => k.absOk A && a.absOk A && b.absOk A
+  | _, .toReal a => a.absOk A
+  | _, .vofFn f => (List.finRange _).all fun j => (f j).absOk A
+  | _, .vconst a => a.absOk A
+  | _, .vuna _ a => a.absOk A
+  | _, .vbin _ a b => a.absOk A && b.absOk A
+  | _, .comp a k => a.absOk A && k.absOk A
+  | _, .call _ xs => (List.finRange _).all fun i => (xs i).absOk A
+  | _, .dot a b => a.absOk A && b.absOk A
+
+/-- **The statement with its reads written over `S'`.** A store is dropped: the new signature has no buffer to
+store to, and a store does not change what the statement computes. -/
+def Stmt.abs (A : ReadAbs S S') : {Γ : List Ty} → Stmt S Γ → Stmt S' Γ
+  | _, .skip => .skip
+  | _, .seq a b => .seq (a.abs A) (b.abs A)
+  | _, .assign v e => .assign v (e.abs A)
+  | _, .setComp v k e => .setComp v (k.abs A) (e.abs A)
+  | _, .letMut e rest => .letMut (e.abs A) (rest.abs A)
+  | _, .ite c t e => .ite (c.abs A) (t.abs A) (e.abs A)
+  | _, .forRange lo hi body => .forRange (lo.abs A) (hi.abs A) (body.abs A)
+  | _, .store _ _ _ => .skip
+
+/-- The check of the traversal of a statement. -/
+def Stmt.absOk (A : ReadAbs S S') : {Γ : List Ty} → Stmt S Γ → Bool
+  | _, .skip => true
+  | _, .seq a b => a.absOk A && b.absOk A
+  | _, .assign _ e => e.absOk A
+  | _, .setComp _ k e => k.absOk A && e.absOk A
+  | _, .letMut e rest => e.absOk A && rest.absOk A
+  | _, .ite c t e => c.absOk A && t.absOk A && e.absOk A
+  | _, .forRange lo hi body => lo.absOk A && hi.absOk A && body.absOk A
+  | _, .store _ _ _ => true
+
+/-- **The body with its reads written over `S'`.** -/
+def Body.abs (A : ReadAbs S S') : {Γ : List Ty} → {τ : Ty} → Body S Γ τ → Body S' Γ τ
+  | _, _, .ret e => .ret (e.abs A)
+  | _, _, .letMut e rest => .letMut (e.abs A) (rest.abs A)
+  | _, _, .seq s rest => .seq (s.abs A) (rest.abs A)
+
+/-- The check of the traversal of a body. -/
+def Body.absOk (A : ReadAbs S S') : {Γ : List Ty} → {τ : Ty} → Body S Γ τ → Bool
+  | _, _, .ret e => e.absOk A
+  | _, _, .letMut e rest => e.absOk A && rest.absOk A
+  | _, _, .seq s rest => s.absOk A && rest.absOk A
+
+/-! ### What the traversal keeps -/
+
+section Sound
+
+variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+/-- **The contexts agree along the traversal**: the parameters and the kept buffers are the same, the position
+is the same, and the expression of a read of an input has the value of the load. -/
+structure ReadAbs.Sound (A : ReadAbs S S') (c : Ctx R S) (c' : Ctx R S') : Prop where
+  param : ∀ {τ : Ty} (v : Var S.params τ), c'.params.get (A.param v) = c.params.get v
+  keep : ∀ {τ : Ty} (b : Var S.bufs τ) (b' : Var S'.bufs τ), A.role b = .keep b' → c'.bufs.get b' = c.bufs.get b
+  gid : c'.gid = c.gid
+  odims : c'.odims = c.odims
+  read : ∀ (b : Var S.bufs .real) (a : Nat), A.role b = .input a → ∀ {Γ : List Ty} (i : Expr S Γ .int)
+    (r : Expr S' Γ .real) (ρ : Env R Γ), A.read a i = some r → r.eval c' ρ = (c.bufs.get b).read (i.eval c ρ)
+
+variable {A : ReadAbs S S'} {c : Ctx R S} {c' : Ctx R S'}
+
+/-- **An expression that passes the check computes the same after the traversal.** -/
+theorem Expr.Lemmas.eval_abs (h : A.Sound c c') {Γ : List Ty} (ρ : Env R Γ) {τ : Ty} (e : Expr S Γ τ)
+    (he : e.absOk A = true) : (e.abs A).eval c' ρ = e.eval c ρ := by
+  induction e with
+  | len b =>
+    simp only [Expr.absOk] at he
+    simp only [Expr.abs]
+    generalize hr : A.role b = r at he
+    cases r with
+    | keep b' => simp only [Expr.eval, h.keep b b' hr]
+    | input a => cases he
+  | dim b k =>
+    simp only [Expr.absOk] at he
+    simp only [Expr.abs]
+    generalize hr : A.role b = r at he
+    cases r with
+    | keep b' => simp only [Expr.eval, h.keep b b' hr]
+    | input a => cases he
+  | loadv b n i ih =>
+    simp only [Expr.absOk, Bool.and_eq_true] at he
+    simp only [Expr.abs]
+    generalize hr : A.role b = r at he
+    cases r with
+    | keep b' => simp only [Expr.eval, h.keep b b' hr, ih he.2]
+    | input a => cases he.1
+  | load b i ih =>
+    simp only [Expr.absOk] at he
+    simp only [Expr.abs]
+    generalize hr : A.role b = r at he
+    cases r with
+    | keep b' =>
+      simp only [ReadAbs.loadOk] at he
+      simp only [ReadAbs.load, Expr.eval, h.keep b b' hr, ih he]
+    | input a =>
+      simp only [ReadAbs.loadOk, Option.isSome_iff_exists] at he
+      obtain ⟨r, hr'⟩ := he
+      simp only [ReadAbs.load, hr', Option.getD_some, Expr.eval]
+      exact h.read b a hr i r ρ hr'
+  | vofFn f ih =>
+    simp only [Expr.absOk, List.all_eq_true] at he
+    simp only [Expr.abs, Expr.eval]
+    congr 1
+    funext j
+    exact ih j (he j (List.mem_finRange j))
+  | call f xs ih =>
+    simp only [Expr.absOk, List.all_eq_true] at he
+    simp only [Expr.abs, Expr.eval]
+    congr 2
+    funext j
+    exact ih j (he j (List.mem_finRange j))
+  | _ => simp_all [Expr.absOk, Expr.abs, Expr.eval, h.param, h.gid, h.odims]
+
+/-- **A statement that passes the check leaves the same variables after the traversal.** -/
+theorem Stmt.Lemmas.eval_abs (h : A.Sound c c') {Γ : List Ty} (s : Stmt S Γ) (hs : s.absOk A = true) :
+    ∀ ρ : Env R Γ, (s.abs A).eval c' ρ = s.eval c ρ := by
+  induction s with
+  | skip => exact fun _ => rfl
+  | seq a b iha ihb =>
+    simp only [Stmt.absOk, Bool.and_eq_true] at hs
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, iha hs.1, ihb hs.2]
+  | assign v e =>
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, Expr.Lemmas.eval_abs h ρ e hs]
+  | setComp v k e =>
+    simp only [Stmt.absOk, Bool.and_eq_true] at hs
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, Expr.Lemmas.eval_abs h ρ k hs.1, Expr.Lemmas.eval_abs h ρ e hs.2]
+  | letMut e rest ih =>
+    simp only [Stmt.absOk, Bool.and_eq_true] at hs
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, Expr.Lemmas.eval_abs h ρ e hs.1, ih hs.2]
+  | ite k t e iht ihe =>
+    simp only [Stmt.absOk, Bool.and_eq_true] at hs
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, Expr.Lemmas.eval_abs h ρ k hs.1.1, iht hs.1.2, ihe hs.2]
+  | forRange lo hi body ih =>
+    simp only [Stmt.absOk, Bool.and_eq_true] at hs
+    intro ρ
+    simp only [Stmt.abs, Stmt.eval, Expr.Lemmas.eval_abs h ρ lo hs.1.1, Expr.Lemmas.eval_abs h ρ hi hs.1.2, ih hs.2]
+  | store b i e => exact fun _ => rfl
+
+/-- **A body that passes the check returns the same after the traversal.** -/
+theorem Body.Lemmas.eval_abs (h : A.Sound c c') : ∀ {Γ : List Ty} {τ : Ty} (b : Body S Γ τ),
+    b.absOk A = true → ∀ ρ : Env R Γ, (b.abs A).eval c' ρ = b.eval c ρ
+  | _, _, .ret e, hb, ρ => Expr.Lemmas.eval_abs h ρ e hb
+  | _, _, .letMut e rest, hb, ρ => by
+    simp only [Body.absOk, Bool.and_eq_true] at hb
+    simp only [Body.abs, Body.eval, Expr.Lemmas.eval_abs h ρ e hb.1, Body.Lemmas.eval_abs h rest hb.2]
+  | _, _, .seq s rest, hb, ρ => by
+    simp only [Body.absOk, Bool.and_eq_true] at hb
+    simp only [Body.abs, Body.eval, Stmt.Lemmas.eval_abs h s hb.1, Body.Lemmas.eval_abs h rest hb.2]
+
+end Sound
+
+/-! ### The reads that are recognised -/
+
+/-- **A read that is recognised**: at the index of the work item (`x[i]` of the item `i`: the identity pattern),
+or at an entry of the row of the work item in a tensor with rows of `s` entries (`x[i, c]`: the block
+pattern). -/
+inductive ReadKind where
+  | own
+  | block (s : Nat)
+  deriving DecidableEq, Repr
+
+/-- The access pattern of the reads of a kind. -/
+def ReadKind.pat (B : Sig) : ReadKind → AccessPattern B
+  | .own => .identity B
+  | .block s => .block B s
+
+/-- **The index expression is the index of the work item**: `gid`, or, in a launch with two axes, its row-major
+form `gaxis 2 1 + nx * gaxis 2 0` (the form `compile_ofFn` gives the read `x[i, j]` of the item `(i, j)`), where
+`nx` is the parameter number `p` of `dp = some p`: the parameter that holds the extent of the second axis
+(`DimOK`). -/
+def Expr.isGid (dp : Option Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+  | _, .gid => true
+  | _, .ibin .add (.gaxis 2 1) (.ibin .mul (.param v) (.gaxis 2 0)) => dp == some v.idx
+  | _, _ => false
+
+/-- The index expression is that of the work item: slot `0` of the identity pattern. -/
+def Expr.ownSlot (dp : Option Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
+  if e.isGid dp then some 0 else none
+
+/-- The index expression is `c + s * i` with `c` below `s` and `i` the index of the work item, the entry `c` of
+the row of the work item: slot `c` of the block pattern (the form `compile_ofFn` gives the read `x[i, c]`). -/
+def Expr.blockSlot (dp : Option Nat) (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Nat
+  | _, .ibin .add (.litInt c) (.ibin .mul (.litInt s') e) =>
+    if s' = (s : Int) ∧ 0 ≤ c ∧ c < (s : Int) ∧ e.isGid dp = true then some c.toNat else none
+  | _, _ => none
+
+/-- **The slot that an index expression reads**, for the reads of a kind. -/
+def ReadKind.slot (dp : Option Nat) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
+  match κ with
+  | .own => e.ownSlot dp
+  | .block s => e.blockSlot dp s
+
+section Kinds
+
+variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+/-- **The parameter of the extent holds the extent**: in a launch with the extents `od`, every parameter of
+integers at the position `p` of `dp = some p` is the extent of the second axis. Nothing is asked with
+`dp = none`. -/
+def DimOK {ps : List Ty} (dp : Option Nat) (params : Env R ps) (od : List Nat) : Prop :=
+  ∀ p, dp = some p → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[1]?.getD 1 : Nat) : Int)
+
+/-- **An index expression that is the index of the work item evaluates to it**, in a context whose parameter of
+the extent holds the extent. -/
+theorem Expr.Lemmas.eval_of_isGid (dp : Option Nat) {Γ : List Ty} (e : Expr S Γ .int) (h : e.isGid dp = true)
+    (c : Ctx R S) (ρ : Env R Γ) (hd : DimOK dp c.params c.odims) : e.eval c ρ = (c.gid : Int) := by
+  unfold Expr.isGid at h
+  split at h
+  · rfl
+  · rename_i v _
+    have hv := hd v.idx (by simpa using h) v rfl
+    simp only [Expr.eval, IBin.eval, hv]
+    rw [Expr.Lemmas.axisIndex_two_zero, Expr.Lemmas.axisIndex_two_one,
+      Int.tmod_eq_emod_of_nonneg (Int.natCast_nonneg _)]
+    exact Int.emod_add_mul_ediv _ _
+  · cases h
+
+/-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
+at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with
+the position of the item whose parameter of the extent holds the extent. -/
+theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (dp : Option Nat) (κ : ReadKind) {Γ : List Ty}
+    (i : Expr S Γ .int) (k : Nat) (hk : κ.slot dp i = some k) :
+    k < (κ.pat B).slots ∧ ∀ (c₀ : Ctx R S) (ρ : Env R Γ) (c : Ctx R B) (x : BufView R .real), c.gid = c₀.gid →
+      DimOK dp c₀.params c₀.odims → (κ.pat B).slotVal c x k = x.read (i.eval c₀ ρ) := by
+  cases κ with
+  | own =>
+    simp only [ReadKind.slot, Expr.ownSlot] at hk
+    split at hk
+    · rename_i hg
+      obtain rfl := Option.some.inj hk
+      refine ⟨Nat.one_pos, fun c₀ ρ c x hgid hd => ?_⟩
+      rw [Expr.Lemmas.eval_of_isGid dp i hg c₀ ρ hd]
+      simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.identity, Expr.eval, Cmp.evalInt, Env.get, hgid]
+      rfl
+    · cases hk
+  | block s =>
+    simp only [ReadKind.slot] at hk
+    unfold Expr.blockSlot at hk
+    split at hk
+    · rename_i c s' e _
+      split at hk
+      · rename_i hc
+        obtain ⟨rfl, hc0, hcs, hg⟩ := hc
+        obtain rfl := Option.some.inj hk
+        refine ⟨by show c.toNat < s; omega, fun c₀ ρ cb x hgid hd => ?_⟩
+        have hlt : decide (((c.toNat : Nat) : Int) < (s : Int)) = true := by
+          rw [decide_eq_true_eq]; omega
+        simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.block, Expr.eval, Cmp.evalInt, Env.get,
+          IBin.eval, hgid, hlt, Bool.cond_true, Expr.Lemmas.eval_of_isGid dp e hg c₀ ρ hd]
+        congr 1
+        rw [Int.toNat_of_nonneg hc0, Int.mul_comm, Int.add_comm]
+      · cases hk
+    · cases hk
+
+end Kinds
+
+/-! ### A component of a slot array -/
+
+/-- **The component `k` of the slot array number `a`, as an expression** over a signature whose parameters hold
+the slot arrays of the list `ps` (at `emb`); none beyond the arrays and beyond the components of the array. -/
+def slotRef {α : Type 2} (sl : α → Nat) {params bufs' : List Ty} {Γ : List Ty} :
+    (ps : List α) → (emb : {τ : Ty} → Var (ps.map fun p => Ty.vec (sl p)) τ → Var params τ) → (a k : Nat) →
+      Option (Expr { params := params, bufs := bufs' } Γ .real)
+  | [], _, _, _ => none
+  | p :: _, emb, 0, k => if k < sl p then some (.comp (.param (emb .here)) (.litInt (k : Int))) else none
+  | _ :: ps, emb, a + 1, k => slotRef sl ps (fun v => emb (.there v)) a k
+
+section SlotRef
+
+variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+/-- **The expression of a component of a slot array computes the component** of the array of all the slots, in a
+context whose parameters at `emb` are the slices of that array (`sliceEnv`). -/
+theorem Lemmas.eval_slotRef {α : Type 2} (sl : α → Nat) {params bufs' : List Ty} {Γ : List Ty}
+    (c' : Ctx R { params := params, bufs := bufs' }) (ρ : Env R Γ) {n : Nat} (V : SmallTensor R h(n)) :
+    ∀ (ps : List α) (emb : {τ : Ty} → Var (ps.map fun p => Ty.vec (sl p)) τ → Var params τ) (off : Nat),
+      (∀ {τ : Ty} (v : Var (ps.map fun p => Ty.vec (sl p)) τ),
+        c'.params.get (emb v) = (sliceEnv sl V ps off).get v) →
+      ∀ (a k : Nat) (r : Expr { params := params, bufs := bufs' } Γ .real), slotRef sl ps emb a k = some r →
+        ∃ p, ps[a]? = some p ∧ k < sl p ∧
+          r.eval c' ρ = vcomp V ((off + ((ps.take a).map sl).sum + k : Nat) : Int)
+  | [], _, _, _, _, _, _, h => by cases h
+  | p :: ps, emb, off, hemb, 0, k, r, h => by
+    simp only [slotRef] at h
+    split at h
+    · rename_i hk
+      obtain rfl := Option.some.inj h
+      refine ⟨p, rfl, hk, ?_⟩
+      simp only [Expr.eval, hemb .here, List.take_zero, List.map_nil, List.sum_nil, Nat.add_zero]
+      exact NumLean.KernelLang.Lemmas.vcomp_ofFlat (s := h(sl p))
+        (fun j => vcomp V ((off + j.val : Nat) : Int)) ⟨k, by simpa using hk⟩
+    · cases h
+  | p :: ps, emb, off, hemb, a + 1, k, r, h => by
+    obtain ⟨q, hq, hk, e⟩ := Lemmas.eval_slotRef sl c' ρ V ps (fun v => emb (.there v)) (off + sl p)
+      (fun v => hemb (.there v)) a k r h
+    refine ⟨q, hq, hk, e.trans ?_⟩
+    simp only [List.take_succ_cons, List.map_cons, List.sum_cons]
+    congr 2
+    omega
+
+end SlotRef
+
+/-! ### The pattern kernel of a per-element kernel -/
+
+/-- The patterns of the inputs with the kinds `kinds`. -/
+abbrev sitePats (params P : List Ty) (kinds : List ReadKind) : List (AccessPattern { params := params, bufs := P }) :=
+  kinds.map (ReadKind.pat _)
+
+/-- **The traversal of a per-element kernel** whose inputs are read as `kinds` say: a parameter is behind the
+slot arrays, and the read of the slot `c` of the input `a` is the component `c` of the slot array `a`. -/
+def siteAbs (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+    (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) :
+    ReadAbs k.sig
+      { params := ((sitePats k.sig.params P kinds).map fun p => Ty.vec p.slots) ++ k.sig.params, bufs := P } where
+  param v := Var.inr _ v
+  role := role
+  read a _ i := ((kinds[a]?).bind fun κ => κ.slot dp i).bind fun c =>
+    slotRef AccessPattern.slots (sitePats k.sig.params P kinds) Var.inl a c
+
+/-- **The pattern kernel of a per-element kernel of reals**: the buffers `P` are kept (`role` says where each
+buffer of `k` goes), the inputs are read through the patterns of `kinds`, and the local function is the body of
+`k` with its reads of the inputs replaced by the components of the slot arrays. -/
+def PatternKernel.ofSite (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+    (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) : PatternKernel :=
+  .ofReal k.sig.params P (sitePats k.sig.params P kinds) (k.body.abs (siteAbs k P kinds dp role))
+
+section OfSite
+
+variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+/-- **The buffer `v` of the kernel is where its role says**, among the kept buffers `BP` and the inputs `X`. -/
+def BufRole.Holds {P : List Ty} {α : Type 2} (ps : List α) : {τ : Ty} → BufRole P τ → BufView R τ → Bufs R P →
+    Bufs R (ps.map fun _ => Ty.real) → Prop
+  | _, .keep b', v, BP, _ => BP.get b' = v
+  | _, .input a, v, _, X => ∃ x, (xVarsOf ps)[a]? = some x ∧ X.get x = v
+
+variable (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+  (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ)
+
+namespace PatternKernel.Lemmas
+
+omit [ROps R] [SmallTensorOps R Rt] in
+/-- The slots before those of the input `a`. -/
+theorem off_eq_sum (K : PatternKernel) (a : Nat) :
+    K.off a = ((K.pats.take a).map AccessPattern.slots).sum := by
+  have h : ∀ {α : Type 2} {β : Type} (f : α → Nat) (l : List α) (l' : List β) (a : Nat), l.length = l'.length →
+      (((l.zip l').take a).map fun p => f p.1).sum = ((l.take a).map f).sum := by
+    intro α β f l
+    induction l with
+    | nil => intro l' a _; simp
+    | cons x l ih =>
+      intro l' a hl
+      cases l' with
+      | nil => cases hl
+      | cons y l' =>
+        cases a with
+        | zero => rfl
+        | succ a =>
+          simp only [List.zip_cons_cons, List.take_succ_cons, List.map_cons, List.sum_cons]
+          rw [ih l' a (by simpa using hl)]
+  have hl : ∀ {α : Type 2} (ps : List α), ps.length = (xVarsOf ps).length := by
+    intro α ps
+    induction ps with
+    | nil => rfl
+    | cons _ ps ih => simp [xVarsOf, ih]
+  exact h AccessPattern.slots K.pats (xVarsOf K.pats) a (hl K.pats)
+
+/-- **The contexts of the kernel and of the local function of its pattern kernel agree along the traversal**:
+at the slot values of the item, when the buffers of the kernel are where their roles say. -/
+theorem ofSite_sound (params : Env R k.sig.params) (B₀ : Bufs R k.sig.bufs) (BP : Bufs R P)
+    (X : Bufs R (ofSite k P kinds dp role).xTys)
+    (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
+    (i : Nat) (od : List Nat) (hdim : DimOK dp params od) :
+    (siteAbs k P kinds dp role).Sound (R := R) { params := params, bufs := B₀, gid := i, odims := od }
+      ((ofSite k P kinds dp role).lctx ((ofSite k P kinds dp role).bctx params BP i od)
+        ((ofSite k P kinds dp role).slotVals ((ofSite k P kinds dp role).bctx params BP i od) X)) where
+  param v := Env.Lemmas.get_append_inr _ v _ _
+  keep b b' hb := by
+    have h := hrole b
+    rw [show role b = .keep b' from hb] at h
+    exact h
+  gid := rfl
+  odims := rfl
+  read b a hb Γ e r ρ hr := by
+    have h := hrole b
+    rw [show role b = .input a from hb] at h
+    obtain ⟨x, hx, hX⟩ := h
+    simp only [siteAbs, Option.bind_eq_some_iff] at hr
+    obtain ⟨c, ⟨κ, hκ, hc⟩, hr⟩ := hr
+    obtain ⟨p, hp, hcp, hev⟩ := NumLean.KernelLang.Lemmas.eval_slotRef AccessPattern.slots
+      ((ofSite k P kinds dp role).lctx ((ofSite k P kinds dp role).bctx params BP i od)
+        ((ofSite k P kinds dp role).slotVals ((ofSite k P kinds dp role).bctx params BP i od) X)) ρ
+      ((ofSite k P kinds dp role).slotVals ((ofSite k P kinds dp role).bctx params BP i od) X)
+      (sitePats k.sig.params P kinds) Var.inl 0 (fun v => Env.Lemmas.get_append_inl v _ _) a c r hr
+    have hpκ : p = κ.pat _ := by
+      simp only [sitePats, List.getElem?_map, hκ, Option.map_some, Option.some.injEq] at hp
+      exact hp.symm
+    have hin : (ofSite k P kinds dp role).inputs[a]? = some (p, x) := by
+      show ((sitePats k.sig.params P kinds).zip (xVarsOf (sitePats k.sig.params P kinds)))[a]? = _
+      rw [List.getElem?_zip_eq_some]
+      exact ⟨hp, hx⟩
+    obtain ⟨_, hval⟩ := ReadKind.Lemmas.slotVal_of_slot (R := R) (B := (ofSite k P kinds dp role).base) dp κ e c hc
+    have hoff : 0 + ((sitePats k.sig.params P kinds).take a |>.map AccessPattern.slots).sum + c
+        = (ofSite k P kinds dp role).off a + c := by
+      rw [Nat.zero_add]
+      exact congrArg (· + c) (off_eq_sum (ofSite k P kinds dp role) a).symm
+    subst hpκ
+    refine hev.trans ?_
+    refine (congrArg (fun n : Nat => vcomp ((ofSite k P kinds dp role).slotVals
+      ((ofSite k P kinds dp role).bctx params BP i od) X) (n : Int)) hoff).trans ?_
+    refine (NumLean.KernelLang.Lemmas.vcomp_natCast _ _ (off_add_lt (ofSite k P kinds dp role) hin hcp)).trans ?_
+    refine (slotVals_block (ofSite k P kinds dp role) _ X hin hcp).trans ?_
+    exact (hval { params := params, bufs := B₀, gid := i, odims := od } ρ _ _ rfl hdim).trans
+      (congrArg (fun v : BufView R .real => v.read (e.eval _ ρ)) hX)
+
+/-- **What an item of the pattern kernel computes is the element of the kernel**: the local function at the slot
+values of the item `i` returns the element `i` of `k`. -/
+theorem ofSite_localVal (hok : k.body.absOk (siteAbs k P kinds dp role) = true) (params : Env R k.sig.params)
+    (B₀ : Bufs R k.sig.bufs) (BP : Bufs R P) (X : Bufs R (ofSite k P kinds dp role).xTys)
+    (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
+    (i : Nat) (od : List Nat) (hdim : DimOK dp params od) :
+    (ofSite k P kinds dp role).localVal ((ofSite k P kinds dp role).bctx params BP i od)
+        ((ofSite k P kinds dp role).slotVals ((ofSite k P kinds dp role).bctx params BP i od) X)
+      = SmallTensor.ofFlat fun _ => k.evalAt params B₀ i od := by
+  unfold PatternKernel.localVal
+  refine (Body.Lemmas.eval_mapRet (τ := .real) (τ' := .vec 1) (fun {_} e => Expr.vofFn fun _ => e)
+    (fun v : R => (SmallTensor.ofFlat fun _ => v : SmallTensor R h(1))) _ (fun _ _ => rfl)
+    (k.body.abs (siteAbs k P kinds dp role)) ()).trans ?_
+  rw [Body.Lemmas.eval_abs (ofSite_sound k P kinds dp role params B₀ BP X hrole i od hdim) k.body hok ()]
+  rfl
+
+end PatternKernel.Lemmas
+
+end OfSite
+
+section Run
+
+variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
+  [ArrayType Rs R] [KernelOps R]
+
+/-- **The forward launch of the pattern kernel of a per-element kernel is the launch of the kernel**, over the
+same index type: for a kernel that passes the check of the traversal, with its buffers where their roles say. -/
+theorem PatternKernel.Lemmas.ofSite_run (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind)
+    (dp : Option Nat) (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) (hok : k.body.absOk (siteAbs k P kinds dp role) = true)
+    (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (insP : Ins R P)
+    (xs : Ins R (ofSite k P kinds dp role).xTys)
+    (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds)
+      ((Ins.views k.sig.bufs ins).get b) (Ins.views P insP) (Ins.views (ofSite k P kinds dp role).xTys xs))
+    (J : Type) {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q} [TensorIndexType J nJ q sh]
+    (hdim : DimOK dp params sh.toList) :
+    (ofSite k P kinds dp role).run params insP xs J J (Nat.mul_one nJ)
+      = (k.launch params ins sh.toList nJ).reindex (J := J) rfl := by
+  rw [← ElemKernel.Lemmas.run_eq_launch]
+  apply Tensor.Lemmas.ext
+  intro o
+  refine (getElem_run (ofSite k P kinds dp role) params insP xs J J (Nat.mul_one nJ) o).trans ?_
+  refine Eq.trans ?_ (ElemKernel.Lemmas.getElem_run k params ins J o).symm
+  refine (congrArg (fun v => Ty.scalar (.vec 1) v ((IndexType.toFin o).val % 1))
+    (ofSite_localVal k P kinds dp role hok params (Ins.views k.sig.bufs ins) (Ins.views P insP) _ hrole
+      ((IndexType.toFin o).val / 1) sh.toList hdim)).trans ?_
+  simp only [Nat.mod_one, Nat.div_one, Ty.scalar]
+  rw [dite_eq_left (by decide)]
+  exact SmallTensor.Lemmas.getFlat_ofFlat _ _
+
+end Run
+
+end NumLean.KernelLang

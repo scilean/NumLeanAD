@@ -20,7 +20,9 @@ so that a sum of entries pulls back in time linear in the number of entries read
 of the tensor. The rules are `simple` rules (the shape `fun x => c … x …`, applied through the
 `comp` rule, or at the component when the tensor is a component of the engine's variable, as in a
 fold's packed pair) at a generic lawful real scalar `R` with `letI := rclikeOfOps R`, stated for the
-direct `GetElem` instance of `Tensor` (an index `i : I`; `R^[n, m]` has `I = Fin n × Fin m`).
+direct `GetElem` instance of `Tensor` (an index `i : I`; `R^[n, m]` has `I = Fin n × Fin m`). A read
+at an untyped index (`x[i, 0]`) is brought to it before the engine reads the function
+(`Rules/NumLean/UntypedRead.lean`).
 -/
 
 @[expose] public section

@@ -261,8 +261,12 @@ rule. `set_option data_synth.sorrySides true` closes it with `sorry` instead, fo
   the engine's proof is carried back along it. They run by priority, the higher first, each on what the one before left. The engine has one rule per head constant; a preprocessor is for a
   term whose derivative is decided by the term and not by its head. The users are the kernel sites: `NumLeanADKernel`
   turns a `Tensor.ofFnK f c` into a named launch of **its** kernel, with rules generated for that launch, and the
-  core's `ofFnKSpec` (priority 100, last) rewrites the sites that are left to `Tensor.ofFn f`
-  (`docs/design/kernels.md`, "Kernel sites"). A preprocessor runs on every goal and must return `none` fast. A rule
+  core's `ofFnKSpec` (priority 100) rewrites the sites that are left to `Tensor.ofFn f`
+  (`docs/design/kernels.md`, "Kernel sites"). The other user is `untypedReads` (priority 50, last): a read at an
+  untyped index, `x[i, 0]`, becomes the read at the typed index `x[(i, ⟨0, _⟩)]` that the rules of `x[i]` are
+  stated for. A rule for the untyped read cannot be compiled: its class `UntypedIndex` occurs only in an instance
+  and in a proof, which the pattern of a rule does not read (and `@[data_synth]` registers such a theorem without
+  a word, as a rule that is never tried). A preprocessor runs on every goal and must return `none` fast. A rule
   with the kernel as a function argument was rejected: the derivative kernel is a closed program that is computed
   and checked once per site (`Kernel.Closed`, smoothness, independence, by evaluation), which a rule schema over all
   kernels cannot carry.

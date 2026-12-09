@@ -198,7 +198,20 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   4. The rules of the launch in its active arguments are generated once: `kernel_rev` (forward and reverse), and
      `kernel_fwd` alone when `kernel_rev` refuses. They are ordinary `@[data_synth]` rules of the constant
      `foo.jitOfFn_1.launch`, kept in the environment, so a second goal over the same site finds them.
-  5. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is left as it is.
+  5. **Reverse mode through access patterns** (`Site/Reads.lean`, `Site/Pattern.lean`), when the reverse rules
+     of step 4 are refused and every active argument is a tensor. The kernel is split into a gather and a local
+     function *by a function of the kernel language*: `Body.abs` replaces every read `load x e` of an active
+     buffer by a slot of the item (`comp (param slots) k`), after `ReadKind.slot` has recognised the index `e`
+     as a slot of the pattern of the buffer; the buffers that are not active stay buffers. The check
+     `Body.absOk` is decided by evaluation, and `PatternKernel.Lemmas.ofSite_run` says that the pattern kernel
+     runs to the launch of the site, for every lawful scalar. The site is rewritten to the definition
+     `foo.jitOfFn_1.reads_b₀… = PatternKernel.run …` and its rules are those of `kernel_rev` for pattern
+     kernels: `one` (the reverse sweep writes the cotangent of the own entry: one launch) when every read is at
+     the own index, else the sweep into the buffer of slot cotangents and one gather per active tensor.
+     Recognised: the read at the index of the work item (`gid`, or `gaxis 2 1 + nx · gaxis 2 0` in a launch with
+     two axes, where "the parameter `nx` is the extent" is the hypothesis `DimOK` of the theorem, proved at the
+     site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`).
+  6. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is left as it is.
      The preprocessor that runs last, `ofFnKSpec` of the core library (`NumLeanAD/Rules/NumLean/OfFnK.lean`),
      rewrites every remaining site to its specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine
      differentiates that. Nothing fails because a site is not covered;
@@ -213,10 +226,17 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | site | forward | reverse |
   |---|---|---|
   | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
-  | any other read of an active tensor (a matrix at its row-major position, a row `x[i, k]`, a table) | one launch of `Kernel.fwd` | the specification |
+  | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
+  | rows of the item (`x[i, c]`, launch over `Fin n` or a pair), possibly with own reads, active tensors only | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active tensor |
+  | the same with an active scalar; a read `x[i, j, c]` of the item `(i, j)`; a read under a loop; a table | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
+* **The launches of a generated definition take `[KernelOps R]` as a binder.** With the instance that
+  `RealModelOps` gives, the unifier unfolds a launch to the semantics of its program when it compares two
+  launches (the pattern rules: 25 to 100 s, then the heartbeat limit); with the instance opaque the same
+  comparison is immediate. `foo.jitOfFn_1.reads_…` and its theorem `eq_launch` therefore abstract the instance,
+  and the site instantiates it. The launch `foo.jitOfFn_1.launch` of step 2 does not do this yet.
 * **Tests**: `Site/Example.lean` (values, tangents and pullbacks at `Float64`, the programs pinned).
 
 ## Direction: one scheme for every launch (2026-12-09)
@@ -251,8 +271,8 @@ the kernel was written:
 
    | class | index | delivery | state |
    |---|---|---|---|
-   | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for `gid` (by the derivative program); else open |
-   | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | open (`AccessPattern.block` exists) |
+   | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for sites (`ReadKind.own`; `gid` also by the derivative program) |
+   | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`), delivered by a gather launch; the fused store is open |
    | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for a hand-written `R^[1]` input |
    | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`) |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
@@ -272,7 +292,9 @@ one launch each.
   `gaxis 2 1 + m · gaxis 2 0` with `m` a parameter. That it is `gid` is a fact about the launch (the grid is
   `[n, m]` and the parameter is `m`), not about the program, so a syntactic check cannot see it. Either NumLean
   emits `load x gid` for a read at the index of the launch (asked below), or the split carries the fact as a
-  hypothesis that the site proves.
+  hypothesis that the site proves. The second is done for two axes (`DimOK`); a read `x[i, j, c]` of the item
+  `(i, j)` (`c + 3 · gaxis 2 1 + (3 m) · gaxis 2 0`) and launches with three axes need the same with a
+  multiple of the extent.
 * *Loops.* `KMeans.minDists` reads `points[i, l]` and `centroids[j, l]` under loops over `l < d` and `j ≤ k` with
   `d`, `k` numbers of the launch. The slots of an item are then not a fixed list. The sweep needs the transpose of
   an accumulation loop (`s := s + f(l)`: its iterations are independent, so the transpose is a loop too and

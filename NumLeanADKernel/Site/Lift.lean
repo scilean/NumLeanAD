@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 import NumLeanAD
 import NumLeanADKernel.Site.Launch
 import NumLeanADKernel.Fwd.Command
+import NumLeanADKernel.Site.Pattern
 
 /-!
 # Kernel sites as primitives of the engine
@@ -27,13 +28,21 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    tangent, with its `HasFwdFDeriv` rule; and, when the program reads its active tensors at the index of the work
    item only, `L.arg_….revDeriv` with its `HasRevFDeriv` and `HasRevFDerivUpdate` rules. When the reverse rules
    are refused, `kernel_fwd` alone.
+4. **Reverse mode through access patterns.** A reverse goal on a launch whose reverse rules are refused (the
+   program reads an active tensor away from the index of its work item, or at it in the row-major form of a
+   launch with two axes) and whose active arguments are all tensors: the site is the launch
+   `foo.jitOfFn_1.reads_b₀…`, a `PatternKernel.run` of the kernel with the reads of its active tensors as the
+   slots of access patterns (`patternSite?`, `Site/Pattern.lean`). Its reverse rules are those of
+   `Rev/PatternCommand.lean`: the reverse sweep of the item into the buffer of the slot cotangents, and the
+   transposes of the patterns.
 
 A site that this does not cover is left as it is, and the preprocessor that runs last rewrites it to its
 specification `Tensor.ofFn f` (`ofFnKSpec`, `NumLeanAD/Rules/NumLean/OfFnK.lean`), which the engine differentiates
 with the rules of `Tensor.ofFn`, a loop on the host: elements that are small
 tensors, a kernel that is not a closed term, an active input that is not a real scalar or a tensor of reals, a
 goal of a relation other than `HasFwdFDeriv`, `HasRevFDeriv` and `HasRevFDerivUpdate`, a reverse goal on a kernel
-that reads an active tensor away from the index of its work item, a program that fails the smoothness check.
+whose reads of an active tensor are not of a recognised kind (`ReadKind`: at the index of the work item, in its
+row) or that has an active scalar parameter next to such reads, a program that fails the smoothness check.
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
 `set_option autodiff.kernelSites false` leaves every site to its specification.
 -/
@@ -42,8 +51,6 @@ namespace NumLeanADKernel.Site
 
 open Lean Meta Elab Term
 open NumLean NumLean.KernelLang NumLean.KernelLang.FwdCommand
-
-initialize registerTraceClass `NumLeanAD.kernelSite
 
 register_option autodiff.kernelSites : Bool := {
   defValue := true
@@ -63,10 +70,11 @@ def modeOf (pre : Expr) : Mode :=
   | _ => .spec
 
 /-- The launches (with their active arguments) whose rules were refused in this module, so that a refusal is
-found once: `fwd` no rule at all, `rev` no reverse rule. -/
+found once: `fwd` no rule at all, `rev` no reverse rule, `pat` no launch through access patterns. -/
 structure Refused where
   fwd : NameSet := {}
   rev : NameSet := {}
+  pat : NameSet := {}
   deriving Inhabited
 
 initialize refusedExt : EnvExtension Refused ← registerEnvExtension (pure {}) (asyncMode := .local)
@@ -157,6 +165,51 @@ def ensureRules (launch : Name) (names : Array Name) (mode : Mode) : MetaM Bool 
   | .rev => return (← getEnv).contains revRule
   | .spec => return false
 
+/-- **A site as its launch through access patterns** (`Site/Pattern.lean`), for a reverse goal on a site whose
+launch has no reverse rule: the new term and the proof that the site is equal to it. `h₀ : site = rhs` is the
+site as the launch of its kernel; `decls` and `actuals` are the arguments of the launch of the site. -/
+def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (Name × Expr)) (actuals : Array Expr)
+    (active : Array Name) (activeBufs : Array Bool) : MetaM (Option (Expr × Expr)) := do
+  let key := launch ++ Name.mkSimple (active.foldl (fun s a => s ++ a.toString) "reads_")
+  if (refusedExt.getState (← getEnv)).pat.contains key then return none
+  let refuse : MetaM (Option (Expr × Expr)) := do
+    modifyEnv (refusedExt.modifyState · fun r => { r with pat := r.pat.insert key })
+    return none
+  let la := rhs.appFn!.appArg!.getAppArgs
+  -- `ofFnK_eq_launch`: `R Rs _ Rt _ _ _ J nJ _ q sh _ _ f c`
+  let jArgs := h₀.getAppArgs.extract 7 13
+  let st ← saveState
+  let r? ← try
+      (patternLaunch? launch {
+        K := s.K, params := s.params, ins := s.ins, bEntries := s.bEntries, prefixArgs := la.extract 0 8
+        rhs := rhs, jArgs := jArgs, decls := decls, actuals := actuals, np := s.pEntries.size
+        activeBufs := activeBufs, active := active
+        rebuild := rebuildTuple }).run'
+    catch ex =>
+      st.restore
+      trace[NumLeanAD.kernelSite] "{launch} in {active}: no launch through access patterns{indentD ex.toMessageData}"
+      pure none
+  let some (name, eqName, bound) := r? | refuse
+  -- the theorem at the arguments of the site
+  let thm ← mkConstWithFreshMVarLevels eqName
+  let (ms, _, ty) ← forallMetaTelescope (← inferType thm)
+  let some (_, lhs, rhsT) := ty.eq? | return none
+  for h : k in [0:bound.size] do
+    let actual := actuals[bound[k]]!
+    unless ← isDefEq ms[ms.size - bound.size + k]! actual do
+      trace[NumLeanAD.kernelSite] "{name}: the argument{indentExpr actual}\ndoes not fit"
+      return none
+  unless ← isDefEq rhsT rhs do
+    trace[NumLeanAD.kernelSite] "{name}: its launch is not the launch of the site{indentExpr rhsT}"
+    return none
+  let e' ← instantiateMVars lhs
+  let proof ← instantiateMVars (← mkEqTrans h₀ (← mkEqSymm (mkAppN thm ms)))
+  if e'.hasMVar || proof.hasMVar then
+    trace[NumLeanAD.kernelSite] "{name}: its arguments are not determined by the site"
+    return none
+  trace[NumLeanAD.kernelSite] "{name} in {active}: reverse mode through access patterns"
+  return some (e', proof)
+
 /-- **A site as a launch that has rules**: the new term and the proof that the site is equal to it, or `none`
 when the site is not covered (the caller takes its specification). `outer` is the context of the goal: a
 variable that is not in it is bound inside the function of the goal. -/
@@ -169,6 +222,8 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
   let mut decls : Array (Name × Expr) := #[]
   let mut actuals : Array Expr := #[]
   let mut active : Array Name := #[]
+  let mut activeBufs : Array Bool := #[]
+  let mut activeParam := false
   for h : i in [0:s.pEntries.size] do
     let p := s.pEntries[i]
     let name := Name.mkSimple s!"p{i}"
@@ -179,6 +234,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
         trace[NumLeanAD.kernelSite] "the parameter{indentExpr p}\nis not a real and depends on the variable"
         return none
       active := active.push name
+      activeParam := true
   for h : j in [0:s.bEntries.size] do
     let b := s.bEntries[j]
     let name := Name.mkSimple s!"b{j}"
@@ -192,9 +248,11 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
         else pure t
       actuals := actuals.push t'
       if dep b then active := active.push name
+      activeBufs := activeBufs.push (dep b)
     | none =>
       decls := decls.push (name, ← inferType b)
       actuals := actuals.push b
+      activeBufs := activeBufs.push false
       if dep b then
         trace[NumLeanAD.kernelSite] "the buffer{indentExpr b}\nis not a tensor of reals and depends on the variable"
         return none
@@ -235,6 +293,9 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
     addDocStringCore name s!"The kernel site `{name.getPrefix}` as one launch of its kernel, with the captured \
       parameters `p₀ …` and tensors `b₀ …` as arguments (`NumLeanADKernel/Site/Lift.lean`)."
   unless ← ensureRules name active mode do
+    -- a reverse goal on a launch that reads away from the index of its work item: the reads as access patterns
+    if mode == .rev && !activeParam then
+      if let some r ← patternSite? s h₀ rhs name decls actuals active activeBufs then return some r
     trace[NumLeanAD.kernelSite] "{name} in {active}: no rule for this goal"
     return none
   let L := mkAppN (mkAppN (mkConst name (cl.levelArgs.toList)) cl.exprArgs) actuals

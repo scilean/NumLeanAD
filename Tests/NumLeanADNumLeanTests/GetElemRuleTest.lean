@@ -14,7 +14,8 @@ At a generic lawful real scalar `R` with `letI := rclikeOfOps R` the engine appl
 `GetElem.getElem.arg_xs.*` to `fun x => x[i]`, to a sum of two entries (the update rule writes
 one entry per read), to a pair index on `R^[n, m]` and to a read of a component of a pair (the
 update rule restricted to the component writes one entry of that component's cotangent); the
-outputs are pinned through the simproc forms.
+outputs are pinned through the simproc forms. A read at an untyped index (`A[i, 0]`) is brought to
+the read at the typed index first (`untypedReads`, `Rules/NumLean/UntypedRead.lean`).
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal)
@@ -126,3 +127,23 @@ example (i : Fin n) : (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => (plu
   letI := rclikeOfOps R
   simp only [plus]
   simp only [revFDeriv_simproc, ops_simp]
+
+/-! ### A read at an untyped index -/
+
+example (i : Fin n) : letI := rclikeOfOps R
+    ∃ f', HasRevFDerivUpdate R (fun A : R^[n, 3] => A[i, 0]) f' := ⟨_, by data_synth⟩
+
+example (i : Fin n) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun A : R^[n, 3] => A[i, 0]) f' := ⟨_, by data_synth⟩
+
+/-- Two entries of a row at raw columns: the reads and the writes are at the typed indices that the
+raw ones name (equal to the raw form by `rfl`). -/
+example (i : Fin n) :
+    (letI := rclikeOfOps R; revFDeriv R (fun A : R^[n, 3] => A[i, 0] * A[i, 2])) =
+    (letI := rclikeOfOps R; fun A =>
+      (A[i, 0] * A[i, 2], fun dr =>
+        let dA := (0 : R^[n, 3]).set (i, 2) (A[i, 0] * dr)
+        dA.set (i, 0) (dA[i, 0] + A[i, 2] * dr))) := by
+  letI := rclikeOfOps R
+  simp only [revFDeriv_simproc, ops_simp]
+  rfl

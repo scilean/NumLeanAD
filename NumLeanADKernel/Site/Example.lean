@@ -8,8 +8,10 @@ import NumLeanADKernel.Site.Lift
 # Kernel sites end to end
 
 Functions written once, generic in the scalar, with `Tensor.ofFnK`: `autodiff` differentiates them as they are.
-The derivative of a site is a launch of the derivative of its kernel (`NumLeanADKernel/Site/Lift.lean`); a site
-that the kernel rules do not cover is differentiated as its specification `Tensor.ofFn`.
+The derivative of a site is a launch of the derivative of its kernel (`NumLeanADKernel/Site/Lift.lean`): of the
+derivative program of the own index, or, in reverse mode, of the kernel with its reads as the slots of access
+patterns (`NumLeanADKernel/Site/Pattern.lean`). A site that the kernel rules do not cover is differentiated as
+its specification `Tensor.ofFn`.
 -/
 
 open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD
@@ -113,11 +115,122 @@ fun {R Rs} [RealModelOps R Rs] {n} x y =>
   let r := cubic.revDeriv (⊞ i => (i.val.toFloat + 1 : Float) : Float64^[3]) (⊞ _ => (1 : Float))
   (r.1, r.2 1)
 
-/-! ### A site that the reverse rules do not cover -/
+/-! ### Reads of the row of the work item: reverse mode through access patterns -/
 
-/-- `x²` over a matrix: the kernel reads `x` at the row-major position of the pair, which is the index of the work
-item but is not written as it, so the reverse rules of the own index refuse it. Forward mode is the launch of
-the derivative kernel; reverse mode is the derivative of the specification. -/
+/-- `a xᵢ₀ yᵢ + xᵢ₁²`: the item `i` reads the row `i` of `x` and the entry `i` of `y`. The launch of the
+derivative program of the own index does not cover it (`x` is not read at the index of the work item); the
+reads are recognised as access patterns (`Site/Reads.lean`), whose transposes say where the cotangents go. -/
+def mix {n : Nat} (a : R) (x : R^[n, 2]) (y : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => a * x[i, 0] * y[i] + x[i, 1] * x[i, 1]
+
+autodiff mix in x y
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.mix.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n, 2] → R^[n] → R^[n] × (R^[n] → R^[n, 2] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} a x y =>
+  have y₁ := x;
+  have y₁ := y₁.reindex ⋯;
+  have y₁_1 := y;
+  have x := mix.jitOfFn_1.reads_b0b1.revDeriv a y₁ y₁_1;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    have dx := db0.reindex ⋯;
+    (dx, db1))
+-/
+#guard_msgs in
+#print mix.revDeriv
+
+-- the kernel of the site with its reads as slots: the row of `x` (the block pattern), the entry of `y`
+/--
+info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
+PatternKernel.ofReal [Ty.real] []
+  [AccessPattern.block { params := [Ty.real], bufs := [] } 2,
+    AccessPattern.identity { params := [Ty.real], bufs := [] }]
+  (Body.ret
+    (Expr.rbin RBin.add
+      (Expr.rbin RBin.mul
+        (Expr.rbin RBin.mul (Expr.param Var.here.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
+        ((Expr.param Var.here.there).comp (Expr.litInt 0)))
+      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1)) ((Expr.param Var.here).comp (Expr.litInt 1)))))
+-/
+#guard_msgs in
+#print mix.jitOfFn_1.reads_b0b1.kernel
+
+-- launch A (one reverse sweep per item, into the slot buffer), then launch B per input
+/--
+info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] →
+    {n : ℕ} → [inst_1 : KernelOps R] → R → R^[n * 2] → R^[n] → R^[n] × (R^[n] → R^[n * 2] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} [KernelOps R] p0 b0 b1 =>
+  (mix.jitOfFn_1.reads_b0b1 p0 b0 b1, fun w =>
+    let A :=
+      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (p0, ()) ()
+        (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n);
+    (mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (p0, ()) () A 0,
+      mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (p0, ()) () A 0))
+-/
+#guard_msgs in
+#print mix.jitOfFn_1.reads_b0b1.revDeriv
+
+-- at `a = 2`, `x = ((1, 2), (3, 4), (5, 6))`, `y = (1, 2, 3)`, with the cotangent `(1, 10, 100)`:
+-- `∂/∂xᵢ₀ = a yᵢ wᵢ`, `∂/∂xᵢ₁ = 2 xᵢ₁ wᵢ`, `∂/∂yᵢ = a xᵢ₀ wᵢ`
+/--
+info: ([6.000000,28.000000,66.000000], ([2.000000,4.000000]
+[40.000000,80.000000]
+[600.000000,1200.000000], [2.000000,60.000000,1000.000000]))
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[3, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  let y : Float64^[3] := ⊞ i => (i.val.toFloat + 1 : Float)
+  let r := mix.revDeriv (2 : Float) x y
+  (r.1, r.2 (⊞ i => (10 : Float) ^ i.val.toFloat))
+
+/-- `yᵢ (xᵢ₀ + xᵢ₁²)`, differentiated in `x` alone: `y` is a buffer of the pattern kernel that is kept. -/
+def weighted {n : Nat} (x : R^[n, 2]) (y : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => y[i] * (x[i, 0] + x[i, 1] * x[i, 1])
+
+autodiff weighted in x (rules := rev)
+
+-- `y` is the first buffer of the kernel of the site (`b0`), `x` the second
+/--
+info: def NumLeanADKernel.Site.Example.weighted.jitOfFn_1.reads_b1.kernel : PatternKernel :=
+PatternKernel.ofReal [] [Ty.real] [AccessPattern.block { params := [], bufs := [Ty.real] } 2]
+  (Body.ret
+    (Expr.rbin RBin.mul (Expr.load Var.here Expr.gid)
+      (Expr.rbin RBin.add ((Expr.param Var.here).comp (Expr.litInt 0))
+        (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1))
+          ((Expr.param Var.here).comp (Expr.litInt 1))))))
+-/
+#guard_msgs in
+#print weighted.jitOfFn_1.reads_b1.kernel
+
+-- `∂/∂xᵢ₀ = yᵢ wᵢ`, `∂/∂xᵢ₁ = 2 yᵢ xᵢ₁ wᵢ`
+/--
+info: [1.000000,4.000000]
+[20.000000,160.000000]
+[300.000000,3600.000000]
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[3, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  let y : Float64^[3] := ⊞ i => (i.val.toFloat + 1 : Float)
+  (weighted.revDeriv x y).2 (⊞ i => (10 : Float) ^ i.val.toFloat)
+
+/-! ### A site over a matrix -/
+
+/-- `x²` over a matrix: the kernel reads `x` at the row-major position of the pair, `j + m * i` with `m` a
+parameter of the kernel. Forward mode is the launch of the derivative kernel. For reverse mode the read is
+recognised as the read at the index of the work item (`Expr.isGid`; that the parameter holds the extent is a
+hypothesis of the launch equality, proved at the site), so it is one launch: the reverse sweep of the item,
+which writes the cotangent of its own entry. -/
 def sq2 {n m : Nat} (x : R^[n, m]) : R^[n, m] := Tensor.ofFnK fun ij => x[ij] * x[ij]
 
 autodiff sq2 in x
@@ -139,13 +252,98 @@ fun {R Rs} [RealModelOps R Rs] {n m} x p' =>
 #print sq2.fwdDeriv
 
 /--
+info: @[irreducible] def NumLeanADKernel.Site.Example.sq2.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m] → R^[n, m] × (R^[n, m] → R^[n, m]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} x =>
+  have y₁ := x.reindex ⋯;
+  have x := sq2.jitOfFn_1.reads_b0.revDeriv y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    have dx := db0.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print sq2.revDeriv
+
+/--
+info: def NumLeanADKernel.Site.Example.sq2.jitOfFn_1.reads_b0.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → [inst_1 : KernelOps R] → R^[n * m] → R^[n, m] × (R^[n, m] → R^[n * m]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 =>
+  (sq2.jitOfFn_1.reads_b0 b0, fun w =>
+    sq2.jitOfFn_1.reads_b0.kernel.pullOne (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
+      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m))
+-/
+#guard_msgs in
+#print sq2.jitOfFn_1.reads_b0.revDeriv
+
+/--
 info: ([2.000000,4.000000]
-[6.000000,8.000000], [2.000000,4.000000]
-[6.000000,8.000000])
+[6.000000,8.000000], [2.000000,40.000000]
+[600.000000,8000.000000])
 -/
 #guard_msgs in
 #eval
   let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
-  ((sq2.fwdDeriv x (⊞ _ => (1 : Float))).2, (sq2.revDeriv x).2 (⊞ _ => (1 : Float)))
+  ((sq2.fwdDeriv x (⊞ _ => (1 : Float))).2, (sq2.revDeriv x).2 (⊞ ij => (10 : Float) ^ (ij.1.val.toFloat * 2 + ij.2.val.toFloat)))
+
+/-! ### A site that the reverse rules do not cover -/
+
+/-- A sum over the channels of an image: the item `(i, j)` reads the entries `(i, j, c)`, the row of the work
+item in a launch with two axes. That form of the index is not one of the recognised reads yet (`ReadKind`), so
+reverse mode is the derivative of the specification `Tensor.ofFn`; forward mode is the launch of the derivative
+kernel. -/
+def gray {n m : Nat} (x : R^[n, m, 3]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => x[ij.1, ij.2, 0] + 2 * x[ij.1, ij.2, 1] * x[ij.1, ij.2, 2]
+
+autodiff gray in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.gray.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[n, m, 3]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} x =>
+  let y₁ :=
+    ⊞ i =>
+      let y₁ := x[(i.1, i.2, ⟨0, ⋯⟩)];
+      let y₁_1 := ↑2;
+      let y₁_2 := x[(i.1, i.2, ⟨1, ⋯⟩)];
+      let y₁_3 := y₁_1 * y₁_2;
+      let y₁_4 := x[(i.1, i.2, ⟨2, ⋯⟩)];
+      let y₁_5 := y₁_3 * y₁_4;
+      let y₁ := y₁ + y₁_5;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl (n * m)
+        (fun dx j =>
+          let i := fromFin j;
+          let y₁ := ↑2;
+          let y₁_1 := x[(i.1, i.2, ⟨1, ⋯⟩)];
+          let y₁_2 := y₁ * y₁_1;
+          let y₁_3 := x[(i.1, i.2, ⟨2, ⋯⟩)];
+          let dyi := dy[i];
+          let dx := dx.set (i.1, i.2, ⟨0, ⋯⟩) (dx[(i.1, i.2, ⟨0, ⋯⟩)] + dyi);
+          let dy₁ := y₁_2 * dyi;
+          let dy₂ := y₁_3 * dyi;
+          let dx := dx.set (i.1, i.2, ⟨2, ⋯⟩) (dx[(i.1, i.2, ⟨2, ⋯⟩)] + dy₁);
+          let dy₁ := y₁ * dy₂;
+          have dx := dx.set (i.1, i.2, ⟨1, ⋯⟩) (dx[(i.1, i.2, ⟨1, ⋯⟩)] + dy₁);
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs in
+#print gray.revDeriv
+
+-- `∂/∂x₀ = w`, `∂/∂x₁ = 2 x₂ w`, `∂/∂x₂ = 2 x₁ w`
+/--
+info: [1.000000,6.000000,4.000000]
+[10.000000,120.000000,100.000000]
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[1, 2, 3] := ⊞ ijc => (ijc.2.1.val.toFloat * 3 + ijc.2.2.val.toFloat + 1 : Float)
+  (gray.revDeriv x).2 (⊞ ij => (10 : Float) ^ ij.2.val.toFloat)
 
 end NumLeanADKernel.Site.Example
