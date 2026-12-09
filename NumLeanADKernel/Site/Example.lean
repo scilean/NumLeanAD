@@ -599,6 +599,78 @@ autodiff scaleCols in A u v
     decide (Float.abs (dotF (scaleCols.fwdDeriv A u v (dA, du, dv)).2 w - rhs') < 1e-12),
     decide (Float.abs (fd' - rhs') < 1e-8))
 
+/-! ### A tensor read in two ways -/
+
+/-- A matrix of all pairs of the entries of one vector: the item `(i, j)` reads `x[i]` and `x[j]`. A tensor is
+one input of the launch for every kind of its reads (`BufRole.input a cnt`), so the launch has two inputs, both
+given `x` at the site, and the engine adds the two cotangents: the sum over the row and the sum over the
+column. -/
+def gram {n : Nat} (x : R^[n]) : R^[n, n] :=
+  Tensor.ofFnK fun ij => x[ij.1] * x[ij.2] + x[ij.1] * x[ij.1] * x[ij.2]
+
+autodiff gram in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.gram.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n, n] × (R^[n, n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let x := gram.jitOfFn_1.reads_b0.revDeriv x x;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let db0 := x.1;
+    let db0_1 := x.2;
+    let dv := db0 + db0_1;
+    dv)
+-/
+#guard_msgs in
+#print gram.revDeriv
+
+/-- The squared distances of all pairs of the points of one set. -/
+def selfDist {n : Nat} (P : R^[n, 2]) : R^[n, n] :=
+  Tensor.ofFnK fun ij =>
+    (P[ij.1, 0] - P[ij.2, 0]) * (P[ij.1, 0] - P[ij.2, 0]) + (P[ij.1, 1] - P[ij.2, 1]) * (P[ij.1, 1] - P[ij.2, 1])
+
+autodiff selfDist in P
+
+-- `∂/∂x[k] Σ w[i, j] (x[i] x[j] + x[i]² x[j])` at `x = (1, 2)` and `w = [[1, 10], [100, 1000]]`:
+-- `k = 0`: `1 · 3 + 10 · 6 + 1 · 2 + 100 · 6 = 665`, `k = 1`: `100 · 5 + 1000 · 10 + 10 · 2 + 1000 · 6 = 16520`
+/-- info: [665.000000,16520.000000] -/
+#guard_msgs in
+#eval (gram.revDeriv (⊞[1.0, 2.0] : Float64^[2])).2 (⊞ ij => (10 : Float) ^ (2 * ij.1.val + ij.2.val).toFloat)
+
+-- the pullbacks against the tangents and against central finite differences of the functions written with
+-- `Tensor.ofFn`
+/-- info: (true, true, true, true) -/
+#guard_msgs in
+#eval
+  let dotF {I : Type} {nI : Nat} [IndexType I nI] (u v : Tensor Float64 I) : Float64 :=
+    (List.finRange nI).foldl (fun s i => s + u[(IndexType.fromFin i : I)] * v[(IndexType.fromFin i : I)]) 0
+  let data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
+    Tensor.ofFn fun i => (Float.ofNat ((((IndexType.toFin i).val + seed) * 7919 + 13) % 4001) - 2000.0) * 0.0005
+  let shift {I : Type} {nI : Nat} [IndexType I nI] (x dx : Tensor Float64 I) (t : Float64) : Tensor Float64 I :=
+    Tensor.ofFn fun i => x[i] + t * dx[i]
+  let h : Float64 := 1e-4
+  let w := data 13 (Fin 5 × Fin 5)
+  let x := data 1 (Fin 5)
+  let dx := data 2 (Fin 5)
+  let rhs := dotF dx ((gram.revDeriv x).2 w)
+  let gramS (t : Float64) : Float64^[5, 5] :=
+    let x := shift x dx t
+    Tensor.ofFn fun ij => x[ij.1] * x[ij.2] + x[ij.1] * x[ij.1] * x[ij.2]
+  let fd := (dotF (gramS h) w - dotF (gramS (-h)) w) / (2 * h)
+  let P := data 3 (Fin 5 × Fin 2)
+  let dP := data 4 (Fin 5 × Fin 2)
+  let rhs' := dotF dP ((selfDist.revDeriv P).2 w)
+  let selfDistS (t : Float64) : Float64^[5, 5] :=
+    let P := shift P dP t
+    Tensor.ofFn fun ij =>
+      (P[ij.1, 0] - P[ij.2, 0]) * (P[ij.1, 0] - P[ij.2, 0]) + (P[ij.1, 1] - P[ij.2, 1]) * (P[ij.1, 1] - P[ij.2, 1])
+  let fd' := (dotF (selfDistS h) w - dotF (selfDistS (-h)) w) / (2 * h)
+  (decide (Float.abs (dotF (gram.fwdDeriv x dx).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8),
+    decide (Float.abs (dotF (selfDist.fwdDeriv P dP).2 w - rhs') < 1e-12), decide (Float.abs (fd' - rhs') < 1e-8))
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the

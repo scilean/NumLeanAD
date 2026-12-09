@@ -225,7 +225,12 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      with two axes also `(c + s · gaxis 2 1) + p · gaxis 2 0` with the parameter `p` holding `s` times the
      extent, the read `x[i, j, c]`). In a launch with two axes also the reads along one axis: `gaxis 2 a` and
      `c + s · gaxis 2 a` (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`,
-     `axisSnd`, the patterns of `Rev/PatternAxis.lean`), whose transposes sum over the other axis. An active
+     `axisSnd`, the patterns of `Rev/PatternAxis.lean`), whose transposes sum over the other axis. **A tensor
+     is one input for every kind of its reads** (`BufRole.input a cnt`, `readKinds?`): `x[i] * x[j]` of the item
+     `(i, j)` makes a launch with two inputs, `foo.jitOfFn_1.reads_b0 b0 b0_1`, which the site applies to `x`
+     twice (`eq_launch` is stated at equal arguments), and the engine adds the two cotangents as it does for any
+     variable that is used twice. A read is of the first input of its buffer whose kind recognises the index. An
+     active
      scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor
      with one entry, `Tensor.replicate a` at the site, which every item reads through the broadcast pattern; the
      parameter itself is replaced by its slot in the local function. The pattern kernel gets the number of
@@ -269,6 +274,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
   | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input (none for an input that has all the slots: `ofSlots`) |
   | reads along one axis of a launch over pairs (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: an outer product, a matrix scaled along an axis, all pairs of rows), mixed with the above | one launch of `Kernel.fwd` | access patterns: the sweep, then per input a launch over its entries that sums the other axis |
+  | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is an input per kind of read, each delivered as above, and the cotangents are added |
   | another read (`x[j, i]` of the item `(i, j)`, a neighbour); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
