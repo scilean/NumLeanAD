@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternRev
+module
+
+public import NumLeanADKernel.Rev.PatternRev
 
 /-!
 # Reverse mode of a pattern kernel in one launch
@@ -51,6 +53,8 @@ The loads (`oneK_inPlace` and what it uses) are in every model (`[ROps R]`); the
 the lawful classes: a backward slot that names nothing adds nothing, where launch B adds a zero, and the
 derivative of the local function is used.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

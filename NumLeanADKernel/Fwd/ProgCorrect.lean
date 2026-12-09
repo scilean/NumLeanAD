@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Shared
-import NumLean.Kernel.Run.LaunchLemmas
+module
+
+public import NumLeanADKernel.Fwd.Shared
+public import NumLean.Kernel.Run.LaunchLemmas
 
 /-!
 # The derivative of the synchronised part of a work-group program
@@ -13,6 +15,8 @@ arrays, the private variables of every work item, the stores to the outputs), an
 no point without a derivative (`Prog.Smooth`), the state after the derivative statements follows the family of
 states after the statements. The steps, the barriers and the loops of the group are the same in both programs.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

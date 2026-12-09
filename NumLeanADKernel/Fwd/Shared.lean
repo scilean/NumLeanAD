@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.StmtCorrect
+module
+
+public import NumLeanADKernel.Fwd.StmtCorrect
 
 /-!
 # Shared arrays and the stores of a step
@@ -15,6 +17,8 @@ about the stores of a step:
   the value of the family at the point, and its tangent array has the tangent;
 * `WritesRel.toOuts`, `WritesRel.flatMap`: the stores to the outputs of the launch, over the work items.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

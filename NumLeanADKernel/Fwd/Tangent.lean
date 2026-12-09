@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanAD
-import NumLeanADKernel.Fwd.Transform
+module
+
+public import NumLeanAD
+public import NumLeanADKernel.Fwd.Transform
 
 /-!
 # Tangents of families of values
@@ -24,6 +26,8 @@ of the derivative program, through a map `m`: `ρ'` has the values of `ρ p₀` 
 at the tangent variables; **a variable without a tangent variable is not differentiated: its family is constant
 near `p₀`**. `VMap.BufsRel` is the same for buffers.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

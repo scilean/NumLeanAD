@@ -2,12 +2,14 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternRun
-import NumLeanADKernel.Rev.PatternDeriv
-import NumLeanADKernel.Rev.Parts
-import NumLeanADKernel.Fwd.Tensor
-import NumLean.Kernel.Relation.RelLemmas
-import NumLeanAD
+module
+
+public import NumLeanADKernel.Rev.PatternRun
+public import NumLeanADKernel.Rev.PatternDeriv
+public import NumLeanADKernel.Rev.Parts
+public import NumLeanADKernel.Fwd.Tensor
+public import NumLean.Kernel.Relation.RelLemmas
+public import NumLeanAD
 
 /-!
 # Forward and reverse mode of a kernel that reads its inputs through access patterns
@@ -39,6 +41,8 @@ slots (linear in them); the cotangent of a slot is what launch A stores (`Lemmas
 over the slots of the items is the sum over the backward slots of the sources
 (`Rel.Lemmas.Transposed.sum_eq`), which is what launch B adds.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

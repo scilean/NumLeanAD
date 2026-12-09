@@ -2,10 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Tangent
-import NumLeanADKernel.Fwd.Smooth
-import NumLean.Kernel.IR.EvalLemmas
-import NumLean.Kernel.Run.SharedLemmas
+module
+
+public import NumLeanADKernel.Fwd.Tangent
+public import NumLeanADKernel.Fwd.Smooth
+public import NumLean.Kernel.IR.EvalLemmas
+public import NumLean.Kernel.Run.SharedLemmas
 
 /-!
 # The tangent of an expression is its derivative
@@ -17,6 +19,8 @@ For a family of contexts and environments that the derivative program's context 
 * `Expr.tan_correct`: under `Expr.Smooth`, the value of the tangent expression is the tangent of the family of
   values of the expression (`TyRel`).
 -/
+
+@[expose] public section
 
 open Filter Topology
 

@@ -2,7 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Smooth
+module
+
+public meta import Lean
+public import NumLeanADKernel.Fwd.Smooth
 
 /-!
 # Programs that are smooth on every input
@@ -14,6 +17,8 @@ the fused multiply-add, `rfl`). Such a program is smooth at every input and for 
 (`Kernel.Lemmas.smooth_of_smoothFree`). The proposition is closed by the tactic `kernel_smooth_free`, which
 walks the program.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

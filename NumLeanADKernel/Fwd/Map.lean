@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLean.Kernel.IR.Prog
+module
+
+public import NumLean.Kernel.IR.Prog
 
 /-!
 # Variable maps with tangents
@@ -22,6 +24,8 @@ contexts is in this file and the transformation never computes with a context:
 * `VMap.pre`, `VMap.append`: a prefix that is kept, and two maps side by side (the loop counters before the
   parameters; the shared arrays before the buffers).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

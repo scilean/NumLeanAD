@@ -2,9 +2,11 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.KernelCorrect
-import NumLeanADKernel.Fwd.RuleAttr
-import NumLean.Kernel.Lib.Prim
+module
+
+public import NumLeanADKernel.Fwd.KernelCorrect
+public import NumLeanADKernel.Fwd.RuleAttr
+public import NumLean.Kernel.Lib.Prim
 
 /-!
 # Derivative rules of primitives
@@ -21,6 +23,8 @@ To add the rule of another primitive, in any module: define the `PrimRule` (the 
 at the types of its arguments, and the proposition `ok` that says which function it is about), prove
 `PrimRule.Correct`, and tag the proof.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

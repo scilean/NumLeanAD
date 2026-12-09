@@ -2,10 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternEval
-import NumLeanADKernel.Fwd.StmtCorrect
-import NumLeanADKernel.Fwd.KernelCorrect
-import NumLeanADKernel.Fwd.SmoothFree
+module
+
+public import NumLeanADKernel.Rev.PatternEval
+public import NumLeanADKernel.Fwd.StmtCorrect
+public import NumLeanADKernel.Fwd.KernelCorrect
+public import NumLeanADKernel.Fwd.SmoothFree
 
 /-!
 # The tangent program and launch A compute the derivative of the local function
@@ -28,6 +30,8 @@ item as a function of its slot values, `(Fin slots → R) → (Fin outs → R)`.
 * `Lemmas.slotCot_evalAt`: **the item of launch A returns, at the slot `k`, the derivatives of the outputs in the
   direction of the slot `k`, times the cotangents of the outputs of the item, summed**.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

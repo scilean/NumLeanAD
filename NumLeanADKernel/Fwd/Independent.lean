@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.SelectOut
-import NumLeanADKernel.Fwd.Shape
+module
+
+public import NumLeanADKernel.Fwd.SelectOut
+public import NumLeanADKernel.Fwd.Shape
 
 /-!
 # The derivative program is independent when the program is
@@ -21,6 +23,8 @@ the program, the same value at the same index and its tangent at that index of t
 All of it is by the structure of the derivative program (`Fwd/Shape.lean`): **in every model `R` (floats
 included), for every input, without a hypothesis of smoothness.**
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

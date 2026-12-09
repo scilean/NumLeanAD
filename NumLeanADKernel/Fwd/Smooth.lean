@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Transform
+module
+
+public import NumLeanADKernel.Fwd.Transform
 
 /-!
 # The proposition under which the derivative program computes the derivative
@@ -27,6 +29,8 @@ so `select(h < 0.5, …)` with `h` not flagged is free:
 Integers, booleans and the loads at integer indices ask for nothing. A program without the operations above is
 smooth on every input (`Fwd/SmoothFree.lean`).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

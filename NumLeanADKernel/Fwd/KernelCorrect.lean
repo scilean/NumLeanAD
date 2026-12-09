@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.ProgCorrect
+module
+
+public import NumLeanADKernel.Fwd.ProgCorrect
 
 /-!
 # The derivative program computes the derivative
@@ -20,6 +22,8 @@ stores of the launch of `k` at `p₀`, each followed by the store of its tangent
 has a Fréchet derivative at `p₀` in every entry, and its value in the direction `dp` is the entry of the tangent
 output of `k.fwd` (`Kernel.Lemmas.fwd_run`).
 -/
+
+@[expose] public section
 
 open Filter Topology
 

@@ -226,8 +226,12 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
 * **Two preprocessors, two libraries.** The specification of a site needs nothing of the kernel language, so it
   is in the core library and every user of NumLeanAD has it: a function with `Tensor.ofFnK` is differentiable as
   written. `NumLeanADKernel`, when imported, runs before it and turns the sites it covers into launches. The
-  GradBench programs are `module` files and `NumLeanADKernel` is not in the module system yet, so they get the
-  specification (which is the derivative they had with a second `Float64` definition and an equality theorem).
+  library is in the module system (every file that `Site/Lift.lean` needs; the examples and the timing files
+  are plain files), so a `module` file gets the launches with `public import NumLeanADKernel.Site.Lift`
+  (`Site/ModuleExample.lean`, and `Site/ModuleExampleTest.lean` for the generated definitions seen from a
+  module that imports it). The GradBench programs do not import it yet: none of their derivatives goes
+  through a site that is covered (`KMeans.minDists` reads under loops, `Ba.reprojErr` has small tensors as
+  elements, `Ht` reads integer tables), so they get the specification.
 * **Maps are sites** (`Site/Map.lean`). `x.map f` and `x.zipWith f y` run a tree `k : MapExpr R _ _` that
   NumLean compiled from `f`, and NumLean gives the tree as a per-element kernel of the IR
   (`MapExpr.elemKernel k`: the item `g` reads the entry `g` of every input; the captured scalars and the

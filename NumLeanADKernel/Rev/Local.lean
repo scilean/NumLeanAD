@@ -2,9 +2,11 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.ProgCorrect
-import NumLean.Kernel.Run.LaunchLemmas
-import NumLean.Kernel.IR.LoadsLemmas
+module
+
+public import NumLeanADKernel.Fwd.ProgCorrect
+public import NumLean.Kernel.Run.LaunchLemmas
+public import NumLean.Kernel.IR.LoadsLemmas
 
 /-!
 # Programs that read some buffers only at the work item's own index
@@ -24,6 +26,8 @@ The check is turned into NumLean's proposition about loads (`Expr.loads_of_local
 `Expr.Loads`, `Stmt.Loads` of `IR/Loads.lean`), and the congruence of a statement is NumLean's
 (`Stmt.Lemmas.congr_of_loads`, for the contexts of `CtxAgree.agreeOn`).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

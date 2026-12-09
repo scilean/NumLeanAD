@@ -2,8 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Site.Reads
-import NumLeanADKernel.Rev.PatternCommand
+module
+
+public import NumLeanADKernel.Site.Reads
+public meta import NumLeanADKernel.Site.Reads
+public import NumLeanADKernel.Rev.PatternCommand
+public meta import NumLeanADKernel.Rev.PatternCommand
 
 /-!
 # The launch of a kernel site through access patterns
@@ -33,6 +37,8 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
 
 `patternLaunch?` returns the launch, or `none` with the reason in the trace `NumLeanAD.kernelSite`.
 -/
+
+public meta section
 
 namespace NumLeanADKernel.Site
 

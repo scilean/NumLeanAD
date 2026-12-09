@@ -2,9 +2,11 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternBroadcast
-import NumLeanADKernel.Site.Launch
-import NumLean.Kernel.IR.IndexLemmas
+module
+
+public import NumLeanADKernel.Rev.PatternBroadcast
+public import NumLeanADKernel.Site.Launch
+public import NumLean.Kernel.IR.IndexLemmas
 
 /-!
 # The reads of a per-element kernel as slots
@@ -42,6 +44,8 @@ This file takes a per-element kernel to that form, and proves that the launch is
 
 In every model, with no law of the scalar: nothing here is about derivatives.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

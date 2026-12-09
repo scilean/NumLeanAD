@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternCommand
+module
+
+public import NumLeanADKernel.Rev.PatternCommand
 
 /-!
 # The broadcast pattern: a scalar input of a pattern kernel
@@ -21,6 +23,8 @@ The cotangent of the scalar is the sum of the cotangents of its slot over the it
 source is one work item that adds them in the order of the items (a reduction in one work item; a launch that
 sums in parallel is NumLean's `sumPartials`, which is not used here).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.ExprCorrect
-import NumLean.Kernel.IR.SubstLemmas
+module
+
+public import NumLeanADKernel.Fwd.ExprCorrect
+public import NumLean.Kernel.IR.SubstLemmas
 
 /-!
 # The sweep of an expression: reverse mode of one expression
@@ -26,6 +28,8 @@ subexpressions are printed again in the cotangents of their operands: no sharing
 `RBin.Lemmas.cotVal_mul`, `Lemmas.sum_vset_add`, `Ty.dotVal`, `Ty.selPart`) and the congruences of
 `Expr.prim` are here; the identities are in `Rev/SweepStmt.lean` (`Lemmas.sweepG_spec2`).
 -/
+
+@[expose] public section
 
 open Filter Topology
 

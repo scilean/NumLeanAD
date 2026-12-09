@@ -2,9 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanAD
-import NumLeanADKernel.Site.Pattern
-import NumLean.Kernel.Lib.MapLemmas
+module
+
+public import NumLeanAD
+public import NumLeanADKernel.Site.Pattern
+public meta import NumLeanADKernel.Site.Pattern
+public import NumLean.Kernel.Lib.MapLemmas
 
 /-!
 # `Tensor.map` and `Tensor.zipWith` as kernel sites
@@ -25,6 +28,8 @@ the derivative of the kernel, as for every other site (`Site/Lift.lean`):
 * `mapSite?`: the site of a map in a goal, with the kernel and the tuple of its parameters evaluated, so that the
   kernel is a closed term and the parameters are the captured scalars and the literals of `f`.
 -/
+
+@[expose] public section
 
 namespace NumLean.MapExpr
 
@@ -115,6 +120,10 @@ theorem Lemmas.zipWith_eq_ofFnK {k : MapExpr R 2 nparam} {params : Fin nparam â†
       IndexType.fromFin_toFin]
 
 end NumLean.Tensor
+
+end
+
+public meta section
 
 namespace NumLeanADKernel.Site
 

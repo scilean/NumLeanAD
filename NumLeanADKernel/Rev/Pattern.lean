@@ -2,10 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Transform
-import NumLean.Kernel.Relation.AccessPatternLemmas
-import NumLean.Kernel.IR.SubstLemmas
-import NumLean.Kernel.Run.ElemKernel
+module
+
+public import NumLeanADKernel.Fwd.Transform
+public import NumLean.Kernel.Relation.AccessPatternLemmas
+public import NumLean.Kernel.IR.SubstLemmas
+public import NumLean.Kernel.Run.ElemKernel
 
 /-!
 # A kernel given as access patterns and a local function
@@ -42,6 +44,8 @@ This file has the definitions only. What the programs compute, in every model, i
 that `tanK` and `slotCot` compute the derivative of the local function is in `Rev/PatternDeriv.lean`; the launches
 are in `Rev/PatternRun.lean` and the theorems of forward and reverse mode in `Rev/PatternRev.lean`.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

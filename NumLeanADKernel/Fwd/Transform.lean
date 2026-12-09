@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Map
+module
+
+public import NumLeanADKernel.Fwd.Map
 
 /-!
 # Forward mode of work-group programs: the transformation
@@ -31,6 +33,8 @@ accepts only when no argument carries a derivative.
 
 Not done: the primal subexpressions are printed again in every tangent that uses them (no sharing).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

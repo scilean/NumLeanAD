@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.SweepStmt
-import NumLeanADKernel.Rev.PatternRev
+module
+
+public import NumLeanADKernel.Rev.SweepStmt
+public import NumLeanADKernel.Rev.PatternRev
 
 /-!
 # Launch A by one reverse sweep with a tape
@@ -41,6 +43,8 @@ holds their cotangents.
 The cost of an item: every `let` once, its cotangent once; inside one `let` the primal subexpressions are printed
 again in the cotangents of their operands (no sharing below the `let`s).
 -/
+
+@[expose] public section
 
 open Filter Topology
 

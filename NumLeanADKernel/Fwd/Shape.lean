@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.KernelCorrect
+module
+
+public import NumLeanADKernel.Fwd.KernelCorrect
 
 /-!
 # The derivative program follows the program, in every model
@@ -21,6 +23,8 @@ So the output of the derivative program is the output of the program (`WritesSh.
 destinations of its stores are those of the program: `Fwd/Independent.lean` gets the independence of the
 derivative program from this.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

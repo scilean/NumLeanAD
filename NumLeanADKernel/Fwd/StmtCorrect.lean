@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.ExprCorrect
-import NumLean.Kernel.Run.SharedLemmas
+module
+
+public import NumLeanADKernel.Fwd.ExprCorrect
+public import NumLean.Kernel.Run.SharedLemmas
 
 /-!
 # The derivative of a statement
@@ -17,6 +19,8 @@ meets no point without a derivative (`Stmt.Smooth`), the derivative statement
 The map of the private variables has to be well formed (`VMap.Wf`): different variables and tangents are at
 different places, and every variable of a type that carries a derivative has a tangent.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

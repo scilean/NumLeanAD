@@ -2,12 +2,20 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Launch
-import NumLeanADKernel.Fwd.RuleAttr
-import NumLeanADKernel.Fwd.Staged
-import NumLeanADKernel.Rev.Map
-import NumLeanADKernel.Rev.Parts
-import NumLeanAD
+module
+
+public import NumLeanADKernel.Fwd.Launch
+public meta import NumLeanADKernel.Fwd.Launch
+public import NumLeanADKernel.Fwd.RuleAttr
+public meta import NumLeanADKernel.Fwd.RuleAttr
+public import NumLeanADKernel.Fwd.Staged
+public meta import NumLeanADKernel.Fwd.Staged
+public import NumLeanADKernel.Rev.Map
+public meta import NumLeanADKernel.Rev.Map
+public import NumLeanADKernel.Rev.Parts
+public meta import NumLeanADKernel.Rev.Parts
+public import NumLeanAD
+public meta import NumLeanAD
 
 /-!
 # `kernel_fwd foo in x y`: a launch as a primitive of NumLeanAD
@@ -37,6 +45,8 @@ place), and occurs nowhere else; the program passes `Kernel.smoothCheck` for the
 is `Kernel.SmoothFree`, or the proof of `Kernel.Smooth` is given: `kernel_fwd foo in x (assuming := (h : 0 < eps))
 (smooth := rsqrt_smooth … h …)` for a launch that has its derivative under a condition on the inputs.
 -/
+
+public meta section
 
 open Lean Meta Elab Term Command
 

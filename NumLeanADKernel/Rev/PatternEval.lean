@@ -2,10 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.Pattern
-import NumLean.Kernel.Run.ElemKernelLemmas
-import NumLean.Kernel.Run.SharedLemmas
-import NumLean.Kernel.IR.SubstLemmas
+module
+
+public import NumLeanADKernel.Rev.Pattern
+public import NumLean.Kernel.Run.ElemKernelLemmas
+public import NumLean.Kernel.Run.SharedLemmas
+public import NumLean.Kernel.IR.SubstLemmas
 
 /-!
 # What the programs of a pattern kernel compute, in every model
@@ -27,6 +29,8 @@ its buffers, the position of the item) and `X` the buffers of the differentiated
 
 Nothing here is about derivatives: `[ROps R]` only, floats included.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

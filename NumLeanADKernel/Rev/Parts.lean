@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.Diagonal
+module
+
+public import NumLeanADKernel.Rev.Diagonal
 
 /-!
 # The adjoint of a derivative, one argument at a time
@@ -19,6 +21,8 @@ restriction is one of:
 `hasRevFDeriv_of_hasAdjoint` turns the adjoint of the tangent of a forward derivative into the reverse
 derivative. Nothing here is about kernels.
 -/
+
+@[expose] public section
 
 set_option linter.style.haveILetI false
 

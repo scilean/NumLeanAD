@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.SmoothFree
+module
+
+public import NumLeanADKernel.Fwd.SmoothFree
 
 /-!
 # Staged loops with a symbolic number of statements
@@ -16,6 +18,8 @@ it, so here they are for a sequence from its statements:
 
 `kernel_smooth_free` uses the first group, and `kernel_closed` the second.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

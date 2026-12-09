@@ -128,7 +128,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 ## `NumLeanADKernel/` — AD of the kernel language
 
 Namespace `NumLean.KernelLang`. Every theorem is over a generic scalar `R` with the lawful classes, never over `ℝ`
-alone. The design is `docs/design/kernels.md`.
+alone. The design is `docs/design/kernels.md`. The files that `Site/Lift.lean` needs (the transformations, their
+proofs, the commands, the sites) are in the module system; the examples and the timing files are plain files.
 
 - `Basic.lean` — the example programs `axpy` and `groupDot`.
 - Forward mode, the transformation: `Fwd/Map.lean` (`VMap`, `SMap`, `PrimRule`), `Fwd/Transform.lean`
@@ -170,7 +171,9 @@ alone. The design is `docs/design/kernels.md`.
   launch), `Site/Pattern.lean` (`patternLaunch?`: the launch `foo.jitOfFn_1.reads_b₀…` of a site through access
   patterns, with the reverse rules of `Rev/PatternCommand.lean`), `Site/Map.lean` (`Tensor.map` and
   `Tensor.zipWith` as sites: the kernel of the tree `MapExpr.elemKernel` as the certificate, `OfFnKernel.ofEval`,
-  `Tensor.Lemmas.map_eq_ofFnK`, `mapSite?`), `Site/Example.lean`.
+  `Tensor.Lemmas.map_eq_ofFnK`, `mapSite?`), `Site/Example.lean`, `Site/ModuleExample.lean` and
+  `Site/ModuleExampleTest.lean` (sites in a file of the module system, and their derivatives run from a module
+  that imports it).
 
 ## `Tests/NumLeanADTests/` — the engine's tests
 

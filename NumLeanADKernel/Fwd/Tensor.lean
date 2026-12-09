@@ -2,9 +2,11 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Rules
-import NumLean.Kernel.Run.LaunchLemmas
-import NumLean.Kernel.Run.BuffersLemmas
+module
+
+public import NumLeanADKernel.Fwd.Rules
+public import NumLean.Kernel.Run.LaunchLemmas
+public import NumLean.Kernel.Run.BuffersLemmas
 
 /-!
 # Forward mode on tensors
@@ -27,6 +29,8 @@ NumLeanAD's rules have.
 
 `Fwd/Examples.lean` has `axpy` in this form (`axpyT`, a `data_synth` rule).
 -/
+
+@[expose] public section
 
 open Filter Topology
 

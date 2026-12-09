@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Tensor
-import NumLeanADKernel.Fwd.Independent
+module
+
+public import NumLeanADKernel.Fwd.Tensor
+public import NumLeanADKernel.Fwd.Independent
 
 /-!
 # Forward mode of a launch
@@ -20,6 +22,8 @@ the derivative program**, `(k.fwd …).runAll`, which returns the value and the 
 * `Kernel.Lemmas.hasFwdFDeriv_run`: `HasFwdFDeriv R` of `fun x => k.run …`, with the derivative
   `fun x dx => (k.fwd …).runAll …`.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

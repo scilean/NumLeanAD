@@ -2,10 +2,16 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.Command
-import NumLeanADKernel.Rev.PatternRev
-import NumLeanADKernel.Rev.PatternTape
-import NumLeanADKernel.Rev.PatternOne
+module
+
+public import NumLeanADKernel.Fwd.Command
+public meta import NumLeanADKernel.Fwd.Command
+public import NumLeanADKernel.Rev.PatternRev
+public meta import NumLeanADKernel.Rev.PatternRev
+public import NumLeanADKernel.Rev.PatternTape
+public meta import NumLeanADKernel.Rev.PatternTape
+public import NumLeanADKernel.Rev.PatternOne
+public meta import NumLeanADKernel.Rev.PatternOne
 
 /-!
 # `kernel_fwd` and `kernel_rev` for a launch through access patterns
@@ -46,6 +52,8 @@ in the order of the named arguments):
 These are second elaborators of the syntax of `kernel_fwd` and `kernel_rev` (`Fwd/Command.lean`), which they
 leave to the first ones when `foo` is not a `PatternKernel.run`.
 -/
+
+public meta section
 
 open Lean Meta Elab Term Command
 

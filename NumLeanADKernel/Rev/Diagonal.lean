@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanAD
+module
+
+public import NumLeanAD
 
 /-!
 # The pullback of a function whose derivative is diagonal
@@ -17,6 +19,8 @@ entry by entry. `hasRevFDeriv_of_local` proves it from the forward derivative: t
 the pullback at `w` is also the tangent in the direction `w` (`hasRevFDeriv_of_local_self`). This is the adjoint identity of the first
 access pattern of reverse mode (own index); it has nothing about kernels in it.
 -/
+
+@[expose] public section
 
 set_option linter.style.haveILetI false
 

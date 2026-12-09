@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLean.Kernel.OfFnLemmas
-import NumLean.Kernel.Run.ElemKernelLemmas
+module
+
+public import NumLean.Kernel.OfFnLemmas
+public import NumLean.Kernel.Run.ElemKernelLemmas
 
 /-!
 # A kernel site as a launch of its kernel
@@ -22,6 +24,8 @@ launch the transformations take.
 
 In every model, with no law of the scalar.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

@@ -2,10 +2,12 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.Local
-import NumLeanADKernel.Rev.Diagonal
-import NumLeanADKernel.Fwd.Launch
-import NumLean.Kernel.Run.StoresLemmas
+module
+
+public import NumLeanADKernel.Rev.Local
+public import NumLeanADKernel.Rev.Diagonal
+public import NumLeanADKernel.Fwd.Launch
+public import NumLean.Kernel.Run.StoresLemmas
 
 /-!
 # Reverse mode of a launch whose differentiated input is read at the work item's own index
@@ -24,6 +26,8 @@ at it (`Kernel.localAt`, a check of the program):
 This pullback costs a launch of the derivative program and a product of tensors. A single adjoint launch that
 computes the same is the next step; this theorem is what it will be proved equal to.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

@@ -55,3 +55,5 @@ import NumLeanADKernel.Site.Pattern
 import NumLeanADKernel.Site.Map
 import NumLeanADKernel.Site.Lift
 import NumLeanADKernel.Site.Example
+import NumLeanADKernel.Site.ModuleExample
+import NumLeanADKernel.Site.ModuleExampleTest

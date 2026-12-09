@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.Sweep
-import NumLeanADKernel.Fwd.StmtCorrect
+module
+
+public import NumLeanADKernel.Rev.Sweep
+public import NumLeanADKernel.Fwd.StmtCorrect
 
 /-!
 # Reverse mode of a statement with assignments, branches and loops with literal bounds
@@ -33,6 +35,8 @@ continuation, and `revC` keeps it. The forward derivative and the transpose live
 transpose has its tape locals), related by two maps `mF` and `mR` of the locals of the source. Pure algebra over
 a lawful scalar, under the well-formedness of the two maps; no smoothness.
 -/
+
+@[expose] public section
 
 open Filter Topology
 

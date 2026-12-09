@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Fwd.KernelCorrect
+module
+
+public import NumLeanADKernel.Fwd.KernelCorrect
 
 /-!
 # A program with some of its outputs
@@ -19,6 +21,8 @@ tangents, gives the program of one tangent, an ordinary single-output program fo
   and private variables, and the stores to the kept outputs;
 * `Kernel.Lemmas.stores_selectOut`, `outStores_selectOut`: the stores of the launch.
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 

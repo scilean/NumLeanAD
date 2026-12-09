@@ -2,8 +2,10 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import Lean
-import NumLeanADKernel.Fwd.ExprCorrect
+module
+
+public meta import Lean
+public import NumLeanADKernel.Fwd.ExprCorrect
 
 /-!
 # `@[kernel_fwd_rule]`: the registered derivative rules of primitives
@@ -25,7 +27,7 @@ registration, so they agree with each other in one file. A statement about `k.fw
 the rules known at the statement; a rule registered later does not change it.
 -/
 
-open Lean Meta Elab Term
+@[expose] public section
 
 namespace NumLean.KernelLang
 
@@ -39,6 +41,16 @@ theorem PrimRule.correct_cons {a : PrimRule} {l : List PrimRule} (ha : a.Correct
   rcases List.mem_cons.mp hr with rfl | h
   · exact ha
   · exact hl r h
+
+end NumLean.KernelLang
+
+end
+
+public meta section
+
+open Lean Meta Elab Term
+
+namespace NumLean.KernelLang
 
 /-- The names of the registered proofs `r.Correct`. -/
 initialize fwdRuleExt : SimplePersistentEnvExtension Name (Array Name) ←

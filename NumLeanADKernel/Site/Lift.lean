@@ -2,11 +2,18 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanAD
-import NumLeanADKernel.Site.Launch
-import NumLeanADKernel.Fwd.Command
-import NumLeanADKernel.Site.Pattern
-import NumLeanADKernel.Site.Map
+module
+
+public import NumLeanAD
+public meta import NumLeanAD
+public import NumLeanADKernel.Site.Launch
+public meta import NumLeanADKernel.Site.Launch
+public import NumLeanADKernel.Fwd.Command
+public meta import NumLeanADKernel.Fwd.Command
+public import NumLeanADKernel.Site.Pattern
+public meta import NumLeanADKernel.Site.Pattern
+public import NumLeanADKernel.Site.Map
+public meta import NumLeanADKernel.Site.Map
 
 /-!
 # Kernel sites as primitives of the engine
@@ -54,6 +61,8 @@ row), a program that fails the smoothness check.
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
 `set_option autodiff.kernelSites false` leaves every site to its specification.
 -/
+
+public meta section
 
 namespace NumLeanADKernel.Site
 

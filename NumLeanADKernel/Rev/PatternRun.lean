@@ -2,7 +2,9 @@
 Copyright (c) 2026 NumLeanAD contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import NumLeanADKernel.Rev.PatternEval
+module
+
+public import NumLeanADKernel.Rev.PatternEval
 
 /-!
 # The launches of a pattern kernel
@@ -28,6 +30,8 @@ type `O` with `outs` entries per item, the output `c` of the item `i` at the row
 The entries (`Lemmas.getElem_run`, `getElem_tanRun`, `read_slotBuf`, `getElem_gather`) are what the items
 compute (`Rev/PatternEval.lean`).
 -/
+
+@[expose] public section
 
 namespace NumLean.KernelLang
 
