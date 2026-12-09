@@ -49,3 +49,6 @@ import NumLeanADKernel.Rev.PatternTape
 import NumLeanADKernel.Rev.PatternTapeExample
 import NumLeanADKernel.Rev.PatternDiffusionExample
 import NumLeanADKernel.Rev.PatternTiming
+import NumLeanADKernel.Site.Launch
+import NumLeanADKernel.Site.Lift
+import NumLeanADKernel.Site.Example

@@ -171,6 +171,47 @@ transpose is `shiftT (-off)` (`shiftT_adjoint`). A stencil is then shifts follow
 engine composes the derivatives. This costs one shifted copy per slot in the forward pass and one launch per slot
 in the reverse pass; the pattern kernel is the fused form of the same computation.
 
+## Kernel sites
+
+A **kernel site** is a `Tensor.ofFnK f c` inside a function that the engine differentiates: `c` is the certificate
+that NumLean's `compile_ofFn` wrote, with the kernel `c.kernel` (a closed per-element kernel), the captured
+parameters and tensors, and the proof that the kernel computes `f`. The user writes the function once, generic in
+the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
+
+* **A site is a primitive, and its derivative is a launch of the derivative of its kernel.** The site is not
+  unfolded to its specification `Tensor.ofFn f`: the derivative of the specification is a host loop, and
+  compiling that loop again would differentiate the specification and not the kernel. Two alternatives were
+  rejected. Marking `Tensor.Lemmas.ofFnK_eq` as `@[ad_inline]` and compiling the loops of the result again gives
+  two kernels (value, tangent) that share nothing, and the pullback of a gather is not an `ofFn`. A rule
+  `HasFwdFDeriv (ofFnK f c) …` whose output is another `ofFnK` needs the certificates of the derivative as
+  arguments of the rule, and computes the primal once per certificate.
+* **How the engine sees it** (`Site/Lift.lean`, the preprocessor `kernelSites`). For every site of the function
+  of a goal:
+  1. `Tensor.Lemmas.ofFnK_eq_launch`: the site is `(c.kernel.launch c.params c.ins sh.toList nJ).reindex rfl`,
+     where `ElemKernel.launch` is one `Kernel.run` of the work-group program `c.kernel.toKernel` into a tensor
+     over `Fin m` (`Site/Launch.lean`). Over `Fin n` the reindexing is dropped.
+  2. The launch becomes a definition `foo.jitOfFn_1.launch p₀ … b₀ …` (named after the compiled launch of the
+     site), whose arguments are the entries of the tuples of the certificate: a parameter, or the tensor of a
+     buffer. The tensors are passed flat (`x.reindex rfl`, which has rules).
+  3. **Activity is read off the goal**: an argument is differentiated when its entry mentions a variable that is
+     bound inside the function of the goal. An active parameter must be a real; an active buffer a tensor of reals.
+  4. The rules of the launch in its active arguments are generated once: `kernel_rev` (forward and reverse), and
+     `kernel_fwd` alone when `kernel_rev` refuses. They are ordinary `@[data_synth]` rules of the constant
+     `foo.jitOfFn_1.launch`, kept in the environment, so a second goal over the same site finds them.
+  5. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is rewritten to its
+     specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine differentiates that. Nothing fails because a
+     site is not covered; `set_option trace.NumLeanAD.kernelSite true` says what happened to each site.
+     `set_option autodiff.kernelSites false` sends every site to its specification.
+* **What a site gets today.**
+  | site | forward | reverse |
+  |---|---|---|
+  | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
+  | any other read of an active tensor (a matrix at its row-major position, a row `x[i, k]`, a table) | one launch of `Kernel.fwd` | the specification |
+  | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
+* **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
+  evaluation of closed programs). It is paid once per site and active set in a file.
+* **Tests**: `Site/Example.lean` (values, tangents and pullbacks at `Float64`, the programs pinned).
+
 ## What is proved
 
 There is no `sorry` in `NumLeanADKernel`. (`kernel_fwd.stage` is a debugging option that cuts a generated proof

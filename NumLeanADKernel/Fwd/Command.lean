@@ -120,8 +120,11 @@ set_option maxHeartbeats 4000000 in
 /-- `kernel_fwd foo in x y`, and with `rev` also reverse mode (`kernel_rev`). -/
 def elabKernelFwd (foo : Name) (namedNames : Array Name)
     (assumed : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]) (smooth? : Option Term := none)
-    (rev : Bool := false) :
+    (rev : Bool := false) (tag : Name := .anonymous) :
     TermElabM Unit := do
+  -- the generated declarations are `gen.fwdKernel`, `gen.fwdDeriv`, …: `foo` itself, or `foo.tag` when one
+  -- launch is differentiated in several choices of its arguments (the kernel sites, `Site/Lift.lean`)
+  let gen := foo ++ tag
   let info ← getConstInfoDefn foo
   let lvls := info.levelParams.map Level.param
   forallTelescope info.type fun xs _ => do
@@ -210,11 +213,12 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
       let decl ← mkDefinitionValInferringUnsafe name [] type value (.regular (getMaxHeight (← getEnv) value + 1))
       addAndCompile (.defnDecl decl)
       addDocStringCore name doc
-    let kernName := foo ++ `fwdKernel
+    let kernName := gen ++ `fwdKernel
     let primName := foo ++ `kernel
-    let rulesName := foo ++ `fwdKernel_rules
-    let actsName := foo ++ `fwdKernel_acts
-    addConst primName (mkConst ``NumLean.KernelLang.Kernel) k s!"The program of the launch `{foo}` (`kernel_fwd`)."
+    let rulesName := gen ++ `fwdKernel_rules
+    let actsName := gen ++ `fwdKernel_acts
+    unless (← getEnv).contains primName do
+      addConst primName (mkConst ``NumLean.KernelLang.Kernel) k s!"The program of the launch `{foo}` (`kernel_fwd`)."
     addConst rulesName (← inferType rules) rules
       s!"The derivative rules of the primitives known at `kernel_fwd {foo}`."
     addConst actsName (← inferType acts) acts
@@ -235,10 +239,10 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
     let initS ← exprToSyntax init
     let kern := mkIdent kernName
     -- the checks of the program
-    let closedName := foo ++ `fwdKernel_closed
+    let closedName := gen ++ `fwdKernel_closed
     addTheorem closedName #[] (← `(Kernel.Closed $kS $paS $baS $rulesS $actsS = true)) (← `(by kernel_rfl))
       s!"The choice of the active private variables of `{kernName}` is closed (`kernel_fwd`)."
-    let smoothName := foo ++ `fwdKernel_smooth
+    let smoothName := gen ++ `fwdKernel_smooth
     let check ← if smooth?.isSome then pure false else
       evalBool (mkAppN (mkConst ``NumLean.KernelLang.Kernel.smoothCheck) #[k, pa, ba, rules, acts])
     unless smooth?.isSome do
@@ -303,7 +307,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         else hb ← `(VMap.BufsSh.keep $hb (AnyBuf.view $eS))
       let params'S ← tupleStx ps'
       let ins'S ← tupleStx bs'
-      let indepName := foo ++ `fwdKernel_independent
+      let indepName := gen ++ `fwdKernel_independent
       addTheorem indepName (xs ++ dxs)
         (← `(Kernel.IndependentAll (R := $RS) $kern
           ($params'S : Env $RS (Kernel.sig $kern).params)
@@ -317,7 +321,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
             (.there .here) rfl $mS $(← exprToSyntax h)))
         s!"The launch of `{kernName}` is independent, for every input and in every model (`kernel_fwd`)."
       -- the program: one launch
-      let fwdName := foo ++ `fwdDeriv
+      let fwdName := gen ++ `fwdDeriv
       let indep ← exprToSyntax (mkAppN (mkConst indepName lvls) (xs ++ dxs))
       let value ← elabTerm (← `(
         let r := Kernel.runAll $kern ($params'S : Env $RS (Kernel.sig $kern).params)
@@ -348,8 +352,8 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         let as := argNames.map fun a => mkIdent (a.appendAfter "v")
         let das := argNames.map fun a => mkIdent (a.appendBefore "d")
         let idx (x : Lean.Expr) : Nat := named.idxOf? x |>.getD 0
-        let fwdName := foo ++ `fwdDeriv
-        let indepName := foo ++ `fwdKernel_independent
+        let fwdName := gen ++ `fwdDeriv
+        let indepName := gen ++ `fwdKernel_independent
         -- the functions of the named arguments
         let F ← exprToSyntax (← mkLambdaFVars named (mkAppN (mkConst foo lvls) xs))
         let H ← exprToSyntax (← mkLambdaFVars named h)
@@ -468,7 +472,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         tacs := tacs.push (← `(tactic|
           have h := Kernel.Lemmas.hasFwdFDeriv_run $kS $paS $baS $rulesS $actsS
             (fwd_rules_correct% : ∀ r ∈ $rulesS, PrimRule.Correct r)
-            $(mkIdent (foo ++ `fwdKernel_closed))
+            $(mkIdent (gen ++ `fwdKernel_closed))
             (params := fun $q : $V => ($paramsQ : Env $RS (Kernel.sig $kS).params))
             (ins := fun $q : $V => ($insQ : Ins $RS (Kernel.sig $kS).bufs))
             (params' := fun $w $dw : $V => ($paramsW : Env $RS (Kernel.sig $kern).params))
@@ -510,7 +514,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
           let tanMask : List Bool :=
             bEntries.toList.flatMap fun e => if (bufVar? e).isSome then [false, true] else [false]
           let actS : Term ← `(maskOf $(quote tanMask))
-          let localName := foo ++ `fwdKernel_local
+          let localName := gen ++ `fwdKernel_local
           if named.any isTensor then
             let actE ← instantiateMVars (← elabTerm actS none)
             unless ← evalBool (mkAppN (mkConst ``NumLean.KernelLang.Kernel.localAt) #[mkConst kernName, actE]) do
@@ -527,7 +531,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
           let hiI := mkIdent `hi
           let dDecls ← named.mapM fun x => do
             return ((← x.fvarId!.getUserName).appendBefore "d", (← inferType x))
-          let locNameOf (j : Nat) : Name := foo ++ Name.mkSimple s!"fwdDeriv_local_{argNames[j]!}"
+          let locNameOf (j : Nat) : Name := gen ++ Name.mkSimple s!"fwdDeriv_local_{argNames[j]!}"
           -- for every named tensor: the tangent of an entry depends on its direction at that entry only
           for j in [0:n] do
             let x := named[j]!
@@ -581,7 +585,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
           -- the program: the value, and for every argument its pullback: for a tensor, one launch of the
           -- derivative program with the cotangent in the place of its tangent; for a scalar, the tangent in the
           -- direction `1` and a dot product
-          let revName := foo ++ `revDeriv
+          let revName := gen ++ `revDeriv
           let wI := mkIdent `w
           let fooApp ← exprToSyntax (mkAppN (mkConst foo lvls) xs)
           let fooFD ← exprToSyntax (mkAppN (mkConst fwdName lvls) xs)
@@ -649,8 +653,9 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
                   (fun _ _ => rfl)))
           let unders ← (Array.replicate n ()).mapM fun _ => `(_)
           let hidsT : Array Term := hids.map fun h => (h : Term)
-          utacs := utacs.push (← `(tactic|
-            have hf : NumLeanAD.HasFwdFDeriv $RS $Fu $FDu := $fwdRule $unders* $hidsT*))
+          -- without a stated type: against one, the functions of the rule are still unknown when its conclusion
+          -- is unified, and the unifier unfolds the launches down to the semantics of the program
+          utacs := utacs.push (← `(tactic| have hf := $fwdRule $unders* $hidsT*))
           -- the adjoint, argument by argument
           let hΛ := mkIdent `hΛ
           let mut lins : Array Term := #[(hΛ : Term)]

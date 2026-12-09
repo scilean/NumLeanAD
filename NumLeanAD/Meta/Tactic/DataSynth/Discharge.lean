@@ -30,7 +30,8 @@ over the node's inputs with its functions unfolded to the source (`∀ x, 2 ≠ 
    rewrites to `True`. The set evaluates the numeral facts of the division and `log`/`sqrt`
    rules: `a = 0` is `False` for an `a` with `NeZero a` (a numeral at a `CharZero` ring, a
    `Nat.cast` of one), `a ^ n = 0` and `a⁻¹ = 0` reduce to `a = 0`, `a * b = 0` splits, and the
-   `False`/`True` under `¬`, `→`, `∨`, `∀` collapse. The condition's reducible `≠` is unfolded to
+   `False`/`True` under `¬`, `→`, `∨`, `∀` collapse, and `a = a` is `True` (the size condition `n = n` of
+   `Tensor.reindex`). The condition's reducible `≠` is unfolded to
    `¬ _ = _` first (`unfoldReducible`), so the set is stated on equalities. The `Sym.simp` cache
    is threaded through the discharger (`IO.Ref`) and the `Sym` caches are the engine run's, so a
    condition is rewritten once per run; a discharger value serves one run (its cache keys are the
@@ -66,7 +67,7 @@ open Lean Meta
 
 attribute [data_synth_disch] eq_zero_eq_false pow_eq_zero_eq_false mul_eq_zero inv_eq_zero
   Nat.cast_ofNat zero_lt_two pow_pos false_implies implies_true not_false_eq_true or_false
-  false_or
+  false_or eq_self
 
 initialize registerTraceClass `data_synth.discharge
 

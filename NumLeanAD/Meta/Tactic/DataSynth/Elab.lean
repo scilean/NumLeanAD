@@ -9,6 +9,7 @@ public meta import NumLeanAD.Meta.Tactic.DataSynth.Fwd
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Discharge
 public meta import NumLeanAD.Meta.Tactic.DataSynth.Memo
+public meta import NumLeanAD.Meta.Tactic.DataSynth.Preprocess
 import NumLeanAD.AD.HasFwdFDeriv
 import NumLeanAD.AD.HasRevFDeriv
 
@@ -63,15 +64,17 @@ rule applies to a subterm, the error names the subterm and each rule tried with 
 rejected. -/
 syntax (name := dataSynth) "data_synth" (Lean.Parser.Tactic.discharger)? : tactic
 
-/-- The engine of the relation of `pre` (the relation applied to all but the output). -/
+/-- The engine of the relation of `pre` (the relation applied to all but the output), after the registered
+preprocessors (`Preprocess.lean`). -/
 def synthOf (pre : Expr) (discharge? : Option Discharger) : MetaM Result :=
-  match pre.getAppFn.constName? with
-    | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)
-    | some `NumLeanAD.HasVecFwdFDeriv => synthFwd pre (discharge? := discharge?)
-    | some ``NumLeanAD.HasRevFDeriv | some ``NumLeanAD.HasRevFDerivUpdate =>
-      synthRev pre (discharge? := discharge?)
-    | some n => throwError "data_synth: no synthesizer for the relation {n}"
-    | none => throwError "data_synth: not a registered relation{indentExpr pre}"
+  withPreprocess pre fun pre =>
+    match pre.getAppFn.constName? with
+      | some ``NumLeanAD.HasFwdFDeriv => synthFwd pre (discharge? := discharge?)
+      | some `NumLeanAD.HasVecFwdFDeriv => synthFwd pre (discharge? := discharge?)
+      | some ``NumLeanAD.HasRevFDeriv | some ``NumLeanAD.HasRevFDerivUpdate =>
+        synthRev pre (discharge? := discharge?)
+      | some n => throwError "data_synth: no synthesizer for the relation {n}"
+      | none => throwError "data_synth: not a registered relation{indentExpr pre}"
 
 @[tactic dataSynth] def evalDataSynth : Tactic := fun stx => withMainContext do
   -- `(disch := tac)`: the discharger node's fourth child is the tactic sequence

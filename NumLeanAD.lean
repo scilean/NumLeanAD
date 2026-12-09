@@ -31,6 +31,7 @@ public import NumLeanAD.Meta.Tactic.DataSynth.Rev
 public import NumLeanAD.Meta.Tactic.DataSynth.Emit
 public import NumLeanAD.Meta.Tactic.DataSynth.HoistProj
 public import NumLeanAD.Meta.Tactic.DataSynth.Memo
+public import NumLeanAD.Meta.Tactic.DataSynth.Preprocess
 public import NumLeanAD.Meta.Tactic.DataSynth.Elab
 public import NumLeanAD.Meta.Tactic.DataSynth.Simproc
 public import NumLeanAD.Meta.Tactic.DataSynth.SimpAttr

@@ -256,6 +256,15 @@ rule. `set_option data_synth.sorrySides true` closes it with `sorry` instead, fo
 * **Memoization.** Inside `withMemo` (`autodiff` opens one per primitive) a derivation is kept by its goal, its proof
   abstracted as an auxiliary theorem: the program's simproc and the theorem's `data_synth` share one synthesis and one
   kernel check. Outside `withMemo` nothing is kept. `trace.data_synth.memo` shows hits.
+* **Preprocessors** (`Preprocess.lean`). Every entry runs the registered `@[data_synth_preprocess]` meta-programs on
+  the function of the goal first (`withPreprocess`): each may replace `f` by an equal `f̃` with the proof `f = f̃`, and
+  the engine's proof is carried back along it. The engine has one rule per head constant; a preprocessor is for a
+  term whose derivative is decided by the term and not by its head. The one user is `NumLeanADKernel`: a kernel site
+  `Tensor.ofFnK f c` becomes a named launch of **its** kernel, with rules generated for that launch
+  (`docs/design/kernels.md`, "Kernel sites"). A preprocessor runs on every goal and must return `none` fast. A rule
+  with the kernel as a function argument was rejected: the derivative kernel is a closed program that is computed
+  and checked once per site (`Kernel.Closed`, smoothness, independence, by evaluation), which a rule schema over all
+  kernels cannot carry.
 * **Local hypotheses** of the relations (`hf : R K f f'`, `∀ i, R K (g · i) (g' i)`) are compiled once per call from
   the context (`collectLocalRules`) and tried before the global rules; hypotheses of other relations are ignored.
 * **Failures** name the subterm no rule applies to and, per rule of its head that was tried, the premise and the
