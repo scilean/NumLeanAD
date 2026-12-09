@@ -163,7 +163,9 @@ proofs, the commands, the sites) are in the module system; the examples and the 
 - Reverse mode, other adjoints: `Rev/PatternOne.lean`, `Rev/PatternOneExample.lean` (one launch per input);
   `Rev/PatternDirect.lean` (`AccessPattern.Direct`, `PatternKernel.ofSlots`: no launch B for an input whose slots
   are its entries in order);
-  `Rev/PatternBroadcast.lean`, `Rev/PatternBroadcastExample.lean` (a scalar input).
+  `Rev/PatternBroadcast.lean`, `Rev/PatternBroadcastExample.lean` (a scalar input); `Rev/PatternAxis.lean`,
+  `Rev/PatternAxisExample.lean` (an input read along one axis of a launch with two axes: `Rel.axisFst`,
+  `Rel.axisSnd`, `AccessPattern.axisFst`, `axisSnd`).
 - Kernel sites (a `Tensor.ofFnK` inside a function that the engine differentiates): `Site/Launch.lean`
   (`ElemKernel.launch`, `Tensor.Lemmas.ofFnK_eq_launch`: a site is one launch of the work-group program of its
   kernel), `Site/Lift.lean` (the preprocessor `kernelSites`: the site becomes a named launch `foo.jitOfFn_1.launch`
