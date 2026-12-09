@@ -521,3 +521,28 @@ taken at that.
 
 `particle` stayed about 20% over the hand-written derivative driver it replaced (not investigated: the recursion's
 closure per level is a candidate). The later runs, from 2026-11-06, are in `docs/performance/primals.md`.
+
+## The fast primals on `main`, at GradBench's default sizes (2026-12-09, indicative)
+
+12th Gen Intel Core i7-1280P, **loaded** (load average 17–28 on 20 threads: other jobs ran), so the ratios are
+indicative, not quiet results. Commit `855290b` (Lean v4.37.0-rc2, NumLean `07e8dc8e`; the bone transforms of `ht`
+were then still written out, before `batchMatMul`). The old tool and `tools/manual` are the minima of a
+`gradbench repo run` of both tools in Docker (the old tool at `b2d710f`); the new tool is
+`gradbench_replay.py --runs 5 --cpu 7` on the same `evaluate` messages, minimum. Ratios per evaluation, the range
+over the eval's inputs:
+
+| eval | function | inputs | old ÷ C++ | new ÷ C++ | old ÷ new |
+|---|---|---:|---:|---:|---:|
+| gmm | objective | 25 | 0.9–17.5 | 0.2–6.7 | 1.4–14.8 |
+| gmm | jacobian | 25 | 3.4–36.7 | 0.4–17.3 | 1.6–11.7 |
+| ht | objective | 12 | 1.4–52.0 | 0.3–2.2 | 1.3–50.5 |
+| ht | jacobian | 12 | 14.4–318.4 | 0.9–7.0 | 2.5–343.2 |
+| kmeans | cost | 12 | 1.7–7.6 | 0.6–1.4 | 2.8–10.0 |
+| kmeans | dir | 12 | 2.5–12.3 | 0.8–3.4 | 2.0–9.2 |
+| ba | objective | 14 | 0.8–3.0 | 0.3–1.1 | 1.9–3.3 |
+| ba | jacobian | 14 | 0.8–3.4 | 0.8–3.4 | 0.8–1.2 |
+
+Where the new tool is still slower than the C++: `gmm` at `d = 2` (objective 4–7×, Jacobian 12–17×: the `O(n k d)`
+part and the log-sum-exp per point dominate when the product is small), `ht`'s Jacobian at the small inputs (2–7×),
+`kmeans`'s `dir` at `k = 10` (2–4×), and `ba`'s Jacobian (2–3×, unchanged: the engine's pullback per observation).
+The `ht` row includes `hand1`–`hand4`, whose times varied most under the load.
