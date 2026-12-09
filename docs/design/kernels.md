@@ -228,9 +228,23 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   written. `NumLeanADKernel`, when imported, runs before it and turns the sites it covers into launches. The
   GradBench programs are `module` files and `NumLeanADKernel` is not in the module system yet, so they get the
   specification (which is the derivative they had with a second `Float64` definition and an equality theorem).
+* **Maps are sites** (`Site/Map.lean`). `x.map f` and `x.zipWith f y` run a tree `k : MapExpr R _ _` that
+  NumLean compiled from `f`, and NumLean gives the tree as a per-element kernel of the IR
+  (`MapExpr.elemKernel k`: the item `g` reads the entry `g` of every input; the captured scalars and the
+  literals of `f` are its parameters) with the theorem that it computes the tree (`evalAt_elemKernel`). So the
+  map is `Tensor.ofFnK` of its entries with that kernel as the certificate (`Tensor.Lemmas.map_eq_ofFnK`,
+  `OfFnKernel.ofEval`), over the entries in storage order, and it takes the route of every other site: the
+  function `f` is not differentiated, the kernel of its tree is. The preprocessor evaluates
+  `MapExpr.elemKernel k` to a closed term and writes the tuple of the parameters (`mapSite?`); the equation is
+  checked by the kernel of Lean, by evaluation. The launch is named `foo.map_3.launch` after the auxiliary
+  theorem `foo._proof_3` of the map. Without the kernel library a map is its specification (`mapSpec`,
+  `NumLeanAD/Rules/NumLean/Map.lean`).
+* **Sites inside sites.** The arguments of a lifted launch are visited, so a tensor that a site captures can be a
+  site (`squash` in `Site/Example.lean`: a map of a `Tensor.ofFnK`).
 * **What a site gets today.**
   | site | forward | reverse |
   |---|---|---|
+  | `x.map f`, `x.zipWith f y` (any index type; active tensors and captured scalars) | one launch of `Kernel.fwd` | own index: one launch of the derivative program per active argument |
   | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
   | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input |

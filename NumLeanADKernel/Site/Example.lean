@@ -421,6 +421,137 @@ autodiff blend in a x y
   let fd := (dotF (shifted h) w - dotF (shifted (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (blend.fwdDeriv a x y (da, dx, dy)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
 
+/-! ### Maps -/
+
+/-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
+literal `2` of the function as a parameter. Both modes are launches of the derivative of that kernel. -/
+def smooth {n : Nat} (x : R^[n]) : R^[n] :=
+  x.map fun v => v * v + 2 * ROps.sin v
+
+autodiff smooth in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  have x := smooth.map_2.launch.arg_b0.revDeriv 2 x;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    db0)
+-/
+#guard_msgs in
+#print smooth.revDeriv
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.fwdDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} x p' =>
+  have y := smooth.map_2.launch.arg_b0.fwdDeriv 2 x p';
+  y
+-/
+#guard_msgs in
+#print smooth.fwdDeriv
+
+-- `∂/∂xᵢ = (2 xᵢ + 2 cos xᵢ) wᵢ`: at `x = (0, 1, 2)`, `w = (1, 10, 100)` it is `(2, 20 + 20 cos 1, 400 + 200 cos 2)`
+/-- info: [2.000000,30.806046,316.770633] -/
+#guard_msgs in
+#eval (smooth.revDeriv (⊞[0.0, 1.0, 2.0] : Float64^[3])).2 ⊞[1.0, 10.0, 100.0]
+
+/-- `Tensor.zipWith` over matrices with a captured scalar that is differentiated: the launch is over the entries
+in storage order, and the scalar is a parameter of the kernel. -/
+def damp {n m : Nat} (a : R) (x y : R^[n, m]) : R^[n, m] :=
+  x.zipWith (fun u v => a * u * ROps.exp v) y
+
+autodiff damp in a x y
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.damp.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R → R^[n, m] → R^[n, m] → R^[n, m] × (R^[n, m] → R × R^[n, m] × R^[n, m]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} a x y =>
+  have y₁ := a;
+  have y₁_1 := (x, y);
+  have x₁ := y₁_1.1;
+  have x₁_1 := y₁_1.2;
+  have y₁_2 := x₁.reindex ⋯;
+  have y₁_3 := x₁_1.reindex ⋯;
+  have x := damp.map_2.launch.arg_p0b0b1.revDeriv y₁ y₁_2 y₁_3;
+  have w := x.1;
+  have dF := x.2;
+  have y₁ := w.reindex ⋯;
+  (y₁, fun dy =>
+    have dw := dy.reindex ⋯;
+    have x := dF dw;
+    have dp0 := x.1;
+    have drest1 := x.2;
+    have db0 := drest1.1;
+    have db1 := drest1.2;
+    have dz := db0.reindex ⋯;
+    have dz_1 := db1.reindex ⋯;
+    (dp0, dz, dz_1))
+-/
+#guard_msgs in
+#print damp.revDeriv
+
+-- the pullback against the tangent, and against central finite differences
+/-- info: (true, true) -/
+#guard_msgs in
+#eval
+  let dotF {I : Type} {nI : Nat} [IndexType I nI] (u v : Tensor Float64 I) : Float64 :=
+    (List.finRange nI).foldl (fun s i => s + u[(IndexType.fromFin i : I)] * v[(IndexType.fromFin i : I)]) 0
+  let data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
+    Tensor.ofFn fun i => (Float.ofNat ((((IndexType.toFin i).val + seed) * 7919 + 13) % 4001) - 2000.0) * 0.0005
+  let a : Float64 := 0.7
+  let x := data 3 (Fin 4 × Fin 3)
+  let y := data 5 (Fin 4 × Fin 3)
+  let da : Float64 := -0.3
+  let dx := data 7 (Fin 4 × Fin 3)
+  let dy := data 11 (Fin 4 × Fin 3)
+  let w := data 13 (Fin 4 × Fin 3)
+  let h : Float64 := 1e-4
+  let (ga, gx, gy) := (damp.revDeriv a x y).2 w
+  let rhs := da * ga + dotF dx gx + dotF dy gy
+  let shifted (t : Float64) := damp (a + t * da) (Tensor.ofFn fun i => x[i] + t * dx[i]) (Tensor.ofFn fun i => y[i] + t * dy[i])
+  let fd := (dotF (shifted h) w - dotF (shifted (-h)) w) / (2 * h)
+  (decide (Float.abs (dotF (damp.fwdDeriv a x y (da, dx, dy)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
+
+/-- A map of a site: the tensor that the map reads is itself a kernel site, and both are launches. -/
+def squash {n : Nat} (x : R^[n, 2]) : R^[n] :=
+  (Tensor.ofFnK fun i => x[i, 0] * x[i, 1]).map fun v => ROps.exp v
+
+autodiff squash in x (rules := rev)
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.squash.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, 2] → R^[n] × (R^[n] → R^[n, 2]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  have y₁ := x.reindex ⋯;
+  have x := squash.jitOfFn_1.reads_b0.revDeriv y₁;
+  have w := x.1;
+  have dF := x.2;
+  have x := squash.map_3.launch.arg_b0.revDeriv w;
+  have w := x.1;
+  have dF_1 := x.2;
+  (w, fun dy =>
+    have db0 := dF_1 dy;
+    have db0 := dF db0;
+    have dx := db0.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print squash.revDeriv
+
+-- `∂/∂x_{i0} = x_{i1} exp(x_{i0} x_{i1}) wᵢ`: at the rows `(0, 3)`, `(1, 0)` and `w = (1, 10)` it is `((3, 0), (0, 10))`
+/--
+info: [3.000000,0.000000]
+[0.000000,10.000000]
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 2] := ⊞ ij => if ij.2.val = 0 then ij.1.val.toFloat else 3 - 3 * ij.1.val.toFloat
+  (squash.revDeriv x).2 ⊞[1.0, 10.0]
+
 /-! ### A site that the reverse rules do not cover -/
 
 /-- The product of a matrix with its transpose, entry by entry: the item `(i, j)` reads `x` at `(j, i)`, which is

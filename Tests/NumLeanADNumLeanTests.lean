@@ -32,6 +32,8 @@ import NumLeanADNumLeanTests.FiniteDifference
 import NumLeanADNumLeanTests.DataSynthTrace
 import NumLeanADNumLeanTests.VecMatMulRuleTest
 import NumLeanADNumLeanTests.VecMatMulTest
+import NumLeanADNumLeanTests.MapRuleTest
+import NumLeanADNumLeanTests.MapTest
 import NumLeanADNumLeanTests.MatMulRuleTest
 import NumLeanADNumLeanTests.BatchMatMulRuleTest
 import NumLeanADNumLeanTests.MatMulTest

@@ -6,6 +6,7 @@ import NumLeanAD
 import NumLeanADKernel.Site.Launch
 import NumLeanADKernel.Fwd.Command
 import NumLeanADKernel.Site.Pattern
+import NumLeanADKernel.Site.Map
 
 /-!
 # Kernel sites as primitives of the engine
@@ -35,6 +36,13 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    (`patternSite?`, `Site/Pattern.lean`). Its reverse rules are those of
    `Rev/PatternCommand.lean`: the reverse sweep of the item into the buffer of the slot cotangents, and the
    transposes of the patterns.
+
+5. **Maps.** `x.map f` and `x.zipWith f y` are sites of the kernel of their tree (`mapSite?`, `Site/Map.lean`):
+   the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
+   then a launch by the steps above, named `foo.map_3.launch`. A map that is not covered is left to its
+   specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
+
+The arguments of a launch are visited after the site is lifted: a tensor that a site captures can be a site.
 
 A site that this does not cover is left as it is, and the preprocessor that runs last rewrites it to its
 specification `Tensor.ofFn f` (`ofFnKSpec`, `NumLeanAD/Rules/NumLean/OfFnK.lean`), which the engine differentiates
@@ -212,8 +220,10 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
 
 /-- **A site as a launch that has rules**: the new term and the proof that the site is equal to it, or `none`
 when the site is not covered (the caller takes its specification). `outer` is the context of the goal: a
-variable that is not in it is bound inside the function of the goal. -/
-def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (Expr × Expr)) := do
+variable that is not in it is bound inside the function of the goal. `name?` names the site when its certificate
+does not (a map). -/
+def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Name := none) :
+    MetaM (Option (Expr × Expr)) := do
   let some s ← KSite.parse? e
     | trace[NumLeanAD.kernelSite] "not a site of scalars with a literal certificate and a closed kernel"
       return none
@@ -280,7 +290,9 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
     let value ← mkLambdaFVars xs body
     return (value, ← inferType value)
   let cl ← Closure.mkValueTypeClosure type value (zetaDelta := false)
-  let name ← launchName s
+  let name ← match name? with
+    | some n => pure (n ++ `launch)
+    | none => launchName s
   match (← getEnv).find? name with
   | some info =>
     unless info.value? == some cl.value do
@@ -319,7 +331,8 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
 @[data_synth_preprocess]
 def kernelSites : NumLeanAD.DataSynth.Preprocessor := fun pre => withDefault do
   let f := pre.appArg!
-  unless (f.find? (·.isConstOf ``NumLean.Tensor.ofFnK)).isSome do return none
+  unless (f.find? fun e => e.isConstOf ``NumLean.Tensor.ofFnK || e.isConstOf ``NumLean.Tensor.map ||
+      e.isConstOf ``NumLean.Tensor.zipWith).isSome do return none
   unless autodiff.kernelSites.get (← getOptions) do return none
   let mode := modeOf pre
   if mode == .spec then return none
@@ -327,13 +340,27 @@ def kernelSites : NumLeanAD.DataSynth.Preprocessor := fun pre => withDefault do
   let ctx ← Simp.mkContext (config := { zeta := false, proj := false, iota := false })
     (simpTheorems := #[]) (congrTheorems := ← getSimpCongrTheorems)
   let site : Simp.Simproc := fun e => do
-    unless e.isAppOfArity ``NumLean.Tensor.ofFnK 24 do return .continue
-    let lifted? ← withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"site{indentExpr e}") <| withDefault <|
-      liftSite? e outer mode
-    match lifted? with
-    | some (e', h) => return .done { expr := e', proof? := some h }
-    -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/OfFnK.lean`)
-    | none => return .done { expr := e }
+    if e.isAppOfArity ``NumLean.Tensor.ofFnK 24 then
+      let lifted? ← withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"site{indentExpr e}") <| withDefault <|
+        liftSite? e outer mode
+      match lifted? with
+      -- the arguments of the launch are visited: a tensor that the site captures can be a site
+      | some (e', h) => return .visit { expr := e', proof? := some h }
+      -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/OfFnK.lean`)
+      | none => return .done { expr := e }
+    else if e.isAppOfArity ``NumLean.Tensor.map 16 || e.isAppOfArity ``NumLean.Tensor.zipWith 17 then
+      let lifted? ← withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"map{indentExpr e}") <| withDefault do
+        -- the map as the site of its entries (`Site/Map.lean`), then the site as its launch
+        let some m ← mapSite? e | return none
+        let some (e', h) ← liftSite? m.site outer mode m.name? | return none
+        match m.wrap? with
+        | none => return some (e', ← mkEqTrans m.proof h)
+        | some wrap => return some ((mkApp wrap e').headBeta, ← mkEqTrans m.proof (← mkCongrArg wrap h))
+      match lifted? with
+      | some (e', h) => return .visit { expr := e', proof? := some h }
+      -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/Map.lean`)
+      | none => return .continue
+    else return .continue
   let (r, _) ← Simp.main f ctx (methods := { pre := site })
   if r.expr == f then return none
   return some (r.expr, ← r.getProof)

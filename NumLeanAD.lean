@@ -54,6 +54,7 @@ public import NumLeanAD.Rules.NumLean.ForAllIn
 public import NumLeanAD.Rules.NumLean.MProd
 public import NumLeanAD.Rules.NumLean.OfFn
 public import NumLeanAD.Rules.NumLean.OfFnK
+public import NumLeanAD.Rules.NumLean.Map
 public import NumLeanAD.Rules.NumLean.UntypedRead
 public import NumLeanAD.Rules.NumLean.MatVecMul
 public import NumLeanAD.Rules.NumLean.VecMatMul

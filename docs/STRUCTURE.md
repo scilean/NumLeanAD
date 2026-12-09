@@ -104,6 +104,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `GetElem.lean`, `Set.lean`, `OfFn.lean`, `Replicate.lean` — `x[i]`, `x.set i v`, `Tensor.ofFn`, `Tensor.replicate`.
 - `OfFnK.lean` — a `Tensor.ofFnK` site in a differentiated function is its specification `Tensor.ofFn`: the
   preprocessor `ofFnKSpec`, which runs after those of the kernel library.
+- `Map.lean` — `x.map f` and `x.zipWith f y` in a differentiated function are their specifications
+  `⊞ i => f x[i]`, `⊞ i => f x[i] y[i]`: the preprocessor `mapSpec`, which runs after those of the kernel library.
 - `UntypedRead.lean` — a read at an untyped index (`x[i, 0]`, NumLean's `UntypedIndex`) is the read at the index
   it names: the preprocessor `untypedReads` (it runs last), `Tensor.Lemmas.getElem_untyped`.
 - `RealFun.lean`, `Trig.lean` — `ROps.exp`, `log`, `sqrt`; `ROps.sin`, `cos`, `tanh`.
@@ -166,7 +168,9 @@ alone. The design is `docs/design/kernels.md`.
   access patterns: `ReadAbs`, `Expr.abs`/`Body.abs` with the check `absOk` and `Body.Lemmas.eval_abs`;
   `ReadKind` (own index, row, scalar), `ParamRole`, `PatternKernel.ofSite`, `PatternKernel.Lemmas.ofSite_run`: the pattern kernel of a site runs to its
   launch), `Site/Pattern.lean` (`patternLaunch?`: the launch `foo.jitOfFn_1.reads_b₀…` of a site through access
-  patterns, with the reverse rules of `Rev/PatternCommand.lean`), `Site/Example.lean`.
+  patterns, with the reverse rules of `Rev/PatternCommand.lean`), `Site/Map.lean` (`Tensor.map` and
+  `Tensor.zipWith` as sites: the kernel of the tree `MapExpr.elemKernel` as the certificate, `OfFnKernel.ofEval`,
+  `Tensor.Lemmas.map_eq_ofFnK`, `mapSite?`), `Site/Example.lean`.
 
 ## `Tests/NumLeanADTests/` — the engine's tests
 
@@ -198,9 +202,9 @@ alone. The design is `docs/design/kernels.md`.
   `data_synth_trace`.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`, the raw and the normalized outputs pinned:
   `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`, `Ite`,
-  `Platform`, `Scalar`, `OfFn`, `Replicate`, `Set`, `ForAllIn`, `DivConst`, `SmallTensor`, `Stack`.
+  `Platform`, `Scalar`, `OfFn`, `Map`, `Replicate`, `Set`, `ForAllIn`, `DivConst`, `SmallTensor`, `Stack`.
 - `<Op>Test.lean` — the pullback extracted with `assuming`, pinned, run at `Float64` against the exact gradient and
-  finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
+  finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Map`, `Replicate`, `Trig`,
   `RealFun`, `Ite`, `Platform`, `Set`, `ForAllIn`, `SmallTensor`, `VecFwd`.
 - `BatchMatMulRuleTest.lean`, `BatchMatMulTest.lean` — `batchMatMul`'s rules through the engine, and its
   pullbacks at `Float64` against central differences.

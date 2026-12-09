@@ -262,7 +262,8 @@ rule. `set_option data_synth.sorrySides true` closes it with `sorry` instead, fo
   term whose derivative is decided by the term and not by its head. The users are the kernel sites: `NumLeanADKernel`
   turns a `Tensor.ofFnK f c` into a named launch of **its** kernel, with rules generated for that launch, and the
   core's `ofFnKSpec` (priority 100) rewrites the sites that are left to `Tensor.ofFn f`
-  (`docs/design/kernels.md`, "Kernel sites"). The other user is `untypedReads` (priority 50, last): a read at an
+  (`docs/design/kernels.md`, "Kernel sites"). `Tensor.map` and `Tensor.zipWith` are sites too (the kernel of their
+  tree), and core's `mapSpec` (priority 100) rewrites the ones that are left to `⊞ i => f x[i]`. The other user is `untypedReads` (priority 50, last): a read at an
   untyped index, `x[i, 0]`, becomes the read at the typed index `x[(i, ⟨0, _⟩)]` that the rules of `x[i]` are
   stated for. A rule for the untyped read cannot be compiled: its class `UntypedIndex` occurs only in an instance
   and in a proof, which the pattern of a rule does not read (and `@[data_synth]` registers such a theorem without

@@ -52,5 +52,6 @@ import NumLeanADKernel.Rev.PatternTiming
 import NumLeanADKernel.Site.Launch
 import NumLeanADKernel.Site.Reads
 import NumLeanADKernel.Site.Pattern
+import NumLeanADKernel.Site.Map
 import NumLeanADKernel.Site.Lift
 import NumLeanADKernel.Site.Example
