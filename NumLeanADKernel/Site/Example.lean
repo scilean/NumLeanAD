@@ -148,13 +148,13 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
 -- the kernel of the site with its reads as slots: the row of `x` (the block pattern), the entry of `y`
 /--
 info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
-PatternKernel.ofReal [Ty.real] []
-  [AccessPattern.block { params := [Ty.real], bufs := [] } 2,
-    AccessPattern.identity { params := [Ty.real], bufs := [] }]
+PatternKernel.ofReal [Ty.int, Ty.real] []
+  [AccessPattern.block { params := [Ty.int, Ty.real], bufs := [] } 2,
+    AccessPattern.identity { params := [Ty.int, Ty.real], bufs := [] }]
   (Body.ret
     (Expr.rbin RBin.add
       (Expr.rbin RBin.mul
-        (Expr.rbin RBin.mul (Expr.param Var.here.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
+        (Expr.rbin RBin.mul (Expr.param Var.here.there.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
         ((Expr.param Var.here.there).comp (Expr.litInt 0)))
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1)) ((Expr.param Var.here).comp (Expr.litInt 1)))))
 -/
@@ -169,12 +169,12 @@ info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.revDeriv : {R Rs
 fun {R Rs} [RealModelOps R Rs] {n} [KernelOps R] p0 b0 b1 =>
   (mix.jitOfFn_1.reads_b0b1 p0 b0 b1, fun w =>
     let A :=
-      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (p0, ()) ()
+      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (↑n, p0, ()) ()
         (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n);
     (mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (p0, ()) () A 0,
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, p0, ()) () A 0,
       mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (p0, ()) () A 0))
+        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, p0, ()) () A 0))
 -/
 #guard_msgs in
 #print mix.jitOfFn_1.reads_b0b1.revDeriv
@@ -202,7 +202,7 @@ autodiff weighted in x (rules := rev)
 -- `y` is the first buffer of the kernel of the site (`b0`), `x` the second
 /--
 info: def NumLeanADKernel.Site.Example.weighted.jitOfFn_1.reads_b1.kernel : PatternKernel :=
-PatternKernel.ofReal [] [Ty.real] [AccessPattern.block { params := [], bufs := [Ty.real] } 2]
+PatternKernel.ofReal [Ty.int] [Ty.real] [AccessPattern.block { params := [Ty.int], bufs := [Ty.real] } 2]
   (Body.ret
     (Expr.rbin RBin.mul (Expr.load Var.here Expr.gid)
       (Expr.rbin RBin.add ((Expr.param Var.here).comp (Expr.litInt 0))
@@ -223,6 +223,65 @@ info: [1.000000,4.000000]
   let x : Float64^[3, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
   let y : Float64^[3] := ⊞ i => (i.val.toFloat + 1 : Float)
   (weighted.revDeriv x y).2 (⊞ i => (10 : Float) ^ i.val.toFloat)
+
+/-! ### A scalar of the kernel as a differentiated input -/
+
+/-- `a xᵢ₀ + xᵢ₁²`, differentiated in the scalar `a` and in `x`: the scalar is a parameter of the kernel of the
+site, and in the pattern kernel an input with one entry that every item reads (`ReadKind.scalar`, the broadcast
+pattern). Its cotangent is the sum over the items of the cotangent of its slot. -/
+def scaled {n : Nat} (a : R) (x : R^[n, 2]) : R^[n] :=
+  Tensor.ofFnK fun i => a * x[i, 0] + x[i, 1] * x[i, 1]
+
+autodiff scaled in a x (rules := rev)
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.scaled.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n, 2] → R^[n] × (R^[n] → R × R^[n, 2]) :=
+fun {R Rs} [RealModelOps R Rs] {n} a x =>
+  have y₁ := a;
+  have x₁ := replicate y₁;
+  have y₁ := x;
+  have y₁ := y₁.reindex ⋯;
+  have x := scaled.jitOfFn_1.reads_p0b0.revDeriv x₁ y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have dp0 := x.1;
+    have db0 := x.2;
+    have dv₁ := dp0.dot (replicate 1);
+    have dy := db0.reindex ⋯;
+    (dv₁, dy))
+-/
+#guard_msgs in
+#print scaled.revDeriv
+
+/--
+info: def NumLeanADKernel.Site.Example.scaled.jitOfFn_1.reads_p0b0.kernel : PatternKernel :=
+PatternKernel.ofReal [Ty.int, Ty.real] []
+  [AccessPattern.broadcast { params := [Ty.int, Ty.real], bufs := [] } fun {x} => Expr.param Var.here,
+    AccessPattern.block { params := [Ty.int, Ty.real], bufs := [] } 2]
+  (Body.ret
+    (Expr.rbin RBin.add
+      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
+        ((Expr.param Var.here.there).comp (Expr.litInt 0)))
+      (Expr.rbin RBin.mul ((Expr.param Var.here.there).comp (Expr.litInt 1))
+        ((Expr.param Var.here.there).comp (Expr.litInt 1)))))
+-/
+#guard_msgs in
+#print scaled.jitOfFn_1.reads_p0b0.kernel
+
+-- at `a = 2`, `x = ((1, 2), (3, 4), (5, 6))`, with the cotangent `(1, 10, 100)`:
+-- `∂/∂a = ∑ᵢ xᵢ₀ wᵢ = 531`, `∂/∂xᵢ₀ = a wᵢ`, `∂/∂xᵢ₁ = 2 xᵢ₁ wᵢ`
+/--
+info: (531.000000, [2.000000,4.000000]
+[20.000000,80.000000]
+[200.000000,1200.000000])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[3, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  (scaled.revDeriv (2 : Float) x).2 (⊞ i => (10 : Float) ^ i.val.toFloat)
 
 /-! ### A site over a matrix -/
 
@@ -273,7 +332,7 @@ info: def NumLeanADKernel.Site.Example.sq2.jitOfFn_1.reads_b0.revDeriv : {R Rs :
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 =>
   (sq2.jitOfFn_1.reads_b0 b0, fun w =>
     sq2.jitOfFn_1.reads_b0.kernel.pullOne (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
-      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m))
+      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m))
 -/
 #guard_msgs in
 #print sq2.jitOfFn_1.reads_b0.revDeriv

@@ -30,9 +30,9 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    are refused, `kernel_fwd` alone.
 4. **Reverse mode through access patterns.** A reverse goal on a launch whose reverse rules are refused (the
    program reads an active tensor away from the index of its work item, or at it in the row-major form of a
-   launch with two axes) and whose active arguments are all tensors: the site is the launch
-   `foo.jitOfFn_1.reads_b₀…`, a `PatternKernel.run` of the kernel with the reads of its active tensors as the
-   slots of access patterns (`patternSite?`, `Site/Pattern.lean`). Its reverse rules are those of
+   launch with two axes): the site is the launch `foo.jitOfFn_1.reads_p₀…b₀…`, a `PatternKernel.run` of the
+   kernel with the reads of its active tensors and its active scalars as the slots of access patterns
+   (`patternSite?`, `Site/Pattern.lean`). Its reverse rules are those of
    `Rev/PatternCommand.lean`: the reverse sweep of the item into the buffer of the slot cotangents, and the
    transposes of the patterns.
 
@@ -42,7 +42,7 @@ with the rules of `Tensor.ofFn`, a loop on the host: elements that are small
 tensors, a kernel that is not a closed term, an active input that is not a real scalar or a tensor of reals, a
 goal of a relation other than `HasFwdFDeriv`, `HasRevFDeriv` and `HasRevFDerivUpdate`, a reverse goal on a kernel
 whose reads of an active tensor are not of a recognised kind (`ReadKind`: at the index of the work item, in its
-row) or that has an active scalar parameter next to such reads, a program that fails the smoothness check.
+row), a program that fails the smoothness check.
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
 `set_option autodiff.kernelSites false` leaves every site to its specification.
 -/
@@ -169,7 +169,7 @@ def ensureRules (launch : Name) (names : Array Name) (mode : Mode) : MetaM Bool 
 launch has no reverse rule: the new term and the proof that the site is equal to it. `h₀ : site = rhs` is the
 site as the launch of its kernel; `decls` and `actuals` are the arguments of the launch of the site. -/
 def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (Name × Expr)) (actuals : Array Expr)
-    (active : Array Name) (activeBufs : Array Bool) : MetaM (Option (Expr × Expr)) := do
+    (active : Array Name) (activeParams activeBufs : Array Bool) : MetaM (Option (Expr × Expr)) := do
   let key := launch ++ Name.mkSimple (active.foldl (fun s a => s ++ a.toString) "reads_")
   if (refusedExt.getState (← getEnv)).pat.contains key then return none
   let refuse : MetaM (Option (Expr × Expr)) := do
@@ -183,7 +183,7 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
       (patternLaunch? launch {
         K := s.K, params := s.params, ins := s.ins, bEntries := s.bEntries, prefixArgs := la.extract 0 8
         rhs := rhs, jArgs := jArgs, decls := decls, actuals := actuals, np := s.pEntries.size
-        activeBufs := activeBufs, active := active
+        activeParams := activeParams, activeBufs := activeBufs, active := active
         rebuild := rebuildTuple }).run'
     catch ex =>
       st.restore
@@ -223,7 +223,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
   let mut actuals : Array Expr := #[]
   let mut active : Array Name := #[]
   let mut activeBufs : Array Bool := #[]
-  let mut activeParam := false
+  let mut activeParams : Array Bool := #[]
   for h : i in [0:s.pEntries.size] do
     let p := s.pEntries[i]
     let name := Name.mkSimple s!"p{i}"
@@ -234,7 +234,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
         trace[NumLeanAD.kernelSite] "the parameter{indentExpr p}\nis not a real and depends on the variable"
         return none
       active := active.push name
-      activeParam := true
+    activeParams := activeParams.push (dep p)
   for h : j in [0:s.bEntries.size] do
     let b := s.bEntries[j]
     let name := Name.mkSimple s!"b{j}"
@@ -294,8 +294,8 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
       parameters `p₀ …` and tensors `b₀ …` as arguments (`NumLeanADKernel/Site/Lift.lean`)."
   unless ← ensureRules name active mode do
     -- a reverse goal on a launch that reads away from the index of its work item: the reads as access patterns
-    if mode == .rev && !activeParam then
-      if let some r ← patternSite? s h₀ rhs name decls actuals active activeBufs then return some r
+    if mode == .rev then
+      if let some r ← patternSite? s h₀ rhs name decls actuals active activeParams activeBufs then return some r
     trace[NumLeanAD.kernelSite] "{name} in {active}: no rule for this goal"
     return none
   let L := mkAppN (mkAppN (mkConst name (cl.levelArgs.toList)) cl.exprArgs) actuals

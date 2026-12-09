@@ -199,7 +199,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      `kernel_fwd` alone when `kernel_rev` refuses. They are ordinary `@[data_synth]` rules of the constant
      `foo.jitOfFn_1.launch`, kept in the environment, so a second goal over the same site finds them.
   5. **Reverse mode through access patterns** (`Site/Reads.lean`, `Site/Pattern.lean`), when the reverse rules
-     of step 4 are refused and every active argument is a tensor. The kernel is split into a gather and a local
+     of step 4 are refused. The kernel is split into a gather and a local
      function *by a function of the kernel language*: `Body.abs` replaces every read `load x e` of an active
      buffer by a slot of the item (`comp (param slots) k`), after `ReadKind.slot` has recognised the index `e`
      as a slot of the pattern of the buffer; the buffers that are not active stay buffers. The check
@@ -210,7 +210,11 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      the own index, else the sweep into the buffer of slot cotangents and one gather per active tensor.
      Recognised: the read at the index of the work item (`gid`, or `gaxis 2 1 + nx · gaxis 2 0` in a launch with
      two axes, where "the parameter `nx` is the extent" is the hypothesis `DimOK` of the theorem, proved at the
-     site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`).
+     site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`). An active
+     scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor
+     with one entry, `Tensor.replicate a` at the site, which every item reads through the broadcast pattern; the
+     parameter itself is replaced by its slot in the local function, and the pattern kernel gets the number of
+     items as its first parameter (the transpose of the broadcast pattern sums over the items).
   6. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is left as it is.
      The preprocessor that runs last, `ofFnKSpec` of the core library (`NumLeanAD/Rules/NumLean/OfFnK.lean`),
      rewrites every remaining site to its specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine
@@ -227,8 +231,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   |---|---|---|
   | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
-  | rows of the item (`x[i, c]`, launch over `Fin n` or a pair), possibly with own reads, active tensors only | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active tensor |
-  | the same with an active scalar; a read `x[i, j, c]` of the item `(i, j)`; a read under a loop; a table | one launch of `Kernel.fwd` | the specification |
+  | rows of the item (`x[i, c]`, launch over `Fin n` or a pair), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input |
+  | a read `x[i, j, c]` of the item `(i, j)`; a read under a loop; a read through a table | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
@@ -273,7 +277,7 @@ the kernel was written:
    |---|---|---|---|
    | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for sites (`ReadKind.own`; `gid` also by the derivative program) |
    | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`), delivered by a gather launch; the fused store is open |
-   | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for a hand-written `R^[1]` input |
+   | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for the scalar parameters of sites (`ReadKind.scalar`); a small array is open |
    | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`) |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
    | loop | an index that depends on a loop variable of the item | reduction, or scatter, per iteration | open (below) |

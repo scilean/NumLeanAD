@@ -13,7 +13,8 @@ Reverse mode of a launch needs to know what every item reads (`Rev/Pattern.lean`
 active buffers are recognised to a `PatternKernel`, and proves that the launches are the same. This file does
 that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
 
-1. **The kinds of the reads.** For every active buffer, the first load of it in the program gives the kind
+1. **The inputs.** An active parameter (a real scalar) is an input of the kind `scalar`: a tensor with one entry
+   that every item reads. For every active buffer, the first load of it in the program gives the kind
    (`ReadKind`): the read at the index of the work item, written `Expr.gid` or, in a launch with two axes,
    `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item.
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
@@ -22,10 +23,12 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    patterns, and the body after the traversal, evaluated to a literal (`absNF`), so that what the commands and
    the reader see is a program and not the traversal of one.
 3. **The launch.** `foo.jitOfFn_1.reads_b0 p₀ … b₀ … := kernel.run …`, with the arguments of the launch of the
-   site, and `foo.jitOfFn_1.reads_b0.eq_launch`: it is the launch of the kernel of the site
-   (`PatternKernel.Lemmas.ofSite_run`).
-4. **The rules.** `kernel_rev` of that launch in the active buffers (`Rev/PatternCommand.lean`), with the proofs
-   that the patterns compute their relations (`identity_computes`, `block_computes`).
+   site (an active parameter as a tensor with one entry; the parameter that holds an extent is not an argument),
+   and `foo.jitOfFn_1.reads_b0.eq_launch`: at `Tensor.replicate a` for an active parameter `a`, it is the launch
+   of the kernel of the site (`PatternKernel.Lemmas.ofSite_run`).
+4. **The rules.** `kernel_rev` of that launch in the active arguments (`Rev/PatternCommand.lean`), with the
+   proofs that the patterns compute their relations (`identity_computes`, `block_computes`,
+   `broadcast_computes_toFin`).
 
 `patternLaunch?` returns the launch, or `none` with the reason in the trace `NumLeanAD.kernelSite`.
 -/
@@ -41,13 +44,28 @@ initialize registerTraceClass `NumLeanAD.kernelSite
 of the variable of the buffer, each closed by `rfl`. -/
 macro "site_roles" : tactic =>
   `(tactic| (intro _ b; repeat' (rcases b with _ | b)
-             all_goals first | exact (rfl : _ = _) | exact Exists.intro _ (And.intro rfl rfl)))
+             all_goals first
+               | exact (rfl : _ = _)
+               | exact Exists.intro _ (And.intro rfl rfl)
+               | fail "the buffer is not where its role says"))
+
+/-- The proof that the parameters of a launch are where their roles say (`ParamRole.Holds`): the cases of the
+variable of the parameter; a kept one by `rfl`, a scalar input by `AnyBuf.Lemmas.read_scalar` at one of the
+scalars `as` (given, since the unifier does not find it). -/
+def siteParams (as : Array Term) : MacroM Term := do
+  let mut tac ← `(tactic| fail "the parameter is not where its role says")
+  for a in as do
+    tac ← `(tactic| first
+      | exact Exists.intro _ (And.intro rfl (NumLean.KernelLang.AnyBuf.Lemmas.read_scalar $a))
+      | ($tac:tactic))
+  `(by intro _ v; repeat' (rcases v with _ | v)
+       all_goals first | exact (rfl : _ = _) | ($tac:tactic))
 
 /-- The tactic of the proof that the parameter of the extent holds the extent (`DimOK`): the cases of the
 variable of the parameter. -/
 macro "site_dim" : tactic =>
   `(tactic| (intro _ h v hv; cases h; repeat' (rcases v with _ | v)
-             all_goals first | rfl | exact absurd hv (by decide)))
+             all_goals first | rfl | exact absurd hv (by decide) | fail "the parameter is not the extent"))
 
 /-- The inductive types of the kernel language whose constructors `absNF` looks into. -/
 def irTypes : List Name :=
@@ -144,10 +162,12 @@ def dimParam? (body : Expr) : Option Nat := do
 def mkTuple (es : Array Expr) : MetaM Expr := do
   es.foldrM (fun e acc => mkAppM ``Prod.mk #[e, acc]) (mkConst ``Unit.unit)
 
-/-- The pattern of a kind, as a term over the signature `B`. -/
-def kindPat (B kind : Expr) : MetaM Expr := do
+/-- The pattern of a kind, as a term over the signature `B` (`m`: the number of items, an `IntExpr B`). -/
+def kindPat (B m kind : Expr) : MetaM Expr := do
   if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
     mkAppM ``NumLean.KernelLang.AccessPattern.identity #[B]
+  else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
+    mkAppM ``NumLean.KernelLang.AccessPattern.broadcast #[B, m]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -157,6 +177,8 @@ def kindComputes (kind : Expr) : TermElabM Term := do
   if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.identity_computes Fin.val _) _ _ rfl rfl)
+  else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.broadcast_computes_toFin _ _ _ (fun _ => rfl))
   else
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.block_computes _ _ _) _ _ rfl (by first | rfl | ring))
@@ -178,6 +200,8 @@ structure PatternInput where
   /-- The arguments of the launch at the site. -/
   actuals : Array Expr
   np : Nat
+  /-- For every parameter: whether it is active (a real scalar). -/
+  activeParams : Array Bool
   /-- For every buffer: whether it is active. -/
   activeBufs : Array Bool
   /-- The names of the active arguments. -/
@@ -221,8 +245,12 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
         k := k + 1
     return xs
   let tyE := Lean.mkConst ``NumLean.KernelLang.Ty
-  -- the kinds of the reads of the active buffers, the kept buffers
-  let mut kinds : Array Expr := #[]
+  -- the inputs: the active parameters (scalars), then the active buffers with the kinds of their reads; the
+  -- kept buffers
+  let pTys ← whnfD pTysE
+  let pTyEs ← listEntries pTys
+  let nAP := (inp.activeParams.filter id).size
+  let mut kinds : Array Expr := Array.replicate nAP (Lean.mkConst ``NumLean.KernelLang.ReadKind.scalar)
   let mut keptTys : Array Expr := #[]
   for h : j in [0:bTys.size] do
     if inp.activeBufs[j]! then
@@ -248,6 +276,22 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let mut role ← withoutErrToSorry (elabTermEnsuringType (← `(fun {_} v => nomatch v)) nilTy)
   synthesizeSyntheticMVarsNoPostponing
   role ← instantiateMVars role
+  -- the role of every parameter
+  let pmotive := Lean.mkConst ``NumLean.KernelLang.ParamRole
+  let pnilTy ← withLocalDecl `τ .implicit tyE fun τ => do
+    mkForallFVars #[τ] (← mkArrow (← mkAppM ``NumLean.KernelLang.Var #[← mkListLit tyE [], τ]) (mkApp pmotive τ))
+  let mut prole ← withoutErrToSorry (elabTermEnsuringType (← `(fun {_} v => nomatch v)) pnilTy)
+  synthesizeSyntheticMVarsNoPostponing
+  prole ← instantiateMVars prole
+  let mut ap := nAP
+  for i' in [0:pTyEs.size] do
+    let i := pTyEs.size - 1 - i'
+    let r ←
+      if inp.activeParams[i]! then
+        ap := ap - 1
+        pure (mkApp (Lean.mkConst ``NumLean.KernelLang.ParamRole.input) (mkNatLit ap))
+      else pure (mkApp (Lean.mkConst ``NumLean.KernelLang.ParamRole.keep) pTyEs[i]!)
+    prole ← mkAppOptM ``NumLean.KernelLang.Var.cons #[pTyEs[i]!, ← listFrom pTyEs (i + 1), pmotive, r, prole]
   let mut a := kinds.size
   let mut kept := keptTys.size
   for j' in [0:bTys.size] do
@@ -261,7 +305,7 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
         mkAppOptM ``NumLean.KernelLang.BufRole.keep #[P, bTys[j]!, ← mkVar keptTys kept]
     role ← mkAppOptM ``NumLean.KernelLang.Var.cons #[bTys[j]!, ← listFrom bTys (j + 1), motive, r, role]
   -- the check of the traversal, by evaluation
-  let abs ← mkAppM ``NumLean.KernelLang.siteAbs #[inp.K, P, kindsE, dpE, role]
+  let abs ← mkAppM ``NumLean.KernelLang.siteAbs #[inp.K, P, kindsE, dpE, role, prole]
   let okE ← mkAppM ``NumLean.KernelLang.Body.absOk #[abs, body]
   unless (← whnfD okE).isConstOf ``Bool.true do
     trace[NumLeanAD.kernelSite] "{name}: the program reads an active buffer in a way that is not of the kind \
@@ -269,12 +313,18 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     return none
   let hok ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq okE (mkConst ``Bool.true))
   -- the pattern kernel: a closed literal
-  let pTys ← whnfD pTysE
-  let B := mkApp3 (mkConst ``NumLean.KernelLang.Sig.mk) pTys P (← mkListLit tyE [])
+  let pTysK ← mkListLit tyE (Lean.mkConst ``NumLean.KernelLang.Ty.int :: pTyEs.toList)
+  let B := mkApp3 (mkConst ``NumLean.KernelLang.Sig.mk) pTysK P (← mkListLit tyE [])
   let fn ← absNF (← mkAppM ``NumLean.KernelLang.Body.abs #[abs, body])
-  let pats ← kinds.mapM fun κ => kindPat B κ
+  -- the number of items: the first parameter of the pattern kernel
+  let mE ← withoutErrToSorry (elabTermEnsuringType
+    (← `(fun {_} => NumLean.KernelLang.Expr.param NumLean.KernelLang.Var.here))
+    (← mkAppM ``NumLean.KernelLang.IntExpr #[B]))
+  synthesizeSyntheticMVarsNoPostponing
+  let mE ← instantiateMVars mE
+  let pats ← kinds.mapM fun κ => kindPat B mE κ
   let patsE ← mkListLit (← mkAppM ``NumLean.KernelLang.AccessPattern #[B]) pats.toList
-  let PK₀ ← mkAppM ``NumLean.KernelLang.PatternKernel.ofReal #[pTys, P, patsE, fn]
+  let PK₀ ← mkAppM ``NumLean.KernelLang.PatternKernel.ofReal #[pTysK, P, patsE, fn]
   let PK₀ ← instantiateMVars PK₀
   if PK₀.hasFVar || PK₀.hasMVar then
     trace[NumLeanAD.kernelSite] "{name}: the pattern kernel is not a closed term"
@@ -291,24 +341,40 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let J := inp.jArgs[0]!
   let nJ := inp.jArgs[1]!
   let nb := bTys.size
-  let mkArgs (xs : Array Expr) : MetaM (Expr × Expr × Expr × Expr) := do
-    let params' := inp.rebuild inp.params (xs.extract 0 inp.np)
+  let R := inp.prefixArgs[0]!
+  let scalarTy ← withoutErrToSorry (elabType (← `(NumLean.Tensor $(← exprToSyntax R) (Fin 1))))
+  synthesizeSyntheticMVarsNoPostponing
+  let scalarTy ← instantiateMVars scalarTy
+  let mItems ← mkAppOptM ``Nat.cast #[Lean.mkConst ``Int, none, nJ]
+  -- the arguments of the pattern kernel, from the arguments `xs` of the launch of the site (all of them), where
+  -- `ts[i]` is the tensor with one entry of the active parameter `i`: the parameters (the number of items, and
+  -- zero at an active parameter, which the local function does not read), the kept buffers, the inputs
+  let mkArgs (xs : Array Expr) (ts : Array Expr) : MetaM (Expr × Expr × Expr × Expr) := do
+    let zero ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit 0, none]
+    let psK := (Array.range inp.np).map fun i => if inp.activeParams[i]! then zero else xs[i]!
+    let paramsK ← mkAppM ``Prod.mk #[mItems, inp.rebuild inp.params psK]
     let bs' := (inp.bEntries.zip (xs.extract inp.np xs.size)).map fun (b, x) =>
       if b.isAppOf ``NumLean.KernelLang.AnyBuf.ofTensor then mkApp b.appFn! x else x
     let ins' := inp.rebuild inp.ins bs'
     let mut keptBs : Array Expr := #[]
-    let mut actBs : Array Expr := #[]
+    let mut acts : Array Expr := #[]
+    for i in [0:inp.np] do
+      if inp.activeParams[i]! then acts := acts.push (← mkAppM ``NumLean.KernelLang.AnyBuf.ofTensor #[ts[i]!])
     for j in [0:nb] do
-      if inp.activeBufs[j]! then actBs := actBs.push bs'[j]! else keptBs := keptBs.push bs'[j]!
-    return (params', ins', ← mkTuple keptBs, ← mkTuple actBs)
+      if inp.activeBufs[j]! then acts := acts.push bs'[j]! else keptBs := keptBs.push bs'[j]!
+    return (paramsK, ins', ← mkTuple keptBs, ← mkTuple acts)
+  -- the binders of the launch: an active parameter is a tensor with one entry
+  let declsL := bound.map fun i =>
+    if i < inp.np && inp.activeParams[i]! then (inp.decls[i]!.1, scalarTy) else inp.decls[i]!
   -- `KernelOps R` is a binder of the launch: against the instance of a model, the unifier would unfold the
   -- launches of the rules down to the semantics of the program
   let koTy ← inferType inp.prefixArgs[7]!
-  let value ← withLocalDecl `inst .instImplicit koTy fun ko => withLocalDeclsDND declsB fun ys => do
-    let (params', _, insP, xsT) ← mkArgs (full ys)
+  let value ← withLocalDecl `inst .instImplicit koTy fun ko => withLocalDeclsDND declsL fun ys => do
+    let xs := full ys
+    let (paramsK, _, insP, xsT) ← mkArgs xs xs
     let hout ← mkAppM ``Nat.mul_one #[nJ]
     let app ← mkAppOptM ``NumLean.KernelLang.PatternKernel.run
-      (((inp.prefixArgs.set! 7 ko).map some) ++ #[some PK, some params', some insP, some xsT] ++ (inp.jArgs.map some)
+      (((inp.prefixArgs.set! 7 ko).map some) ++ #[some PK, some paramsK, some insP, some xsT] ++ (inp.jArgs.map some)
         ++ #[some J, some nJ, some inp.jArgs[2]!, some hout])
     mkLambdaFVars (#[ko] ++ ys) (← instantiateMVars app)
   let value ← instantiateMVars value
@@ -324,26 +390,44 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   -- it is the launch of the kernel of the site
   let (thmType, thmValue) ← withLocalDecl `inst .instImplicit koTy fun ko => withLocalDeclsDND declsB fun ys => do
     let pre := inp.prefixArgs.set! 7 ko
-    let (params', ins', insP, xsT) ← mkArgs (full ys)
-    let lhs := mkAppN (mkAppN (mkConst name cl.levelArgs.toList) cl.exprArgs) (#[ko] ++ ys)
+    let xs := full ys
+    -- the launch at the tensors with one entry of the active parameters
+    let ts ← xs.mapIdxM fun i x => do
+      if i < inp.np && inp.activeParams[i]! then
+        let t ← withoutErrToSorry (elabTermEnsuringType
+          (← `(NumLean.Tensor.replicate $(← exprToSyntax x))) scalarTy)
+        synthesizeSyntheticMVarsNoPostponing
+        instantiateMVars t
+      else pure x
+    let params' := inp.rebuild inp.params (xs.extract 0 inp.np)
+    let (paramsK, ins', insP, xsT) ← mkArgs xs ts
+    let lhs := mkAppN (mkAppN (mkConst name cl.levelArgs.toList) cl.exprArgs)
+      (#[ko] ++ bound.map fun i => ts[i]!)
     -- the launch of the site at the arguments
     let la := inp.rhs.appFn!.appArg!.getAppArgs
     let launch' := mkAppN inp.rhs.appFn!.appArg!.getAppFn (pre ++ #[inp.K, params', ins', la[11]!, la[12]!])
     let rhs' := mkApp2 inp.rhs.appFn!.appFn! launch' inp.rhs.appArg!
     let stmt ← mkEq lhs rhs'
     -- the theorem up to the proof that the buffers are where their roles say, whose statement is read off it
-    let partialApp ← mkAppOptM ``NumLean.KernelLang.PatternKernel.Lemmas.ofSite_run
-      ((pre.map some) ++ #[some inp.K, some P, some kindsE, some dpE, some role, some hok, some params',
-        some ins', some insP, some xsT])
+    let thmArgs := (pre.map some) ++ #[some inp.K, some P, some kindsE, some dpE, some role, some prole, some hok,
+      some mItems, some params', some paramsK.appArg!, some ins', some insP, some xsT]
+    let partialApp ← mkAppOptM ``NumLean.KernelLang.PatternKernel.Lemmas.ofSite_run thmArgs
     let .forallE _ holdsTy _ _ ← whnf (← inferType partialApp)
       | throwError "kernel site: `ofSite_run` has no hypothesis on the buffers"
     let hrole ← withoutErrToSorry (elabTermEnsuringType (← `(by site_roles)) holdsTy)
     synthesizeSyntheticMVarsNoPostponing
     let hrole ← instantiateMVars hrole
+    -- up to the proof that the parameters are where their roles say
+    let partialApp ← mkAppOptM ``NumLean.KernelLang.PatternKernel.Lemmas.ofSite_run (thmArgs.push (some hrole))
+    let .forallE _ pholdsTy _ _ ← whnf (← inferType partialApp)
+      | throwError "kernel site: `ofSite_run` has no hypothesis on the parameters"
+    let scalars ← ((Array.range inp.np).filter (inp.activeParams[·]!)).mapM fun i => exprToSyntax xs[i]!
+    let hprole ← withoutErrToSorry (elabTermEnsuringType (← liftMacroM (siteParams scalars)) pholdsTy)
+    synthesizeSyntheticMVarsNoPostponing
+    let hprole ← instantiateMVars hprole
     -- and up to the proof that the parameter of the extent holds the extent
     let partialApp ← mkAppOptM ``NumLean.KernelLang.PatternKernel.Lemmas.ofSite_run
-      ((pre.map some) ++ #[some inp.K, some P, some kindsE, some dpE, some role, some hok, some params',
-        some ins', some insP, some xsT, some hrole] ++ (inp.jArgs.map some))
+      (thmArgs ++ #[some hrole, some hprole] ++ (inp.jArgs.map some))
     let .forallE _ dimTy _ _ ← whnf (← inferType partialApp)
       | throwError "kernel site: `ofSite_run` has no hypothesis on the extent"
     let hdim ← withoutErrToSorry (elabTermEnsuringType (← `(by site_dim)) dimTy)
@@ -353,6 +437,9 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     return (← mkForallFVars (#[ko] ++ ys) stmt, ← mkLambdaFVars (#[ko] ++ ys) proof)
   let thmType ← instantiateMVars thmType
   let thmValue ← instantiateMVars thmValue
+  if thmValue.hasSorry || thmValue.hasMVar then
+    trace[NumLeanAD.kernelSite] "{name}: no proof that it is the launch of the site"
+    return none
   let clT ← Closure.mkValueTypeClosure thmType thmValue (zetaDelta := false)
   addDecl (.thmDecl { name := eqName, levelParams := clT.levelParams.toList, type := clT.type, value := clT.value })
   addDocStringCore eqName s!"`{name}` is the launch of the kernel of the site `{launch.getPrefix}` \
