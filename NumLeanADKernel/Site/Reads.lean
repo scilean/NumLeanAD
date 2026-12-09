@@ -29,10 +29,11 @@ This file takes a per-element kernel to that form, and proves that the launch is
   loads.
 * `ReadKind`: **the reads that are recognised**: at the index of the work item (`own`, the identity pattern),
   and at the entries of the row of the work item (`block s`, the block pattern). The index of the work item is
-  `gid`, or its row-major form in a launch with two axes (`Expr.isGid`), which names the parameter that holds
-  the extent of the second axis (`DimOK`). A real parameter that is differentiated is an input of the kind
+  `gid`, or its row-major form in a launch with two axes (`Expr.isGid`); the entries of the row are `x[i, c]`
+  of the item `i` and `x[i, j, c]` of the item `(i, j)` (`Expr.blockBase`). The forms of a launch with two axes
+  name the parameters that hold the extent of the second axis, or a multiple of it (`DimOK`). A real parameter that is differentiated is an input of the kind
   `scalar`: a tensor with one entry that every item reads (the broadcast pattern, `Rev/PatternBroadcast.lean`).
-* `PatternKernel.ofSite k P kinds dp role prole`: **the pattern kernel of a per-element kernel**: the kept
+* `PatternKernel.ofSite k P kinds dims role prole`: **the pattern kernel of a per-element kernel**: the kept
   buffers `P`, one pattern per input, and the body of `k` with a read of the slot `c` of the input `a` replaced
   by the component `c` of the slot array `a`. Its parameters are those of `k` behind the number of items of the
   launch (which the transpose of the broadcast pattern reads).
@@ -329,63 +330,117 @@ def ReadKind.pat (B : Sig) (m : IntExpr B) : ReadKind → AccessPattern B
 
 /-- **The index expression is the index of the work item**: `gid`, or, in a launch with two axes, its row-major
 form `gaxis 2 1 + nx * gaxis 2 0` (the form `compile_ofFn` gives the read `x[i, j]` of the item `(i, j)`), where
-`nx` is the parameter number `p` of `dp = some p`: the parameter that holds the extent of the second axis
-(`DimOK`). -/
-def Expr.isGid (dp : Option Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+`nx` is a parameter that holds the extent of the second axis: `(p, 1) ∈ dims` for its number `p` (`DimOK`). -/
+def Expr.isGid (dims : List (Nat × Nat)) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
   | _, .gid => true
-  | _, .ibin .add (.gaxis 2 1) (.ibin .mul (.param v) (.gaxis 2 0)) => dp == some v.idx
+  | _, .ibin .add (.gaxis 2 1) (.ibin .mul (.param v) (.gaxis 2 0)) => dims.contains (v.idx, 1)
   | _, _ => false
 
 /-- The index expression is that of the work item: slot `0` of the identity pattern. -/
-def Expr.ownSlot (dp : Option Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
-  if e.isGid dp then some 0 else none
+def Expr.ownSlot (dims : List (Nat × Nat)) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
+  if e.isGid dims then some 0 else none
 
-/-- The index expression is `c + s * i` with `c` below `s` and `i` the index of the work item, the entry `c` of
-the row of the work item: slot `c` of the block pattern (the form `compile_ofFn` gives the read `x[i, c]`). -/
-def Expr.blockSlot (dp : Option Nat) (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Nat
+/-- **The index expression is `c + s * i` with `i` the index of the work item**: the number `c`. The forms are
+`c + s * e` with `e` the index of the work item (the read `x[i, c]` of the item `i`), and, in a launch with two
+axes, `(c + s * gaxis 2 1) + p * gaxis 2 0` with `p` a parameter that holds `s` times the extent of the second
+axis, `(p, s) ∈ dims` (the read `x[i, j, c]` of the item `(i, j)`). -/
+def Expr.blockBase (dims : List (Nat × Nat)) (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
   | _, .ibin .add (.litInt c) (.ibin .mul (.litInt s') e) =>
-    if s' = (s : Int) ∧ 0 ≤ c ∧ c < (s : Int) ∧ e.isGid dp = true then some c.toNat else none
+    if s' = (s : Int) ∧ e.isGid dims = true then some c else none
+  | _, .ibin .add (.ibin .add (.litInt c) (.ibin .mul (.litInt s') (.gaxis 2 1)))
+      (.ibin .mul (.param v) (.gaxis 2 0)) =>
+    if s' = (s : Int) ∧ dims.contains (v.idx, s) = true then some c else none
   | _, _ => none
 
+/-- The index expression is `c + s * i` with `c` below `s` and `i` the index of the work item, the entry `c` of
+the row of the work item: slot `c` of the block pattern. -/
+def Expr.blockSlot (dims : List (Nat × Nat)) (s : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
+  (e.blockBase dims s).bind fun c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
+
 /-- **The slot that an index expression reads**, for the reads of a kind. -/
-def ReadKind.slot (dp : Option Nat) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
+def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
   match κ with
-  | .own => e.ownSlot dp
-  | .block s => e.blockSlot dp s
+  | .own => e.ownSlot dims
+  | .block s => e.blockSlot dims s
   | .scalar => none
 
 section Kinds
 
 variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 
-/-- **The parameter of the extent holds the extent**: in a launch with the extents `od`, every parameter of
-integers at the position `p` of `dp = some p` is the extent of the second axis. Nothing is asked with
-`dp = none`. -/
-def DimOK {ps : List Ty} (dp : Option Nat) (params : Env R ps) (od : List Nat) : Prop :=
-  ∀ p, dp = some p → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[1]?.getD 1 : Nat) : Int)
+/-- **The parameters of the extents hold the extents**: in a launch with the extents `od`, for `(p, s) ∈ dims`
+every parameter of integers at the position `p` is `s` times the extent of the second axis. Nothing is asked
+with no pair. -/
+def DimOK {ps : List Ty} : List (Nat × Nat) → Env R ps → List Nat → Prop
+  | [], _, _ => True
+  | (p, s) :: dims, params, od =>
+    (∀ v : Var ps .int, v.idx = p → params.get v = ((od[1]?.getD 1 * s : Nat) : Int)) ∧ DimOK dims params od
 
-/-- **An index expression that is the index of the work item evaluates to it**, in a context whose parameter of
-the extent holds the extent. -/
-theorem Expr.Lemmas.eval_of_isGid (dp : Option Nat) {Γ : List Ty} (e : Expr S Γ .int) (h : e.isGid dp = true)
-    (c : Ctx R S) (ρ : Env R Γ) (hd : DimOK dp c.params c.odims) : e.eval c ρ = (c.gid : Int) := by
+omit [ROps R] in
+/-- A parameter of an extent holds its multiple of the extent. -/
+theorem DimOK.get {ps : List Ty} {params : Env R ps} {od : List Nat} {dims : List (Nat × Nat)}
+    (hd : DimOK dims params od) {p s : Nat} (h : (p, s) ∈ dims) (v : Var ps .int) (hv : v.idx = p) :
+    params.get v = ((od[1]?.getD 1 * s : Nat) : Int) := by
+  induction dims with
+  | nil => cases h
+  | cons q dims ih =>
+    rcases List.mem_cons.mp h with h | h
+    · subst h
+      exact hd.1 v hv
+    · exact ih hd.2 h
+
+/-- **An index expression that is the index of the work item evaluates to it**, in a context whose parameters of
+the extents hold the extents. -/
+theorem Expr.Lemmas.eval_of_isGid (dims : List (Nat × Nat)) {Γ : List Ty} (e : Expr S Γ .int)
+    (h : e.isGid dims = true) (c : Ctx R S) (ρ : Env R Γ) (hd : DimOK dims c.params c.odims) :
+    e.eval c ρ = (c.gid : Int) := by
   unfold Expr.isGid at h
   split at h
   · rfl
   · rename_i v _
-    have hv := hd v.idx (by simpa using h) v rfl
+    have hv := hd.get (p := v.idx) (s := 1) (by simpa using h) v rfl
+    rw [Nat.mul_one] at hv
     simp only [Expr.eval, IBin.eval, hv]
     rw [Expr.Lemmas.axisIndex_two_zero, Expr.Lemmas.axisIndex_two_one,
       Int.tmod_eq_emod_of_nonneg (Int.natCast_nonneg _)]
     exact Int.emod_add_mul_ediv _ _
   · cases h
 
+/-- **An index expression `c + s * i` evaluates to it**, with `i` the position of the work item. -/
+theorem Expr.Lemmas.eval_of_blockBase (dims : List (Nat × Nat)) (s : Nat) {Γ : List Ty} (e : Expr S Γ .int)
+    (b : Int) (h : e.blockBase dims s = some b) (c : Ctx R S) (ρ : Env R Γ) (hd : DimOK dims c.params c.odims) :
+    e.eval c ρ = b + (s : Int) * (c.gid : Int) := by
+  unfold Expr.blockBase at h
+  split at h
+  · rename_i e' _
+    split at h
+    · rename_i hc
+      obtain ⟨rfl, hg⟩ := hc
+      obtain rfl := Option.some.inj h
+      simp only [Expr.eval, IBin.eval, Expr.Lemmas.eval_of_isGid dims e' hg c ρ hd]
+    · cases h
+  · rename_i v _
+    split at h
+    · rename_i hc
+      obtain ⟨rfl, hm⟩ := hc
+      obtain rfl := Option.some.inj h
+      have hv := hd.get (p := v.idx) (s := s) (by simpa using hm) v rfl
+      simp only [Expr.eval, IBin.eval, hv]
+      rw [Expr.Lemmas.axisIndex_two_zero, Expr.Lemmas.axisIndex_two_one,
+        Int.tmod_eq_emod_of_nonneg (Int.natCast_nonneg _)]
+      have hg := Int.emod_add_mul_ediv (c.gid : Int) ((c.odims[1]?.getD 1 : Nat) : Int)
+      push_cast
+      linear_combination (s : Int) * hg
+    · cases h
+  · cases h
+
 /-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
 at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with
-the position of the item whose parameter of the extent holds the extent. -/
-theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (m : IntExpr B) (dp : Option Nat) (κ : ReadKind) {Γ : List Ty}
-    (i : Expr S Γ .int) (k : Nat) (hk : κ.slot dp i = some k) :
+the position of the item whose parameters of the extents hold the extents. -/
+theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (m : IntExpr B) (dims : List (Nat × Nat)) (κ : ReadKind)
+    {Γ : List Ty} (i : Expr S Γ .int) (k : Nat) (hk : κ.slot dims i = some k) :
     k < (κ.pat B m).slots ∧ ∀ (c₀ : Ctx R S) (ρ : Env R Γ) (c : Ctx R B) (x : BufView R .real), c.gid = c₀.gid →
-      DimOK dp c₀.params c₀.odims → (κ.pat B m).slotVal c x k = x.read (i.eval c₀ ρ) := by
+      DimOK dims c₀.params c₀.odims → (κ.pat B m).slotVal c x k = x.read (i.eval c₀ ρ) := by
   cases κ with
   | scalar => cases hk
   | own =>
@@ -394,27 +449,24 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (m : IntExpr B) (dp : Option N
     · rename_i hg
       obtain rfl := Option.some.inj hk
       refine ⟨Nat.one_pos, fun c₀ ρ c x hgid hd => ?_⟩
-      rw [Expr.Lemmas.eval_of_isGid dp i hg c₀ ρ hd]
+      rw [Expr.Lemmas.eval_of_isGid dims i hg c₀ ρ hd]
       simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.identity, Expr.eval, Cmp.evalInt, Env.get, hgid]
       rfl
     · cases hk
   | block s =>
-    simp only [ReadKind.slot] at hk
-    unfold Expr.blockSlot at hk
+    simp only [ReadKind.slot, Expr.blockSlot, Option.bind_eq_some_iff] at hk
+    obtain ⟨c, hb, hk⟩ := hk
     split at hk
-    · rename_i c s' e _
-      split at hk
-      · rename_i hc
-        obtain ⟨rfl, hc0, hcs, hg⟩ := hc
-        obtain rfl := Option.some.inj hk
-        refine ⟨by show c.toNat < s; omega, fun c₀ ρ cb x hgid hd => ?_⟩
-        have hlt : decide (((c.toNat : Nat) : Int) < (s : Int)) = true := by
-          rw [decide_eq_true_eq]; omega
-        simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.block, Expr.eval, Cmp.evalInt, Env.get,
-          IBin.eval, hgid, hlt, Bool.cond_true, Expr.Lemmas.eval_of_isGid dp e hg c₀ ρ hd]
-        congr 1
-        rw [Int.toNat_of_nonneg hc0, Int.mul_comm, Int.add_comm]
-      · cases hk
+    · rename_i hc
+      obtain ⟨hc0, hcs⟩ := hc
+      obtain rfl := Option.some.inj hk
+      refine ⟨by show c.toNat < s; omega, fun c₀ ρ cb x hgid hd => ?_⟩
+      have hlt : decide (((c.toNat : Nat) : Int) < (s : Int)) = true := by
+        rw [decide_eq_true_eq]; omega
+      simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.block, Expr.eval, Cmp.evalInt, Env.get,
+        IBin.eval, hgid, hlt, Bool.cond_true, Expr.Lemmas.eval_of_blockBase dims s i c hb c₀ ρ hd]
+      congr 1
+      rw [Int.toNat_of_nonneg hc0, Int.mul_comm, Int.add_comm]
     · cases hk
 
 /-- **The slot of a scalar is its value**: the entry `0` of the buffer with one entry that holds it. -/
@@ -511,23 +563,23 @@ def siteParamOk (kinds : List ReadKind) : {τ : Ty} → ParamRole τ → Bool
 /-- **The traversal of a per-element kernel** whose inputs are read as `kinds` say: a parameter is behind the
 slot arrays, a parameter that is an input is the one slot of its array, and the read of the slot `c` of the
 input `a` is the component `c` of the slot array `a`. -/
-def siteAbs (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+def siteAbs (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dims : List (Nat × Nat))
     (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) (prole : {τ : Ty} → Var k.sig.params τ → ParamRole τ) :
     ReadAbs k.sig (siteSig k.sig.params P kinds) where
   param v := siteParam kinds v (prole v)
   paramOk v := siteParamOk kinds (prole v)
   role := role
-  read a _ i := ((kinds[a]?).bind fun κ => κ.slot dp i).bind fun c =>
+  read a _ i := ((kinds[a]?).bind fun κ => κ.slot dims i).bind fun c =>
     slotRef AccessPattern.slots (sitePats k.sig.params P kinds) Var.inl a c
 
 /-- **The pattern kernel of a per-element kernel of reals**: the buffers `P` are kept (`role` says where each
 buffer of `k` goes, `prole` which parameters are inputs), the inputs are read through the patterns of `kinds`,
 and the local function is the body of `k` with its reads of the inputs replaced by the components of the slot
 arrays. Its first parameter is the number of items of the launch. -/
-def PatternKernel.ofSite (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+def PatternKernel.ofSite (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dims : List (Nat × Nat))
     (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) (prole : {τ : Ty} → Var k.sig.params τ → ParamRole τ) :
     PatternKernel :=
-  .ofReal (.int :: k.sig.params) P (sitePats k.sig.params P kinds) (k.body.abs (siteAbs k P kinds dp role prole))
+  .ofReal (.int :: k.sig.params) P (sitePats k.sig.params P kinds) (k.body.abs (siteAbs k P kinds dims role prole))
 
 section OfSite
 
@@ -547,7 +599,7 @@ def ParamRole.Holds {α : Type 2} (ps : List α) : {τ : Ty} → ParamRole τ �
   | _, .keep, v, v', _ => v' = v
   | _, .input a, v, _, X => ∃ x, (xVarsOf ps)[a]? = some x ∧ (X.get x).read 0 = v
 
-variable (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dp : Option Nat)
+variable (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind) (dims : List (Nat × Nat))
   (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ) (prole : {τ : Ty} → Var k.sig.params τ → ParamRole τ)
 
 namespace PatternKernel.Lemmas
@@ -581,14 +633,14 @@ theorem off_eq_sum (K : PatternKernel) (a : Nat) :
 /-- **The contexts of the kernel and of the local function of its pattern kernel agree along the traversal**:
 at the slot values of the item, when the buffers of the kernel are where their roles say. -/
 theorem ofSite_sound (m : Int) (params params' : Env R k.sig.params) (B₀ : Bufs R k.sig.bufs) (BP : Bufs R P)
-    (X : Bufs R (ofSite k P kinds dp role prole).xTys)
+    (X : Bufs R (ofSite k P kinds dims role prole).xTys)
     (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ),
       (prole v).Holds (sitePats k.sig.params P kinds) (params.get v) (params'.get v) X)
-    (i : Nat) (od : List Nat) (hdim : DimOK dp params od) :
-    (siteAbs k P kinds dp role prole).Sound (R := R) { params := params, bufs := B₀, gid := i, odims := od }
-      ((ofSite k P kinds dp role prole).lctx ((ofSite k P kinds dp role prole).bctx (m, params') BP i od)
-        ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)) where
+    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) :
+    (siteAbs k P kinds dims role prole).Sound (R := R) { params := params, bufs := B₀, gid := i, odims := od }
+      ((ofSite k P kinds dims role prole).lctx ((ofSite k P kinds dims role prole).bctx (m, params') BP i od)
+        ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)) where
   param v hv Γ ρ := by
     have h := hprole v
     simp only [siteAbs] at hv ⊢
@@ -603,28 +655,28 @@ theorem ofSite_sound (m : Int) (params params' : Env R k.sig.params) (B₀ : Buf
       obtain ⟨r, hr⟩ := NumLean.KernelLang.Lemmas.slotRef_isSome (bufs' := P) (Γ := Γ) AccessPattern.slots
         (sitePats k.sig.params P kinds) Var.inl a 0 _ hp Nat.one_pos
       obtain ⟨p, hp', hcp, hev⟩ := NumLean.KernelLang.Lemmas.eval_slotRef AccessPattern.slots
-        ((ofSite k P kinds dp role prole).lctx ((ofSite k P kinds dp role prole).bctx (m, params') BP i od)
-          ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)) ρ
-        ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)
+        ((ofSite k P kinds dims role prole).lctx ((ofSite k P kinds dims role prole).bctx (m, params') BP i od)
+          ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)) ρ
+        ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)
         (sitePats k.sig.params P kinds) Var.inl 0 (fun v => Env.Lemmas.get_append_inl v _ _) a 0 r hr
       have hpκ : p = ReadKind.scalar.pat _ (fun {_} => .param .here) := Option.some.inj (hp'.symm.trans hp)
-      have hin : (ofSite k P kinds dp role prole).inputs[a]? = some (p, x) := by
+      have hin : (ofSite k P kinds dims role prole).inputs[a]? = some (p, x) := by
         show ((sitePats k.sig.params P kinds).zip (xVarsOf (sitePats k.sig.params P kinds)))[a]? = _
         rw [List.getElem?_zip_eq_some]
         exact ⟨hp', hx⟩
       have hoff : 0 + ((sitePats k.sig.params P kinds).take a |>.map AccessPattern.slots).sum + 0
-          = (ofSite k P kinds dp role prole).off a + 0 := by
+          = (ofSite k P kinds dims role prole).off a + 0 := by
         rw [Nat.zero_add]
-        exact congrArg (· + 0) (off_eq_sum (ofSite k P kinds dp role prole) a).symm
+        exact congrArg (· + 0) (off_eq_sum (ofSite k P kinds dims role prole) a).symm
       subst hpκ
       refine Eq.trans (congrArg (fun o : Option (Expr (siteSig k.sig.params P kinds) Γ .real) =>
         (o.getD (.litNat 0)).eval _ ρ) hr) ?_
       refine hev.trans ?_
-      refine (congrArg (fun n : Nat => vcomp ((ofSite k P kinds dp role prole).slotVals
-        ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X) (n : Int)) hoff).trans ?_
+      refine (congrArg (fun n : Nat => vcomp ((ofSite k P kinds dims role prole).slotVals
+        ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X) (n : Int)) hoff).trans ?_
       refine (NumLean.KernelLang.Lemmas.vcomp_natCast _ _
-        (off_add_lt (ofSite k P kinds dp role prole) hin hcp)).trans ?_
-      refine (slotVals_block (ofSite k P kinds dp role prole) _ X hin hcp).trans ?_
+        (off_add_lt (ofSite k P kinds dims role prole) hin hcp)).trans ?_
+      refine (slotVals_block (ofSite k P kinds dims role prole) _ X hin hcp).trans ?_
       exact (ReadKind.Lemmas.slotVal_scalar _ _ _).trans hX
   keep b b' hb := by
     have h := hrole b
@@ -639,49 +691,49 @@ theorem ofSite_sound (m : Int) (params params' : Env R k.sig.params) (B₀ : Buf
     simp only [siteAbs, Option.bind_eq_some_iff] at hr
     obtain ⟨c, ⟨κ, hκ, hc⟩, hr⟩ := hr
     obtain ⟨p, hp, hcp, hev⟩ := NumLean.KernelLang.Lemmas.eval_slotRef AccessPattern.slots
-      ((ofSite k P kinds dp role prole).lctx ((ofSite k P kinds dp role prole).bctx (m, params') BP i od)
-        ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)) ρ
-      ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)
+      ((ofSite k P kinds dims role prole).lctx ((ofSite k P kinds dims role prole).bctx (m, params') BP i od)
+        ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)) ρ
+      ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)
       (sitePats k.sig.params P kinds) Var.inl 0 (fun v => Env.Lemmas.get_append_inl v _ _) a c r hr
     have hpκ : p = κ.pat _ (fun {_} => .param .here) := by
       simp only [sitePats, List.getElem?_map, hκ, Option.map_some, Option.some.injEq] at hp
       exact hp.symm
-    have hin : (ofSite k P kinds dp role prole).inputs[a]? = some (p, x) := by
+    have hin : (ofSite k P kinds dims role prole).inputs[a]? = some (p, x) := by
       show ((sitePats k.sig.params P kinds).zip (xVarsOf (sitePats k.sig.params P kinds)))[a]? = _
       rw [List.getElem?_zip_eq_some]
       exact ⟨hp, hx⟩
-    obtain ⟨_, hval⟩ := ReadKind.Lemmas.slotVal_of_slot (R := R) (B := (ofSite k P kinds dp role prole).base)
-      (fun {_} => .param .here) dp κ e c hc
+    obtain ⟨_, hval⟩ := ReadKind.Lemmas.slotVal_of_slot (R := R) (B := (ofSite k P kinds dims role prole).base)
+      (fun {_} => .param .here) dims κ e c hc
     have hoff : 0 + ((sitePats k.sig.params P kinds).take a |>.map AccessPattern.slots).sum + c
-        = (ofSite k P kinds dp role prole).off a + c := by
+        = (ofSite k P kinds dims role prole).off a + c := by
       rw [Nat.zero_add]
-      exact congrArg (· + c) (off_eq_sum (ofSite k P kinds dp role prole) a).symm
+      exact congrArg (· + c) (off_eq_sum (ofSite k P kinds dims role prole) a).symm
     subst hpκ
     refine hev.trans ?_
-    refine (congrArg (fun n : Nat => vcomp ((ofSite k P kinds dp role prole).slotVals
-      ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X) (n : Int)) hoff).trans ?_
-    refine (NumLean.KernelLang.Lemmas.vcomp_natCast _ _ (off_add_lt (ofSite k P kinds dp role prole) hin hcp)).trans ?_
-    refine (slotVals_block (ofSite k P kinds dp role prole) _ X hin hcp).trans ?_
+    refine (congrArg (fun n : Nat => vcomp ((ofSite k P kinds dims role prole).slotVals
+      ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X) (n : Int)) hoff).trans ?_
+    refine (NumLean.KernelLang.Lemmas.vcomp_natCast _ _ (off_add_lt (ofSite k P kinds dims role prole) hin hcp)).trans ?_
+    refine (slotVals_block (ofSite k P kinds dims role prole) _ X hin hcp).trans ?_
     exact (hval { params := params, bufs := B₀, gid := i, odims := od } ρ _ _ rfl hdim).trans
       (congrArg (fun v : BufView R .real => v.read (e.eval _ ρ)) hX)
 
 /-- **What an item of the pattern kernel computes is the element of the kernel**: the local function at the slot
 values of the item `i` returns the element `i` of `k`. -/
-theorem ofSite_localVal (hok : k.body.absOk (siteAbs k P kinds dp role prole) = true) (m : Int)
+theorem ofSite_localVal (hok : k.body.absOk (siteAbs k P kinds dims role prole) = true) (m : Int)
     (params params' : Env R k.sig.params) (B₀ : Bufs R k.sig.bufs) (BP : Bufs R P)
-    (X : Bufs R (ofSite k P kinds dp role prole).xTys)
+    (X : Bufs R (ofSite k P kinds dims role prole).xTys)
     (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ),
       (prole v).Holds (sitePats k.sig.params P kinds) (params.get v) (params'.get v) X)
-    (i : Nat) (od : List Nat) (hdim : DimOK dp params od) :
-    (ofSite k P kinds dp role prole).localVal ((ofSite k P kinds dp role prole).bctx (m, params') BP i od)
-        ((ofSite k P kinds dp role prole).slotVals ((ofSite k P kinds dp role prole).bctx (m, params') BP i od) X)
+    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) :
+    (ofSite k P kinds dims role prole).localVal ((ofSite k P kinds dims role prole).bctx (m, params') BP i od)
+        ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, params') BP i od) X)
       = SmallTensor.ofFlat fun _ => k.evalAt params B₀ i od := by
   unfold PatternKernel.localVal
   refine (Body.Lemmas.eval_mapRet (τ := .real) (τ' := .vec 1) (fun {_} e => Expr.vofFn fun _ => e)
     (fun v : R => (SmallTensor.ofFlat fun _ => v : SmallTensor R h(1))) _ (fun _ _ => rfl)
-    (k.body.abs (siteAbs k P kinds dp role prole)) ()).trans ?_
-  rw [Body.Lemmas.eval_abs (ofSite_sound k P kinds dp role prole m params params' B₀ BP X hrole hprole i od hdim) k.body hok ()]
+    (k.body.abs (siteAbs k P kinds dims role prole)) ()).trans ?_
+  rw [Body.Lemmas.eval_abs (ofSite_sound k P kinds dims role prole m params params' B₀ BP X hrole hprole i od hdim) k.body hok ()]
   rfl
 
 end PatternKernel.Lemmas
@@ -696,31 +748,32 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 /-- **The forward launch of the pattern kernel of a per-element kernel is the launch of the kernel**, over the
 same index type: for a kernel that passes the check of the traversal, with its buffers where their roles say. -/
 theorem PatternKernel.Lemmas.ofSite_run (k : ElemKernel .real) (P : List Ty) (kinds : List ReadKind)
-    (dp : Option Nat) (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ)
+    (dims : List (Nat × Nat)) (role : {τ : Ty} → Var k.sig.bufs τ → BufRole P τ)
     (prole : {τ : Ty} → Var k.sig.params τ → ParamRole τ)
-    (hok : k.body.absOk (siteAbs k P kinds dp role prole) = true) (m : Int)
+    (hok : k.body.absOk (siteAbs k P kinds dims role prole) = true) (m : Int)
     (params params' : Env R k.sig.params) (ins : Ins R k.sig.bufs) (insP : Ins R P)
-    (xs : Ins R (ofSite k P kinds dp role prole).xTys)
+    (xs : Ins R (ofSite k P kinds dims role prole).xTys)
     (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds)
-      ((Ins.views k.sig.bufs ins).get b) (Ins.views P insP) (Ins.views (ofSite k P kinds dp role prole).xTys xs))
+      ((Ins.views k.sig.bufs ins).get b) (Ins.views P insP) (Ins.views (ofSite k P kinds dims role prole).xTys xs))
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ), (prole v).Holds (sitePats k.sig.params P kinds) (params.get v)
-      (params'.get v) (Ins.views (ofSite k P kinds dp role prole).xTys xs))
+      (params'.get v) (Ins.views (ofSite k P kinds dims role prole).xTys xs))
     (J : Type) {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q} [TensorIndexType J nJ q sh]
-    (hdim : DimOK dp params sh.toList) :
-    (ofSite k P kinds dp role prole).run (m, params') insP xs J J (Nat.mul_one nJ)
+    (hdim : DimOK dims params sh.toList) :
+    (ofSite k P kinds dims role prole).run (m, params') insP xs J J (Nat.mul_one nJ)
       = (k.launch params ins sh.toList nJ).reindex (J := J) rfl := by
   rw [← ElemKernel.Lemmas.run_eq_launch]
   apply Tensor.Lemmas.ext
   intro o
-  refine (getElem_run (ofSite k P kinds dp role prole) (m, params') insP xs J J (Nat.mul_one nJ) o).trans ?_
+  refine (getElem_run (ofSite k P kinds dims role prole) (m, params') insP xs J J (Nat.mul_one nJ) o).trans ?_
   refine Eq.trans ?_ (ElemKernel.Lemmas.getElem_run k params ins J o).symm
   refine (congrArg (fun v => Ty.scalar (.vec 1) v ((IndexType.toFin o).val % 1))
-    (ofSite_localVal k P kinds dp role prole hok m params params' (Ins.views k.sig.bufs ins) (Ins.views P insP) _ hrole
+    (ofSite_localVal k P kinds dims role prole hok m params params' (Ins.views k.sig.bufs ins) (Ins.views P insP) _ hrole
       hprole ((IndexType.toFin o).val / 1) sh.toList hdim)).trans ?_
   simp only [Nat.mod_one, Nat.div_one, Ty.scalar]
   rw [dite_eq_left (by decide)]
   exact SmallTensor.Lemmas.getFlat_ofFlat _ _
 
+omit [KernelOps R] in
 /-- **The buffer of a scalar input holds the scalar**: the entry `0` of the tensor with one entry `a`. -/
 theorem AnyBuf.Lemmas.read_scalar (a : R) :
     (AnyBuf.ofTensor (Tensor.replicate a : Tensor R (Fin 1))).view.read 0 = a :=

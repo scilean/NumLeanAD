@@ -210,7 +210,9 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      the own index, else the sweep into the buffer of slot cotangents and one gather per active tensor.
      Recognised: the read at the index of the work item (`gid`, or `gaxis 2 1 + nx · gaxis 2 0` in a launch with
      two axes, where "the parameter `nx` is the extent" is the hypothesis `DimOK` of the theorem, proved at the
-     site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`). An active
+     site by `rfl`), and the read of the row of the work item, `c + s · i` (`AccessPattern.block`; in a launch
+     with two axes also `(c + s · gaxis 2 1) + p · gaxis 2 0` with the parameter `p` holding `s` times the
+     extent, the read `x[i, j, c]`). An active
      scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor
      with one entry, `Tensor.replicate a` at the site, which every item reads through the broadcast pattern; the
      parameter itself is replaced by its slot in the local function, and the pattern kernel gets the number of
@@ -231,8 +233,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   |---|---|---|
   | reads the active tensors at `gid` (a launch over `Fin n`), active scalars as parameters | one launch of `Kernel.fwd` (value and tangent) | own index: one launch of the derivative program per active argument |
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
-  | rows of the item (`x[i, c]`, launch over `Fin n` or a pair), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input |
-  | a read `x[i, j, c]` of the item `(i, j)`; a read under a loop; a read through a table | one launch of `Kernel.fwd` | the specification |
+  | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input |
+  | another read (`x[j, i]` of the item `(i, j)`, a neighbour); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
@@ -296,9 +298,9 @@ one launch each.
   `gaxis 2 1 + m · gaxis 2 0` with `m` a parameter. That it is `gid` is a fact about the launch (the grid is
   `[n, m]` and the parameter is `m`), not about the program, so a syntactic check cannot see it. Either NumLean
   emits `load x gid` for a read at the index of the launch (asked below), or the split carries the fact as a
-  hypothesis that the site proves. The second is done for two axes (`DimOK`); a read `x[i, j, c]` of the item
-  `(i, j)` (`c + 3 · gaxis 2 1 + (3 m) · gaxis 2 0`) and launches with three axes need the same with a
-  multiple of the extent.
+  hypothesis that the site proves. The second is done for two axes (`DimOK`: a list of parameters, each with
+  the multiple of the extent that it holds, which covers `x[i, j]` and `x[i, j, c]` of the item `(i, j)`).
+  Launches with three axes need the same for two extents.
 * *Loops.* `KMeans.minDists` reads `points[i, l]` and `centroids[j, l]` under loops over `l < d` and `j ≤ k` with
   `d`, `k` numbers of the launch. The slots of an item are then not a fixed list. The sweep needs the transpose of
   an accumulation loop (`s := s + f(l)`: its iterations are independent, so the transpose is a loop too and

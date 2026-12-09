@@ -16,7 +16,8 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
 1. **The inputs.** An active parameter (a real scalar) is an input of the kind `scalar`: a tensor with one entry
    that every item reads. For every active buffer, the first load of it in the program gives the kind
    (`ReadKind`): the read at the index of the work item, written `Expr.gid` or, in a launch with two axes,
-   `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item.
+   `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item
+   (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    that kind.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
@@ -61,11 +62,18 @@ def siteParams (as : Array Term) : MacroM Term := do
   `(by intro _ v; repeat' (rcases v with _ | v)
        all_goals first | exact (rfl : _ = _) | ($tac:tactic))
 
-/-- The tactic of the proof that the parameter of the extent holds the extent (`DimOK`): the cases of the
-variable of the parameter. -/
+/-- The tactic of the proof that the parameters of the extents hold the extents (`DimOK`): for every pair, the
+cases of the variable of the parameter. -/
 macro "site_dim" : tactic =>
-  `(tactic| (intro _ h v hv; cases h; repeat' (rcases v with _ | v)
-             all_goals first | rfl | exact absurd hv (by decide) | fail "the parameter is not the extent"))
+  `(tactic| (repeat' apply And.intro
+             all_goals first
+               | exact True.intro
+               | (intro v hv; repeat' (rcases v with _ | v)
+                  all_goals first
+                    | rfl
+                    | exact congrArg Nat.cast (Nat.mul_one _).symm
+                    | exact absurd hv (by decide)
+                    | fail "the parameter does not hold the extent")))
 
 /-- The inductive types of the kernel language whose constructors `absNF` looks into. -/
 def irTypes : List Name :=
@@ -108,55 +116,80 @@ def litInt? (e : Expr) : Option Int :=
     | none => n.nat?.map Int.ofNat
   else none
 
-/-- The parameter `v` of an index expression `gaxis 2 1 + v * gaxis 2 0`, the row-major position of the work
-item of a launch with two axes. -/
-def rowMajorParam? (i : Expr) : Option Nat := do
+/-- The index `k` of the work item of a launch with two axes. -/
+def isAxis (e : Expr) (k : Nat) : Bool :=
+  e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 && (e.getArg! 2).nat? == some 2 && (e.getArg! 3).nat? == some k
+
+/-- An index expression `a + v * gaxis 2 0` of a launch with two axes: `a` and the number of the parameter
+`v`. -/
+def rowMajor? (i : Expr) : Option (Expr × Nat) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5)
   let args := i.getAppArgs
   guard (args[2]!.isConstOf ``NumLean.KernelLang.IBin.add)
-  let isAxis (e : Expr) (k : Nat) : Bool :=
-    e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 && (e.getArg! 2).nat? == some 2 && (e.getArg! 3).nat? == some k
-  guard (isAxis args[3]! 1)
   let m := args[4]!
   guard (m.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5)
   let margs := m.getAppArgs
   guard (margs[2]!.isConstOf ``NumLean.KernelLang.IBin.mul)
   guard (isAxis margs[4]! 0)
   guard (margs[3]!.isAppOfArity ``NumLean.KernelLang.Expr.param 4)
-  varIdx? margs[3]!.appArg!
+  return (args[3]!, ← varIdx? margs[3]!.appArg!)
 
-/-- The index expression is the index of the work item (the forms of `Expr.isGid`). -/
-def isGidE (dp : Option Nat) (i : Expr) : Bool :=
-  i.isAppOf ``NumLean.KernelLang.Expr.gid || (dp.isSome && rowMajorParam? i == dp)
-
-/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot` and `Expr.blockSlot`). -/
-def readKind? (dp : Option Nat) (i : Expr) : Option Expr := do
-  if isGidE dp i then
-    return mkConst ``NumLean.KernelLang.ReadKind.own
+/-- An index expression `c + s * e` with literals `c` and `s`. -/
+def affine? (i : Expr) : Option (Int × Int × Expr) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5)
   let args := i.getAppArgs
   guard (args[2]!.isConstOf ``NumLean.KernelLang.IBin.add)
-  let _ ← litInt? args[3]!
+  let c ← litInt? args[3]!
   let m := args[4]!
   guard (m.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5)
   let margs := m.getAppArgs
   guard (margs[2]!.isConstOf ``NumLean.KernelLang.IBin.mul)
-  guard (isGidE dp margs[4]!)
-  let s ← litInt? margs[3]!
-  guard (0 < s)
-  return mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
+  return (c, ← litInt? margs[3]!, margs[4]!)
+
+/-- **The parameter of an index expression of a launch with two axes, and what it holds**: `(p, s)` says that the
+parameter number `p` is `s` times the extent of the second axis. The forms are `gaxis 2 1 + p * gaxis 2 0`
+(`s = 1`: the index of the work item, `Expr.isGid`) and `(c + s * gaxis 2 1) + p * gaxis 2 0` (an entry of the
+row of the work item, `Expr.blockBase`). -/
+def dimPair? (i : Expr) : Option (Nat × Nat) := do
+  let (a, p) ← rowMajor? i
+  if isAxis a 1 then return (p, 1)
+  let (_, s, e) ← affine? a
+  guard (isAxis e 1 && 0 < s)
+  return (p, s.toNat)
+
+/-- The index expression is the index of the work item (the forms of `Expr.isGid`). -/
+def isGidE (dims : Array (Nat × Nat)) (i : Expr) : Bool :=
+  i.isAppOf ``NumLean.KernelLang.Expr.gid ||
+    match rowMajor? i with
+    | some (a, p) => isAxis a 1 && dims.contains (p, 1)
+    | none => false
+
+/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot` and `Expr.blockSlot`). -/
+def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
+  let block (s : Int) : Expr := mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
+  if isGidE dims i then
+    return mkConst ``NumLean.KernelLang.ReadKind.own
+  if let some (a, p) := rowMajor? i then
+    let (_, s, e) ← affine? a
+    guard (isAxis e 1 && 0 < s && dims.contains (p, s.toNat))
+    return block s
+  let (_, s, e) ← affine? i
+  guard (isGidE dims e && 0 < s)
+  return block s
 
 /-- The kind of the reads of the buffer number `j` of a program: that of its first load. -/
-def firstReadKind? (dp : Option Nat) (body : Expr) (j : Nat) : Option Expr := do
+def firstReadKind? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) : Option Expr := do
   let load ← body.find? fun e =>
     e.isAppOfArity ``NumLean.KernelLang.Expr.load 5 && varIdx? (e.getArg! 3) == some j
-  readKind? dp load.appArg!
+  readKind? dims load.appArg!
 
-/-- The parameter that holds the extent of the second axis: that of the first index expression of the program
-in the row-major form of a launch with two axes. -/
-def dimParam? (body : Expr) : Option Nat := do
-  let e ← body.find? fun e => (rowMajorParam? e).isSome
-  rowMajorParam? e
+/-- The parameters that hold a multiple of the extent of the second axis: those of the index expressions of the
+program in the forms of a launch with two axes (`dimPair?`). -/
+def dimPairs (body : Expr) : MetaM (Array (Nat × Nat)) := do
+  let ref ← IO.mkRef (#[] : Array (Nat × Nat))
+  Meta.forEachExpr body fun e => do
+    if let some q := dimPair? e then ref.modify fun a => if a.contains q then a else a.push q
+  ref.get
 
 /-- A right-nested tuple that ends in `()`. -/
 def mkTuple (es : Array Expr) : MetaM Expr := do
@@ -220,9 +253,10 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let suffix := Name.mkSimple (inp.active.foldl (fun s a => s ++ a.toString) "arg_")
   let revRule := name ++ suffix ++ `HasRevFDeriv_rule
   let body ← whnfD (← mkAppM ``NumLean.KernelLang.ElemKernel.body #[inp.K])
-  -- the parameter of the extent is not an argument of the launch: it is the extent of the site
-  let dp := dimParam? body
-  let bound := (Array.range inp.decls.size).filter fun i => some i != dp
+  -- a parameter that holds an extent is not an argument of the launch: it is the extent of the site
+  let dims ← dimPairs body
+  let isDim (i : Nat) : Bool := dims.any (·.1 == i)
+  let bound := (Array.range inp.decls.size).filter fun i => !isDim i
   if (← getEnv).contains revRule && (← getEnv).contains eqName then return some (name, eqName, bound)
   if (← getEnv).contains name then
     trace[NumLeanAD.kernelSite] "{name} exists without its rules"
@@ -230,16 +264,15 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let sig ← mkAppM ``NumLean.KernelLang.ElemKernel.sig #[inp.K]
   let pTysE ← mkAppM ``NumLean.KernelLang.Sig.params #[sig]
   let bTys ← listEntries (← mkAppM ``NumLean.KernelLang.Sig.bufs #[sig])
-  let dpE ← match dp with
-    | some p => mkAppM ``Option.some #[mkNatLit p]
-    | none => mkAppOptM ``Option.none #[mkConst ``Nat]
+  let dpE ← mkListLit (← mkAppM ``Prod #[Lean.mkConst ``Nat, Lean.mkConst ``Nat])
+    (← dims.mapM fun (p, s) => mkAppM ``Prod.mk #[mkNatLit p, mkNatLit s]).toList
   -- the arguments of the launch: the variables `ys` of its binders, and the extent at its place
   let declsB := bound.map fun i => inp.decls[i]!
   let full (ys : Array Expr) : Array Expr := Id.run do
     let mut xs : Array Expr := #[]
     let mut k := 0
     for i in [0:inp.decls.size] do
-      if some i == dp then xs := xs.push inp.actuals[i]!
+      if isDim i then xs := xs.push inp.actuals[i]!
       else
         xs := xs.push ys[k]!
         k := k + 1
@@ -254,7 +287,7 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let mut keptTys : Array Expr := #[]
   for h : j in [0:bTys.size] do
     if inp.activeBufs[j]! then
-      let some kind := firstReadKind? dp body j
+      let some kind := firstReadKind? dims body j
         | trace[NumLeanAD.kernelSite] "{name}: the read of the buffer {j} is not at the index of the work item \
             or in its row (`ReadKind`)"
           return none

@@ -347,12 +347,11 @@ info: ([2.000000,4.000000]
   let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
   ((sq2.fwdDeriv x (⊞ _ => (1 : Float))).2, (sq2.revDeriv x).2 (⊞ ij => (10 : Float) ^ (ij.1.val.toFloat * 2 + ij.2.val.toFloat)))
 
-/-! ### A site that the reverse rules do not cover -/
+/-! ### The channels of an image -/
 
-/-- A sum over the channels of an image: the item `(i, j)` reads the entries `(i, j, c)`, the row of the work
-item in a launch with two axes. That form of the index is not one of the recognised reads yet (`ReadKind`), so
-reverse mode is the derivative of the specification `Tensor.ofFn`; forward mode is the launch of the derivative
-kernel. -/
+/-- A function of the channels of every pixel: the item `(i, j)` reads the entries `(i, j, c)`, the row of the
+work item in a launch with two axes (`(c + 3 · j) + (3 m) · i`, with `3 m` a parameter of the kernel:
+`Expr.blockBase`). Reverse mode is the sweep and one gather. -/
 def gray {n m : Nat} (x : R^[n, m, 3]) : R^[n, m] :=
   Tensor.ofFnK fun ij => x[ij.1, ij.2, 0] + 2 * x[ij.1, ij.2, 1] * x[ij.1, ij.2, 2]
 
@@ -362,34 +361,13 @@ autodiff gray in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.gray.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[n, m, 3]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} x =>
-  let y₁ :=
-    ⊞ i =>
-      let y₁ := x[(i.1, i.2, ⟨0, ⋯⟩)];
-      let y₁_1 := ↑2;
-      let y₁_2 := x[(i.1, i.2, ⟨1, ⋯⟩)];
-      let y₁_3 := y₁_1 * y₁_2;
-      let y₁_4 := x[(i.1, i.2, ⟨2, ⋯⟩)];
-      let y₁_5 := y₁_3 * y₁_4;
-      let y₁ := y₁ + y₁_5;
-      y₁;
-  (y₁, fun dy =>
-    let dx :=
-      Fin.foldl (n * m)
-        (fun dx j =>
-          let i := fromFin j;
-          let y₁ := ↑2;
-          let y₁_1 := x[(i.1, i.2, ⟨1, ⋯⟩)];
-          let y₁_2 := y₁ * y₁_1;
-          let y₁_3 := x[(i.1, i.2, ⟨2, ⋯⟩)];
-          let dyi := dy[i];
-          let dx := dx.set (i.1, i.2, ⟨0, ⋯⟩) (dx[(i.1, i.2, ⟨0, ⋯⟩)] + dyi);
-          let dy₁ := y₁_2 * dyi;
-          let dy₂ := y₁_3 * dyi;
-          let dx := dx.set (i.1, i.2, ⟨2, ⋯⟩) (dx[(i.1, i.2, ⟨2, ⋯⟩)] + dy₁);
-          let dy₁ := y₁ * dy₂;
-          have dx := dx.set (i.1, i.2, ⟨1, ⋯⟩) (dx[(i.1, i.2, ⟨1, ⋯⟩)] + dy₁);
-          dx)
-        0;
+  have y₁ := x.reindex ⋯;
+  have x := gray.jitOfFn_1.reads_b0.revDeriv (↑2) y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    have dx := db0.reindex ⋯;
     dx)
 -/
 #guard_msgs in
@@ -404,5 +382,54 @@ info: [1.000000,6.000000,4.000000]
 #eval
   let x : Float64^[1, 2, 3] := ⊞ ijc => (ijc.2.1.val.toFloat * 3 + ijc.2.2.val.toFloat + 1 : Float)
   (gray.revDeriv x).2 (⊞ ij => (10 : Float) ^ ij.2.val.toFloat)
+
+/-! ### A site that the reverse rules do not cover -/
+
+/-- The product of a matrix with its transpose, entry by entry: the item `(i, j)` reads `x` at `(j, i)`, which is
+not one of the recognised reads (`ReadKind`), so reverse mode is the derivative of the specification
+`Tensor.ofFn`; forward mode is the launch of the derivative kernel. -/
+def symm {n : Nat} (x : R^[n, n]) : R^[n, n] :=
+  Tensor.ofFnK fun ij => x[ij] * x[ij.2, ij.1]
+
+autodiff symm in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.symm.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, n] → R^[n, n] × (R^[n, n] → R^[n, n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let y₁ :=
+    ⊞ i =>
+      let y₁ := x[i];
+      let y₁_1 := x[(i.2, i.1)];
+      let y₁ := y₁ * y₁_1;
+      y₁;
+  (y₁, fun dy =>
+    let dx :=
+      Fin.foldl (n * n)
+        (fun dx j =>
+          let i := fromFin j;
+          let y₁ := x[i];
+          let y₁_1 := x[(i.2, i.1)];
+          let dyi := dy[i];
+          let dy₁ := y₁ * dyi;
+          let dy₂ := y₁_1 * dyi;
+          have dx := dx.set (i.2, i.1) (dx[(i.2, i.1)] + dy₁);
+          have dx := dx.set i (dx[i] + dy₂);
+          dx)
+        0;
+    dx)
+-/
+#guard_msgs in
+#print symm.revDeriv
+
+-- `∂/∂x_{ij} = (w_{ij} + w_{ji}) x_{ji}`
+/--
+info: [2.000000,330.000000]
+[220.000000,8000.000000]
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  (symm.revDeriv x).2 (⊞ ij => (10 : Float) ^ (ij.1.val.toFloat * 2 + ij.2.val.toFloat))
 
 end NumLeanADKernel.Site.Example
