@@ -383,6 +383,44 @@ info: [1.000000,6.000000,4.000000]
   let x : Float64^[1, 2, 3] := ⊞ ijc => (ijc.2.1.val.toFloat * 3 + ijc.2.2.val.toFloat + 1 : Float)
   (gray.revDeriv x).2 (⊞ ij => (10 : Float) ^ ij.2.val.toFloat)
 
+/-! ### Every kind of read in one kernel -/
+
+/-- A scalar, the channels of an image and a matrix at the index of the item, in one kernel with a body that is
+not linear in any of them. -/
+def blend {n m : Nat} (a : R) (x : R^[n, m, 3]) (y : R^[n, m]) : R^[n, m] :=
+  Tensor.ofFnK fun ij =>
+    a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] * x[ij.1, ij.2, 2] * y[ij] - a * a * x[ij.1, ij.2, 1]
+
+autodiff blend in a x y
+
+-- the pullback against the tangent (`⟪w, df⟫ = ⟪fᵀ w, d⟫`) and against central finite differences of the function
+-- written with `Tensor.ofFn`
+/-- info: (true, true) -/
+#guard_msgs in
+#eval
+  let dotF {I : Type} {nI : Nat} [IndexType I nI] (u v : Tensor Float64 I) : Float64 :=
+    (List.finRange nI).foldl (fun s i => s + u[(IndexType.fromFin i : I)] * v[(IndexType.fromFin i : I)]) 0
+  let data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
+    Tensor.ofFn fun i => (Float.ofNat ((((IndexType.toFin i).val + seed) * 7919 + 13) % 4001) - 2000.0) * 0.0005
+  let a : Float64 := 0.7
+  let x := data 3 (Fin 5 × Fin 4 × Fin 3)
+  let y := data 5 (Fin 5 × Fin 4)
+  let da : Float64 := -0.3
+  let dx := data 7 (Fin 5 × Fin 4 × Fin 3)
+  let dy := data 11 (Fin 5 × Fin 4)
+  let w := data 13 (Fin 5 × Fin 4)
+  let h : Float64 := 1e-4
+  let (ga, gx, gy) := (blend.revDeriv a x y).2 w
+  let rhs := da * ga + dotF dx gx + dotF dy gy
+  let shifted (t : Float64) : Float64^[5, 4] :=
+    let a := a + t * da
+    let x : Float64^[5, 4, 3] := Tensor.ofFn fun i => x[i] + t * dx[i]
+    let y : Float64^[5, 4] := Tensor.ofFn fun i => y[i] + t * dy[i]
+    Tensor.ofFn fun ij =>
+      a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] * x[ij.1, ij.2, 2] * y[ij] - a * a * x[ij.1, ij.2, 1]
+  let fd := (dotF (shifted h) w - dotF (shifted (-h)) w) / (2 * h)
+  (decide (Float.abs (dotF (blend.fwdDeriv a x y (da, dx, dy)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
+
 /-! ### A site that the reverse rules do not cover -/
 
 /-- The product of a matrix with its transpose, entry by entry: the item `(i, j)` reads `x` at `(j, i)`, which is

@@ -336,6 +336,15 @@ it.
 5. *An accumulating store with an order* (`out[dest] += v`, the terms added in the order of the items), or a
    reduction of small arrays over the items: the delivery of the table and loop classes inside a kernel. Today
    the choice is a transposed table or `Tensor.scatterAdd` on the host.
+6. *A site with a scalar parameter does not compile at a concrete float type.* The generated
+   `<f>.jitOfFn_1.impl` passes the parameter as `unsafeCast a` to `launch32`/`launch64`; specialised at
+   `Float64` the IR check of the compiler refuses it (`compiler IR check failed at
+   f.jitOfFn_1.impl._at_.….spec_0. Error: unexpected type 'float', object expected`). Hit: `#eval` (and a
+   monomorphic `def`) of `fun (a : R) (x : R^[n]) => Tensor.ofFnK fun i => a * x[i]` at `Float64`; the same
+   with a natural number cast to `R`. A site without parameters is fine, and so are the derivative launches
+   (they do not go through `impl`), which is why `blend` in `Site/Example.lean` is compared with the function
+   written with `Tensor.ofFn`. Proposed: convert the scalar through `HostScalar` (or a boxed cast) instead of
+   `unsafeCast` on an unboxed value.
 
 ## What is proved
 
