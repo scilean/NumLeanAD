@@ -258,9 +258,10 @@ rule. `set_option data_synth.sorrySides true` closes it with `sorry` instead, fo
   kernel check. Outside `withMemo` nothing is kept. `trace.data_synth.memo` shows hits.
 * **Preprocessors** (`Preprocess.lean`). Every entry runs the registered `@[data_synth_preprocess]` meta-programs on
   the function of the goal first (`withPreprocess`): each may replace `f` by an equal `f̃` with the proof `f = f̃`, and
-  the engine's proof is carried back along it. The engine has one rule per head constant; a preprocessor is for a
-  term whose derivative is decided by the term and not by its head. The one user is `NumLeanADKernel`: a kernel site
-  `Tensor.ofFnK f c` becomes a named launch of **its** kernel, with rules generated for that launch
+  the engine's proof is carried back along it. They run by priority, the higher first, each on what the one before left. The engine has one rule per head constant; a preprocessor is for a
+  term whose derivative is decided by the term and not by its head. The users are the kernel sites: `NumLeanADKernel`
+  turns a `Tensor.ofFnK f c` into a named launch of **its** kernel, with rules generated for that launch, and the
+  core's `ofFnKSpec` (priority 100, last) rewrites the sites that are left to `Tensor.ofFn f`
   (`docs/design/kernels.md`, "Kernel sites"). A preprocessor runs on every goal and must return `none` fast. A rule
   with the kernel as a function argument was rejected: the derivative kernel is a closed program that is computed
   and checked once per site (`Kernel.Closed`, smoothness, independence, by evaluation), which a rule schema over all

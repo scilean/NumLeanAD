@@ -28,13 +28,14 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    item only, `L.arg_….revDeriv` with its `HasRevFDeriv` and `HasRevFDerivUpdate` rules. When the reverse rules
    are refused, `kernel_fwd` alone.
 
-A site that this does not cover is rewritten to its specification `Tensor.ofFn f` (`Tensor.Lemmas.ofFnK_eq`),
-which the engine differentiates with the rules of `Tensor.ofFn`, a loop on the host: elements that are small
+A site that this does not cover is left as it is, and the preprocessor that runs last rewrites it to its
+specification `Tensor.ofFn f` (`ofFnKSpec`, `NumLeanAD/Rules/NumLean/OfFnK.lean`), which the engine differentiates
+with the rules of `Tensor.ofFn`, a loop on the host: elements that are small
 tensors, a kernel that is not a closed term, an active input that is not a real scalar or a tensor of reals, a
 goal of a relation other than `HasFwdFDeriv`, `HasRevFDeriv` and `HasRevFDerivUpdate`, a reverse goal on a kernel
 that reads an active tensor away from the index of its work item, a program that fails the smoothness check.
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
-`set_option autodiff.kernelSites false` sends every site to its specification.
+`set_option autodiff.kernelSites false` leaves every site to its specification.
 -/
 
 namespace NumLeanADKernel.Site
@@ -156,13 +157,6 @@ def ensureRules (launch : Name) (names : Array Name) (mode : Mode) : MetaM Bool 
   | .rev => return (← getEnv).contains revRule
   | .spec => return false
 
-/-- The site as its specification: `Tensor.ofFn f`, by `Tensor.Lemmas.ofFnK_eq`. -/
-def specOf (e : Expr) : MetaM (Expr × Expr) := do
-  let args := e.getAppArgs
-  let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq #[args[22]!, args[23]!]
-  let some (_, _, rhs) := (← inferType h).eq? | throwError "kernel site: `ofFnK_eq` is not an equation"
-  return (rhs, h)
-
 /-- **A site as a launch that has rules**: the new term and the proof that the site is equal to it, or `none`
 when the site is not covered (the caller takes its specification). `outer` is the context of the goal: a
 variable that is not in it is bound inside the function of the goal. -/
@@ -265,20 +259,20 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (E
 def kernelSites : NumLeanAD.DataSynth.Preprocessor := fun pre => withDefault do
   let f := pre.appArg!
   unless (f.find? (·.isConstOf ``NumLean.Tensor.ofFnK)).isSome do return none
-  let mode := if autodiff.kernelSites.get (← getOptions) then modeOf pre else .spec
+  unless autodiff.kernelSites.get (← getOptions) do return none
+  let mode := modeOf pre
+  if mode == .spec then return none
   let outer ← getLCtx
   let ctx ← Simp.mkContext (config := { zeta := false, proj := false, iota := false })
     (simpTheorems := #[]) (congrTheorems := ← getSimpCongrTheorems)
   let site : Simp.Simproc := fun e => do
     unless e.isAppOfArity ``NumLean.Tensor.ofFnK 24 do return .continue
-    let lifted? ← if mode == .spec then pure none else
-      withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"site{indentExpr e}") <| withDefault <|
-        liftSite? e outer mode
+    let lifted? ← withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"site{indentExpr e}") <| withDefault <|
+      liftSite? e outer mode
     match lifted? with
     | some (e', h) => return .done { expr := e', proof? := some h }
-    | none =>
-      let (e', h) ← specOf e
-      return .visit { expr := e', proof? := some h }
+    -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/OfFnK.lean`)
+    | none => return .done { expr := e }
   let (r, _) ← Simp.main f ctx (methods := { pre := site })
   if r.expr == f then return none
   return some (r.expr, ← r.getProof)

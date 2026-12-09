@@ -19,9 +19,10 @@ the way: the library `NumLeanADKernel` registers the one that turns every kernel
 with its rules (`NumLeanADKernel/Site/`).
 
 * `Preprocessor`: `pre ↦ some (f̃, h : f = f̃)` or `none`, for the relation prefix `pre = R K … f`;
-* `@[data_synth_preprocess]` on a definition of that type registers it, for every module that imports it;
-* `withPreprocess pre synth`: the registered preprocessors in the order of their registration, then `synth` on
-  the last prefix, and the proof transported back to `f`. Every entry of the engine goes through it (the tactic,
+* `@[data_synth_preprocess prio]` on a definition of that type registers it, for every module that imports it;
+* `withPreprocess pre synth`: the registered preprocessors in the order of their priorities (the higher first),
+  each on the function that the one before left, then `synth` on the last prefix, and the proof transported back
+  to `f`. Every entry of the engine goes through it (the tactic,
   `data_synth%`, the simprocs).
 
 A preprocessor runs on every goal, so it must return `none` fast when it has nothing to do.
@@ -37,31 +38,38 @@ open Lean Meta
 `h : f = f̃`, or `none` when it leaves `f` as it is. -/
 abbrev Preprocessor := Expr → MetaM (Option (Expr × Expr))
 
-/-- The registered preprocessors (names of definitions of type `Preprocessor`), in the order of their
-registration. -/
-initialize preprocessExt : SimplePersistentEnvExtension Name (Array Name) ←
+/-- The registered preprocessors (names of definitions of type `Preprocessor`) with their priorities, in the
+order in which they run: the higher priority first, at one priority the earlier registration first. -/
+initialize preprocessExt : SimplePersistentEnvExtension (Name × Nat) (Array (Name × Nat)) ←
   registerSimplePersistentEnvExtension {
-    addEntryFn := Array.push
-    addImportedFn := fun ess => ess.foldl (· ++ ·) #[]
+    addEntryFn := fun es e =>
+      let i := (es.findIdx? fun e' => e'.2 < e.2).getD es.size
+      es.insertIdx! i e
+    addImportedFn := fun ess =>
+      (ess.foldl (· ++ ·) #[]).insertionSort fun a b => a.2 > b.2
   }
 
-/-- `@[data_synth_preprocess]`: this definition, of type `NumLeanAD.DataSynth.Preprocessor`, rewrites the
-function of every goal of the AD engine before the engine reads it (the module docstring of
-`NumLeanAD/Meta/Tactic/DataSynth/Preprocess.lean`). -/
-syntax (name := Parser.Attr.data_synth_preprocess) "data_synth_preprocess" : attr
+/-- `@[data_synth_preprocess]`, `@[data_synth_preprocess prio]`: this definition, of type
+`NumLeanAD.DataSynth.Preprocessor`, rewrites the function of every goal of the AD engine before the engine reads
+it (the module docstring of `NumLeanAD/Meta/Tactic/DataSynth/Preprocess.lean`). The preprocessors run in the
+order of their priorities, the higher first (`1000` when none is given). -/
+syntax (name := Parser.Attr.data_synth_preprocess) "data_synth_preprocess" (ppSpace num)? : attr
 
 initialize registerBuiltinAttribute {
   name := `data_synth_preprocess
   descr := "a meta-program that rewrites the function of a goal of the AD engine before the engine reads it"
   applicationTime := .afterCompilation
-  add := fun decl _ kind => do
+  add := fun decl stx kind => do
     unless kind == .global do
       throwError "@[data_synth_preprocess]: only a global registration is supported"
     let info ← getConstInfo decl
     unless info.type.isConstOf ``Preprocessor do
       throwError "@[data_synth_preprocess]: {.ofConstName decl} is not of type \
         `NumLeanAD.DataSynth.Preprocessor`"
-    modifyEnv (preprocessExt.addEntry · decl)
+    let prio := match stx with
+      | `(attr| data_synth_preprocess $n:num) => n.getNat
+      | _ => 1000
+    modifyEnv (preprocessExt.addEntry · (decl, prio))
 }
 
 private unsafe def evalPreprocessorUnsafe (n : Name) : CoreM Preprocessor :=
@@ -80,7 +88,7 @@ def withPreprocess (pre : Expr) (synth : Expr → MetaM Result) : MetaM Result :
   let mut cur := pre
   -- the equations `fᵢ = fᵢ₊₁`, the first step first
   let mut steps : Array (Expr × Expr) := #[]
-  for n in names do
+  for (n, _) in names do
     let p ← evalPreprocessor n
     if let some (f', h) ← p cur then
       steps := steps.push (cur, h)

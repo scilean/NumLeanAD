@@ -279,11 +279,10 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
     | 0 => throw (IO.userError "kmeans: no centroids")
     | k + 1 =>
       let C ← ofExcept (matrixOf "centroids" crow (k + 1) d)
-      -- the `Float64` fast paths, the distances as kernel launches (`KMeans.costK_eq`, `dirK_eq`)
       if function = "cost" then
-        return some (ready fun _ => KMeans.costK P C)
+        return some (ready fun _ => KMeans.cost P C)
       else
-        return some fun _ => stage toRows (KMeans.dirK P C)
+        return some fun _ => stage toRows (KMeans.dir P C)
   | "gmm", "objective" | "gmm", "jacobian" =>
     let d ← ofExcept (getField input "d" >>= Json.getNat?)
     let k ← ofExcept (getField input "k" >>= Json.getNat?)
@@ -356,8 +355,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
           [("reproj_error", Json.mkObj
               [("elements", toJson #[re.getD 0 0, re.getD 1 0]), ("repeated", toJson p)]),
            ("w_err", Json.mkObj [("element", toJson ((toArray r.2).getD 0 0)), ("repeated", toJson p)])]
-      -- the `Float64` fast path, one launch per output (`Ba.objectiveK_eq`)
-      return some fun _ => stage encode (Ba.objectiveK cams X ws feats obs)
+      return some fun _ => stage encode (Ba.objective cams X ws feats obs)
     else
       -- the hypotheses of the Jacobian's rules (`Ba.lean`: `hrot`, `hdepth`), asserted on the data
       if let some i := Ba.domainCheck cams X obs then

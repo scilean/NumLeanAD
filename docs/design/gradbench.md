@@ -125,10 +125,10 @@ generic over the scalar (`{R Rs : Type} [RealModelOps R Rs]`, no `ToReal`) and r
 | lse | `primal (x : R^[n+1]) : R`, `Tensor.logSumExp` | `primal`, `gradient` | 3: n ∈ {4, 16, 128} | the rule of `logSumExp`: `softmax` |
 | ode | `primal (x : R^[n]) (s : Nat) : R^[n]` | `primal`, `gradient` | 4: n ∈ {4, 16}, s ∈ {1, 10} | `∇!` of the last component; `odeFun` and `rk4Step` are primitives |
 | det | `primal (ell : Nat) (A : R^[ell, ell]) : R` | `primal`, `gradient` | 3: ell ∈ {2, 3, 5} | `autodiff` of the recursion `detByMinor` (`ell ≥ 1`) |
-| kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | `cost`, `dir` | 2 | `J` by `∇!` at the primal's assignment; the Hessian's diagonal from the cluster sizes, by hand; at `Float64` the distances as kernel launches (`costK`, `dirK`) |
+| kmeans | `cost (points : R^[n, d]) (centroids : R^[k+1, d]) : R` | `cost`, `dir` | 2 | `J` by `∇!` at the primal's assignment; the Hessian's diagonal from the cluster sizes, by hand; the distances are kernel launches (`minDists`, `sqDists`) |
 | gmm | `objective (alpha : R^[k+1]) (mu q : R^[k+1, d]) (l : R^[k+1, LTri d]) (x : R^[n, d]) (m : Nat) (gamma : R) : R` | `objective`, `jacobian` | 2: d ∈ {2, 10}, k = 5, n = 10 | `∇!` in the four parameters; the points' terms by one matrix product `x *ᵥ W` |
 | lstm | `objective (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b]) (seq : R^[c+1, b]) : R` | `objective`, `jacobian` | 3: l ∈ {2, 4}, c ∈ {4, 16}, b = 7 | `∇!` in `(W, E)` |
-| ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | `objective`, `jacobian` | 1: ba1 (n = 49, m = 7776, p = 31843) | per observation, the pullback of `reprojErrObs` at the two unit cotangents (a `2 × 15` block); hypotheses checked on the data; the objective at `Float64` as kernel launches (`objectiveK`) |
+| ba | `objective (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2]) (obs : Obs n m p) : R^[p, 2] × R^[p]` | `objective`, `jacobian` | 1: ba1 (n = 49, m = 7776, p = 31843) | per observation, the pullback of `reprojErrObs` at the two unit cotangents (a `2 × 15` block); hypotheses checked on the data; the objective is two kernel launches (`reprojErr`, `wErr`) |
 | ht | `objectiveSimple (theta : R^[26]) (model : Model R Rs nv nt) (corr : LookupMap np nv) (points : R^[np, 3]) : R^[np, 3]`; `objectiveComplicated` adds `(us : R^[np, 2])` and takes `corr : LookupMap np nt` | `objective`, `jacobian` | 2: hand1, small, simple and complicated | forward mode: the `theta` columns in one vectorized pass (`vecFwdDeriv` at the identity), the complicated variant's barycentric columns in two forward passes; hypotheses checked on the data |
 | particle | `primal (w₀ : R) : R` (`rr`) | `rr`, `ff`, `fr`, `rf` | 1: w₀ = 0, the eval's constant | the step count decided on the primal, the Euler recursion with it fixed differentiated (`eulerR`, `eulerF`) |
 | saddle | `primal (s : R^[2]) : R^[2] × R^[2]` (`rr`) | `rr`, `ff`, `fr`, `rf` | 1: s = (1, 1), the eval's constant | inner derivatives by `∇!`/`∂!`; the outer one by the envelope theorem at the inner maximiser |
@@ -216,11 +216,15 @@ do no work.
   `pos = S (B M) + 1 tᵀ`: `S = model.skin` the weights times the base positions as a sparse matrix (built when the
   model is loaded), `B` the bone transforms (one `Tensor.batchMatMul` over the bones), `M` the mirroring, rotation
   and scale. The complicated variant's positions on the triangles are the sparse product `bary *ᵥ pos`.
-* **The `Float64` fast paths.** `Tensor.ofFnK` compiles its body to C only at a concrete `Float32`/`Float64`, so
-  `kmeans` (`costK`, `dirK`), `ba` (`objectiveK`) and `ht` (`objectiveComplicatedK`) have a second definition at
-  `Float64` over the same bodies, with a theorem that it is the generic primal (`…K_eq`); the tool serves them.
+* **Kernel launches in the primals.** Where a primal is a loop over many entries it is a `Tensor.ofFnK` in the
+  generic definition, with `@[jit_precompile Float64]` so that the tool runs code compiled with the module:
+  `kmeans` (`minDists`, the minimum over the centroids a loop of the kernel; `sqDists` for the assignment) and `ba`
+  (`reprojErr`, `wErr`). The engine differentiates a definition with a site as it is (`docs/design/kernels.md`,
+  "Kernel sites"), so there is one definition per primal. `ht`'s complicated objective still has a second
+  definition at `Float64` (`objectiveComplicatedK`, with `objectiveComplicatedK_eq`): its kernel reads the lookup
+  maps of the mesh, and NumLean has no typed launch from scalar-generic code for a kernel with a buffer of integers.
   `Kernel.lean` has the `@[kernel_rewrite]` equations the translator needs (`sum` as a fold, reads at a
-  `TriangularIndex`). The derivatives are the engine's programs over the generic primals.
+  `TriangularIndex`).
 * **Norms.** Squared norms are `Tensor.dot` (`sqnorm` in `gmm`), a scalar loop in `kmeans` (`sqDist`, no temporary
   `P_i − C_j`), `SmallTensor.dot` in `ba`; the solver's norms are `RNorm.rnorm`.
 * **The executables' roots** (`NumLeanADGradBenchTool.lean`, `NumLeanADGradBenchTime.lean`) are plain files, not

@@ -162,15 +162,18 @@ attribute [inline] invNorm rodriguesRotatePoint projectiveToEuclidean radialDist
 @[inline] def rowsOfSmall {p : Nat} (e : Tensor (SmallTensor R h(2)) (Fin p)) : R^[p, 2] :=
   e.flat.reindex (J := Fin p × Fin 2) (by simp)
 
+set_option maxHeartbeats 4000000 in
 /-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`: one
-projection per observation. -/
+projection per observation, one launch of a kernel over the observations. -/
+@[jit_precompile Float64]
 def reprojErr {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] :=
-  rowsOfSmall (Tensor.ofFn fun i : Fin p => reprojErrAt (Rs' := Rs') cams X w feats obs i)
+  rowsOfSmall (Tensor.ofFnK fun i : Fin p => reprojErrAt (Rs' := Rs') cams X w feats obs i)
 
-/-- The weight errors `1 − w_i²`. -/
+/-- The weight errors `1 − w_i²`: one launch. -/
+@[jit_precompile Float64]
 def wErr {p : Nat} (w : R^[p]) : R^[p] :=
-  Tensor.ofFn fun i => wErrObs w[i]
+  Tensor.ofFnK fun i => wErrObs w[i]
 
 /-- GradBench `ba/objective`: `(reproj_err, w_err)`. The differentiated inputs are `cams`, `X`,
 `w`; `feats` and `obs` are data. -/
@@ -225,32 +228,5 @@ def domainCheck {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (obs : Obs n m p
     if bad.isNone ∧ ¬ (0 < rot.dot rot ∧ (depth < 0 ∨ 0 < depth)) then
       bad := some i
   return bad
-
-/-! ### At `Float64`: the objective as kernel launches
-
-The objective is one projection per observation: `reprojErrK` and `wErrK` run the bodies of
-`reprojErr` and `wErr` as one launch each of a kernel compiled to C (`Tensor.ofFnK`,
-`NumLeanADGradBench/Kernel.lean`), so `objectiveK` is the generic program at `Float64`
-(`objectiveK_eq`). The Jacobian is the engine's program. -/
-
-set_option maxHeartbeats 4000000 in
-/-- `reprojErr` at `Float64`: one launch over the observations. -/
-def reprojErrK {n m p : Nat} (cams : Float64^[n, 11]) (X : Float64^[m, 3]) (w : Float64^[p])
-    (feats : Float64^[p, 2]) (obs : Obs n m p) : Float64^[p, 2] :=
-  rowsOfSmall (Tensor.ofFnK fun i => reprojErrAt cams X w feats obs i)
-
-/-- `wErr` at `Float64`: one launch. -/
-def wErrK {p : Nat} (w : Float64^[p]) : Float64^[p] :=
-  Tensor.ofFnK fun i => wErrObs w[i]
-
-/-- `objective` at `Float64` through `reprojErrK` and `wErrK`. -/
-def objectiveK {n m p : Nat} (cams : Float64^[n, 11]) (X : Float64^[m, 3]) (w : Float64^[p])
-    (feats : Float64^[p, 2]) (obs : Obs n m p) : Float64^[p, 2] × Float64^[p] :=
-  (reprojErrK cams X w feats obs, wErrK w)
-
-theorem objectiveK_eq {n m p : Nat} (cams : Float64^[n, 11]) (X : Float64^[m, 3])
-    (w : Float64^[p]) (feats : Float64^[p, 2]) (obs : Obs n m p) :
-    objectiveK cams X w feats obs = objective cams X w feats obs := by
-  simp only [objectiveK, reprojErrK, wErrK, objective, reprojErr, wErr, Tensor.Lemmas.ofFnK_eq]
 
 end NumLeanADGradBench.Ba

@@ -198,10 +198,17 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   4. The rules of the launch in its active arguments are generated once: `kernel_rev` (forward and reverse), and
      `kernel_fwd` alone when `kernel_rev` refuses. They are ordinary `@[data_synth]` rules of the constant
      `foo.jitOfFn_1.launch`, kept in the environment, so a second goal over the same site finds them.
-  5. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is rewritten to its
-     specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine differentiates that. Nothing fails because a
-     site is not covered; `set_option trace.NumLeanAD.kernelSite true` says what happened to each site.
-     `set_option autodiff.kernelSites false` sends every site to its specification.
+  5. A site with no rule for the goal (no active argument, a small-tensor element, a refusal) is left as it is.
+     The preprocessor that runs last, `ofFnKSpec` of the core library (`NumLeanAD/Rules/NumLean/OfFnK.lean`),
+     rewrites every remaining site to its specification `Tensor.ofFn f` by `ofFnK_eq`, and the engine
+     differentiates that. Nothing fails because a site is not covered;
+     `set_option trace.NumLeanAD.kernelSite true` says what happened to each site.
+     `set_option autodiff.kernelSites false` leaves every site to its specification.
+* **Two preprocessors, two libraries.** The specification of a site needs nothing of the kernel language, so it
+  is in the core library and every user of NumLeanAD has it: a function with `Tensor.ofFnK` is differentiable as
+  written. `NumLeanADKernel`, when imported, runs before it and turns the sites it covers into launches. The
+  GradBench programs are `module` files and `NumLeanADKernel` is not in the module system yet, so they get the
+  specification (which is the derivative they had with a second `Float64` definition and an equality theorem).
 * **What a site gets today.**
   | site | forward | reverse |
   |---|---|---|
@@ -211,6 +218,96 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
 * **Tests**: `Site/Example.lean` (values, tangents and pullbacks at `Float64`, the programs pinned).
+
+## Direction: one scheme for every launch (2026-12-09)
+
+What exists grew case by case: a transformation for forward mode, the re-launch of the derivative program for
+the own index, and pattern kernels that the user writes by hand, each with a command and a generator of its
+own. With sites the user no longer writes a kernel for AD, so the parts have to meet in one scheme that starts
+from **the kernel that NumLean compiled**. This section is the plan; the table says what is done.
+
+**The object is a launch.** `Tensor.ofFnK`, and later `Tensor.map`, `Tensor.zipWith` and the reductions, are each
+one launch of a closed kernel (`ofFnK_eq_launch` for the first). The engine sees the launch; its derivative is
+launches of programs computed from the kernel. The specification is used for one thing: a site that the scheme
+does not cover yet.
+
+**Forward mode is settled**: `Kernel.fwd`, total, one launch for value and tangent. Left: sites whose element is
+a small tensor (the same transformation, launched with `runArr`), and vectorized forward mode (`m` directions in
+one launch: the tangent buffers get an axis, the item loops over the directions and computes the primal once).
+
+**Reverse mode: every per-element kernel is `local ∘ gather`.** The item `i` computes
+`F(i, x[ρ(i, 0)], x[ρ(i, 1)], …)`: a **gather** of the entries it reads (linear in `x`) followed by a **local
+function** of the gathered values. This is `PatternKernel`, with one change of who writes it: the split is
+computed from the kernel, by a transformation that replaces every read `load x e` of an active buffer by a slot
+of the item and is proved to preserve the launch. The pullback is then two steps, and neither depends on how
+the kernel was written:
+
+1. **The sweep**: the transpose of the local function (`Stmt.revC`, one reverse sweep with a tape; `slots` where
+   the sweep has no transpose). One launch over the items, the primal of the item recomputed: it turns the
+   cotangent `w[i]` into the cotangent of every slot of the item. This is the only place where the kernel is
+   differentiated, and it is diagonal in the items whatever the kernel reads.
+2. **The delivery**: the transpose of the gather, `dx[ρ(i, k)] += a[i, k]`. It is fixed by the **class of the
+   read**, decided from the index expression `e`:
+
+   | class | index | delivery | state |
+   |---|---|---|---|
+   | own | the index of the item (`gid`; the row-major position of a pair) | a store `dx[i] += a[i]`: no two items meet | done for `gid` (by the derivative program); else open |
+   | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | open (`AccessPattern.block` exists) |
+   | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for a hand-written `R^[1]` input |
+   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`) |
+   | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
+   | loop | an index that depends on a loop variable of the item | reduction, or scatter, per iteration | open (below) |
+
+   A store class can share the launch of the sweep (one launch with an output per active input). The other
+   classes are a second launch or a host operation on the slot buffer.
+
+The own index by the derivative program (`Rev/Local.lean`, `Diagonal.lean`, `Map.lean`) stays for work-group
+programs that are not per-element kernels (`axpy 64`). For a site it is the scheme above with the identity
+pattern, and it will be replaced by it: the sweep costs one launch for all active inputs, the derivative program
+one launch each.
+
+**What blocks which kernels.**
+
+* *Index forms.* `compile_ofFn` writes the own index of a launch over a pair as
+  `gaxis 2 1 + m · gaxis 2 0` with `m` a parameter. That it is `gid` is a fact about the launch (the grid is
+  `[n, m]` and the parameter is `m`), not about the program, so a syntactic check cannot see it. Either NumLean
+  emits `load x gid` for a read at the index of the launch (asked below), or the split carries the fact as a
+  hypothesis that the site proves.
+* *Loops.* `KMeans.minDists` reads `points[i, l]` and `centroids[j, l]` under loops over `l < d` and `j ≤ k` with
+  `d`, `k` numbers of the launch. The slots of an item are then not a fixed list. The sweep needs the transpose of
+  an accumulation loop (`s := s + f(l)`: its iterations are independent, so the transpose is a loop too and
+  needs no tape of the loop), slots indexed by the loop variable, and a delivery that accumulates inside the
+  item (a reduction into a small array, per group, then over the groups). None of this exists.
+* *Elements that are small tensors* (`Ba.reprojErr`: a row of `R^[p, 2]` per item, cameras read as rows through
+  a table): the sweep exists for several outputs (`outs`); the reads are block reads through a table.
+* *`min`, `max` at a tie, `select`*: the sweep takes the branch of the primal, as forward mode does; a site that
+  needs a hypothesis (`0 < x`) has no way to state it yet (`autodiff … (assuming := …)` does not reach the
+  generated rules).
+
+**The generators.** `kernel_fwd`, `kernel_rev` (`Fwd/Command.lean`) and the pattern commands
+(`Rev/PatternCommand.lean`) write their definitions and proofs as syntax, argument by argument. With one scheme
+they become one meta-program over a description of the launch (the kernel, the tuples, which entries are active,
+the class of every read), which builds terms and applies generic theorems; the user commands stay as its
+front ends. The cost per site (seconds, most of it elaboration of syntax and unification of tuples) goes with
+it.
+
+**Asked of NumLean** (not changed from here; each with where it was hit):
+
+1. *A typed launch from scalar-generic code for a kernel with a buffer of integers.* `Host.plainSig` wants every
+   buffer real, so a generic `Tensor.ofFnK` whose kernel reads a lookup table is an error of `kernel_extern`
+   even under `@[jit_precompile Float64]`. Hit: `Ht.baryResiduals` (three lookup maps of the mesh), which keeps
+   its second `Float64` definition for this reason. Proposed: `int64_t*` operands in the typed launch.
+2. *Compiled launches of a constant kernel from generic code* (`Kernel.run`, `runAll` of a closed kernel at a
+   host float: now the uniform launch of `KernelOps`, compiled at the first call, about 2 µs of fixed cost; a
+   compiler at run time). Hit: every derivative launch. Proposed: `@[jit_precompile]` (or an elaboration hook)
+   for a definition whose body is a launch of a closed kernel, as for `ofFnK` sites.
+3. *`load x gid` for a read at the index of the launch*, whatever the index type (now the row-major arithmetic
+   over `gaxis` and a parameter). Hit: `sq2` in `Site/Example.lean`; every site over a matrix.
+4. *A per-element kernel with several outputs* (already under "Open"): one launch for the sweep and the stores
+   of the own and injective classes.
+5. *An accumulating store with an order* (`out[dest] += v`, the terms added in the order of the items), or a
+   reduction of small arrays over the items: the delivery of the table and loop classes inside a kernel. Today
+   the choice is a transposed table or `Tensor.scatterAdd` on the host.
 
 ## What is proved
 

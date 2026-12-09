@@ -19,11 +19,16 @@ centroid `0` and folds `ROps.min` over the rest (the reference starts at `+∞`)
 `dir = J H⁻¹` with `J = ∇_C cost` and `H` the diagonal of the Hessian (`evals/kmeans/README.md`;
 the reference tool `tools/manual/kmeans.cpp` writes it as `C_j − mean of the cluster of j`). The
 derivative of `min` at a tie has no honest rule, so, as the reference does, the closest
-centroid of every point is selected first on the primal values (`argmin`, data), and the cost with
+centroid of every point is selected first on the primal values (`argminOf`, data), and the cost with
 that assignment fixed, `Σ_i ‖P_i − C_{a i}‖²`, is differentiated (`assignedCost`, through the
 `sqDist` rule); `J` is its synthesized gradient. `H` is `2 · (size of the cluster of j)` in every
 coordinate of `C_j`: the second derivative of `‖P_i − C_j‖²` in `C_j`, written by hand from the
 cluster sizes as the reference does (`cluster_sizes`), not synthesized.
+
+`cost` and the assignment of `dir` are `O(n k d)`, the rest `O(n d)`: the distances are kernel launches
+(`Tensor.ofFnK`: `minDists`, the minimum over the centroids a loop of the kernel; `sqDists`, the matrix of
+all distances). The definitions are generic in the scalar; `@[jit_precompile Float64]` compiles their
+kernels with the module for the tool.
 -/
 
 namespace NumLeanADGradBench.KMeans
@@ -39,7 +44,7 @@ set_default_scalar R
 attribute [local data_synth 1200] forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule
 
 /-- `‖P_i − C_j‖²`, a sum over the coordinates (no temporary `P_i − C_j`: it is evaluated
-`n (k + 1)` times by `argmin` and `cost`). To be `dist2 P[i, :]& C[j, :]&` once NumLean has a
+`n (k + 1)` times by `cost` and `dir`). To be `dist2 P[i, :]& C[j, :]&` once NumLean has a
 squared-distance kernel over views (a NumLean gap). -/
 @[autodiff centroids]
 def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n)
@@ -48,13 +53,31 @@ def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin
     let r := points[i, l] - centroids[j, l]
     r * r
 
+/-- `sqDist` as its `sum`, for `compile_ofFn`: it applies the `@[kernel_rewrite]` equations before it
+inlines the body's definitions, so the `sum` inside `sqDist` is reached through this one. -/
+@[kernel_rewrite] theorem sqDist_eq_sum {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
+    (i : Fin n) (j : Fin (k + 1)) :
+    sqDist points centroids i j = sum d fun l => let r := points[i, l] - centroids[j, l]; r * r :=
+  rfl
+
+/-- The distance of every point to its closest centroid, `min_j ‖P_i − C_j‖²`: one launch over the
+points, the minimum over the centroids a loop of the kernel. -/
+@[jit_precompile Float64]
+def minDists {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    -- the folds as `let` values: `compile_ofFn` takes a fold as a statement, not as an operand
+    let m₀ := sqDist points centroids i 0
+    Fin.foldl k (fun m j => let dj := sqDist points centroids i j.succ; ROps.min m dj) m₀
+
+/-- The distances of every point to every centroid: one launch over `Fin n × Fin (k + 1)`. -/
+@[jit_precompile Float64]
+def sqDists {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R^[n, k + 1] :=
+  Tensor.ofFnK fun ij => sqDist points centroids ij.1 ij.2
+
 /-- GradBench `kmeans/cost`: `Σ_i min_j ‖P_i − C_j‖²`. -/
 def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
-  sum n fun i => Id.run do
-    let mut m := sqDist points centroids i 0
-    for_all_fast h : j in 0...k do
-      m := ROps.min m (sqDist points centroids i (finOfMem j h).succ)
-    return m
+  let m := minDists points centroids
+  sum n fun i => m[i]
 
 /-- The closest centroid by the distances `dist` (the first at a tie): data. -/
 @[inline] def argminOf {k : Nat} (dist : Fin (k + 1) → R) : Fin (k + 1) := Id.run do
@@ -68,7 +91,8 @@ def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
       best := j'
   return best
 
-/-- The closest centroid of point `i` (the first at a tie), on the primal distances: data. -/
+/-- The closest centroid of point `i` (the first at a tie), on the primal distances: data. (`dir`
+takes the assignment of all points from one launch, `sqDists`.) -/
 def argmin {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n) :
     Fin (k + 1) :=
   argminOf (sqDist points centroids i)
@@ -167,59 +191,10 @@ def dirOf {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (am : Fin
   Tensor.ofFn fun jl => J[jl] / (2 * sizes[jl.1])
 
 /-- GradBench `kmeans/dir`: `J H⁻¹`, the gradient of the cost at the primal's assignment over the
-Hessian's diagonal `2 · cluster size` (the module docstring). -/
+Hessian's diagonal `2 · cluster size` (the module docstring). The assignment is the closest centroid
+of every point (the first at a tie) on the matrix of all distances, one launch. -/
 def dir {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R^[k + 1, d] :=
-  dirOf points centroids (argmin points centroids)
-
-/-! ### At `Float64`: the distances as kernel launches
-
-`cost` and the assignment of `dir` are `O(n k d)`, the rest `O(n d)`: the distances run as one
-launch of a kernel compiled to C (`Tensor.ofFnK`, `NumLeanADGradBench/Kernel.lean`), the minimum over
-the centroids a loop of the kernel for `cost`, the matrix of all distances for the assignment. The
-bodies are `sqDist`'s, so each fast path is the generic program at `Float64` (`costK_eq`, `dirK_eq`).
-The gradient of `dir` is the engine's program. -/
-
-/-- `sqDist` as its `sum`, for `compile_ofFn`: it applies the `@[kernel_rewrite]` equations before it
-inlines the body's definitions, so the `sum` inside `sqDist` is reached through this one. -/
-@[kernel_rewrite] theorem sqDist_eq_sum {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
-    (i : Fin n) (j : Fin (k + 1)) :
-    sqDist points centroids i j = sum d fun l => let r := points[i, l] - centroids[j, l]; r * r :=
-  rfl
-
-/-- The distance of every point to its closest centroid: one launch over the points. -/
-def minDistsK {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) :
-    Float64^[n] :=
-  Tensor.ofFnK fun i =>
-    -- the folds as `let` values: `compile_ofFn` takes a fold as a statement, not as an operand
-    let m₀ := sqDist points centroids i 0
-    Fin.foldl k (fun m j => let dj := sqDist points centroids i j.succ; ROps.min m dj) m₀
-
-/-- The distances of every point to every centroid: one launch over `Fin n × Fin (k + 1)`. -/
-def sqDistsK {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) :
-    Float64^[n, k + 1] :=
-  Tensor.ofFnK fun ij => sqDist points centroids ij.1 ij.2
-
-/-- `cost` at `Float64` through `minDistsK`. -/
-def costK {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) : Float64 :=
-  let m := minDistsK points centroids
-  sum n fun i => m[i]
-
-/-- `dir` at `Float64`, the assignment on `sqDistsK`. -/
-def dirK {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) :
-    Float64^[k + 1, d] :=
-  let D := sqDistsK points centroids
+  let D := sqDists points centroids
   dirOf points centroids fun i => argminOf fun j => D[i, j]
-
-theorem costK_eq {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) :
-    costK points centroids = cost points centroids := by
-  simp only [costK, cost, minDistsK, Tensor.Lemmas.ofFnK_eq, Tensor.Lemmas.getElem_ofFn]
-  congr 1; funext i
-  simp only [for_all_simp, forAllInAcc_zero_range_eq_fin_foldl]
-  rfl
-
-theorem dirK_eq {n d k : Nat} (points : Float64^[n, d]) (centroids : Float64^[k + 1, d]) :
-    dirK points centroids = dir points centroids := by
-  simp only [dirK, dir, sqDistsK, Tensor.Lemmas.ofFnK_eq, Tensor.Lemmas.getElem_ofFn]
-  rfl
 
 end NumLeanADGradBench.KMeans

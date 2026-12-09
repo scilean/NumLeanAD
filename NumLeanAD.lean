@@ -53,6 +53,7 @@ public import NumLeanAD.Rules.NumLean.Platform
 public import NumLeanAD.Rules.NumLean.ForAllIn
 public import NumLeanAD.Rules.NumLean.MProd
 public import NumLeanAD.Rules.NumLean.OfFn
+public import NumLeanAD.Rules.NumLean.OfFnK
 public import NumLeanAD.Rules.NumLean.MatVecMul
 public import NumLeanAD.Rules.NumLean.VecMatMul
 public import NumLeanAD.Rules.NumLean.VecFwd
