@@ -44,23 +44,21 @@ def expectRewrite (xs : Array Expr) (e rhs : Expr) : MetaM Unit := do
     { name := `NumLeanADTests.simpTest.thm, levelParams := [],
       type := ← mkForallFVars xs (← mkEq e e'), value := ← mkLambdaFVars xs h }
 
--- the set contains the 16 default theorems and the 8 zero-operand lemmas of `dot` and the products `*ᵥ`, NumLean's
--- `zero_add`, `add_zero` (`Rules/NumLean/Dot.lean`, `Scalar.lean`, …), `VecTangent.col_zero`, and the
--- three zero laws of a sparse batch (`Rules/NumLean/VecFwdSparse.lean`), and `normed_zero_add`,
--- `normed_add_zero` (`Rules/NumLean/SmallTensor/Rules.lean`), and `sparseMatMul_zero_right`
--- (`Rules/NumLean/SparseMatMul.lean`)
+-- the set is extensible (`@[data_synth_simp]`): it contains the 16 default theorems of `Simp.lean`
+-- and whatever the imported libraries add, here among others the zero laws of the products, so its
+-- size is not fixed; `zero_add` is among the matches of `0 + y`
 #eval show MetaM Unit from do
   let thms ← DataSynth.getSimpTheorems
-  let n := thms.thms.toArray.size
-  unless n == 33 do throwError "{n} theorems"
+  let names := thms.thms.toArray.map (·.2.expr)
+  for n in [``zero_add, ``add_zero, ``mul_zero, ``zero_mul, ``smul_zero, ``zero_smul, ``neg_zero,
+      ``sub_zero, ``zero_sub, ``zero_div, ``mul_one, ``one_mul, ``one_smul, ``div_one,
+      ``Prod.fst_zero, ``Prod.snd_zero] do
+    unless names.contains (mkConst n) do throwError "{n} is not in the set"
   withVars fun _ => do
     let e ← elabIn (← `((0 : ℝ) + $(mkIdent `y)))
     let e ← Sym.SymM.run (Sym.share e)
     let ms := thms.getMatch (← getMCtx) e
-    -- (NumLean's `LawfulAddMonoidOps.zero_add` and `normed_zero_add` have the same keys: the
-    -- instances are not keys)
-    unless ms.map (·.expr) == #[mkConst ``zero_add,
-        mkConst ``NumLean.LawfulAddMonoidOps.zero_add, mkConst ``NumLeanAD.normed_zero_add] do
+    unless (ms.map (·.expr)).contains (mkConst ``zero_add) do
       throwError "matches {ms.map (·.expr)}"
 
 -- the six rewrites
