@@ -93,6 +93,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `Dot.lean` — `dot`, the pattern every Tensor rule follows.
 - `MatVecMul.lean`, `VecMatMul.lean`, `MatMul.lean` — `A *ᵥ x`, `x *ᵥ A`, `A *ᵥ B` (also with block columns
   `Fin a × Fin b`).
+- `BatchMatMul.lean` — `Tensor.batchMatMul` (slice `s` is `A[s] *ᵥ B[s]`); its vectorized forward rule is in
+  `VecFwd.lean`.
 - `SparseMatMul.lean` — `A *ᵥ B` for a constant sparse `A` (NumLean's `SparseMatrix`): forward and vectorized
   forward rules.
 - `LogSumExp.lean` — `sumExp`, `logSumExp` (gradient `softmax`), `has*FDeriv_comp_grad`.
@@ -185,6 +187,8 @@ alone. The design is `docs/design/kernels.md`.
 - `<Op>Test.lean` — the pullback extracted with `assuming`, pinned, run at `Float64` against the exact gradient and
   finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Replicate`, `Trig`,
   `RealFun`, `Ite`, `Platform`, `Set`, `ForAllIn`, `SmallTensor`, `VecFwd`.
+- `BatchMatMulRuleTest.lean`, `BatchMatMulTest.lean` — `batchMatMul`'s rules through the engine, and its
+  pullbacks at `Float64` against central differences.
 - `SparseMatMulRuleTest.lean`, `SparseMatMulTest.lean` — the sparse product's forward rules through the engine,
   and its tangent at `Float64` against the exact one and central differences.
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure`.

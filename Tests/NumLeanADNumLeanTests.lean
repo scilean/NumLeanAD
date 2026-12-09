@@ -33,7 +33,9 @@ import NumLeanADNumLeanTests.DataSynthTrace
 import NumLeanADNumLeanTests.VecMatMulRuleTest
 import NumLeanADNumLeanTests.VecMatMulTest
 import NumLeanADNumLeanTests.MatMulRuleTest
+import NumLeanADNumLeanTests.BatchMatMulRuleTest
 import NumLeanADNumLeanTests.MatMulTest
+import NumLeanADNumLeanTests.BatchMatMulTest
 import NumLeanADNumLeanTests.LogSumExpRuleTest
 import NumLeanADNumLeanTests.LogSumExpTest
 import NumLeanADNumLeanTests.TensorOpsRuleTest

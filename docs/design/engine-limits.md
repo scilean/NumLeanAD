@@ -181,8 +181,10 @@ A value used more than once is let-bound before the telescope is built (`Rev.sha
 
 - What: `Tensor.ofFn fun bij => sum 4 fun k => a[…] * b[…]` failed in forward mode with `unknown free variable`.
   A probe of 2026-11-05 found it gone.
-- Where: `Ht.lean`, which keeps the workaround: the contractions are matrix products (`*ᵥ`) in a loop over the bones.
-- Status: fixed (not verified).
+- Where: `Ht.lean` (`mappedTransforms`, the `3 × 3` map written out as three products; the bone transforms are one
+  `Tensor.batchMatMul`).
+- Status: open. Checked on 2026-12-09 with `sum 3 fun c => B[bkj.1, c] * M[c, bkj.2]` in `mappedTransforms`: `no
+  hypothesis HasFwdFDeriv R y✝ _ in the context` for the `let` value `B` read inside the loop. It is E42.
 
 ## E20: a reducible abbreviation in the loop state's type defeats the `forAllInAcc` match
 
@@ -331,3 +333,29 @@ It is the component's zero (`Emit.zeroProj?`), so a tensor passed through a fold
 - Where: `gmm`, avoided by passing the value and its bound as arguments.
 - Proposed: keep a dependent `let` when a later binder's type or a proof mentions the variable.
 - Status: open (not verified).
+
+## E40: a rule whose index type appears only inside a product instance is not compiled
+
+- What: a rule stated for `B : Tensor R (J × L)` with a generic `L` (`[IndexType L nL]`) is registered with kind `other`
+  and never selected: `compileHead` does not see the variable `IndexType L nL`, which occurs only inside the instance
+  `instProd J L`, a hole of the pattern.
+- Where: `Rules/NumLean/SparseMatMul.lean` (the columns are `Fin l`), `Rules/NumLean/MatMul.lean` (the rules again for
+  block columns `Fin a × Fin b`, gmm's `x *ᵥ W`), `Rules/NumLean/BatchMatMul.lean` (stated over `R^[b, n, m]`).
+- Proposed: expose the arguments of an instance application in the pattern when they are variables of the rule.
+- Status: open.
+
+## E41: the default discharger does not close `a = a`; `reindex` in AD code
+
+- What: `Tensor.reindex.arg_x.*_rule` carries `h : nI = nI` as a side condition; for `(k * TriangularIndex.size d 1) =
+  (k * TriangularIndex.size d 1)` the default discharger fails, and `(disch := rfl)` on `autodiff` does not close it
+  either. `reindex` is therefore not usable in a primal that `autodiff` differentiates.
+- Where: `gmm` (the rows of `l` are read in place through `TriangularIndex`, not through the flat storage).
+- Status: open.
+
+## E42: forward mode of a `let`-bound tensor read under a nested loop in an `ofFn`
+
+- What: `let xc := ofFn …; ofFn fun j => … + sum j.val fun i => l[…] * xc[i]` synthesizes in reverse mode but not in
+  forward mode: `no hypothesis HasFwdFDeriv R y✝ _ in the context` for the `let` variable read inside the inner loop
+  (the same read outside the loop is taken).
+- Where: `gmm` (`compTerm`, `pointTerm`, `sumPoints` have `rules := rev tape`), `ht` (`mappedTransforms`, E19).
+- Status: open.

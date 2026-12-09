@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLeanAD.Rules.NumLean.MatMul
+public import NumLeanAD.Rules.NumLean.BatchMatMul
 public import NumLeanAD.Rules.NumLean.VecMatMul
 public import NumLeanAD.Rules.NumLean.RealFun
 public import NumLeanAD.Rules.NumLean.Trig
@@ -379,6 +380,44 @@ theorem Tensor.matMul.arg_a0a1.HasVecFwdFDeriv_rule {n m k : ℕ} :
   · show col R (ofCols (K := R) (X := R^[n, k]) fun q : M =>
         (f' x dX).1 *ᵥ col (K := R) (X := R^[m, k]) (g' x dX).2 q
           + col (K := R) (X := R^[n, m]) (f' x dX).2 q *ᵥ (g' x dX).1) q = _
+    rw [col_ofCols, ContinuousLinearMap.comp_apply, IsBoundedBilinearMap.deriv_apply,
+      ContinuousLinearMap.prod_apply, hfc, hgc, hfv, hgv]
+
+set_option linter.unusedVariables false in
+/-- `batchMatMul (f x) (g x)` (`R^[b, n, m]` by `R^[b, m, k]`): per tangent `q`, the two batched
+products of `batchMatMul`'s forward rule, the columns assembled by `ofCols`. -/
+@[data_synth]
+theorem Tensor.batchMatMul.arg_a0a1.HasVecFwdFDeriv_rule {b n m k : ℕ} :
+    letI := rclikeOfOps R
+    ∀ [NormedSpace R X] {XI : Type*} [BatchOps XI] [SMul R XI]
+      [VecTangent R M X XI] (f : X → R^[b, n, m]) (g : X → R^[b, m, k])
+      {f' : X → XI → R^[b, n, m] × Tensor R ((Fin b × Fin n × Fin m) × M)}
+      {g' : X → XI → R^[b, m, k] × Tensor R ((Fin b × Fin m × Fin k) × M)}
+      (hf : HasVecFwdFDeriv R M f f') (hg : HasVecFwdFDeriv R M g g'),
+    HasVecFwdFDeriv R M (XI := XI) (YI := Tensor R ((Fin b × Fin n × Fin k) × M))
+      (fun x => Tensor.batchMatMul (f x) (g x))
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        let' (z, dZ) := g' x dX
+        (Tensor.batchMatMul y z, ofCols (K := R) (X := R^[b, n, k]) fun q : M =>
+          Tensor.batchMatMul y (col (K := R) (X := R^[b, m, k]) dZ q) +
+            Tensor.batchMatMul (col (K := R) (X := R^[b, n, m]) dY q) z)) := by
+  letI := rclikeOfOps R
+  intro _ XI _ _ _ f g f' g' hf hg
+  obtain ⟨hfv, df, hfd, hfc⟩ := hf
+  obtain ⟨hgv, dg, hgd, hgc⟩ := hg
+  have hb := isBoundedBilinearMap_batchMatMul (R := R) (Rs := Rs) (S := Fin b) (I := Fin n)
+    (J := Fin m) (L := Fin k)
+  refine hasVecFwdFDeriv_from_hasFDerivAt (I := M) (XI := XI)
+    (YI := Tensor R ((Fin b × Fin n × Fin k) × M))
+    (df := fun x => (hb.deriv (f x, g x)).comp ((df x).prod (dg x)))
+    (fun x => (hb.hasFDerivAt (f x, g x)).comp x ((hfd x).prodMk (hgd x)))
+    (fun x dX => ?_) (fun x dX q => ?_)
+  · show Tensor.batchMatMul (f' x dX).1 (g' x dX).1 = Tensor.batchMatMul (f x) (g x)
+    rw [hfv, hgv]
+  · show col R (ofCols (K := R) (X := R^[b, n, k]) fun q : M =>
+        Tensor.batchMatMul (f' x dX).1 (col (K := R) (X := R^[b, m, k]) (g' x dX).2 q)
+          + Tensor.batchMatMul (col (K := R) (X := R^[b, n, m]) (f' x dX).2 q) (g' x dX).1) q = _
     rw [col_ofCols, ContinuousLinearMap.comp_apply, IsBoundedBilinearMap.deriv_apply,
       ContinuousLinearMap.prod_apply, hfc, hgc, hfv, hgv]
 

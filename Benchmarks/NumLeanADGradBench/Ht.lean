@@ -204,25 +204,18 @@ def absolutes {nv nt : Nat} (model : Model R Rs nv nt) (pose : R^[3, 25]) :
     acc := boneStep model pose acc (finOfMem b hb)
   return acc
 
-/-- The bone transforms `transform_b = absolute_b · inverseBaseAbsolute_b`, transposed and stacked
-along the bones: entry `((b, k), j) = transform_b[j, k]` for the output coordinates `j < 3`. -/
+/-- The bone transforms `transform_b = absolute_b · inverseBaseAbsolute_b` (one batched matrix
+product over the bones), transposed and stacked along the bones: entry `((b, k), j) =
+transform_b[j, k]` for the output coordinates `j < 3`. -/
 @[autodiff abs (rules := fwd vfwd)]
 def boneTransforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) :
     R^[Fin 22 × Fin 4, Fin 3] :=
-  -- the product of the two `4 × 4` matrices written out (a `sum` inside this `ofFn` is not taken by
-  -- forward mode: an unknown free variable)
-  Tensor.ofFn fun bkj : (Fin 22 × Fin 4) × Fin 3 =>
-    let b := bkj.1.1
-    let k := bkj.1.2
-    let j := bkj.2.castSucc
-    abs[b, j, (0 : Fin 4)] * model.inverseBaseAbsolutes[b, (0 : Fin 4), k] +
-      abs[b, j, (1 : Fin 4)] * model.inverseBaseAbsolutes[b, (1 : Fin 4), k] +
-      abs[b, j, (2 : Fin 4)] * model.inverseBaseAbsolutes[b, (2 : Fin 4), k] +
-      abs[b, j, (3 : Fin 4)] * model.inverseBaseAbsolutes[b, (3 : Fin 4), k]
+  let T := Tensor.batchMatMul abs model.inverseBaseAbsolutes
+  Tensor.ofFn fun bkj : (Fin 22 × Fin 4) × Fin 3 => T[bkj.1.1, bkj.2.castSucc, bkj.1.2]
 
 /-- The bone transforms followed by the global linear map `M` (mirroring, rotation, scale):
 `(B M)[(b, k), j] = Σ_c transform_b[c, k] M[c, j]`, an `88 × 3` matrix, the three terms written out
-(E19). -/
+(E19: forward mode does not take a `let` value read inside a `sum` under `ofFn`). -/
 @[autodiff abs M (rules := fwd vfwd)]
 def mappedTransforms {nv nt : Nat} (model : Model R Rs nv nt) (abs : R^[22, 4, 4]) (M : R^[3, 3]) :
     R^[Fin 22 × Fin 4, Fin 3] :=
@@ -422,8 +415,8 @@ def domainCheck (theta : R^[26]) : Bool :=
 -- AD rules the Jacobian needs, all through `autodiff` primitives with their forward rules:
 -- `toPoseParams` (`ofFn` with `ite` on indices), `rotAxis`, `eulerAnglesToRotationMatrix`
 -- (`Tensor.matMul`), `homogeneous` (`dite` on indices), `boneStep` (a `dite` on the parent, the
--- row write as `ofFn`), `absolutes` (the `for_all_fast` loop), `boneTransforms`, `mappedTransforms`
--- (`ofFn` of products), the sparse products `model.skin *ᵥ …`, `bary *ᵥ …` and the dense
+-- row write as `ofFn`), `absolutes` (the `for_all_fast` loop), `boneTransforms` (`Tensor.batchMatMul`),
+-- `mappedTransforms` (`ofFn` of products), the sparse products `model.skin *ᵥ …`, `bary *ᵥ …` and the dense
 -- `onesCol nv *ᵥ tRow` (`Rules/NumLean/SparseMatMul.lean`: one product of the batch read as a
 -- matrix), `angleAxisToRotationMatrix` (`Tensor.dot`, `ROps.sqrt`, `ROps.sin`, `ROps.cos`, division
 -- under `hpos`, the branch under `hnorm`), `skinnedVertexPositions`, `baryResidual`, `triangleRows`,
