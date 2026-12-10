@@ -19,12 +19,9 @@ definition itself: `@[jit_precompile Float64]` on the definition compiles the ke
 the tool, and the AD engine differentiates the definition as it is (a site is its specification
 `Tensor.ofFn` to the engine, `NumLeanAD/Rules/NumLean/OfFnK.lean`; with `NumLeanADKernel` imported, a launch
 of the derivative of its kernel). `KMeans.minDists`, `KMeans.sqDists`, `Ba.reprojErr` and `Ba.wErr` are written
-so.
-
-One primal still has a second definition at `Float64` with a theorem that it is the generic one:
-`Ht.objectiveComplicatedK`. Its kernel reads integer tables (the lookup maps of the mesh), and NumLean has no
-typed launch from scalar-generic code for a kernel with a buffer of integers (`Host.plainSig`), so the
-generic definition cannot hold the site yet.
+so. `Ht.baryResiduals` is not: its kernel would read integer tables (the lookup maps of the mesh), and NumLean
+has no typed launch from scalar-generic code for a kernel with a buffer of integers (`Host.plainSig`), so it is
+a `Tensor.ofFn`.
 
 The equations tagged `@[kernel_rewrite]`, which `compile_ofFn` applies to a body first:
 

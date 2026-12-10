@@ -58,46 +58,9 @@ def rk4Step {n : Nat} (x : R^[n]) (h : R) (y : R^[n]) : R^[n] :=
 /-- The last component of the final `y`, the output the eval differentiates. -/
 @[autodiff x (rules := rev)]
 def lastOutput {n : Nat} (x : R^[n + 1]) (s : Nat) : R :=
-  (primal (Rs := Rs) x s)[(⟨n, by omega⟩ : Fin (n + 1))]
+  (primal x s)[(⟨n, by omega⟩ : Fin (n + 1))]
 
 /-- GradBench `ode/gradient`: `∇_x y_{n}(2)`. -/
 def gradient {n : Nat} (x : R^[n + 1]) (s : Nat) : R^[n + 1] := ∇! (x' := x), lastOutput x' s
-
--- The synthesized program: the fold's body calls `rk4Step.revDeriv` once per step (the stages
--- are inside it, shared), the final read seeds the pullback with a one-hot.
-/--
-info: @[irreducible] def NumLeanADGradBench.Ode.lastOutput.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n + 1] → ℕ → R × (R → R^[n + 1]) :=
-fun {R Rs} [RealModelOps R Rs] {n} x s =>
-  let h := 2 / ↑s;
-  let y₁ := Tensor.replicate 0;
-  let x :=
-    Fin.foldl s
-      (fun adf i =>
-        let a := adf.1;
-        let df := adf.2;
-        let x := rk4Step.revDerivUpdate x h a;
-        let w := x.1;
-        let dF := x.2;
-        (w, fun da dx =>
-          let dx := dF da (dx, 0);
-          have dx_1 := dx.1;
-          have da := dx.2;
-          have x := df da dx_1;
-          have da := x.1;
-          have dx := x.2;
-          (da, dx)))
-      (y₁, fun da dx => (da, dx));
-  let a := x.1;
-  let df := x.2;
-  let x₁ := a[⟨n, ⋯⟩];
-  (x₁, fun dy =>
-    let dy := Tensor.set 0 ⟨n, ⋯⟩ dy;
-    let x := df dy 0;
-    have dx := x.2;
-    dx)
--/
-#guard_msgs in
-#print lastOutput.revDeriv
 
 end NumLeanADGradBench.Ode

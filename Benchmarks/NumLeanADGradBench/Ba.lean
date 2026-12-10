@@ -154,7 +154,7 @@ attribute [inline] invNorm rodriguesRotatePoint projectiveToEuclidean radialDist
 /-- The reprojection error of observation `i`. -/
 @[inline] def reprojErrAt {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p])
     (feats : R^[p, 2]) (obs : Obs n m p) (i : Fin p) : SmallTensor R h(2) :=
-  let cx := gather (Rs' := Rs') cams X obs i
+  let cx := gather cams X obs i
   let feat : SmallTensor R h(2) := ⊞ (k : Fin 2) => feats[i, k]
   reprojErrObs cx.1 cx.2 w[i] feat
 
@@ -162,13 +162,15 @@ attribute [inline] invNorm rodriguesRotatePoint projectiveToEuclidean radialDist
 @[inline] def rowsOfSmall {p : Nat} (e : Tensor (SmallTensor R h(2)) (Fin p)) : R^[p, 2] :=
   e.flat.reindex (J := Fin p × Fin 2) (by simp)
 
+-- `compile_ofFn` translates the whole projection, inlined, into the kernel: more than the default
+-- heartbeats
 set_option maxHeartbeats 4000000 in
 /-- The reprojection errors `w_i (proj(cam_{obs.cam i}, X_{obs.pt i}) − feat_i)`, as `R^[p, 2]`: one
 projection per observation, one launch of a kernel over the observations. -/
 @[jit_precompile Float64]
 def reprojErr {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] :=
-  rowsOfSmall (Tensor.ofFnK fun i : Fin p => reprojErrAt (Rs' := Rs') cams X w feats obs i)
+  rowsOfSmall (Tensor.ofFnK fun i : Fin p => reprojErrAt cams X w feats obs i)
 
 /-- The weight errors `1 − w_i²`: one launch. -/
 @[jit_precompile Float64]
@@ -179,7 +181,7 @@ def wErr {p : Nat} (w : R^[p]) : R^[p] :=
 `w`; `feats` and `obs` are data. -/
 def objective {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2] × R^[p] :=
-  (reprojErr (Rs' := Rs') cams X w feats obs, wErr w)
+  (reprojErr cams X w feats obs, wErr w)
 
 /-! ### The Jacobian -/
 
@@ -207,7 +209,7 @@ data. -/
 def jacobian {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (w : R^[p]) (feats : R^[p, 2])
     (obs : Obs n m p) : R^[p, 2, 15] × R^[p] :=
   ((Tensor.ofFn fun i : Fin p =>
-      let cx := gather (Rs' := Rs') cams X obs i
+      let cx := gather cams X obs i
       let feat : SmallTensor R h(2) := ⊞ (k : Fin 2) => feats[i, k]
       reprojErrJacObs cx.1 cx.2 w[i] feat).uncurry,
    Tensor.ofFn fun i => (wErrObs.revDeriv w[i]).2 1)
@@ -221,7 +223,7 @@ def domainCheck {n m p : Nat} (cams : R^[n, 11]) (X : R^[m, 3]) (obs : Obs n m p
   let mut bad : Option (Fin p) := none
   for_all_fast h : i in 0...p do
     let i := finOfMem i h
-    let cx := gather (Rs' := Rs') cams X obs i
+    let cx := gather cams X obs i
     let rot : SmallTensor R h(3) := ⊞ (k : Fin 3) => cx.1[k.val]
     let camC : SmallTensor R h(3) := ⊞ (k : Fin 3) => cx.1[3 + k.val]
     let depth := (rodriguesRotatePoint rot (cx.2 - camC))[2]

@@ -307,8 +307,8 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       else
         -- `gmm.hpp` `to_json`: `alpha` flat, `mu`, `q`, `l` as rows per component
         let encode (g : Gmm.Params Float64 d k') : Json :=
-          Json.mkObj [("alpha", toJson g.1.1), ("mu", toRows g.1.2), ("q", toRows g.2.1),
-            ("l", toRows (g.2.2.reindex (J := Fin (k' + 1) × Fin (Gmm.triSize d)) rfl))]
+          Json.mkObj [("alpha", toJson g.1), ("mu", toRows g.2.1), ("q", toRows g.2.2.1),
+            ("l", toRows (g.2.2.2.reindex (J := Fin (k' + 1) × Fin (Gmm.triSize d)) rfl))]
         return some fun _ => stage encode (Gmm.jacobian alpha' mu' q' l' x' m gamma)
   | "lstm", "objective" | "lstm", "jacobian" =>
     let mp ← ofExcept (getField input "main_params" >>= getRows)
@@ -436,8 +436,7 @@ def prepare (module function : String) (input : Json) : IO (Option Prepared) := 
       let corrMap ← mkLookup np nt corrNat
       let usT ← ofExcept (matrixOf "us" us np 2)
       if function = "objective" then
-        -- the `Float64` fast path, the residuals as one kernel launch (`Ht.objectiveComplicatedK_eq`)
-        return some (ready fun _ => Ht.objectiveComplicatedK theta usT hmodel corrMap points)
+        return some (ready fun _ => Ht.objectiveComplicated theta usT hmodel corrMap points)
       else
         let encode (J : Tensor Float64 ((Fin np × Fin 3) × Fin 26) × Float64^[np, 3, 2]) : Json :=
           toJson (Array.ofFn fun i : Fin np => Array.ofFn fun j : Fin 3 =>

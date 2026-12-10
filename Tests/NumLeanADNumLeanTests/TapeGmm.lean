@@ -197,7 +197,7 @@ with their tapes, then the closure form's backward pass in its order (the log-su
 prior, the points, the row sums, the exponentials). -/
 def jacobianTapeWith {d k n : Nat} {S : Type} [TapeStack (PointTape R d (k + 1)) n S]
     (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d]) (x : R^[n, d]) (m : Nat)
-    (gamma : R) : Params (Rs := Rs) R d k :=
+    (gamma : R) : Params R d k :=
   let qdiag := expEntries q
   let sumQs := rowSums q
   let as := alpha + sumQs
@@ -215,18 +215,18 @@ def jacobianTapeWith {d k n : Nat} {S : Type} [TapeStack (PointTape R d (k + 1))
   let dqRows := rowSumsB (d := d) dsumQs
   let dqExp := expEntriesB qdiag dqdiag
   let dq := dqRows + dqExp
-  ((dalpha, dmu), (dq, dl))
+  (dalpha, dmu, dq, dl)
 
 /-- `gmm/jacobian` in tape form, the points' tapes copied into the dense stacks. -/
 def jacobianTape {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d])
-    (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
+    (x : R^[n, d]) (m : Nat) (gamma : R) : Params R d k :=
   jacobianTapeWith (S := Tensor (R^[k + 1]) (Fin n) ×
     (Tensor (Tensor (R^[d]) (Fin (k + 1))) (Fin n) × Tensor (Tensor (R^[d]) (Fin (k + 1))) (Fin n)))
     alpha mu q l x m gamma
 
 /-- `gmm/jacobian` in tape form, the points' tapes by reference in a `Vector`. -/
 def jacobianTapeRef {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d])
-    (l : R^[k + 1, LTri d]) (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
+    (l : R^[k + 1, LTri d]) (x : R^[n, d]) (m : Nat) (gamma : R) : Params R d k :=
   letI : TapeStack (PointTape R d (k + 1)) n (Vector (PointTape R d (k + 1)) n) :=
     TapeStack.vector
   jacobianTapeWith (S := Vector (PointTape R d (k + 1)) n) alpha mu q l x m gamma

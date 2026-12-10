@@ -33,7 +33,7 @@ keeps it, which is the only difference between the two programs.
 namespace NumLeanADNumLeanTests.Tape
 
 open NumLean NumLeanAD
-open NumLeanADGradBench.KMeans (sqDist argmin)
+open NumLeanADGradBench.KMeans (sqDist argminOf)
 
 variable {R Rs : Type} [RealModelOps R Rs]
 
@@ -87,8 +87,8 @@ def gradientTapeRef {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
 diagonal from the cluster sizes. -/
 def dirWith {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (g : R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R^[k + 1, d]) : R^[k + 1, d] :=
-  let assigned : Array (Fin (k + 1)) := Array.ofFn fun i => argmin points centroids i
-  let a : Fin n → Fin (k + 1) := fun i => assigned[i.val]'(by rw [Array.size_ofFn]; exact i.isLt)
+  let assigned := Vector.ofFn fun i => argminOf (sqDist points centroids i)
+  let a : Fin n → Fin (k + 1) := fun i => assigned[i]
   let J := g points centroids a
   let sizes : R^[k + 1] :=
     Tensor.ofFn fun j => NumLeanADGradBench.sum n fun i => if a i = j then 1 else 0

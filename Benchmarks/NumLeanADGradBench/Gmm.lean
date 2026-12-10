@@ -137,15 +137,14 @@ def objectiveLoops {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : 
   let slse := sumPoints ((alpha + sumQs, mu), (qdiag, l)) x
   constant + slse - (n : R) * alpha.logSumExp + logWishartPrior m gamma sumQs qdiag l
 
-/-- The parameters of the mixture as one product: `((alpha, mu), (q, l))`. -/
+/-- The parameters of the mixture, the differentiated inputs: `(alpha, mu, q, l)`. -/
 abbrev Params (R : Type) [RealModelOps R Rs] (d k : Nat) : Type :=
-  (R^[k + 1] × R^[k + 1, d]) × (R^[k + 1, d] × R^[k + 1, LTri d])
+  R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, LTri d]
 
-/-- The gradient of `objectiveLoops` with respect to `((alpha, mu), (q, l))`. -/
+/-- The gradient of `objectiveLoops` with respect to `(alpha, mu, q, l)`. -/
 def jacobianLoops {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d])
-    (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
-  let g := ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objectiveLoops α μ q' l' x m gamma
-  ((g.1, g.2.1), g.2.2)
+    (x : R^[n, d]) (m : Nat) (gamma : R) : Params R d k :=
+  ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objectiveLoops α μ q' l' x m gamma
 
 /-! ### The objective by matrix products
 
@@ -195,85 +194,9 @@ def objective {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k 
   let slse := rowsLogSumExp (mainTerms (alpha + sumQs) XW b)
   constant + slse - (n : R) * alpha.logSumExp + logWishartPrior m gamma sumQs qdiag l
 
-/-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `((alpha, mu), (q, l))`. -/
+/-- GradBench `gmm/jacobian`: the gradient of `objective` with respect to `(alpha, mu, q, l)`. -/
 def jacobian {d k n : Nat} (alpha : R^[k + 1]) (mu q : R^[k + 1, d]) (l : R^[k + 1, LTri d])
-    (x : R^[n, d]) (m : Nat) (gamma : R) : Params (Rs := Rs) R d k :=
-  let g := ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objective α μ q' l' x m gamma
-  ((g.1, g.2.1), g.2.2)
-
--- The synthesized program: the four `let` values call their programs (`sumPoints.revDeriv` holds
--- the stack of the points' tapes), the log-sum-exp of `alpha` pulls back as `softmax`.
-/--
-info: @[irreducible] def NumLeanADGradBench.Gmm.objectiveLoops.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {d k n : ℕ} →
-      R^[k + 1] →
-        R^[k + 1, d] →
-          R^[k + 1, d] →
-            R^[k + 1, LTri d] →
-              R^[n, d] → ℕ → R → R × (R → R^[k + 1] × R^[k + 1, d] × R^[k + 1, d] × R^[k + 1, LTri d]) :=
-fun {R Rs} [RealModelOps R Rs] {d k n} alpha mu q l x m gamma =>
-  let y₁ := (mu, q, l);
-  let x₁ := y₁.2;
-  let x₁ := x₁.1;
-  let x_1 := expEntries.revDerivUpdate x₁;
-  let w := x_1.1;
-  let dF := x_1.2;
-  let x₁ := (mu, q, l);
-  let x₁ := x₁.2;
-  let x₁ := x₁.1;
-  let x_2 := rowSums.revDerivUpdate x₁;
-  let w_1 := x_2.1;
-  let dF_1 := x_2.2;
-  let y₁ := -↑(n * d) / 2 * ROps.log (2 * ROps.pi);
-  let x₁ := alpha;
-  let y₁_1 := x₁ + w_1;
-  let x₁ := (mu, q, l);
-  let x₁_1 := x₁.1;
-  let x₁ := x₁.2;
-  let x₁ := x₁.2;
-  let x := sumPoints.revDeriv ((y₁_1, x₁_1), w, x₁) x;
-  let w_2 := x.1;
-  let dF_2 := x.2;
-  let y₁ := y₁ + w_2;
-  let y₁_2 := ↑n;
-  let x₁ := alpha;
-  let y₁_3 := x₁.logSumExp;
-  let y₁_4 := y₁_2 * y₁_3;
-  let y₁ := y₁ - y₁_4;
-  let x₁_2 := (mu, q, l);
-  let x₁_3 := x₁_2.2;
-  let x₁_4 := x₁_3.2;
-  let x := logWishartPrior.revDerivUpdate m gamma w_1 w x₁_4;
-  let w := x.1;
-  let dF_3 := x.2;
-  let y₁ := y₁ + w;
-  (y₁, fun dy =>
-    let dy_1 := -dy;
-    let dy₁ := y₁_2 * dy_1;
-    let dz := dy₁ • x₁.softmax;
-    let da := dF_3 dy (0, 0, 0);
-    let dx₁₂₂ := da.1;
-    let dx₂₁ := da.2.1;
-    let dx₂₂₂₂₂ := da.2.2;
-    let da := dF_2 dy;
-    let dy := da.1;
-    let dy_2 := dy.1;
-    let dz_1 := dy.2;
-    let dz_2 := da.2;
-    let dy := dz_2.1;
-    let dz_3 := dz_2.2;
-    let dx₂₂₁ := dz + dy_2;
-    let dx₁₂ := dx₁₂₂ + dy_2;
-    let dx₂₁ := dx₂₁ + dy;
-    let dx₂₂₂₂₂ := dx₂₂₂₂₂ + dz_3;
-    let dx₂₂₂₁ := dF_1 dx₁₂ 0;
-    have dx₂₂₁_1 := dF dx₂₁ dx₂₂₂₁;
-    (dx₂₂₁, dz_1, dx₂₂₁_1, dx₂₂₂₂₂))
--/
-#guard_msgs in
-set_option pp.deepTerms true in
-set_option pp.maxSteps 100000 in
-#print objectiveLoops.revDeriv
+    (x : R^[n, d]) (m : Nat) (gamma : R) : Params R d k :=
+  ∇! (α := alpha) (μ := mu) (q' := q) (l' := l), objective α μ q' l' x m gamma
 
 end NumLeanADGradBench.Gmm

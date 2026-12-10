@@ -96,8 +96,8 @@ ok lse-n128.json tape vs closure: 0.000000
 
 /-- The maximal entry distance between two parameter tuples of `gmm`. -/
 def gmmDist {d k : Nat} (a b : Gmm.Params Float64 d k) : Float :=
-  max (max (maxAbsDiff a.1.1 b.1.1) (maxAbsDiff a.1.2 b.1.2))
-    (max (maxAbsDiff a.2.1 b.2.1) (maxAbsDiff a.2.2 b.2.2))
+  max (max (maxAbsDiff a.1 b.1) (maxAbsDiff a.2.1 b.2.1))
+    (max (maxAbsDiff a.2.2.1 b.2.2.1) (maxAbsDiff a.2.2.2 b.2.2.2))
 
 /-- Decode a `gmm` reference file (as `Json.lean`'s `prepare` does), run the jacobian in the three
 forms and compare: the tape forms against the reference field by field (`alpha` flat, `mu`, `q`,
@@ -129,8 +129,8 @@ def checkGmm (file : String) : IO Unit := do
     let tapeRef := NumLeanADNumLeanTests.Tape.Gmm.jacobianTapeRef alpha' mu' q' l' x' m gamma
     for (name, g) in [("tape", tape), ("tapeRef", tapeRef)] do
       let fields : List (String × Array Float) :=
-        [("alpha", toArray g.1.1), ("mu", toArrayMat g.1.2), ("q", toArrayMat g.2.1),
-          ("l", toArrayIdx g.2.2)]
+        [("alpha", toArray g.1), ("mu", toArrayMat g.2.1), ("q", toArrayMat g.2.2.1),
+          ("l", toArrayIdx g.2.2.2)]
       for (field, got) in fields do
         let expected := flattenJson (← ofExcept (outJ.getObjVal? field))
         if let some (i, a, b) := firstMismatch got expected then

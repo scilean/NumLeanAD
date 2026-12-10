@@ -26,6 +26,7 @@ the engine's limits that the primals work around `docs/design/engine-limits.md`.
 | `Benchmarks/gradbench/reference/*.json` | the reference inputs and outputs; `index.json` lists them in timing order |
 | `Tests/NumLeanADGradBenchTests/<Eval>Test.lean` | the reference checks (`lean_lib NumLeanADGradBenchTests`, not a default target) |
 | `Tests/NumLeanADGradBenchTests/HypothesesUseTest.lean` | checks the proof terms of `ba` and `ht` use their hypotheses only where the conditions arise |
+| `Tests/NumLeanADGradBenchTests/ProgramsTest.lean` | the programs the engine synthesizes for the primals, pinned with `#guard_msgs` |
 | `Benchmarks/scripts/gradbench_run.py` | runs one eval against the tool without the `gradbench` CLI |
 | `Benchmarks/scripts/gradbench_reference.py` | generates the reference files from the `tools/manual` binaries |
 | `Benchmarks/scripts/gradbench_manual_time.py` | times the `tools/manual` binaries on the reference inputs |
@@ -220,9 +221,9 @@ do no work.
   generic definition, with `@[jit_precompile Float64]` so that the tool runs code compiled with the module:
   `kmeans` (`minDists`, the minimum over the centroids a loop of the kernel; `sqDists` for the assignment) and `ba`
   (`reprojErr`, `wErr`). The engine differentiates a definition with a site as it is (`docs/design/kernels.md`,
-  "Kernel sites"), so there is one definition per primal. `ht`'s complicated objective still has a second
-  definition at `Float64` (`objectiveComplicatedK`, with `objectiveComplicatedK_eq`): its kernel reads the lookup
-  maps of the mesh, and NumLean has no typed launch from scalar-generic code for a kernel with a buffer of integers.
+  "Kernel sites"), so there is one definition per primal. `ht`'s residuals on the triangles (`baryResiduals`) are a
+  `Tensor.ofFn`, not a site: their kernel would read the lookup maps of the mesh, and NumLean has no typed launch
+  from scalar-generic code for a kernel with a buffer of integers.
   `Kernel.lean` has the `@[kernel_rewrite]` equations the translator needs (`sum` as a fold, reads at a
   `TriangularIndex`).
 * **Norms.** Squared norms are `Tensor.dot` (`sqnorm` in `gmm`), a scalar loop in `kmeans` (`sqDist`, no temporary

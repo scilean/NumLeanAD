@@ -91,12 +91,6 @@ def cost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) : R :=
       best := j'
   return best
 
-/-- The closest centroid of point `i` (the first at a tie), on the primal distances: data. (`dir`
-takes the assignment of all points from one launch, `sqDists`.) -/
-def argmin {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin n) :
-    Fin (k + 1) :=
-  argminOf (sqDist points centroids i)
-
 /-- The cost with the assignment `a` fixed: `Σ_i ‖P_i − C_{a i}‖²`, differentiable (no `min`). -/
 @[autodiff centroids (rules := rev)]
 def assignedCost {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
@@ -108,84 +102,13 @@ def gradient {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (a : Fin n → Fin (k + 1)) : R^[k + 1, d] :=
   ∇! (C := centroids), assignedCost points C a
 
--- The synthesized program: the loop over the points calls `sqDist.revDerivUpdate` once per point
--- (the centroids are the loop's variable, so the one-argument `simple` rule applies and the
--- pullback writes row `a i` of the accumulator in place: no zero `R^[k+1, d]` per point, E17).
-/--
-info: @[irreducible] def NumLeanADGradBench.KMeans.assignedCost.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] → {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → (Fin n → Fin (k + 1)) → R × (R → R^[k + 1, d]) :=
-fun {R Rs} [RealModelOps R Rs] {n d k} points centroids a =>
-  let x :=
-    forAllInAcc (0...n) (0, fun da dx => (da, dx)) fun adf i h =>
-      let a_1 := adf.1;
-      let df := adf.2;
-      let x := sqDist.revDerivUpdate points centroids (finOfMem i h) (a (finOfMem i h));
-      let w := x.1;
-      let dF := x.2;
-      let y₁ := a_1 + w;
-      (y₁, fun da dx =>
-        have dx₂ := da;
-        have dx₁ := dF da dx;
-        have x := df dx₂ dx₁;
-        have da := x.1;
-        have dx := x.2;
-        (da, dx));
-  let a := x.1;
-  let df := x.2;
-  (a, fun dy =>
-    let x := df dy 0;
-    have dx := x.2;
-    dx)
--/
-#guard_msgs in
-set_option pp.deepTerms true in
-set_option pp.maxSteps 100000 in
-#print assignedCost.revDeriv
-
--- The accumulating program of `sqDist`: the pullback writes `d` entries of the accumulator.
-/--
-info: @[irreducible] def NumLeanADGradBench.KMeans.sqDist.revDerivUpdate : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {n d k : ℕ} → R^[n, d] → R^[k + 1, d] → Fin n → Fin (k + 1) → R × (R → R^[k + 1, d] → R^[k + 1, d]) :=
-fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
-  let as :=
-    forAllInAcc₂ (0...d) ⟨0, TapeStack.empty R d⟩ fun as i_1 h =>
-      let xa₂ := as.fst;
-      let y₁ := points[(i, finOfMem i_1 h)];
-      let x₁ := centroids[(j, finOfMem i_1 h)];
-      let y₁ := y₁ - x₁;
-      let y₁_1 := y₁ * y₁;
-      let y₁_2 := xa₂ + y₁_1;
-      ⟨y₁_2, TapeStack.set as.snd (finOfMem i_1 h) y₁⟩;
-  let a := as.fst;
-  let s := as.snd;
-  (a, fun da dx =>
-    let dxda :=
-      forAllInAcc₂ (0...d) ⟨dx, da⟩ fun dxda k_1 h =>
-        let dy := dxda.snd;
-        let dx₁ := dxda.fst;
-        let t := TapeStack.get s (finOfMem k_1 h).rev;
-        let dx₂ := dy;
-        let dy₁ := t * dy;
-        let dy₂ := t * dy;
-        let dx₂_1 := dy₁ + dy₂;
-        let dz := -dx₂_1;
-        have dx₁ := dx₁.set (j, (finOfMem k_1 h).rev) (dx₁[(j, (finOfMem k_1 h).rev)] + dz);
-        ⟨dx₁, dx₂⟩;
-    have dx := dxda.fst;
-    dx)
--/
-#guard_msgs in
-set_option pp.deepTerms true in
-set_option pp.maxSteps 100000 in
-#print sqDist.revDerivUpdate
-
 /-- `J H⁻¹` at the assignment `am` (evaluated once per point): the gradient of the cost with the
 assignment fixed over the Hessian's diagonal `2 · cluster size`. -/
 def dirOf {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (am : Fin n → Fin (k + 1)) :
     R^[k + 1, d] :=
-  let assigned : Array (Fin (k + 1)) := Array.ofFn am
-  let a : Fin n → Fin (k + 1) := fun i => assigned[i.val]'(by rw [Array.size_ofFn]; exact i.isLt)
+  -- the assignment evaluated once, not once per use
+  let assigned := Vector.ofFn am
+  let a : Fin n → Fin (k + 1) := fun i => assigned[i]
   let J := gradient points centroids a
   let sizes : R^[k + 1] := Tensor.ofFn fun j => sum n fun i => if a i = j then 1 else 0
   Tensor.ofFn fun jl => J[jl] / (2 * sizes[jl.1])

@@ -265,7 +265,8 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `GradientDescent.lean`, the solver of `particle` and `saddle`; `Kernel.lean`, the `@[kernel_rewrite]` equations of
   the `Float64` fast paths (`<name>K`, kernels compiled from the primals' bodies by `Tensor.ofFnK`).
 - `Tests/NumLeanADGradBenchTests/` — `Common.lean`, `<Eval>Test.lean` (the reference checks at `Float64`),
-  `HypothesesUseTest.lean` (how the proofs of `ba`, `ht` and `particle` use their data hypotheses).
+  `HypothesesUseTest.lean` (how the proofs of `ba`, `ht` and `particle` use their data hypotheses),
+  `ProgramsTest.lean` (the programs the engine synthesizes for the primals, pinned).
 - `Benchmarks/gradbench/reference/*.json` — GradBench reference outputs, one file per eval and size.
 - `Benchmarks/Run.lean` — the driver of the engine benchmarks; `Profile.lean` — where the time of one cell goes;
   `RevProf.lean` — a kernel-only decomposition of the reverse proof; `scilean/LLSQ.lean` — `llsq` through SciLean's

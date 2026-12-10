@@ -177,8 +177,8 @@ def lseRow (reps : Nat) (file : String) : IO Unit := do
 
 /-- The maximal entry distance between two parameter tuples of `gmm`. -/
 def gmmDist {d k : Nat} (a b : Gmm.Params Float64 d k) : Float :=
-  max (max (maxAbsDiff a.1.1 b.1.1) (maxAbsDiffIdx a.1.2 b.1.2))
-    (max (maxAbsDiffIdx a.2.1 b.2.1) (maxAbsDiffIdx a.2.2 b.2.2))
+  max (max (maxAbsDiff a.1 b.1) (maxAbsDiffIdx a.2.1 b.2.1))
+    (max (maxAbsDiffIdx a.2.2.1 b.2.2.1) (maxAbsDiffIdx a.2.2.2 b.2.2.2))
 
 /-- The `gmm` rows: the jacobian in the closure form, with the copied tapes and with the tapes by
 reference. -/

@@ -133,98 +133,12 @@ def stepLoss {b : Nat} (ypred gold : R^[b]) : R :=
 /-- One step `t` on the loop state `(total, state)`: `lstm_predict` from `seq[t]` (scale the
 input, run the layers, apply the output affine map), then subtract the loss against `seq[t + 1]`.
 One argument `Ps = (P, s)`, so that the pullback accumulates in place in the loop (E17). -/
-@[autodiff Ps
-  (rules := rev)]
+@[autodiff Ps (rules := rev)]
 def stepBody {l b c : Nat} (Ps : (R^[l, 2, 4, b] × R^[3, b]) × (R × R^[l, 2, b])) (seq : R^[c + 1, b])
     (t : Fin c) : R × R^[l, 2, b] :=
   let r := runLayers Ps.1.1 (inScale Ps.1.2 (Tensor.ofFn fun j => seq[t.castSucc, j]), Ps.2.2)
   let ypred := outAffine Ps.1.2 r.1
   (Ps.2.1 - stepLoss ypred (Tensor.ofFn fun j => seq[t.succ, j]), r.2)
-
--- The synthesized step: `simp only [stepBody, runLayers]` inlines `let r`, so the layer loop
--- appears under `r.1` and `r.2`; the engine let-binds the shared loop (E16) and its pullback `df`
--- runs once per step, on the cotangent `(db, dz)` of both uses; `inScale` (one argument, at the
--- chain `P.2`) accumulates into `E`'s cotangent in place through `inScale.revDerivUpdate` (E17).
-/--
-info: @[irreducible] def NumLeanADGradBench.Lstm.stepBody.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {l b c : ℕ} →
-      (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b] →
-        R^[c + 1, b] → Fin c → (R × R^[l, 2, b]) × (R × R^[l, 2, b] → (R^[l, 2, 4, b] × R^[3, b]) × R × R^[l, 2, b]) :=
-fun {R Rs} [RealModelOps R Rs] {l b c} Ps seq t =>
-  let y₁ := Ps.1;
-  let x₁ := y₁.2;
-  let x := inScale.revDerivUpdate x₁ ⊞ j => seq[(t.castSucc, j)];
-  let w := x.1;
-  let dF := x.2;
-  let y₁ := Ps.2;
-  let x₁ := y₁.2;
-  let x :=
-    forAllInAcc (0...l) ((w, x₁), fun da dx => (da, dx)) fun adf i h =>
-      let a := adf.1;
-      let df := adf.2;
-      let x₁ := Ps.1;
-      let x₁ := x₁.1;
-      let x := layerBody.revDerivUpdate x₁ a (finOfMem i h);
-      let w := x.1;
-      let dF := x.2;
-      (w, fun da dx =>
-        let dv₁ := dx.1.1.1;
-        have dx₁₁₁₂ := dx.1.1.2;
-        have dx₁₁₂ := dx.1.2;
-        have dx₁₂ := dx.2;
-        let da := dF da (dv₁, 0);
-        have dx₁₁₁₁ := da.1;
-        have dx₂ := da.2;
-        have x := df dx₂ (((dx₁₁₁₁, dx₁₁₁₂), dx₁₁₂), dx₁₂);
-        have da := x.1;
-        have dx := x.2;
-        (da, dx));
-  let a := x.1;
-  let x₁ := a.1;
-  let x₁_1 := a.2;
-  let df := x.2;
-  let x₁_2 := Ps.1;
-  let x₁_3 := x₁_2.2;
-  let x := outAffine.revDerivUpdate x₁_3 x₁;
-  let w := x.1;
-  let dF_1 := x.2;
-  let x₁ := Ps.2;
-  let x₁ := x₁.1;
-  let x := stepLoss.revDerivUpdate w ⊞ j => seq[(t.succ, j)];
-  let w := x.1;
-  let dF_2 := x.2;
-  let y₁ := x₁ - w;
-  ((y₁, x₁_1), fun dy =>
-    let dy_1 := dy.1;
-    let dz := dy.2;
-    let dz_1 := -dy_1;
-    let dx₁ := dF_2 dz_1 0;
-    let da := dF_1 dx₁ (0, 0);
-    let dx₁₁ := da.2;
-    let dx₂₁₂ := da.1;
-    let x := df (dx₁₁, dz) (((0, dx₂₁₂), dy_1, 0), 0);
-    let da := x.1;
-    let dx := x.2;
-    let dx' := dx.1;
-    let dxy := dx'.1;
-    let dx₁₁ := dxy.1;
-    let dv := dxy.2;
-    let dx₂ := dx'.2;
-    let dx' := dx₂.1;
-    let dy' := dx₂.2;
-    let dy'_1 := dx.2;
-    let dx₂ := dy'_1 + da;
-    let dy := dx₂.1;
-    let dz := dx₂.2;
-    let dx₁₂ := dF dy dv;
-    let dx₂₂ := dy' + dz;
-    ((dx₁₁, dx₁₂), dx', dx₂₂))
--/
-#guard_msgs in
-set_option pp.deepTerms true in
-set_option pp.maxSteps 100000 in
-#print stepBody.revDeriv
 
 /-- GradBench `lstm/objective`: the mean negative log-likelihood of the next character over `c`
 steps. The differentiated inputs are `W` and `E`; `state0` and `seq` are data. -/
@@ -240,44 +154,7 @@ def objective {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 
 
 /-- GradBench `lstm/jacobian`: the gradient of `objective` with respect to `(W, E)`. -/
 def jacobian {l b c : Nat} (W : R^[l, 2, 4, b]) (E : R^[3, b]) (state0 : R^[l, 2, b])
-    (seq : R^[c + 1, b]) : Params (Rs := Rs) R l b :=
+    (seq : R^[c + 1, b]) : Params R l b :=
   ∇! (W' := W) (E' := E), objective W' E' state0 seq
-
--- The synthesized program: the step loop calls `stepBody.revDerivUpdate` once per step (`((W, E), s)`
--- is the loop's packed variable, so the pullback accumulates in place).
-/--
-info: @[irreducible] def NumLeanADGradBench.Lstm.objective.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {l b c : ℕ} → R^[l, 2, 4, b] → R^[3, b] → R^[l, 2, b] → R^[c + 1, b] → R × (R → R^[l, 2, 4, b] × R^[3, b]) :=
-fun {R Rs} [RealModelOps R Rs] {l b c} W E state0 seq =>
-  let x :=
-    forAllInAcc (0...c) ((0, state0), fun da dx => (da, dx)) fun adf i h =>
-      let a := adf.1;
-      let df := adf.2;
-      let x := stepBody.revDerivUpdate ((W, E), a) seq (finOfMem i h);
-      let w := x.1;
-      let dF := x.2;
-      (w, fun da dx =>
-        let dx := dF da (dx, 0);
-        have dx_1 := dx.1;
-        have da := dx.2;
-        have x := df da dx_1;
-        have da := x.1;
-        have dx := x.2;
-        (da, dx));
-  let a := x.1;
-  let y₁ := a.1;
-  let df := x.2;
-  let y₁ := y₁ / ↑(b * c);
-  (y₁, fun dy =>
-    let dx := dy * (1 / ↑(b * c));
-    let x := df (dx, 0) 0;
-    have dx := x.2;
-    dx)
--/
-#guard_msgs in
-set_option pp.deepTerms true in
-set_option pp.maxSteps 100000 in
-#print objective.revDeriv
 
 end NumLeanADGradBench.Lstm

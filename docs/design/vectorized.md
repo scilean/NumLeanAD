@@ -114,10 +114,11 @@ program the engine emits over a sparse batch.
 ## Where it is used
 
 GradBench `ht` (`Benchmarks/NumLeanADGradBench/Ht.lean`): every stage has `(rules := fwd vfwd)`, and `jacobianSimple`
-is one pass of `objectiveSimple.vecFwdDeriv` at the identity batch `eye26`. `jacobianSimpleCols` keeps the 26 forward
-passes, and `jacobianComplicated` uses forward mode per direction. Measured on 2026-11-06 (`gradbench-time --inputs
-ht-simple`, one core, machine not recorded, load about 4 from another user): the vectorized pass 19.7 ms, the pass
-per column 14.2 ms. Other GradBench numbers: `docs/performance/gradbench.md`.
+is one pass of `objectiveSimple.vecFwdDeriv` at the identity batch `eye26`, and `jacobianComplicated` is one pass
+of `residualsBary.vecFwdDeriv` plus two forward passes for the barycentric columns. Measured on 2026-11-06
+(`gradbench-time --inputs ht-simple`, one core, machine not recorded, load about 4 from another user): the
+vectorized pass 19.7 ms, 26 forward passes one per column 14.2 ms; the per-column form (`jacobianSimpleCols`) was
+removed on 2026-12-10, after the bone transforms became one `Tensor.batchMatMul`. Other GradBench numbers: `docs/performance/gradbench.md`.
 
 The time of the vectorized pass was read off the program, not profiled: the `ofFn` rule allocates one `R^[26]` per
 entry (1632 entries per `skinStep`, 22 bones), the batch tensor is assembled entry by entry, and the `matMul` rule runs
