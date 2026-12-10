@@ -591,7 +591,10 @@ it.
 1. *A typed launch from scalar-generic code for a kernel with a buffer of integers.* `Host.plainSig` wants every
    buffer real, so a generic `Tensor.ofFnK` whose kernel reads a lookup table is an error of `kernel_extern`
    even under `@[jit_precompile Float64]`. Hit: `Ht.baryResiduals` (three lookup maps of the mesh), which keeps
-   its second `Float64` definition for this reason. Proposed: `int64_t*` operands in the typed launch.
+   its second `Float64` definition for this reason. Also every kernel site that reads through a lookup table:
+   `Tensor.ofFnK fun i => x[t.get i] * y[i]` with `t : Tensor.LookupMap n m` has no certificate (`kernel_extern`:
+   "a typed launch into the JIT needs a kernel with a plain signature"), so the table class of reads cannot be
+   reached from a site (2026-12-10). Proposed: `int64_t*` operands in the typed launch.
 2. *Compiled launches of a constant kernel from generic code* (`Kernel.run`, `runAll` of a closed kernel at a
    host float: now the uniform launch of `KernelOps`, compiled at the first call, about 2 µs of fixed cost; a
    compiler at run time). Hit: every derivative launch. Proposed: `@[jit_precompile]` (or an elaboration hook)
@@ -627,6 +630,16 @@ it.
    `cos`, `min`, `max`; `x.map fun a => ROps.tanh a` is an error ("compile_map: unsupported term"), while
    `Tensor.ofFnK fun i => ROps.tanh x[i]` compiles to the call of `Lib.tanh`. Hit: the probe of `tanh` sites
    for this document. Proposed: the same translation in `compile_map`.
+
+9. *An access pattern whose number of slots is a number of the launch.* `AccessPattern.slots : Nat`
+   (`Kernel/Relation/AccessPattern.lean`) is fixed when the pattern is written, and the slot buffer is
+   `i * slots + k`. A read inside a loop whose bound is a size of the launch (`points[i, l]` for `l < d`,
+   `centroids[j, l]` for `j ≤ k`, `l < d` in `KMeans.minDists`) has a number of slots per item that is known only
+   at the launch, so it is no pattern, whatever the reader of the site does. Hit: every loop of `kmeans` (and the
+   coordinate loops of `gmm`), 2026-12-10. Proposed: `slots : {Γ : List Ty} → Expr S Γ .int` (an expression of
+   the parameters, as `fcount` already is), with `Computes.fcount_le` against its value; the slot buffer is then
+   allocated at the launch. Together with ask 5 (an accumulating store), which the broadcast read
+   `centroids[j, l]` needs to be delivered without a slot buffer of `n · (k + 1) · d` entries.
 
 ## Compiled launches (2026-12-09)
 
