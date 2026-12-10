@@ -26,7 +26,11 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
   the first does not depend on the variable and stays the launch of its site in both columns. With `tanh` and a
   division by a literal;
 * `logistic`: `1 / (1 + exp (-x))` over `n²` entries, a division by a value that is differentiated: the launch
-  through access patterns, whose rules take the condition of the division as a premise.
+  through access patterns, whose rules take the condition of the division as a premise;
+* `rownorm`: the squared norm of every row of a matrix `n² × 3`, with the row gathered into a small tensor (the
+  staged indices are literals of the site, `Site/Literals.lean`);
+* `lum`: a weighted sum of the channels of every pixel of an image `n × n × 3`, written as a fold over the
+  channels (a loop with literal bounds, unrolled by `Site/Unroll.lean`).
 
 Each row has the value and the pullback of one cotangent: one warm-up (the launches of the derivative kernels are
 compiled at their first call), then `reps` runs (default 20); the median and the minimum wall time in µs, the
@@ -86,6 +90,22 @@ def logistic {n : Nat} (x : R^[n]) : R^[n] :=
 def logisticSpec {n : Nat} (x : R^[n]) : R^[n] :=
   Tensor.ofFnK fun i => 1 / (1 + ROps.exp (-x[i]))
 
+def rownorm {n : Nat} (x : R^[n, 3]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let v : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, k]
+    v.dot v
+
+def rownormSpec {n : Nat} (x : R^[n, 3]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let v : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, k]
+    v.dot v
+
+def lum {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => Fin.foldl 3 (fun s (k : Fin 3) => s + w[k] * img[ij.1, ij.2, k]) 0
+
+def lumSpec {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => Fin.foldl 3 (fun s (k : Fin 3) => s + w[k] * img[ij.1, ij.2, k]) 0
+
 autodiff gray in x (rules := rev)
 autodiff weighted in x (rules := rev)
 autodiff smooth in x (rules := rev)
@@ -94,6 +114,10 @@ set_option autodiff.kernelSites.required true in
 autodiff stages in x (rules := rev)
 set_option autodiff.kernelSites.required true in
 autodiff logistic in x (rules := rev)
+set_option autodiff.kernelSites.required true in
+autodiff rownorm in x (rules := rev)
+set_option autodiff.kernelSites.required true in
+autodiff lum in img (rules := rev)
 
 set_option autodiff.kernelSites false
 
@@ -103,6 +127,8 @@ autodiff smoothSpec in x (rules := rev)
 autodiff pdistSpec in C (rules := rev)
 autodiff stagesSpec in x (rules := rev)
 autodiff logisticSpec in x (rules := rev)
+autodiff rownormSpec in x (rules := rev)
+autodiff lumSpec in img (rules := rev)
 
 end Programs
 
@@ -190,6 +216,10 @@ def main (args : List String) : IO Unit := do
   let x₁ := data 23 (Fin (n * n))
   row "stages" reps (fun _ => both (stages.revDeriv y x₁) w) (fun _ => both (stagesSpec.revDeriv y x₁) w)
   row "logistic" reps (fun _ => both (logistic.revDeriv x₁) w) (fun _ => both (logisticSpec.revDeriv x₁) w)
+  let x₃ := data 29 (Fin (n * n) × Fin 3)
+  row "rownorm" reps (fun _ => both (rownorm.revDeriv x₃) w) (fun _ => both (rownormSpec.revDeriv x₃) w)
+  let wc : Float64^[3] := ⊞[0.299, 0.587, 0.114]
+  row "lum" reps (fun _ => both (lum.revDeriv wc img) wImg) (fun _ => both (lumSpec.revDeriv wc img) wImg)
 
 end NumLeanADSiteBench
 
