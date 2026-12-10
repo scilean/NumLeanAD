@@ -50,7 +50,9 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    parameters that are literals at the site written as literals (`Site/Literals.lean`: the staged indices of
    `⊞ (k : Fin 3) => x[i, k]`), with its loops of literal bounds as their iterations (`Site/Unroll.lean`:
    `Fin.foldl 3 fun s k => s + x[i, k]`) and with its integer operations on literals evaluated
-   (`Site/FoldInt.lean`), which is the same launch (`Tensor.Lemmas.ofFnK_eq_launch_folded`).
+   (`Site/FoldInt.lean`), which is the same launch (`Tensor.Lemmas.ofFnK_eq_launch_folded`). That program is
+   written out once, as the definition `foo.jitOfFn_1.folded` (`foldedKernel?`, `Site/Pattern.lean`;
+   `Tensor.Lemmas.ofFnK_eq_launch_prepared`).
 
 5. **Maps.** `x.map f` and `x.zipWith f y` are sites of the kernel of their tree (`mapSite?`, `Site/Map.lean`):
    the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
@@ -233,11 +235,22 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
           match ← (if !lits.isEmpty || hasLiteralLoop view || (← hasGuardedLoad view) then siteUnroll? K₁ view
             else pure none) with
           | some (hok, view') =>
-            let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_folded #[s.f, s.c, L, hL, hok]
-            let some (_, _, rhs') := (← inferType h).eq? | throwError "kernel site: the literals of the site"
             let K' ← mkAppM ``NumLean.KernelLang.ElemKernel.cfold
               #[← mkAppM ``NumLean.KernelLang.ElemKernel.unroll #[K₁]]
-            pure (K', h, rhs', some view', lits)
+            -- the transformed program is a definition, `foo.jitOfFn_1.folded`: evaluated once
+            match ← foldedKernel? launch s.K K' view' with
+            | some (Kc, hB) =>
+              let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_prepared
+                #[s.f, s.c, L, hL, hok, ← mkAppM ``NumLean.KernelLang.ElemKernel.body #[Kc], hB]
+              let some (_, lhs, rhs') := (← inferType h).eq? | throwError "kernel site: the literals of the site"
+              -- the kernel of the launch, `⟨sig, folded.body⟩`, is `folded`
+              let kT := rhs'.appFn!.appArg!.getAppArgs[8]!
+              let rhs' := rhs'.replace fun t => if t == kT then some Kc else none
+              pure (Kc, ← mkExpectedTypeHint h (← mkEq lhs rhs'), rhs', some view', lits)
+            | none =>
+              let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_folded #[s.f, s.c, L, hL, hok]
+              let some (_, _, rhs') := (← inferType h).eq? | throwError "kernel site: the literals of the site"
+              pure (K', h, rhs', some view', lits)
           | none => pure (s.K, h₀, rhs, none, #[])
         let la := rhs.appFn!.appArg!.getAppArgs
         let r? ← patternLaunch? launch {

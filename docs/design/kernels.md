@@ -358,7 +358,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   `Expr.bounds`: `gid + c < n` with the index `gid + c`, and `a < gid` with `max (gid - (a + 1)) 0`). It is the
   same program in every model (`Expr.Lemmas.eval_cfold`: under the conditions, the guarded index is the index),
   with no hypothesis on the sizes of the buffers. The index `select (gid + c < n) (gid + c) (-1)` is then the
-  slot of the kind `ReadKind.shift c p` (`Site/Reads.lean`, `Expr.shiftSlot`), whose pattern
+  slot of the kind `ReadKind.shift c p d` (`Site/Reads.lean`, `Expr.shiftSlot`; `d = 0` here), whose pattern
   `AccessPattern.shift1` (`Rev/PatternOffset.lean`) is the relation "the item `i` reads `i + c`, nothing when
   that is outside" on a line, with its transpose "the entry `j` is read by `j - c`": one slot per distance,
   as for the offsets of a staggered grid, but with `c` of either sign and with the check of the one bound that
@@ -371,14 +371,23 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   Not covered: a guard in another form (`i ≠ 0`, `i < n - 1`), the other branch of the selection (`if i = 0
   then 0 else x[i - 1]`), a boundary rule other than zero (a clamped or periodic neighbour is a read of another
   entry, not of nothing).
-  The recogniser of the site looks at the program after the fold through a copy of the fold in the
-  elaborator (`foldViewAt`, `Site/Pattern.lean`), next to the proved `Expr.cfold`. A disagreement of the two
-  is a refused site (the check `absOk` runs on the proved one), not a wrong derivative. One source was tried
-  and rejected (2026-12-10, `Site/Example.lean`, loaded machine): the proved fold evaluated by `whnfD` gives
-  the same program at 19 of 26 sites and the same up to an unevaluated `Expr.cfold []` under a binder at the
-  other 7, at 3 to 5 times the time of the step (4.3 s against 0.8 s at the largest); evaluated by the reducer
-  of the kernel, the stored programs contain auxiliary definitions that the compiler refuses
-  (`Failed to find LCNF signature for List.map._f`).
+  **The transformed program is a definition** (2026-12-10). The transformations are proved functions on
+  programs (`ElemKernel.lits`, `unroll`, `cfold`), and the elaborator has them again as functions on terms
+  (`siteLits`, `siteUnroll?`, `foldViewAt`, `Site/Pattern.lean`), which is fast. The two are now tied: the
+  elaborator computes the program, the site names it (`foo.jitOfFn_1.folded : ElemKernel .real`, a term of
+  constructors that `#print` shows), and the kernel of Lean checks once that it is the program of the proved
+  transformations (`foo.jitOfFn_1.folded.body_eq : (c.kernel.lits L).unroll.cfold.body = folded.body`, by
+  `rfl`). The site is then the launch of `folded` (`Tensor.Lemmas.ofFnK_eq_launch_prepared`), and the reads are
+  looked at, the traversal is checked (`Body.absOk`) and the pattern kernel is built on that term. Before, each
+  of those evaluated the transformations again (`whnfD` of `absOk` on the unevaluated kernel, the check of the
+  launch): the nine-point stencil took 144459 heartbeats and takes 108008, and the convolution below 223571
+  (over the default limit) and 145347. A program with a function of a staged index (`Expr.vofFn`: `rowNorm2`,
+  `rowDist`, `rowsDot` in `Site/Example.lean`) is not equal to its computed form by definition (the fold of the
+  entries of the function is not the fold under its binder; it would be by `funext` and the cases of the
+  index); such a site goes on as before, on the transformations as they are. Evaluating the proved fold in
+  the elaborator instead of computing on terms was tried and rejected (`whnfD`: 3 to 5 times the time of the
+  step, and unevaluated under a binder at 7 of 26 sites; the reducer of the kernel: its results contain
+  auxiliary definitions that the compiler refuses, `Failed to find LCNF signature for List.map._f`).
 * **Neighbours on a grid** (2026-12-10). In a launch over `Fin ny × Fin nx` the index of the work item is the
   pair `(gaxis 2 0, gaxis 2 1)` and the read `u[(i', j')]` has the row-major index `j' + nx * i'`, with `nx` a
   parameter. A neighbour moves one of the two under the guard on that axis:
@@ -387,11 +396,11 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   (`Expr.fstShift?`, `Expr.sndShift?`: the guard `gaxis 2 a + c < n` with `gaxis 2 a + c`, or `k < gaxis 2 a`
   with `max (gaxis 2 a - (k + 1)) 0`, in a row-major index whose other part is the index of the item), so
   `Expr.cfold` writes the guard at the read as on a line. The two kinds:
-  - `ReadKind.shiftFst c p`, a neighbour `c` rows away. Its relation is the read at the distance `c * nx` on
+  - `ReadKind.shiftFst c p d`, a neighbour `c` rows away. Its relation is the read at the distance `c * nx` on
     the line of the row-major positions (`Rel.shift1 (ny * nx) (c * nx)`): staying in the grid is staying on the
     line. The pattern `AccessPattern.shiftFst` is `shiftBy` (the pattern of `shift1`, with the distance an
     expression): one multiplication and one comparison per slot, no division.
-  - `ReadKind.shiftSnd c p`, a neighbour in the row. Here the line is not enough: `i + c` may be a position of
+  - `ReadKind.shiftSnd c p d`, a neighbour in the row. Here the line is not enough: `i + c` may be a position of
     the next row. The relation `Rel.shiftSnd ny nx c` reads `i + c` when the column `i mod nx` moved by `c` stays
     in the row, and `AccessPattern.shiftSnd` checks the one bound of the column that the sign of `c` leaves
     open (one remainder per slot).
@@ -405,7 +414,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   **A diagonal neighbour** has both indices moved, so no condition bounds its index alone. `Expr.guardIdx` then
   takes the two conditions that bound its two indices (`Expr.guardPair?`), wherever they are among the
   conditions of the selections around the read (one conjunction, or one `if` inside the other), and writes their
-  conjunction at the read. The read is the kind `ReadKind.shiftGrid c₁ p₁ c₂ p₂`, and its pattern is a
+  conjunction at the read. The read is the kind `ReadKind.shiftGrid c₁ p₁ d₁ c₂ p₂ d₂`, and its pattern is a
   composition (`Rev/PatternSeq.lean`): `AccessPattern.seq1 p q` reads through `p`, then through `q`, each with
   one slot (`Rel.seq1`, `AccessPattern.Lemmas.seq1_computes`), and `AccessPattern.shiftGrid` is the neighbour in
   the row, then the point `c₁` rows from it. So the diagonal neighbour reuses the two proofs above; what is new
@@ -413,15 +422,31 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   (`Rel.gridPos`, `Expr.Lemmas.grid_nbr`, `AccessPattern.Lemmas.eval_shiftGrid_fwd`).
   `stencil9` in `Site/Example.lean` (nine points; two diagonal neighbours multiplied, one squared; its value and
   cotangent agree with the stencil written out entry by entry).
-  Not covered: three axes, and a neighbour whose distance is computed in the kernel. A convolution written as a
-  fold over its window (`Fin.foldl 3 fun s a => Fin.foldl 3 fun s b => s + if h : 1 ≤ i + a ∧ i + a < ny + 1 ∧ …
-  then w[(a, b)] * u[(⟨i + a - 1, _⟩, ⟨j + b - 1, _⟩)] else 0`) unrolls to reads at
-  `max ((gaxis 2 0 + a) - 1) 0` under `1 ≤ gaxis 2 0 + a` and `gaxis 2 0 + a < param` with the parameter
-  `ny + 1`: the same neighbours, but not in the forms of `Expr.axisNbr?` (the literals are not adjacent, the
-  comparison is `≤`, the bound is the extent plus one). The site is refused and left to the specification;
-  there `autodiff` of this function ran out of heartbeats (`whnf`, 200000), with kernel sites switched off as
-  well, so that is a limit of the specification route on a nested fold with a guard, not of the sites. The step
-  for the sites is to read guards and indices as affine forms `gaxis + c` and compare them as such.
+  **A convolution as a fold over its window** (2026-12-10). `Fin.foldl 3 fun s a => Fin.foldl 3 fun s b =>
+  s + if h : 1 ≤ i + a ∧ i + a < ny + 1 ∧ … then w[(a, b)] * u[(⟨i + a - 1, _⟩, ⟨j + b - 1, _⟩)] else 0` unrolls
+  to reads at `max ((gaxis 2 0 + a) - 1) 0` under `1 ≤ gaxis 2 0 + a` and `gaxis 2 0 + a < param`, with `a` a
+  literal and the parameter `ny + 1`: the neighbours of the stencils, but the literals are not adjacent, the
+  comparison is `≤`, and the bound is the extent plus one. It was refused, and in the specification route
+  `autodiff` of it ran out of heartbeats (with kernel sites switched off as well). Three things make it a site:
+  - `Expr.cfold` joins literals (`Expr.ibinLit`): `(e + a) - b` is `e + (a - b)`, written `e + c`, `e` or
+    `e - c` with `0 < c` (`Expr.plusC`), and `max e 0` is `e` when `e` is not negative by its form
+    (`Expr.nonneg`: the index of the work item, a literal, a sum of such). The three indices are
+    `max (gaxis - 1) 0`, `gaxis` and `gaxis + 1`.
+  - `Expr.cfold` writes a comparison of a literal with `e + k` as `t < e` (`Expr.icmpC`), or as the literal
+    that holds when `t < 0` and `e` is not negative, and drops that literal from a conjunction (`Expr.andC`).
+    The guards `1 ≤ gaxis + a` are `0 < gaxis`, or gone.
+  - The guard of a neighbour after the item may bound it loosely: `gaxis + k < p` with the index `gaxis + c`
+    says the neighbour is inside when `p` holds the extent plus `k - c`. The shift kinds carry that literal
+    (`ReadKind.shift c p d`, `shiftFst`, `shiftSnd`, `shiftGrid c₁ p₁ d₁ c₂ p₂ d₂`) and `ItemsOK` asks
+    `params.get p = extent + d`, by `rfl` at the site (`↑(ny + 1) = ↑ny + 1`).
+
+  All three are identities of the integers, in every model (`Expr.Lemmas.eval_ibinLit`, `eval_icmpC`,
+  `eval_andC`, under `eval_cfold`). `conv1` (a line; its transformed program is pinned) and `conv3` (a grid:
+  nine slots of `u`, nine weights at literals; value and cotangents agree with the convolution written out
+  entry by entry) in `Site/Example.lean`. The guard of the centre, `gaxis + 1 < ny + 1`, stays in the program
+  as a selection that always holds.
+  Not covered: three axes, a window whose size is a number of the launch (a loop that is not unrolled), and a
+  stride or a dilation (the index `s * gaxis + a`).
 * **One tensor, several kinds of reads: one pattern.** A tensor was an input of the launch per kind of its
   reads, each with its own gather launch, the cotangents added by the engine; and `kernel_rev` takes at most
   four named arguments, so the five-point stencil with its centre was refused. Now the kinds of a tensor are

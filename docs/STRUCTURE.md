@@ -196,13 +196,17 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   tensor), `Site/Unroll.lean` (a loop with literal bounds as its iterations, each with its index as a literal:
   `Expr.known`, `Stmt.unroll` with the check `unrollOk` and `Stmt.Lemmas.eval_unroll`, `ElemKernel.unroll`,
   `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`; a fold over a row), `Site/FoldInt.lean` (the integer
-  operations on literals that the two leave, evaluated, and the guard of a read written at the read:
-  `Expr.ibinC`, `Expr.bounds` (`Expr.lineShift?`, `Expr.fstShift?`, `Expr.sndShift?`), `Expr.guardPair?`, `Expr.guardIdx`,
-  `Expr.cfold`, `Stmt.mapE`, `ElemKernel.cfold`,
-  `Tensor.Lemmas.ofFnK_eq_launch_folded`, the kernel in which the reads of a site are looked at),
+  operations on literals that the two leave, evaluated, the literals of an index and of a comparison joined, and
+  the guard of a read written at the read: `Expr.ibinC` (`Expr.ibinLit`, `Expr.plusC`, `Expr.nonneg`),
+  `Expr.icmpC`, `Expr.andC`, `Expr.bounds` (`Expr.lineShift?`, `Expr.fstShift?`, `Expr.sndShift?`),
+  `Expr.guardPair?`, `Expr.guardIdx`, `Expr.cfold`, `Stmt.mapE`, `ElemKernel.cfold`,
+  `Tensor.Lemmas.ofFnK_eq_launch_folded`, the kernel in which the reads of a site are looked at, and
+  `Tensor.Lemmas.ofFnK_eq_launch_prepared`, the same with its program given as a term),
   `Site/Pattern.lean` (`patternLaunch?`: the
   launch `foo.jitOfFn_1.reads_b₀…` of a site through access patterns, with the reverse rules of
-  `Rev/PatternCommand.lean`; `siteLits`, `siteUnroll?`: the two transformations above for a site), `Site/Map.lean` (`Tensor.map` and
+  `Rev/PatternCommand.lean`; `siteLits`, `siteUnroll?`: the two transformations above for a site;
+  `foldedKernel?`: the transformed program as the definition `foo.jitOfFn_1.folded`, checked against the proved
+  transformations by the kernel of Lean), `Site/Map.lean` (`Tensor.map` and
   `Tensor.zipWith` as sites: the kernel of the tree `MapExpr.elemKernel` as the certificate, `OfFnKernel.ofEval`,
   `Tensor.Lemmas.map_eq_ofFnK`, `mapSite?`), `Site/Example.lean`, `Site/ModuleExample.lean` and
   `Site/ModuleExampleTest.lean` (sites in a file of the module system, and their derivatives run from a module

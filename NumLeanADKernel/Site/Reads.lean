@@ -42,9 +42,11 @@ This file takes a per-element kernel to that form, and proves that the launch is
   the item `(i, j)`, `Expr.axisBase`; the axis patterns, `Rev/PatternAxis.lean`), and in a launch with one axis
   the read at a fixed distance from the item (`offset c`: `x[i + c]` of the item `i`, in a tensor with more
   entries than there are items; `Rev/PatternOffset.lean`). A neighbour under the guard that says it exists is
-  nothing outside (`shift c p` on a line; `shiftFst c p` and `shiftSnd c p` along an axis of a launch with two
-  axes, `shiftGrid c₁ p₁ c₂ p₂` along both, under the two guards of its indices): its index expression is the form `select g i (-1)` that `Expr.guardIdx` writes (`Site/FoldInt.lean`),
-  and the launch has to give its work items and the extents their meaning (`ItemsOK`). A tensor with `s`
+  nothing outside (`shift c p d` on a line; `shiftFst c p d` and `shiftSnd c p d` along an axis of a launch with
+  two axes, `shiftGrid c₁ p₁ d₁ c₂ p₂ d₂` along both, under the two guards of its indices): its index expression
+  is the form `select g i (-1)` that `Expr.guardIdx` writes (`Site/FoldInt.lean`), and the launch has to give
+  its work items and the extents their meaning (`ItemsOK`: the parameter `p` of the bound of a neighbour after
+  the item holds the number of items, or the extent, plus the literal `d`). A tensor with `s`
   entries that every item reads at literals is `fixed s`. A real parameter that is
   differentiated is an input of the kind `scalar`: a tensor with one entry that every item reads (the broadcast
   pattern, `Rev/PatternBroadcast.lean`). A buffer that is read in several of these ways is still one input:
@@ -353,20 +355,21 @@ inductive ReadKind where
   | fixed (s : Nat)
   /-- The entry at the distance `c`, of either sign, from the index of the work item, in a tensor with the
   entries of the launch, and nothing (zero) when that is outside: the neighbours `x[i + 1]` and `x[i - 1]` of a
-  stencil under a guard. `p` is the position of the parameter of the kernel that holds the number of items (the
-  bound of the guard of a neighbour after the item). -/
-  | shift (c : Int) (p : Nat)
+  stencil under a guard. `p` is the position of the parameter of the kernel that bounds the guard of a neighbour
+  after the item: it holds the number of items plus the literal `d` (the guard `gid + (c + d) < n + d`: `d = 0`
+  for `i + 1 < n`, and `d = 1` for `i + 2 < n + 1`, the guard of the read `x[i + 2 - 1]` in a window). -/
+  | shift (c : Int) (p : Nat) (d : Int)
   /-- In a launch with two axes over a tensor with its entries, the neighbour at the distance `c` along the first
   axis, under its guard: `x[i + c, j]` of the item `(i, j)`, nothing outside. `p` is the position of the
   parameter that holds the extent of the first axis. -/
-  | shiftFst (c : Int) (p : Nat)
+  | shiftFst (c : Int) (p : Nat) (d : Int)
   /-- The neighbour at the distance `c` along the second axis, under its guard: `x[i, j + c]` of the item
   `(i, j)`. `p` is the position of the parameter that holds the extent of the second axis. -/
-  | shiftSnd (c : Int) (p : Nat)
+  | shiftSnd (c : Int) (p : Nat) (d : Int)
   /-- The neighbour at the distance `c₁` along the first axis and `c₂` along the second, neither zero, under the
   two guards of its indices: `x[i + c₁, j + c₂]` of the item `(i, j)`, a diagonal neighbour. `p₁` and `p₂` are
   the positions of the parameters that hold the extents of the two axes. -/
-  | shiftGrid (c₁ : Int) (p₁ : Nat) (c₂ : Int) (p₂ : Nat)
+  | shiftGrid (c₁ : Int) (p₁ : Nat) (d₁ : Int) (c₂ : Int) (p₂ : Nat) (d₂ : Int)
   /-- The reads of the kind `κ`, and those of the kind `ρ`: a tensor that the kernel reads in several ways (the
   neighbours of a stencil and the item itself) is one input, whose slots are those of `κ`, then those of `ρ`
   (`AccessPattern.append`). A read is of the first of the two that recognises its index expression. -/
@@ -382,10 +385,10 @@ def ReadKind.slots : ReadKind → Nat
   | .offset _ => 1
   | .scalar => 1
   | .fixed s => s
-  | .shift _ _ => 1
-  | .shiftFst _ _ => 1
-  | .shiftSnd _ _ => 1
-  | .shiftGrid _ _ _ _ => 1
+  | .shift _ _ _ => 1
+  | .shiftFst _ _ _ => 1
+  | .shiftSnd _ _ _ => 1
+  | .shiftGrid _ _ _ _ _ _ => 1
   | .app κ ρ => κ.slots + ρ.slots
 
 /-- The access pattern of the reads of a kind (`nm`: the number of items, `m`: the extent of the second axis
@@ -398,10 +401,10 @@ def ReadKind.pat (B : Sig) (nm m : IntExpr B) : ReadKind → AccessPattern B
   | .offset c => .offset B c nm
   | .scalar => .broadcast B nm
   | .fixed s => .broadcastN B s nm
-  | .shift c _ => .shift1 B c nm
-  | .shiftFst c _ => .shiftFst B c m nm
-  | .shiftSnd c _ => .shiftSnd B c m
-  | .shiftGrid c₁ _ c₂ _ => .shiftGrid B c₁ c₂ m nm
+  | .shift c _ _ => .shift1 B c nm
+  | .shiftFst c _ _ => .shiftFst B c m nm
+  | .shiftSnd c _ _ => .shiftSnd B c m
+  | .shiftGrid c₁ _ _ c₂ _ _ => .shiftGrid B c₁ c₂ m nm
   | .app κ ρ => (κ.pat B nm m).append (ρ.pat B nm m)
 
 /-- The pattern of a kind has the slots of the kind. -/
@@ -467,40 +470,42 @@ def Expr.fixedSlot (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Opt
 /-- **The index expression of a read under a guard, at the distance `c` from the work item on a line**: the form
 `select g i (-1)` that `Expr.guardIdx` gives a neighbour of a stencil, with `g` a guard that bounds `i`
 (`Expr.lineShift?`). `p` is the position of the parameter of the bound. -/
-def Expr.shiftSlot (c : Int) (p : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
-  | _, .select g i (.litInt z) => z == -1 && g.lineShift? i == some (c, p)
+def Expr.shiftSlot (c : Int) (p : Nat) (d : Int) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+  | _, .select g i (.litInt z) => z == -1 && g.lineShift? i == some (c, p, d)
   | _, _ => false
 
 /-- **The index expression of a read under a guard, of the neighbour at the distance `c` along the first axis of
 a launch with two axes** (`Expr.fstShift?`): `p` is the position of the parameter of the bound, and the parameter
 of the row-major index holds the extent of the second axis (`(s, 1) ∈ dims`). -/
-def Expr.fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+def Expr.fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) (d : Int) {Γ : List Ty} :
+    {τ : Ty} → Expr S Γ τ → Bool
   | _, .select g i (.litInt z) =>
     z == -1 &&
       match g.fstShift? i with
-      | some (c', p', s) => c' == c && p' == p && dims.contains (s, 1)
+      | some (c', p', d', s) => c' == c && p' == p && d' == d && dims.contains (s, 1)
       | none => false
   | _, _ => false
 
 /-- The same for the neighbour along the second axis (`Expr.sndShift?`). -/
-def Expr.sndShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+def Expr.sndShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) (d : Int) {Γ : List Ty} :
+    {τ : Ty} → Expr S Γ τ → Bool
   | _, .select g i (.litInt z) =>
     z == -1 &&
       match g.sndShift? i with
-      | some (c', p', s) => c' == c && p' == p && dims.contains (s, 1)
+      | some (c', p', d', s) => c' == c && p' == p && d' == d && dims.contains (s, 1)
       | none => false
   | _, _ => false
 
 /-- **The index expression of a read under two guards, of the neighbour at the distances `c₁` and `c₂` along
 the two axes of a launch with two axes** (`Expr.guardPair?`): `p₁` and `p₂` are the positions of the parameters
 of the two bounds. -/
-def Expr.gridShiftSlot (dims : List (Nat × Nat)) (c₁ : Int) (p₁ : Nat) (c₂ : Int) (p₂ : Nat) {Γ : List Ty} :
-    {τ : Ty} → Expr S Γ τ → Bool
+def Expr.gridShiftSlot (dims : List (Nat × Nat)) (c₁ : Int) (p₁ : Nat) (d₁ : Int) (c₂ : Int) (p₂ : Nat) (d₂ : Int)
+    {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
   | _, .select (.and g₁ g₂) i (.litInt z) =>
     z == -1 &&
       match i.rowMajor? with
       | some (i₀, i₁, s) =>
-        g₁.axisNbr? 0 i₀ == some (c₁, p₁) && g₂.axisNbr? 1 i₁ == some (c₂, p₂) && dims.contains (s, 1)
+        g₁.axisNbr? 0 i₀ == some (c₁, p₁, d₁) && g₂.axisNbr? 1 i₁ == some (c₂, p₂, d₂) && dims.contains (s, 1)
       | none => false
   | _, _ => false
 
@@ -514,10 +519,10 @@ def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e :
   | .offset c => if e.isOffset c then some 0 else none
   | .scalar => none
   | .fixed s => e.fixedSlot s
-  | .shift c p => if e.shiftSlot c p then some 0 else none
-  | .shiftFst c p => if e.fstShiftSlot dims c p then some 0 else none
-  | .shiftSnd c p => if e.sndShiftSlot dims c p then some 0 else none
-  | .shiftGrid c₁ p₁ c₂ p₂ => if e.gridShiftSlot dims c₁ p₁ c₂ p₂ then some 0 else none
+  | .shift c p d => if e.shiftSlot c p d then some 0 else none
+  | .shiftFst c p d => if e.fstShiftSlot dims c p d then some 0 else none
+  | .shiftSnd c p d => if e.sndShiftSlot dims c p d then some 0 else none
+  | .shiftGrid c₁ p₁ d₁ c₂ p₂ d₂ => if e.gridShiftSlot dims c₁ p₁ d₁ c₂ p₂ d₂ then some 0 else none
   | .app κ ρ =>
     match κ.slot dims e with
     | some k => some k
@@ -550,21 +555,22 @@ theorem DimOK.get {ps : List Ty} {params : Env R ps} {od : List Nat} {dims : Lis
 
 /-- **What the reads of a kind ask of the launch**, with the parameters `params`, the number `m` that the
 pattern takes for the number of items, the extents `od` and the work item `i`. A read under a guard after the
-item on a line (`ReadKind.shift`): the parameter of the bound holds the number of items. A neighbour along the
+item on a line (`ReadKind.shift`): the parameter of the bound holds the number of items, plus the literal of
+the kind. A neighbour along the
 first axis (`ReadKind.shiftFst`): the number of items is the product of the two extents, the item is one of them,
 and the parameter of the bound holds the extent of the first axis. A neighbour along the second
 (`ReadKind.shiftSnd`): the parameter of the bound holds the extent of the second axis. A neighbour along both
 (`ReadKind.shiftGrid`): all of these. -/
 def ReadKind.ItemsOK {ps : List Ty} (params : Env R ps) (m : Int) (od : List Nat) (i : Nat) : ReadKind → Prop
-  | .shift c p => 0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = m
-  | .shiftFst c p =>
+  | .shift c p d => 0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = m + d
+  | .shiftFst c p d =>
     m = ((od[0]?.getD 1 * od[1]?.getD 1 : Nat) : Int) ∧ i < od[0]?.getD 1 * od[1]?.getD 1 ∧
-      (0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[0]?.getD 1 : Nat) : Int))
-  | .shiftSnd c p => 0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[1]?.getD 1 : Nat) : Int)
-  | .shiftGrid c₁ p₁ c₂ p₂ =>
+      (0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[0]?.getD 1 : Nat) : Int) + d)
+  | .shiftSnd c p d => 0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = ((od[1]?.getD 1 : Nat) : Int) + d
+  | .shiftGrid c₁ p₁ d₁ c₂ p₂ d₂ =>
     m = ((od[0]?.getD 1 * od[1]?.getD 1 : Nat) : Int) ∧ i < od[0]?.getD 1 * od[1]?.getD 1 ∧
-      (0 ≤ c₁ → ∀ v : Var ps .int, v.idx = p₁ → params.get v = ((od[0]?.getD 1 : Nat) : Int)) ∧
-      (0 ≤ c₂ → ∀ v : Var ps .int, v.idx = p₂ → params.get v = ((od[1]?.getD 1 : Nat) : Int))
+      (0 ≤ c₁ → ∀ v : Var ps .int, v.idx = p₁ → params.get v = ((od[0]?.getD 1 : Nat) : Int) + d₁) ∧
+      (0 ≤ c₂ → ∀ v : Var ps .int, v.idx = p₂ → params.get v = ((od[1]?.getD 1 : Nat) : Int) + d₂)
   | .app κ ρ => κ.ItemsOK params m od i ∧ ρ.ItemsOK params m od i
   | _ => True
 
@@ -736,33 +742,42 @@ theorem Expr.Lemmas.eval_of_before? {Γ : List Ty} (i : Expr S Γ .int) (d : Int
     · cases h
   · cases h
 
+omit [ROps R] in
+/-- A bound that is moved with the index: `x + k < m + (k - c)` is `x + c < m`. -/
+theorem Expr.Lemmas.add_lt_add_sub_iff (x k c m : Int) : x + k < m + (k - c) ↔ x + c < m := by omega
+
 /-- **A guard that bounds an index at the distance `c` on a line selects the index at the distance, and `-1`
 outside the bound that the sign of `c` leaves open**, in a context whose parameter at the position `p` holds
-`m`. -/
+`m + d`. -/
 theorem Expr.Lemmas.eval_of_lineShift? {Γ : List Ty} (g : Expr S Γ .bool) (i : Expr S Γ .int) (c : Int) (p : Nat)
-    (h : g.lineShift? i = some (c, p)) (ctx : Ctx R S) (ρ : Env R Γ) (m : Int)
-    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = m) :
+    (d : Int) (h : g.lineShift? i = some (c, p, d)) (ctx : Ctx R S) (ρ : Env R Γ) (m : Int)
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = m + d) :
     (bif g.eval ctx ρ then i.eval ctx ρ else -1) =
       if 0 ≤ c then (bif decide ((ctx.gid : Int) + c < m) then (ctx.gid : Int) + c else -1)
       else (bif decide ((0 : Int) ≤ (ctx.gid : Int) + c) then (ctx.gid : Int) + c else -1) := by
   unfold Expr.lineShift? at h
   split at h
-  · rename_i c' p' hu
+  · rename_i k' p' hu
     split at h
-    · rename_i hif
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hif
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-      obtain ⟨v, hv, hg⟩ := Expr.Lemmas.eval_of_upper? g _ _ hu ctx ρ
-      have e2 := Expr.Lemmas.eval_of_offset? i ctx ρ _ hif.2 rfl
-      simp only at e2
-      have hc : (0 : Int) ≤ c' := by omega
-      rw [hg, e2, hp hc v hv, ite_eq_left hc]
+    · rename_i c' ho
+      split at h
+      · rename_i hc0
+        obtain ⟨rfl, h'⟩ := Prod.mk.inj (Option.some.inj h)
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
+        obtain ⟨v, hv, hg⟩ := Expr.Lemmas.eval_of_upper? g _ _ hu ctx ρ
+        have e2 := Expr.Lemmas.eval_of_offset? i ctx ρ _ ho rfl
+        simp only at e2
+        have hc : (0 : Int) ≤ c' := by omega
+        rw [hg, e2, hp hc v hv, ite_eq_left hc,
+          decide_eq_decide.mpr (Expr.Lemmas.add_lt_add_sub_iff (ctx.gid : Int) k' c' m)]
+      · cases h
     · cases h
-  · rename_i a d _ hl hb
+  · rename_i a d' _ hl hb
     split at h
     · rename_i hif
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hif
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      obtain ⟨rfl, h'⟩ := Prod.mk.inj (Option.some.inj h)
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
       obtain ⟨ha, rfl⟩ := hif
       have hc : ¬ (0 : Int) ≤ -(a + 1) := by omega
       rw [Expr.Lemmas.eval_of_lower? g a hl ctx ρ, Expr.Lemmas.eval_of_before? i _ hb ctx ρ, ite_eq_right hc]
@@ -779,9 +794,9 @@ theorem Expr.Lemmas.eval_of_lineShift? {Γ : List Ty} (g : Expr S Γ .bool) (i :
 /-- **The index expression of a read under a guard at the distance `c` on a line evaluates to the index at the
 distance, or to `-1` outside the bound that the sign of `c` leaves open**, in a context whose parameter at the
 position `p` holds `m`. -/
-theorem Expr.Lemmas.eval_of_shiftSlot (c : Int) (p : Nat) {Γ : List Ty} (e : Expr S Γ .int)
-    (h : e.shiftSlot c p = true) (ctx : Ctx R S) (ρ : Env R Γ) (m : Int)
-    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = m) :
+theorem Expr.Lemmas.eval_of_shiftSlot (c : Int) (p : Nat) (d : Int) {Γ : List Ty} (e : Expr S Γ .int)
+    (h : e.shiftSlot c p d = true) (ctx : Ctx R S) (ρ : Env R Γ) (m : Int)
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = m + d) :
     e.eval ctx ρ =
       if 0 ≤ c then (bif decide ((ctx.gid : Int) + c < m) then (ctx.gid : Int) + c else -1)
       else (bif decide ((0 : Int) ≤ (ctx.gid : Int) + c) then (ctx.gid : Int) + c else -1) := by
@@ -790,7 +805,7 @@ theorem Expr.Lemmas.eval_of_shiftSlot (c : Int) (p : Nat) {Γ : List Ty} (e : Ex
   · rename_i g i z _
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, hl⟩ := h
-    exact Expr.Lemmas.eval_of_lineShift? g i c p hl ctx ρ m hp
+    exact Expr.Lemmas.eval_of_lineShift? g i c p d hl ctx ρ m hp
   · cases h
 
 /-- An expression at the distance `k` after the index `a` of the work item of a launch with two axes evaluates
@@ -872,32 +887,37 @@ theorem Expr.Lemmas.eval_of_rowMajor? {Γ : List Ty} (i i₀ i₁ : Expr S Γ .i
 
 /-- **A guard that bounds an index along an axis is the check of the bound that the sign of the distance leaves
 open, and under it the index is that of the work item moved by the distance**, in a context whose parameter at
-the position `p` holds `P`. -/
+the position `p` holds `P + d`. -/
 theorem Expr.Lemmas.eval_of_axisNbr? (a : Nat) {Γ : List Ty} (g : Expr S Γ .bool) (e : Expr S Γ .int) (c : Int)
-    (p : Nat) (h : g.axisNbr? a e = some (c, p)) (ctx : Ctx R S) (ρ : Env R Γ) (P : Int)
-    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = P) :
+    (p : Nat) (d : Int) (h : g.axisNbr? a e = some (c, p, d)) (ctx : Ctx R S) (ρ : Env R Γ) (P : Int)
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = P + d) :
     (g.eval ctx ρ =
         if 0 ≤ c then decide (((axisIndex ctx.odims ctx.gid 2 a : Nat) : Int) + c < P)
         else decide ((0 : Int) ≤ ((axisIndex ctx.odims ctx.gid 2 a : Nat) : Int) + c)) ∧
       (g.eval ctx ρ = true → e.eval ctx ρ = ((axisIndex ctx.odims ctx.gid 2 a : Nat) : Int) + c) := by
   unfold Expr.axisNbr? at h
   split at h
-  · rename_i c' p' hu
+  · rename_i k' p' hu
     split at h
-    · rename_i hif
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hif
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-      obtain ⟨v, hv, hg⟩ := Expr.Lemmas.eval_of_upperAx? a g _ _ hu ctx ρ
-      have e2 := Expr.Lemmas.eval_of_axisOffset? a e ctx ρ _ hif.2 rfl
-      simp only at e2
-      have hc : (0 : Int) ≤ c' := by omega
-      exact ⟨by rw [hg, hp hc v hv, ite_eq_left hc], fun _ => e2⟩
+    · rename_i c' ho
+      split at h
+      · rename_i hc0
+        obtain ⟨rfl, h'⟩ := Prod.mk.inj (Option.some.inj h)
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
+        obtain ⟨v, hv, hg⟩ := Expr.Lemmas.eval_of_upperAx? a g _ _ hu ctx ρ
+        have e2 := Expr.Lemmas.eval_of_axisOffset? a e ctx ρ _ ho rfl
+        simp only at e2
+        have hc : (0 : Int) ≤ c' := by omega
+        exact ⟨by rw [hg, hp hc v hv, ite_eq_left hc,
+          decide_eq_decide.mpr (Expr.Lemmas.add_lt_add_sub_iff _ k' c' P)], fun _ => e2⟩
+      · cases h
     · cases h
-  · rename_i k d _ hl hb
+  · rename_i k d' _ hl hb
     split at h
     · rename_i hif
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hif
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      obtain ⟨rfl, h'⟩ := Prod.mk.inj (Option.some.inj h)
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
       obtain ⟨hk, rfl⟩ := hif
       have hc : ¬ (0 : Int) ≤ -(k + 1) := by omega
       rw [Expr.Lemmas.eval_of_lowerAx? a g k hl ctx ρ, Expr.Lemmas.eval_of_axisBefore? a e _ hb ctx ρ,
@@ -958,10 +978,11 @@ theorem Expr.Lemmas.grid_row (gid ny nx : Nat) (c : Int) (hi : gid < ny * nx) :
 evaluates to the row-major position at the distance `c` rows, or to `-1` outside the bound that the sign of `c`
 leaves open**: for a work item of the launch, in a context whose parameters of the extents hold the extents and
 whose parameter at the position `p` holds the extent of the first axis. -/
-theorem Expr.Lemmas.eval_of_fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) {Γ : List Ty}
-    (e : Expr S Γ .int) (h : e.fstShiftSlot dims c p = true) (ctx : Ctx R S) (ρ : Env R Γ)
+theorem Expr.Lemmas.eval_of_fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) (d : Int) {Γ : List Ty}
+    (e : Expr S Γ .int) (h : e.fstShiftSlot dims c p d = true) (ctx : Ctx R S) (ρ : Env R Γ)
     (hd : DimOK dims ctx.params ctx.odims) (hi : ctx.gid < ctx.odims[0]?.getD 1 * ctx.odims[1]?.getD 1)
-    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = ((ctx.odims[0]?.getD 1 : Nat) : Int)) :
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p →
+      ctx.params.get v = ((ctx.odims[0]?.getD 1 : Nat) : Int) + d) :
     e.eval ctx ρ =
       if 0 ≤ c then
         (bif decide ((ctx.gid : Int) + c * ((ctx.odims[1]?.getD 1 : Nat) : Int)
@@ -976,22 +997,22 @@ theorem Expr.Lemmas.eval_of_fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, hl⟩ := h
     split at hl
-    · rename_i c' p' s hfs
+    · rename_i c' p' d' s hfs
       simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hl
-      obtain ⟨⟨rfl, rfl⟩, hmem⟩ := hl
+      obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hmem⟩ := hl
       unfold Expr.fstShift? at hfs
       split at hfs
       · rename_i i₀ i₁ s' hrm
         split at hfs
         · rename_i hax
-          obtain ⟨⟨c'', p''⟩, hn, heq⟩ := Option.map_eq_some_iff.mp hfs
+          obtain ⟨⟨c'', p'', d''⟩, hn, heq⟩ := Option.map_eq_some_iff.mp hfs
           simp only [Prod.mk.injEq] at heq
-          obtain ⟨rfl, rfl, rfl⟩ := heq
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := heq
           obtain ⟨v, hv, hie⟩ := Expr.Lemmas.eval_of_rowMajor? i i₀ i₁ _ hrm ctx ρ
           have hs := hd.get hmem v hv
           rw [Nat.mul_one] at hs
           have h1 := Expr.Lemmas.eval_of_axisOffset? 1 i₁ ctx ρ 0 (beq_iff_eq.mp hax) rfl
-          obtain ⟨hg, hi₀⟩ := Expr.Lemmas.eval_of_axisNbr? 0 g i₀ _ _ hn ctx ρ _ hp
+          obtain ⟨hg, hi₀⟩ := Expr.Lemmas.eval_of_axisNbr? 0 g i₀ _ _ _ hn ctx ρ _ hp
           obtain ⟨he, hup, hdn⟩ := Expr.Lemmas.grid_row ctx.gid _ _ c'' hi
           simp only [Int.add_zero] at h1
           rw [Expr.Lemmas.axisIndex_two_zero] at hg hi₀
@@ -1025,10 +1046,11 @@ theorem Expr.Lemmas.eval_of_fstShiftSlot (dims : List (Nat × Nat)) (c : Int) (p
 evaluates to the row-major position at the distance `c`, or to `-1` when the neighbour leaves the row on the side
 that the sign of `c` leaves open**: in a context whose parameters of the extents hold the extents and whose
 parameter at the position `p` holds the extent of the second axis. -/
-theorem Expr.Lemmas.eval_of_sndShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) {Γ : List Ty}
-    (e : Expr S Γ .int) (h : e.sndShiftSlot dims c p = true) (ctx : Ctx R S) (ρ : Env R Γ)
+theorem Expr.Lemmas.eval_of_sndShiftSlot (dims : List (Nat × Nat)) (c : Int) (p : Nat) (d : Int) {Γ : List Ty}
+    (e : Expr S Γ .int) (h : e.sndShiftSlot dims c p d = true) (ctx : Ctx R S) (ρ : Env R Γ)
     (hd : DimOK dims ctx.params ctx.odims)
-    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = ((ctx.odims[1]?.getD 1 : Nat) : Int)) :
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p →
+      ctx.params.get v = ((ctx.odims[1]?.getD 1 : Nat) : Int) + d) :
     e.eval ctx ρ =
       if 0 ≤ c then
         (bif decide ((ctx.gid : Int).tmod ((ctx.odims[1]?.getD 1 : Nat) : Int) + c
@@ -1043,22 +1065,22 @@ theorem Expr.Lemmas.eval_of_sndShiftSlot (dims : List (Nat × Nat)) (c : Int) (p
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, hl⟩ := h
     split at hl
-    · rename_i c' p' s hfs
+    · rename_i c' p' d' s hfs
       simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hl
-      obtain ⟨⟨rfl, rfl⟩, hmem⟩ := hl
+      obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hmem⟩ := hl
       unfold Expr.sndShift? at hfs
       split at hfs
       · rename_i i₀ i₁ s' hrm
         split at hfs
         · rename_i hax
-          obtain ⟨⟨c'', p''⟩, hn, heq⟩ := Option.map_eq_some_iff.mp hfs
+          obtain ⟨⟨c'', p'', d''⟩, hn, heq⟩ := Option.map_eq_some_iff.mp hfs
           simp only [Prod.mk.injEq] at heq
-          obtain ⟨rfl, rfl, rfl⟩ := heq
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := heq
           obtain ⟨v, hv, hie⟩ := Expr.Lemmas.eval_of_rowMajor? i i₀ i₁ _ hrm ctx ρ
           have hs := hd.get hmem v hv
           rw [Nat.mul_one] at hs
           have h0 := Expr.Lemmas.eval_of_axisOffset? 0 i₀ ctx ρ 0 (beq_iff_eq.mp hax) rfl
-          obtain ⟨hg, hi₁⟩ := Expr.Lemmas.eval_of_axisNbr? 1 g i₁ _ _ hn ctx ρ _ hp
+          obtain ⟨hg, hi₁⟩ := Expr.Lemmas.eval_of_axisNbr? 1 g i₁ _ _ _ hn ctx ρ _ hp
           simp only [Int.add_zero] at h0
           rw [Expr.Lemmas.axisIndex_two_one] at hg hi₁
           rw [Expr.Lemmas.axisIndex_two_zero] at h0
@@ -1152,11 +1174,14 @@ theorem Expr.Lemmas.grid_nbr (G ny nx : Nat) (c₁ c₂ : Int) (hG : G < ny * nx
 two axes evaluates to the row-major position of that neighbour, or to `-1` outside** (`Rel.gridPos`): for a work
 item of the launch, in a context whose parameters of the extents hold the extents and whose parameters at the
 positions `p₁` and `p₂` hold the extents of the two axes. -/
-theorem Expr.Lemmas.eval_of_gridShiftSlot (dims : List (Nat × Nat)) (c₁ : Int) (p₁ : Nat) (c₂ : Int) (p₂ : Nat)
-    {Γ : List Ty} (e : Expr S Γ .int) (h : e.gridShiftSlot dims c₁ p₁ c₂ p₂ = true) (ctx : Ctx R S) (ρ : Env R Γ)
+theorem Expr.Lemmas.eval_of_gridShiftSlot (dims : List (Nat × Nat)) (c₁ : Int) (p₁ : Nat) (d₁ : Int) (c₂ : Int)
+    (p₂ : Nat) (d₂ : Int) {Γ : List Ty} (e : Expr S Γ .int) (h : e.gridShiftSlot dims c₁ p₁ d₁ c₂ p₂ d₂ = true)
+    (ctx : Ctx R S) (ρ : Env R Γ)
     (hd : DimOK dims ctx.params ctx.odims) (hi : ctx.gid < ctx.odims[0]?.getD 1 * ctx.odims[1]?.getD 1)
-    (hp₁ : 0 ≤ c₁ → ∀ v : Var S.params .int, v.idx = p₁ → ctx.params.get v = ((ctx.odims[0]?.getD 1 : Nat) : Int))
-    (hp₂ : 0 ≤ c₂ → ∀ v : Var S.params .int, v.idx = p₂ → ctx.params.get v = ((ctx.odims[1]?.getD 1 : Nat) : Int)) :
+    (hp₁ : 0 ≤ c₁ → ∀ v : Var S.params .int, v.idx = p₁ →
+      ctx.params.get v = ((ctx.odims[0]?.getD 1 : Nat) : Int) + d₁)
+    (hp₂ : 0 ≤ c₂ → ∀ v : Var S.params .int, v.idx = p₂ →
+      ctx.params.get v = ((ctx.odims[1]?.getD 1 : Nat) : Int) + d₂) :
     e.eval ctx ρ = Rel.gridPos (ctx.odims[0]?.getD 1) (ctx.odims[1]?.getD 1) c₁ c₂ ctx.gid := by
   unfold Expr.gridShiftSlot at h
   split at h
@@ -1170,8 +1195,8 @@ theorem Expr.Lemmas.eval_of_gridShiftSlot (dims : List (Nat × Nat)) (c₁ : Int
       obtain ⟨v, hv, hie⟩ := Expr.Lemmas.eval_of_rowMajor? i i₀ i₁ _ hrm ctx ρ
       have hs := hd.get hmem v hv
       rw [Nat.mul_one] at hs
-      obtain ⟨hg₁, hi₀⟩ := Expr.Lemmas.eval_of_axisNbr? 0 g₁ i₀ _ _ hn₁ ctx ρ _ hp₁
-      obtain ⟨hg₂, hi₁⟩ := Expr.Lemmas.eval_of_axisNbr? 1 g₂ i₁ _ _ hn₂ ctx ρ _ hp₂
+      obtain ⟨hg₁, hi₀⟩ := Expr.Lemmas.eval_of_axisNbr? 0 g₁ i₀ _ _ _ hn₁ ctx ρ _ hp₁
+      obtain ⟨hg₂, hi₁⟩ := Expr.Lemmas.eval_of_axisNbr? 1 g₂ i₁ _ _ _ hn₂ ctx ρ _ hp₂
       rw [Expr.Lemmas.axisIndex_two_zero] at hg₁ hi₀
       rw [Expr.Lemmas.axisIndex_two_one, Rel.Lemmas.natCast_tmod] at hg₂ hi₁
       exact Expr.Lemmas.grid_nbr ctx.gid _ _ c₁ c₂ hi (g₁.eval ctx ρ) (g₂.eval ctx ρ) (i₀.eval ctx ρ)
@@ -1224,13 +1249,13 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
       rw [hnmc _ ((c.gid : Int), ((κ.slots + k₂ : Nat) : Int), ())]
       exact hit.2
   | scalar => cases hk
-  | shift d p =>
+  | shift d p e =>
     simp only [ReadKind.slot] at hk
     split at hk
     · rename_i hs
       obtain rfl := Option.some.inj hk
       refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid _ _ _ _ hit => ?_⟩
-      rw [Expr.Lemmas.eval_of_shiftSlot d p i hs c₀ ρ _ hit]
+      rw [Expr.Lemmas.eval_of_shiftSlot d p e i hs c₀ ρ _ hit]
       by_cases hd : 0 ≤ d
       · simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.shift1, AccessPattern.shiftBy, Expr.eval,
           Cmp.evalInt, Env.get, IBin.eval, hgid, ite_eq_left hd, decide_eq_true hd, Bool.cond_true]
@@ -1239,14 +1264,14 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
           Cmp.evalInt, Env.get, IBin.eval, hgid, ite_eq_right hd, decide_eq_false hd, Bool.cond_false]
         rfl
     · cases hk
-  | shiftFst d p =>
+  | shiftFst d p e =>
     simp only [ReadKind.slot] at hk
     split at hk
     · rename_i hs
       obtain rfl := Option.some.inj hk
       refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid hdim _ _ hm hit => ?_⟩
       obtain ⟨hnm, hlt, hp⟩ := hit
-      rw [Expr.Lemmas.eval_of_fstShiftSlot dims d p i hs c₀ ρ hdim hlt hp]
+      rw [Expr.Lemmas.eval_of_fstShiftSlot dims d p e i hs c₀ ρ hdim hlt hp]
       rw [hgid] at hm hnm
       by_cases hd : 0 ≤ d
       · simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.shiftFst, AccessPattern.shiftBy, Expr.eval,
@@ -1256,27 +1281,27 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
           Cmp.evalInt, Env.get, IBin.eval, hgid, ite_eq_right hd, decide_eq_false hd, Bool.cond_false, hm]
         rfl
     · cases hk
-  | shiftGrid d₁ p₁ d₂ p₂ =>
+  | shiftGrid d₁ p₁ e₁ d₂ p₂ e₂ =>
     simp only [ReadKind.slot] at hk
     split at hk
     · rename_i hs
       obtain rfl := Option.some.inj hk
       refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid hdim _ _ hm hit => ?_⟩
       obtain ⟨hnm, hlt, hp₁, hp₂⟩ := hit
-      rw [Expr.Lemmas.eval_of_gridShiftSlot dims d₁ p₁ d₂ p₂ i hs c₀ ρ hdim hlt hp₁ hp₂]
+      rw [Expr.Lemmas.eval_of_gridShiftSlot dims d₁ p₁ e₁ d₂ p₂ e₂ i hs c₀ ρ hdim hlt hp₁ hp₂]
       have hi : (Expr.var .here : Expr B [.int, .int] .int).eval ctx
           (((ctx.gid : Int), ((0 : Nat) : Int), ()) : Env R [.int, .int]) = (c₀.gid : Int) :=
         congrArg (fun n : Nat => (n : Int)) hgid
       exact congrArg x.read (AccessPattern.Lemmas.eval_shiftGrid_fwd d₁ d₂ m nm ctx _ (.var .here)
         (.var (.there .here)) c₀.gid _ _ hlt hi hm hnm)
     · cases hk
-  | shiftSnd d p =>
+  | shiftSnd d p e =>
     simp only [ReadKind.slot] at hk
     split at hk
     · rename_i hs
       obtain rfl := Option.some.inj hk
       refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid hdim _ _ hm hit => ?_⟩
-      rw [Expr.Lemmas.eval_of_sndShiftSlot dims d p i hs c₀ ρ hdim hit]
+      rw [Expr.Lemmas.eval_of_sndShiftSlot dims d p e i hs c₀ ρ hdim hit]
       rw [hgid] at hm
       by_cases hd : 0 ≤ d
       · simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.shiftSnd, Expr.eval, Cmp.evalInt, Env.get,

@@ -36,13 +36,20 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    index of a read under a guard at a distance from the item (`ReadKind.shift`: the neighbours
    `if h : i + 1 < n then x[i + 1] else 0` of a stencil with zero outside, which `Expr.cfold` writes as reads at
    a guarded index; along an axis of a launch with two axes, `ReadKind.shiftFst` and `ReadKind.shiftSnd`, and
-   along both, under two guards, `ReadKind.shiftGrid`).
+   along both, under two guards, `ReadKind.shiftGrid`; the bound of the guard is a parameter that holds the
+   number of items, or the extent, plus a literal: `i + a < n + 1` in the window of a convolution).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
    integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`), the loops
    of literal bounds as their iterations (`siteUnroll?`, `Site/Unroll.lean`) and the integer operations on
-   literals evaluated (`Site/FoldInt.lean`). The loads are looked at in a copy of its body evaluated to its
-   constructors (`PatternInput.view?`); the check is on the kernel itself.
+   literals evaluated (`Site/FoldInt.lean`). The elaborator computes the program of that kernel as a term of
+   constructors (`siteLits`, `siteUnroll?`, `foldViewAt`: the transformations again, on terms), and the site
+   names it: `foo.jitOfFn_1.folded`, with `foo.jitOfFn_1.folded.body_eq`, the check by the kernel of Lean that it
+   is the program of the proved transformations (`foldedKernel?`). So the transformations are evaluated once,
+   and the loads are looked at, and the traversal is checked, in a program that is written out. When the two are
+   not equal by definition (a function of a staged index, `Expr.vofFn`: the fold of its entries is not the fold
+   under its binder), the site goes on with the transformations as they are, and the loads are looked at in the
+   computed program (`PatternInput.view?`) while the check is on the kernel itself.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
    patterns, and the body after the traversal, evaluated to a literal (`absNF`), so that what the commands and
    the reader see is a program and not the traversal of one.
@@ -197,16 +204,17 @@ partial def conjunctsE (k : Expr) : Array Expr :=
   else #[k]
 
 /-- The guard `g` says that the index `i` is inside (`Expr.bounds`): the distance of the index from the work
-item, and the parameter of the bound. The forms are `gid + c < param p` with `gid + c`, and `a < gid` with
-`max (gid - (a + 1)) 0`. -/
-def boundsE? (g i : Expr) : Option (Int × Nat) := do
+item, the parameter of the bound, and the literal that the parameter holds over the number of items. The forms
+are `gid + k < param p` with `gid + c` (the literal is `k - c`), and `a < gid` with `max (gid - (a + 1)) 0`. -/
+def boundsE? (g i : Expr) : Option (Int × Nat × Int) := do
   guard (g.isAppOfArity ``NumLean.KernelLang.Expr.icmp 5 && (g.getArg! 2).isConstOf ``NumLean.KernelLang.Cmp.lt)
   let x := g.getArg! 3
   let y := g.getArg! 4
   if y.isAppOfArity ``NumLean.KernelLang.Expr.param 4 then
-    let c ← gidPlus? x
-    guard (0 < c && gidPlus? i == some c)
-    return (c, ← varIdx? y.appArg!)
+    let k ← gidPlus? x
+    let c ← gidPlus? i
+    guard (0 < c)
+    return (c, ← varIdx? y.appArg!, k - c)
   let a ← litInt? x
   guard (y.isAppOf ``NumLean.KernelLang.Expr.gid && 0 ≤ a)
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (i.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.max
@@ -214,12 +222,12 @@ def boundsE? (g i : Expr) : Option (Int × Nat) := do
   let d := i.getArg! 3
   guard (d.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (d.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.sub
     && (d.getArg! 3).isAppOf ``NumLean.KernelLang.Expr.gid && litInt? (d.getArg! 4) == some (a + 1))
-  return (-(a + 1), 0)
+  return (-(a + 1), 0, 0)
 
-/-- The distance and the parameter of the bound of a read under a guard at a distance from the work item, with
-the index expression `i` (`ReadKind.shift`; the form `select g e (-1)` of `Expr.shiftSlot`, which
+/-- The distance, the parameter of the bound and its literal of a read under a guard at a distance from the work
+item, with the index expression `i` (`ReadKind.shift`; the form `select g e (-1)` of `Expr.shiftSlot`, which
 `Expr.guardIdx` writes). -/
-def shiftForm? (i : Expr) : Option (Int × Nat) := do
+def shiftForm? (i : Expr) : Option (Int × Nat × Int) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
   boundsE? (i.getArg! 3) (i.getArg! 4)
 
@@ -242,16 +250,18 @@ def rowMajorParts? (i : Expr) : Option (Expr × Expr × Nat) := do
   return (m.getArg! 4, i.getArg! 3, ← varIdx? (m.getArg! 3).appArg!)
 
 /-- The guard `g` says that the index `e` along the axis `a` of a launch with two axes is inside
-(`Expr.axisNbr?`): the distance from the index of the work item, and the parameter of the bound. The forms are
-`gaxis 2 a + c < param p` with `gaxis 2 a + c`, and `k < gaxis 2 a` with `max (gaxis 2 a - (k + 1)) 0`. -/
-def axisNbrE? (a : Nat) (g e : Expr) : Option (Int × Nat) := do
+(`Expr.axisNbr?`): the distance from the index of the work item, the parameter of the bound, and the literal that
+the parameter holds over the extent. The forms are `gaxis 2 a + k < param p` with `gaxis 2 a + c` (the literal is
+`k - c`), and `k < gaxis 2 a` with `max (gaxis 2 a - (k + 1)) 0`. -/
+def axisNbrE? (a : Nat) (g e : Expr) : Option (Int × Nat × Int) := do
   guard (g.isAppOfArity ``NumLean.KernelLang.Expr.icmp 5 && (g.getArg! 2).isConstOf ``NumLean.KernelLang.Cmp.lt)
   let x := g.getArg! 3
   let y := g.getArg! 4
   if y.isAppOfArity ``NumLean.KernelLang.Expr.param 4 then
-    let c ← axisPlus? a x
-    guard (0 < c && axisPlus? a e == some c)
-    return (c, ← varIdx? y.appArg!)
+    let k ← axisPlus? a x
+    let c ← axisPlus? a e
+    guard (0 < c)
+    return (c, ← varIdx? y.appArg!, k - c)
   let k ← litInt? x
   guard (isAxis y a && 0 ≤ k)
   guard (e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.max
@@ -259,49 +269,49 @@ def axisNbrE? (a : Nat) (g e : Expr) : Option (Int × Nat) := do
   let d := e.getArg! 3
   guard (d.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (d.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.sub
     && isAxis (d.getArg! 3) a && litInt? (d.getArg! 4) == some (k + 1))
-  return (-(k + 1), 0)
+  return (-(k + 1), 0, 0)
 
 /-- The guard `g` says that the row-major index `i`, a neighbour of the work item along an axis of a launch with
 two axes, is inside (`Expr.fstShift?`, `Expr.sndShift?`): whether the axis is the first, the distance, the
-parameter of the bound and the parameter of the row-major index. -/
-def axisShiftE? (g i : Expr) : Option (Bool × Int × Nat × Nat) := do
+parameter of the bound, its literal and the parameter of the row-major index. -/
+def axisShiftE? (g i : Expr) : Option (Bool × Int × Nat × Int × Nat) := do
   let (i₀, i₁, s) ← rowMajorParts? i
   if axisPlus? 1 i₁ == some 0 then
-    if let some (c, p) := axisNbrE? 0 g i₀ then return (true, c, p, s)
+    if let some (c, p, d) := axisNbrE? 0 g i₀ then return (true, c, p, d, s)
   if axisPlus? 0 i₀ == some 0 then
-    if let some (c, p) := axisNbrE? 1 g i₁ then return (false, c, p, s)
+    if let some (c, p, d) := axisNbrE? 1 g i₁ then return (false, c, p, d, s)
   none
 
 /-- The same for a read under a guard with the index expression `i` (`ReadKind.shiftFst`, `ReadKind.shiftSnd`;
 the form `select g e (-1)` of `Expr.fstShiftSlot` and `Expr.sndShiftSlot`). -/
-def axisShiftForm? (i : Expr) : Option (Bool × Int × Nat × Nat) := do
+def axisShiftForm? (i : Expr) : Option (Bool × Int × Nat × Int × Nat) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
   axisShiftE? (i.getArg! 3) (i.getArg! 4)
 
 /-- The distances and the parameters of the bounds of a read under two guards, of a neighbour along both axes
 of a launch with two axes, with the index expression `i` (`ReadKind.shiftGrid`; the form
-`select (g₁ ∧ g₂) e (-1)` of `Expr.gridShiftSlot`, which `Expr.guardIdx` writes): `c₁`, `p₁`, `c₂`, `p₂` and the
-parameter of the row-major index. -/
-def gridShiftForm? (i : Expr) : Option (Int × Nat × Int × Nat × Nat) := do
+`select (g₁ ∧ g₂) e (-1)` of `Expr.gridShiftSlot`, which `Expr.guardIdx` writes): `c₁`, `p₁`, `d₁`, `c₂`, `p₂`,
+`d₂` and the parameter of the row-major index. -/
+def gridShiftForm? (i : Expr) : Option (Int × Nat × Int × Int × Nat × Int × Nat) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
   let g := i.getArg! 3
   guard (g.isAppOfArity ``NumLean.KernelLang.Expr.and 4)
   let (i₀, i₁, s) ← rowMajorParts? (i.getArg! 4)
-  let (c₁, p₁) ← axisNbrE? 0 (g.getArg! 2) i₀
-  let (c₂, p₂) ← axisNbrE? 1 (g.getArg! 3) i₁
-  return (c₁, p₁, c₂, p₂, s)
+  let (c₁, p₁, d₁) ← axisNbrE? 0 (g.getArg! 2) i₀
+  let (c₂, p₂, d₂) ← axisNbrE? 1 (g.getArg! 3) i₁
+  return (c₁, p₁, d₁, c₂, p₂, d₂, s)
 
 /-- The parameters that bound a read under a guard after the work item: they hold the number of items, or the
-extent of the axis of the neighbour (`ReadKind.ItemsOK`), and are not arguments of the launch. -/
+extent of the axis of the neighbour, plus a literal (`ReadKind.ItemsOK`), and are not arguments of the launch. -/
 def itemParams (view : Expr) : MetaM (Array Nat) := do
   let ref ← IO.mkRef (#[] : Array Nat)
   Meta.forEachExpr view fun e => do
     if e.isAppOfArity ``NumLean.KernelLang.Expr.load 5 then
-      if let some (c, p) := shiftForm? e.appArg! then
+      if let some (c, p, _) := shiftForm? e.appArg! then
         if 0 ≤ c then ref.modify fun ps => if ps.contains p then ps else ps.push p
-      if let some (_, c, p, _) := axisShiftForm? e.appArg! then
+      if let some (_, c, p, _, _) := axisShiftForm? e.appArg! then
         if 0 ≤ c then ref.modify fun ps => if ps.contains p then ps else ps.push p
-      if let some (c₁, p₁, c₂, p₂, _) := gridShiftForm? e.appArg! then
+      if let some (c₁, p₁, _, c₂, p₂, _, _) := gridShiftForm? e.appArg! then
         if 0 ≤ c₁ then ref.modify fun ps => if ps.contains p₁ then ps else ps.push p₁
         if 0 ≤ c₂ then ref.modify fun ps => if ps.contains p₂ then ps else ps.push p₂
   ref.get
@@ -322,18 +332,18 @@ def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Opti
     guard (0 ≤ c && c < s)
     return mkApp (mkConst ``NumLean.KernelLang.ReadKind.fixed) (mkNatLit s)
   -- under a guard, at a distance from the item
-  if let some (c, p) := shiftForm? i then
-    return mkApp2 (mkConst ``NumLean.KernelLang.ReadKind.shift) (toExpr c) (mkNatLit p)
+  if let some (c, p, d) := shiftForm? i then
+    return mkApp3 (mkConst ``NumLean.KernelLang.ReadKind.shift) (toExpr c) (mkNatLit p) (toExpr d)
   -- under a guard, a neighbour along an axis of a launch with two axes
-  if let some (fst, c, p, s) := axisShiftForm? i then
+  if let some (fst, c, p, d, s) := axisShiftForm? i then
     guard (dims.contains (s, 1))
-    return mkApp2 (mkConst (if fst then ``NumLean.KernelLang.ReadKind.shiftFst
-      else ``NumLean.KernelLang.ReadKind.shiftSnd)) (toExpr c) (mkNatLit p)
+    return mkApp3 (mkConst (if fst then ``NumLean.KernelLang.ReadKind.shiftFst
+      else ``NumLean.KernelLang.ReadKind.shiftSnd)) (toExpr c) (mkNatLit p) (toExpr d)
   -- under two guards, a neighbour along both axes
-  if let some (c₁, p₁, c₂, p₂, s) := gridShiftForm? i then
+  if let some (c₁, p₁, d₁, c₂, p₂, d₂, s) := gridShiftForm? i then
     guard (dims.contains (s, 1))
-    return mkApp4 (mkConst ``NumLean.KernelLang.ReadKind.shiftGrid) (toExpr c₁) (mkNatLit p₁) (toExpr c₂)
-      (mkNatLit p₂)
+    return mkApp6 (mkConst ``NumLean.KernelLang.ReadKind.shiftGrid) (toExpr c₁) (mkNatLit p₁) (toExpr d₁)
+      (toExpr c₂) (mkNatLit p₂) (toExpr d₂)
   -- `gid + c`, `(gid + c₁) + c₂`, …
   if let some c := gidPlus? i then
     if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
@@ -378,9 +388,9 @@ def dimPairs (body : Expr) : MetaM (Array (Nat × Nat)) := do
   let ref ← IO.mkRef (#[] : Array (Nat × Nat))
   Meta.forEachExpr body fun e => do
     if let some q := dimPair? e then ref.modify fun a => if a.contains q then a else a.push q
-    if let some (_, _, _, s) := axisShiftForm? e then
+    if let some (_, _, _, _, s) := axisShiftForm? e then
       ref.modify fun a => if a.contains (s, 1) then a else a.push (s, 1)
-    if let some (_, _, _, _, s) := gridShiftForm? e then
+    if let some (_, _, _, _, _, _, s) := gridShiftForm? e then
       ref.modify fun a => if a.contains (s, 1) then a else a.push (s, 1)
   ref.get
 
@@ -475,6 +485,79 @@ def guardIdxE (atoms : Array Expr) (S Γ i : Expr) : Expr :=
       | _, _ => i
     | none => i
 
+/-- An integer expression that is not negative by its form (`Expr.nonneg`). -/
+partial def nonnegE (e : Expr) : Bool :=
+  e.isAppOf ``NumLean.KernelLang.Expr.gid || e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 ||
+    (match litInt? e with
+      | some c => decide (0 ≤ c)
+      | none => false) ||
+    (e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add &&
+      nonnegE (e.getArg! 3) && nonnegE (e.getArg! 4))
+
+/-- The literal summand of an expression (`Expr.splitLit?`). -/
+def splitLitE? (e : Expr) : Option (Expr × Int) := do
+  guard (e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5)
+  let a ← litInt? (e.getArg! 4)
+  if (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add then return (e.getArg! 3, a)
+  if (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.sub then return (e.getArg! 3, -a)
+  none
+
+/-- The sum of an expression and a literal, in its one form (`Expr.plusC`). -/
+def plusCE (S Γ e : Expr) (c : Int) : Expr :=
+  let bin (op : Name) (n : Int) : Expr :=
+    mkAppN (Lean.mkConst ``NumLean.KernelLang.Expr.ibin)
+      #[S, Γ, Lean.mkConst op, e, mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) S Γ (toExpr n)]
+  if c == 0 then e else if 0 < c then bin ``NumLean.KernelLang.IBin.add c else bin ``NumLean.KernelLang.IBin.sub (-c)
+
+/-- The integer operation `t` with the literal `y` on the right, joined with the literal summand of its left
+operand (`Expr.ibinLit`). -/
+def ibinLitE (t : Expr) (y : Int) : Expr :=
+  let S := t.getArg! 0
+  let Γ := t.getArg! 1
+  let op := t.getArg! 2
+  let a := t.getArg! 3
+  if op.isConstOf ``NumLean.KernelLang.IBin.add then
+    match splitLitE? a with
+    | some (e, k) => plusCE S Γ e (k + y)
+    | none => plusCE S Γ a y
+  else if op.isConstOf ``NumLean.KernelLang.IBin.sub then
+    match splitLitE? a with
+    | some (e, k) => plusCE S Γ e (k - y)
+    | none => plusCE S Γ a (-y)
+  else if op.isConstOf ``NumLean.KernelLang.IBin.max && y == 0 && nonnegE a then a
+  else t
+
+/-- The comparison `t < e` with a literal `t` (`Expr.lowerC`). -/
+def lowerCE (S Γ e : Expr) (t : Int) : Expr :=
+  if t < 0 && nonnegE e then mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litBool) S Γ (Lean.mkConst ``Bool.true)
+  else
+    mkAppN (Lean.mkConst ``NumLean.KernelLang.Expr.icmp)
+      #[S, Γ, Lean.mkConst ``NumLean.KernelLang.Cmp.lt,
+        mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) S Γ (toExpr t), e]
+
+/-- The comparison `t` of a literal with an expression, in its one form (`Expr.icmpC`). -/
+def icmpCE (t : Expr) : Expr :=
+  let S := t.getArg! 0
+  let Γ := t.getArg! 1
+  let op := t.getArg! 2
+  let b := t.getArg! 4
+  match litInt? (t.getArg! 3) with
+  | some L =>
+    if op.isConstOf ``NumLean.KernelLang.Cmp.le then
+      match splitLitE? b with
+      | some (e, k) => lowerCE S Γ e (L - k - 1)
+      | none => lowerCE S Γ b (L - 1)
+    else if op.isConstOf ``NumLean.KernelLang.Cmp.lt then
+      match splitLitE? b with
+      | some (e, k) => lowerCE S Γ e (L - k)
+      | none => lowerCE S Γ b L
+    else t
+  | none => t
+
+/-- The condition is the literal that holds (`Expr.isTrue`). -/
+def isTrueE (e : Expr) : Bool :=
+  e.isAppOfArity ``NumLean.KernelLang.Expr.litBool 3 && e.appArg!.isConstOf ``Bool.true
+
 /-- The program with its integer operations on literals evaluated and the guards of its reads written at the
 reads, as `Expr.cfold` writes them (`Site/FoldInt.lean`): `atoms` are the conditions under which the expression
 is evaluated, and the first branch of a selection is under the conditions of the selection. `guarded` is set
@@ -498,6 +581,12 @@ partial def foldViewAt (guarded : IO.Ref Bool) (atoms : Array Expr) (view : Expr
           let v ← mkAppM ``NumLean.KernelLang.IBin.eval #[t.getArg! 2, toExpr x, toExpr y]
           if let some n ← intLit? v then
             return .done (mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) (t.getArg! 0) (t.getArg! 1) (toExpr n))
+        else if let some y := litInt? (t.getArg! 4) then
+          if (litInt? (t.getArg! 3)).isNone then return .done (ibinLitE t y)
+      if t.isAppOfArity ``NumLean.KernelLang.Expr.icmp 5 then return .done (icmpCE t)
+      if t.isAppOfArity ``NumLean.KernelLang.Expr.and 4 then
+        if isTrueE (t.getArg! 2) then return .done (t.getArg! 3)
+        if isTrueE (t.getArg! 3) then return .done (t.getArg! 2)
       return .done t)
 
 /-- The program with its integer operations on literals evaluated and the guards of its reads written at the
@@ -527,6 +616,46 @@ def siteUnroll? (K view : Expr) : TermElabM (Option (Expr × Expr)) := do
   if hasLiteralLoop view then trace[NumLeanAD.kernelSite] "the loops of literal bounds as their iterations"
   return some (hok, view')
 
+/-- **The transformed program of a site as a definition**: for the kernel `K` of the site and its transformed
+kernel `K'` (the literals written in, the loops unrolled, the integer operations folded: a term that is not
+evaluated), with `view'` the program that the elaborator computed for it, the kernel `foo.jitOfFn_1.folded` whose
+program is `view'`, and the proof that the program of `K'` is its program, which is the check by the kernel of
+Lean that the two are equal by definition. So the program is evaluated once, by the kernel of Lean, and what is
+read off it and checked on it afterwards is read off and checked on a term of constructors. `none` when the two
+are not equal by definition (`view'` is not what the transformations compute): the caller goes on with `K'`. -/
+def foldedKernel? (launch : Name) (K K' view' : Expr) : MetaM (Option (Expr × Expr)) := do
+  let name := launch.getPrefix ++ `folded
+  let eqName := name ++ `body_eq
+  let Kc := Lean.mkConst name
+  let stmt : MetaM Expr := do
+    mkEq (← mkAppM ``NumLean.KernelLang.ElemKernel.body #[K']) (← mkAppM ``NumLean.KernelLang.ElemKernel.body #[Kc])
+  if (← getEnv).contains name then
+    -- made at an earlier goal on the site: the same kernel when the statement is the same
+    let some thm := (← getEnv).find? eqName | return none
+    if thm.type == (← stmt) then return some (Kc, Lean.mkConst eqName) else return none
+  let sig ← whnfD (← mkAppM ``NumLean.KernelLang.ElemKernel.sig #[K])
+  let real := Lean.mkConst ``NumLean.KernelLang.Ty.real
+  let value := mkApp3 (Lean.mkConst ``NumLean.KernelLang.ElemKernel.mk) real sig view'
+  -- compiled: the pattern kernel of the site refers to it (the roles of its buffers)
+  try
+    addAndCompile (.defnDecl {
+      name, levelParams := [], type := mkApp (Lean.mkConst ``NumLean.KernelLang.ElemKernel) real, value
+      hints := .regular (getMaxHeight (← getEnv) value + 1), safety := .safe })
+  catch ex =>
+    trace[NumLeanAD.kernelSite] "{name}: the transformed program is not a definition{indentD ex.toMessageData}"
+    return none
+  addDocStringCore name s!"The kernel of the site `{launch.getPrefix}` with the literals of the site written in,     its loops of literal bounds as their iterations and its integer operations folded, as a term of     constructors (`NumLeanADKernel/Site/Pattern.lean`)."
+  let stmt ← stmt
+  let some (_, lhs, rhs) := stmt.eq? | return none
+  unless Lean.Kernel.isDefEqGuarded (← getEnv) {} lhs rhs do
+    -- a function of a staged index (`Expr.vofFn`): the fold of its entries is not the fold under its binder
+    trace[NumLeanAD.kernelSite] "{name}: not the transformed program by definition; the site goes on with the \
+      transformations as they are"
+    return none
+  addDecl (.thmDecl { name := eqName, levelParams := [], type := stmt, value := ← mkEqRefl rhs })
+  addDocStringCore eqName s!"The program of `{name}` is the transformed program of the kernel of the site, by     evaluation."
+  return some (Kc, Lean.mkConst eqName)
+
 /-- A right-nested tuple that ends in `()`. -/
 def mkTuple (es : Array Expr) : MetaM Expr := do
   es.foldrM (fun e acc => mkAppM ``Prod.mk #[e, acc]) (mkConst ``Unit.unit)
@@ -550,13 +679,13 @@ partial def kindPat (B nm m kind : Expr) : MetaM Expr := do
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
     mkAppM ``NumLean.KernelLang.AccessPattern.broadcastN #[B, kind.appArg!, nm]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
-    mkAppM ``NumLean.KernelLang.AccessPattern.shift1 #[B, kind.appFn!.appArg!, nm]
+    mkAppM ``NumLean.KernelLang.AccessPattern.shift1 #[B, kind.getArg! 0, nm]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftFst then
-    mkAppM ``NumLean.KernelLang.AccessPattern.shiftFst #[B, kind.appFn!.appArg!, m, nm]
+    mkAppM ``NumLean.KernelLang.AccessPattern.shiftFst #[B, kind.getArg! 0, m, nm]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftSnd then
-    mkAppM ``NumLean.KernelLang.AccessPattern.shiftSnd #[B, kind.appFn!.appArg!, m]
-  else if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.shiftGrid 4 then
-    mkAppM ``NumLean.KernelLang.AccessPattern.shiftGrid #[B, kind.getArg! 0, kind.getArg! 2, m, nm]
+    mkAppM ``NumLean.KernelLang.AccessPattern.shiftSnd #[B, kind.getArg! 0, m]
+  else if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.shiftGrid 6 then
+    mkAppM ``NumLean.KernelLang.AccessPattern.shiftGrid #[B, kind.getArg! 0, kind.getArg! 3, m, nm]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -582,7 +711,7 @@ partial def kindComputesAt (kind : Expr) : TermElabM Term := do
     `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shiftFst_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl))
         _ _ rfl rfl)
-  else if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.shiftGrid 4 then
+  else if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.shiftGrid 6 then
     `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shiftGrid_computes _ _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl))
         _ _ rfl rfl)

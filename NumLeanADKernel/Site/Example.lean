@@ -933,7 +933,7 @@ info: ([5.000000,-7.000000,-27.000000,-65.000000]
 
 /-- A stencil of nine points, with zero outside: the neighbours along the axes and the four diagonal ones. A
 diagonal neighbour is under two guards, one per axis, as one conjunction or one inside the other; `Expr.cfold`
-writes both at the read (`Expr.guardPair?`), and the read is the kind `ReadKind.shiftGrid c₁ p₁ c₂ p₂`: the
+writes both at the read (`Expr.guardPair?`), and the read is the kind `ReadKind.shiftGrid c₁ p₁ 0 c₂ p₂ 0`: the
 neighbour in the row, and from there the point `c₁` rows away (`AccessPattern.shiftGrid`, the composition
 `AccessPattern.seq1` of the two patterns, `Rev/PatternSeq.lean`). Nine slots of the one input `u`; two of the
 diagonal neighbours are multiplied and one is squared. -/
@@ -988,6 +988,110 @@ info: ([185.000000,216.000000,281.000000,-59.000000]
   let du : Float64^[3, 4] := ⊞[[0.5, -1.0, 2.0, 0.25], [3.0, 1.5, -2.0, 4.0], [-0.5, 1.0, 0.75, -3.0]]
   ((stencil9.revDeriv u).1, (stencil9.revDeriv u).2 w, ((stencil9.fwdDeriv u du).2).dot w,
     du.dot ((stencil9.revDeriv u).2 w))
+
+/-! ### A convolution as a fold over its window -/
+
+/-- A convolution with zero padding on a line, written as a fold over its window: the entry `i + a - 1` of the
+natural numbers, under the guard `1 ≤ i + a ∧ i + a < n + 1` that says it is one. The iterations of the fold are
+the loop unrolled, with `a` a literal, and `Expr.cfold` joins the literals of an index and of a comparison
+(`Expr.ibinLit`, `Expr.icmpC`), so that the three reads are the neighbours of `lap`: `max (gid - 1) 0` under
+`0 < gid`; `gid` (the guard `1 ≤ gid + 1` holds, and `max gid 0` is `gid`); `gid + 1` under `gid + 2 < n + 1`,
+the kind `ReadKind.shift 1 p 1`, whose bound is the number of items plus one. The weights are read at literals
+(`ReadKind.fixed`). The transformed program is the definition `conv1.jitOfFn_1.folded`: the elaborator computes
+it, the kernel of Lean checks that it is the program of the proved transformations
+(`conv1.jitOfFn_1.folded.body_eq`), and the reads are looked at in it. -/
+def conv1 {n : Nat} (w : R^[3]) (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    Fin.foldl 3 (fun s (a : Fin 3) =>
+      s + (if h : 1 ≤ i.val + a.val ∧ i.val + a.val < n + 1 then
+        w[a] * x[(⟨i.val + a.val - 1, by omega⟩ : Fin n)] else 0)) 0
+
+autodiff conv1 in w x
+
+/--
+info: def NumLeanADKernel.Site.Example.conv1.jitOfFn_1.folded : ElemKernel Ty.real :=
+{ sig := { params := [Ty.int], bufs := [Ty.real, Ty.real] },
+  body :=
+    Body.letMut (Expr.litNat 0)
+      (Body.seq
+        (((Stmt.skip.seq
+                  (Stmt.letMut (Expr.litInt 0)
+                    (Stmt.assign Var.here.there
+                      (Expr.rbin RBin.add (Expr.var Var.here.there)
+                        (((Expr.icmp Cmp.lt (Expr.litInt 0) Expr.gid).and
+                              (Expr.icmp Cmp.lt Expr.gid (Expr.param Var.here))).select
+                          (Expr.rbin RBin.mul (Expr.load Var.here (Expr.litInt 0))
+                            (Expr.load Var.here.there
+                              ((Expr.icmp Cmp.lt (Expr.litInt 0) Expr.gid).select
+                                (Expr.ibin IBin.max (Expr.ibin IBin.sub Expr.gid (Expr.litInt 1)) (Expr.litInt 0))
+                                (Expr.litInt (-1)))))
+                          (Expr.litNat 0)))))).seq
+              (Stmt.letMut (Expr.litInt 1)
+                (Stmt.assign Var.here.there
+                  (Expr.rbin RBin.add (Expr.var Var.here.there)
+                    ((Expr.icmp Cmp.lt (Expr.ibin IBin.add Expr.gid (Expr.litInt 1)) (Expr.param Var.here)).select
+                      (Expr.rbin RBin.mul (Expr.load Var.here (Expr.litInt 1)) (Expr.load Var.here.there Expr.gid))
+                      (Expr.litNat 0)))))).seq
+          (Stmt.letMut (Expr.litInt 2)
+            (Stmt.assign Var.here.there
+              (Expr.rbin RBin.add (Expr.var Var.here.there)
+                ((Expr.icmp Cmp.lt (Expr.ibin IBin.add Expr.gid (Expr.litInt 2)) (Expr.param Var.here)).select
+                  (Expr.rbin RBin.mul (Expr.load Var.here (Expr.litInt 2))
+                    (Expr.load Var.here.there
+                      ((Expr.icmp Cmp.lt (Expr.ibin IBin.add Expr.gid (Expr.litInt 2)) (Expr.param Var.here)).select
+                        (Expr.ibin IBin.add Expr.gid (Expr.litInt 1)) (Expr.litInt (-1)))))
+                  (Expr.litNat 0))))))
+        (Body.ret (Expr.var Var.here))) }
+-/
+#guard_msgs in
+#print conv1.jitOfFn_1.folded
+
+-- the value, the cotangents, and `⟪tangent(dw, dx), c⟫ = ⟪(dw, dx), pullback(c)⟫`
+/-- info: ([4.000000,9.000000,18.000000,36.000000,-24.000000], (([84210.000000,168421.000000,16842.000000], [8.000000,83.000000,830.000000,8300.000000,-17000.000000]), (-65193.500000, -65193.500000))) -/
+#guard_msgs in
+#eval
+  let w : Float64^[3] := ⊞[1.0, -2.0, 3.0]
+  let x : Float64^[5] := ⊞[1.0, 2.0, 4.0, 8.0, 16.0]
+  let c : Float64^[5] := ⊞[1.0, 10.0, 100.0, 1000.0, 10000.0]
+  let dw : Float64^[3] := ⊞[0.5, -1.0, 2.0]
+  let dx : Float64^[5] := ⊞[3.0, 1.5, -2.0, 4.0, 0.25]
+  ((conv1.revDeriv w x).1, (conv1.revDeriv w x).2 c, ((conv1.fwdDeriv w x (dw, dx)).2).dot c,
+    dw.dot ((conv1.revDeriv w x).2 c).1 + dx.dot ((conv1.revDeriv w x).2 c).2)
+
+/-- A convolution of three by three with zero padding on a grid, as two folds over its window. The nine reads of
+`u` are the nine points of `stencil9` (the centre, four neighbours along the axes under one guard each, four
+diagonal ones under two: `ReadKind.shiftFst`, `ReadKind.shiftSnd`, `ReadKind.shiftGrid`, with bounds that are
+the extents plus one), one input with nine slots; the nine weights are read at literals. -/
+def conv3 {ny nx : Nat} (w : R^[3, 3]) (u : R^[ny, nx]) : R^[ny, nx] :=
+  Tensor.ofFnK fun ij =>
+    Fin.foldl 3 (fun s (a : Fin 3) => Fin.foldl 3 (fun s (b : Fin 3) =>
+      s + (if h : 1 ≤ ij.1.val + a.val ∧ ij.1.val + a.val < ny + 1 ∧
+          1 ≤ ij.2.val + b.val ∧ ij.2.val + b.val < nx + 1 then
+        w[(a, b)] * u[((⟨ij.1.val + a.val - 1, by omega⟩ : Fin ny), (⟨ij.2.val + b.val - 1, by omega⟩ : Fin nx))]
+        else 0)) s) 0
+
+autodiff conv3 in w u
+
+-- the value, the cotangents, and the dot-product test; the value and the cotangents are those of the
+-- convolution written out entry by entry
+/--
+info: ([-14.750000,-4.000000,-1.250000,33.500000]
+[-9.750000,13.000000,17.750000,55.500000]
+[34.000000,47.500000,53.000000,44.500000], (([720.500000,844.750000,57.000000]
+[1164.000000,1303.750000,109.500000]
+[107.500000,124.000000,118.500000], [3.250000,13.000000,-22.500000,38.000000]
+[-5.250000,7.375000,143.000000,-208.750000]
+[10.000000,16.875000,56.500000,369.750000]), (-971.437500, -971.437500)))
+-/
+#guard_msgs in
+#eval
+  let w : Float64^[3, 3] := ⊞[[1.0, -2.0, 3.0], [0.5, 4.0, -1.0], [2.0, 0.25, -3.0]]
+  let u : Float64^[3, 4] := ⊞[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
+  let c : Float64^[3, 4] := ⊞[[1.0, 0.5, 0.0, 2.0], [0.0, -1.0, 10.0, 0.0], [3.0, 0.0, 0.25, 100.0]]
+  let dw : Float64^[3, 3] := ⊞[[0.5, -1.0, 2.0], [1.0, 0.0, -0.5], [0.25, 3.0, 1.0]]
+  let du : Float64^[3, 4] := ⊞[[0.5, -1.0, 2.0, 0.25], [3.0, 1.5, -2.0, 4.0], [-0.5, 1.0, 0.75, -3.0]]
+  ((conv3.revDeriv w u).1, (conv3.revDeriv w u).2 c, ((conv3.fwdDeriv w u (dw, du)).2).dot c,
+    dw.dot ((conv3.revDeriv w u).2 c).1 + du.dot ((conv3.revDeriv w u).2 c).2)
 
 /-! ### A primitive of the kernel library -/
 
