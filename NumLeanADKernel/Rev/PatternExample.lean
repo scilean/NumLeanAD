@@ -979,6 +979,8 @@ error: kernel_fwd: react is differentiated already (`NumLeanADKernel.PatternExam
 #guard_msgs in
 kernel_fwd react in u
 
+/-! ### The conditions of the local function as premises -/
+
 /-- `v₀ / v₁`: a division by a slot value. -/
 def ratioFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
   return v[0] / v[1]
@@ -986,13 +988,39 @@ def ratioFn : ElemKernel .real := kernel% (v : real[3]) (n : int) [] =>
 /-- `xᵢ₋₁ / xᵢ`. -/
 def ratioK : PatternKernel := .ofReal [.int] [] [line3 []] ratioFn.body
 
-/-- The forward launch. -/
+/-- The forward launch. The local function does not pass the check (a division by a value that is
+differentiated), and no proof of smoothness is given: the command reads the condition of the division off the
+program (`Rev/PatternConditions.lean`), at every value of the reads, and the rules take it as a premise, which
+the engine leaves to its discharger. -/
 def ratio1 (x : R^[n]) : R^[n] := ratioK.run ((n : Int), ()) () (↑x, ()) (Fin n) (Fin n)
 
+kernel_fwd ratio1 in x
+
 /--
-error: kernel_fwd: the local function of the kernel of ratio1 does not pass `PatternKernel.smoothCheck`: an operation at a differentiated operand may have no derivative (a division, a square root, a comparison). When it has one under a condition on the inputs, state the condition with `(assuming := (h : …))` and give the proof of `PatternKernel.SmoothRun …` with `(smooth := …)`
+info: @ratio1.arg_x.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type}
+  [inst_1 : SmallTensorOps R fun {r} => Rt] [inst_2 : KernelOps R] {n : ℕ} [inst_3 : ToReal R] [inst_4 : LawfulROps R]
+  [inst_5 : LawfulTensorRingOps Rs R],
+  (∀ (v : R), v ≠ 0) →
+    ∀ {V : Type} [inst_6 : NormedAddCommGroup V] [inst_7 : NormedSpace R V] (xf : V → R^[n])
+      {xf' : V → V → R^[n] × R^[n]},
+      HasFwdFDeriv R xf xf' →
+        HasFwdFDeriv R (fun v => ratio1 (xf v)) fun v dv =>
+          let x := xf' v dv;
+          let xv := x.1;
+          let dx := x.2;
+          ratio1.fwdDeriv xv dx
 -/
 #guard_msgs in
-kernel_fwd ratio1 in x
+#check @ratio1.arg_x.HasFwdFDeriv_rule
+
+/--
+info: @ratio1.fwdKernel_smooth : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type}
+  [inst_1 : SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ},
+  (∀ (v : R), v ≠ 0) →
+    ∀ (i : ℕ) (od : List ℕ) (V : R^⟦ratioK.slots⟧),
+      ratioK.SmoothAt ratio1.fwdRules allActive (ratioK.bctx (↑n, ()) (Ins.views ratioK.bufs ()) i od) V
+-/
+#guard_msgs in
+#check @ratio1.fwdKernel_smooth
 
 end NumLeanADKernel.PatternExample

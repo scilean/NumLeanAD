@@ -24,7 +24,9 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
   sums over the points);
 * `stages`: three sites in sequence over `n²` entries, each reading the result of the one before through a `let`;
   the first does not depend on the variable and stays the launch of its site in both columns. With `tanh` and a
-  division by a literal.
+  division by a literal;
+* `logistic`: `1 / (1 + exp (-x))` over `n²` entries, a division by a value that is differentiated: the launch
+  through access patterns, whose rules take the condition of the division as a premise.
 
 Each row has the value and the pullback of one cotangent: one warm-up (the launches of the derivative kernels are
 compiled at their first call), then `reps` runs (default 20); the median and the minimum wall time in µs, the
@@ -78,12 +80,20 @@ def stagesSpec {n : Nat} (y x : R^[n]) : R^[n] :=
   let t : R^[n] := Tensor.ofFnK fun i => x[i] * s[i] + ROps.tanh x[i]
   Tensor.ofFnK fun i => t[i] * t[i] / 2 + x[i]
 
+def logistic {n : Nat} (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => 1 / (1 + ROps.exp (-x[i]))
+
+def logisticSpec {n : Nat} (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => 1 / (1 + ROps.exp (-x[i]))
+
 autodiff gray in x (rules := rev)
 autodiff weighted in x (rules := rev)
 autodiff smooth in x (rules := rev)
 autodiff pdist in C (rules := rev)
 set_option autodiff.kernelSites.required true in
 autodiff stages in x (rules := rev)
+set_option autodiff.kernelSites.required true in
+autodiff logistic in x (rules := rev)
 
 set_option autodiff.kernelSites false
 
@@ -92,6 +102,7 @@ autodiff weightedSpec in x (rules := rev)
 autodiff smoothSpec in x (rules := rev)
 autodiff pdistSpec in C (rules := rev)
 autodiff stagesSpec in x (rules := rev)
+autodiff logisticSpec in x (rules := rev)
 
 end Programs
 
@@ -178,6 +189,7 @@ def main (args : List String) : IO Unit := do
   row "pdist" reps (fun _ => both (pdist.revDeriv pts ctr) wImg) (fun _ => both (pdistSpec.revDeriv pts ctr) wImg)
   let x₁ := data 23 (Fin (n * n))
   row "stages" reps (fun _ => both (stages.revDeriv y x₁) w) (fun _ => both (stagesSpec.revDeriv y x₁) w)
+  row "logistic" reps (fun _ => both (logistic.revDeriv x₁) w) (fun _ => both (logisticSpec.revDeriv x₁) w)
 
 end NumLeanADSiteBench
 

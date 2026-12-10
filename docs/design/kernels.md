@@ -300,13 +300,40 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
   | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
-* **Which operations a covered site may use.** The launch has to pass the check of smoothness
-  (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`), since the rule of a site has no hypothesis: `+`, `-`, `*`,
-  `exp`, `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
-  division by a value that is not differentiated (`x[i] / 2`, `x[i] / h`, `x[i] / y[i]` with `y` data). A division
-  by a differentiated value, `sqrt`, `log`, `abs`, `min`, `max` and a comparison at a differentiated value send
-  the site to its specification, where the scalar rules ask for their side conditions ("What blocks which
-  kernels" below).
+* **Which operations a covered site may use.** A launch that passes the check of smoothness
+  (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
+  `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
+  division by a value that is not differentiated (`x[i] / 2`, `x[i] / h`, `x[i] / y[i]` with `y` data).
+* **Operations that have a derivative under a condition** (a division by a differentiated value, `sqrt`, `log`,
+  `abs`, `min`, `max`, a comparison at a differentiated value; 2026-12-10). The site is the launch through
+  access patterns, in both modes, and **the rules of that launch take the conditions of the operations as
+  premises**, as the division rule of the engine takes `∀ x, g x ≠ 0`. `smoothConditions`
+  (`Rev/PatternConditions.lean`) reads them off the program: it unfolds `PatternKernel.SmoothAt` along the local
+  function, evaluates what the program decides (which operands are active), and states what is left in the
+  operations of the scalar, with every read generalised to a variable:
+
+  ```lean
+  def softplus (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => ROps.log (1 + ROps.exp x[i])
+  -- softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : (∀ v : R, 1 + ROps.exp v ≠ 0) → …
+  autodiff softplus in x                       -- `scalar_ne_zero`, the default discharger of `autodiff`
+
+  def unitFst (eps : R) (x : R^[n, 2]) : R^[n] :=
+    Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] * x[i, 0] + x[i, 1] * x[i, 1] + eps)
+  -- (∀ v v_1 : R, v * v + v_1 * v_1 + p0 ≠ 0) → (∀ v v_1 : R, ROps.sqrt (v * v + v_1 * v_1 + p0) ≠ 0) → …
+  autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a * a + b * b + eps)) (disch := …)
+  ```
+
+  The proof of smoothness from the premises is a term that the kernel checks (`foo.….fwdKernel_smooth`), so a
+  part of the proposition that the reader does not recognise is a premise as it stands, never a gap. Three
+  limits, all in the direction of asking more than is needed: a condition is asked **at every value of the
+  reads**, also of a read of data (`x[i] / (x[i] + y[i])` asks `∀ v v_1, v + v_1 ≠ 0`, where the specification
+  asks it of `y[i]` as it is), which fits the convention of the benchmarks (`(assuming := (h : ∀ r : R, 0 < r))`)
+  and not a hypothesis on one tensor; the parameters of the launch stay (`eps` above), so a hypothesis on them
+  works; and the launch is the one through access patterns also when the reads are at the own index, so the
+  derivative of such a site is the sweep and a gather where a smooth site has one launch of the derivative
+  program. The own-index commands (`Fwd/Command.lean`) still want `(smooth := …)` by hand: their proposition is
+  about a work-group program (`Kernel.Smooth`, with the loop of the store kernel), which the reader does not
+  unfold.
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
 * **The launches of a generated definition take `[KernelOps R]` as a binder.** With the instance that
@@ -382,13 +409,12 @@ one launch each.
   a table): the sweep exists for several outputs (`outs`); the reads are block reads through a table.
 * *Operations without a derivative everywhere* (a division by a differentiated value, `sqrt`, `log`, `abs`,
   `min`, `max`, a comparison of differentiated values; a division by a value that is not differentiated asks
-  for nothing, `RBin.asks`): the launch does not pass `Kernel.smoothCheck`, and the site needs the condition as a
-  hypothesis of its rule (`Kernel.Smooth`, `PatternKernel.SmoothRun`, statements about the run of the kernel).
-  The hand-written commands take it (`(assuming := …) (smooth := …)`); a site has no way to state it yet
-  (`autodiff … (assuming := …)` does not reach the generated rules, and nothing turns `∀ i, y[i] ≠ 0` into the
-  statement about the kernel). Such a site is differentiated as its specification, with the side conditions of
-  the scalar rules. A call of a primitive of NumLean's library with a derivative everywhere (`tanh`, `fma`) does
-  pass: its rule accepts the primitive by its library operation (`PrimRule.total`, by `Prim.lib_spec`).
+  for nothing, `RBin.asks`): the launch does not pass the check, and its rules take the conditions as premises
+  ("Operations that have a derivative under a condition" above). What is open there: the conditions at the
+  reads of the launch instead of at every value (a premise `∀ i, y[i] ≠ 0` for a read of data), and the same
+  for the own-index launch, so that a site with own reads keeps its one launch. A call of a primitive of
+  NumLean's library with a derivative everywhere (`tanh`, `fma`) passes the check: its rule accepts the
+  primitive by its library operation (`PrimRule.total`, by `Prim.lib_spec`).
 
 **The generators.** `kernel_fwd`, `kernel_rev` (`Fwd/Command.lean`) and the pattern commands
 (`Rev/PatternCommand.lean`) write their definitions and proofs as syntax, argument by argument. With one scheme

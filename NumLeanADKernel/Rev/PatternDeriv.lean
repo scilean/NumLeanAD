@@ -93,6 +93,19 @@ theorem smoothRun_of_check {Rs : Type} [HasDefaultFlatRepr R Rs] [ArrayType Rs R
   fun _ => smoothAt_of_check K rules acts h _ _
 
 omit [ToReal R] [LawfulROps R] in
+/-- A local function that is smooth at all slot values, in the context of every item of a launch with the
+parameters `params` and the buffers `bufs`, is smooth at the slot values of every item of the launch. The
+hypothesis is what `smoothConditions` reads off the program as conditions on scalars
+(`Rev/PatternConditions.lean`). -/
+theorem smoothRun_of_smoothAt {Rs : Type} [HasDefaultFlatRepr R Rs] [ArrayType Rs R] (rules : List PrimRule)
+    (acts : Nat → Bool) (params : Env R K.params) (bufs : Ins R K.bufs)
+    (h : ∀ (i : Nat) (od : List Nat) (V : SmallTensor R h(K.slots)),
+      K.SmoothAt rules acts (K.bctx params (Ins.views K.bufs bufs) i od) V)
+    (xs : Ins R K.xTys) (I : Type) {nI : Nat} [IndexType I nI] {q : Rank} {sh : Shape q}
+    [TensorIndexType I nI q sh] : K.SmoothRun rules acts params bufs xs I :=
+  fun _ => h _ _ _
+
+omit [ToReal R] [LawfulROps R] in
 /-- The local function among the locals of its statement agrees with the local function at the slot values
 that the local number `2` holds. -/
 theorem localSubst_agree (c : Ctx R K.base) (k : Int) (d : SmallTensor R h(K.outs))

@@ -832,8 +832,8 @@ fun {R Rs} [RealModelOps R Rs] {n} w x =>
 
 /-- A quotient by data and by a parameter: `x[i]² / (h y[i])`, differentiated in `x`. A quotient by a value that
 is not differentiated is linear in the dividend whatever the value, so the division asks for no condition
-(`RBin.asks`, `Fwd/Smooth.lean`) and the launch passes the check of smoothness. Differentiated in `y` it would
-need `∀ i, h * y[i] ≠ 0`, which a site cannot state yet (`docs/design/kernels.md`). -/
+(`RBin.asks`, `Fwd/Smooth.lean`) and the launch passes the check of smoothness. Differentiated in `y` its rule
+takes the condition of the division as a premise (the next section). -/
 def ratio {n : Nat} (h : R) (x y : R^[n]) : R^[n] :=
   Tensor.ofFnK fun i => x[i] * x[i] / (h * y[i])
 
@@ -858,6 +858,139 @@ fun {R Rs} [RealModelOps R Rs] {n} h x y =>
 #guard_msgs in
 #eval ((ratio.revDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0]).2 ⊞[1.0, 10.0],
   (ratio.fwdDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0] ⊞[1.0, 10.0]).2)
+
+/-! ### Operations that have a derivative under a condition -/
+
+/-- `log (1 + exp x)`: the logarithm has a derivative where its argument is not zero. The kernel does not pass
+the check of smoothness, so the site is the launch through access patterns, and the rules of that launch take
+the condition of the logarithm as a premise, read off the program at every value of the read
+(`Rev/PatternConditions.lean`): `∀ v, 1 + exp v ≠ 0`. The engine discharges it as the side condition of any rule
+(here `scalar_ne_zero`, which `autodiff` tries by default). -/
+def softplus {n : Nat} (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => ROps.log (1 + ROps.exp x[i])
+
+autodiff softplus in x
+
+/--
+info: @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+  [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
+  (∀ (v : R), 1 + ROps.exp v ≠ 0) →
+    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
+      (b0f : V → R^[n]) {b0f' : V → R^[n] × (R^[n] → V)},
+      HasRevFDeriv R b0f b0f' →
+        HasRevFDeriv R (fun v => softplus.jitOfFn_1.reads_b0 (b0f v)) fun v =>
+          let x := b0f' v;
+          let b0v := x.1;
+          let b0pb := x.2;
+          let x := softplus.jitOfFn_1.reads_b0.revDeriv b0v;
+          let w := x.1;
+          let dF := x.2;
+          (w, fun dw =>
+            let db0 := dF dw;
+            let dv := b0pb db0;
+            dv)
+-/
+#guard_msgs in
+#check @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.softplus.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  have x := softplus.jitOfFn_1.reads_b0.revDeriv x;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    db0)
+-/
+#guard_msgs in
+#print softplus.revDeriv
+
+-- the derivative is the logistic function `1 / (1 + exp (-x))`, at `0`, `1`, `-2`: the pullback and the tangent
+/-- info: ([0.500000,0.731059,0.119203], [0.500000,0.731059,0.119203]) -/
+#guard_msgs in
+#eval ((softplus.revDeriv (⊞[0.0, 1.0, -2.0] : Float64^[3])).2 ⊞[1.0, 1.0, 1.0],
+  (softplus.fwdDeriv (⊞[0.0, 1.0, -2.0] : Float64^[3]) ⊞[1.0, 1.0, 1.0]).2)
+
+/-- The first coordinate of a row over its length, with a parameter under the square root: a division by a
+value that is differentiated and a square root. Two premises, one per operation, in the two reads of the row
+and the parameter `eps` of the launch; the hypothesis of the derivative (`(assuming := …)`) proves them. -/
+def unitFst {n : Nat} (eps : R) (x : R^[n, 2]) : R^[n] :=
+  Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] * x[i, 0] + x[i, 1] * x[i, 1] + eps)
+
+autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a * a + b * b + eps))
+  (disch := intros; first | exact Scalar.ne_zero_of_pos (hpos _ _) | exact Scalar.sqrt_ne_zero_of_pos (hpos _ _))
+
+/--
+info: @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+  [inst_1 : KernelOps R] (p0 : R) [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
+  (∀ (v v_1 : R), v * v + v_1 * v_1 + p0 ≠ 0) →
+    (∀ (v v_1 : R), ROps.sqrt (v * v + v_1 * v_1 + p0) ≠ 0) →
+      ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
+        (b0f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)},
+        HasRevFDeriv R b0f b0f' →
+          HasRevFDeriv R (fun v => unitFst.jitOfFn_1.reads_b0 p0 (b0f v)) fun v =>
+            let x := b0f' v;
+            let b0v := x.1;
+            let b0pb := x.2;
+            let x := unitFst.jitOfFn_1.reads_b0.revDeriv p0 b0v;
+            let w := x.1;
+            let dF := x.2;
+            (w, fun dw =>
+              let db0 := dF dw;
+              let dv := b0pb db0;
+              dv)
+-/
+#guard_msgs in
+#check @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule
+
+-- with `r² = a² + b² + eps`: `∂/∂a = (b² + eps) / r³`, `∂/∂b = -a b / r³`. At the rows `(1, 2)`, `(3, 4)`,
+-- `eps = 0.5`, `w = (1, -3)`: `4.5 / 5.5^1.5`, `-2 / 5.5^1.5`; `-3 · 16.5 / 25.5^1.5`, `3 · 12 / 25.5^1.5`
+/--
+info: [0.348874,-0.155055]
+[-0.384410,0.279571]
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  (unitFst.revDeriv 0.5 x).2 ⊞[1.0, -3.0]
+
+/-- Every row over its entry of `s`, differentiated in both: a division by a read along the first axis. -/
+def normalize {n m : Nat} (x : R^[n, m]) (s : R^[n]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => x[ij] / s[ij.1]
+
+autodiff normalize in x s (assuming := (hs : ∀ r : R, 0 < r)) (disch := intros; exact Scalar.ne_zero_of_pos (hs _))
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.normalize.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m] → R^[n] → R^[n, m] × (R^[n, m] → R^[n, m] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} x s =>
+  have y₁ := x;
+  have y₁ := y₁.reindex ⋯;
+  have y₁_1 := s;
+  have x := normalize.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    have dx := db0.reindex ⋯;
+    (dx, db1))
+-/
+#guard_msgs in
+#print normalize.revDeriv
+
+-- `∂/∂x_{ij} = w_{ij} / sᵢ`, `∂/∂sᵢ = -Σⱼ w_{ij} x_{ij} / sᵢ²`
+/--
+info: ([0.500000,0.500000]
+[0.250000,0.250000], [-0.750000,-0.437500])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  (normalize.revDeriv x ⊞[2.0, 4.0]).2 (⊞ _ => (1 : Float))
 
 /-! ### Coefficients -/
 

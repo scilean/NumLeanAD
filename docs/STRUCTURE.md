@@ -157,7 +157,9 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   as a linear launch with its transpose), `Rev/Example.lean`.
 - Reverse mode, kernels given as access patterns and a local function: `Rev/Pattern.lean` (`PatternKernel`, the
   launches `forward`, `tanK`, `slotCot`, `gatherT`), `Rev/PatternEval.lean`, `Rev/PatternRun.lean`,
-  `Rev/PatternDeriv.lean`, `Rev/PatternRev.lean` (the theorems), `Rev/PatternCommand.lean` (`kernel_fwd`,
+  `Rev/PatternDeriv.lean`, `Rev/PatternRev.lean` (the theorems), `Rev/PatternConditions.lean`
+  (`smoothConditions`: the conditions of the operations of a local function read off the program, as the
+  premises of the rules of a launch that does not pass the check of smoothness), `Rev/PatternCommand.lean` (`kernel_fwd`,
   `kernel_rev … (adjoint := auto | tape | slots | one)`), `Rev/PatternExample.lean`,
   `Rev/PatternDiffusionExample.lean`, `Rev/PatternTiming.lean` (run by hand).
 - Reverse mode, the sweep: `Rev/Sweep.lean` (`Expr.sweepG`), `Rev/SweepStmt.lean` (`Stmt.revC`,

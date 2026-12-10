@@ -50,6 +50,7 @@ namespace NumLeanADKernel.Site
 
 open Lean Meta Elab Term
 open NumLean NumLean.KernelLang NumLean.KernelLang.FwdCommand
+open NumLeanADKernel.SmoothConditions (absNF)
 
 initialize registerTraceClass `NumLeanAD.kernelSite
 
@@ -89,32 +90,6 @@ macro "site_dim" : tactic =>
                     | exact congrArg Nat.cast (Nat.mul_one _).symm
                     | exact absurd hv (by decide)
                     | fail "the parameter does not hold the extent")))
-
-/-- The inductive types of the kernel language whose constructors `absNF` looks into. -/
-def irTypes : List Name :=
-  [``NumLean.KernelLang.Expr, ``NumLean.KernelLang.Stmt, ``NumLean.KernelLang.Body, ``NumLean.KernelLang.Var]
-
-/-- **A term of the kernel language evaluated to its constructors**: the head is evaluated, and the arguments
-that are again programs or variables are; an integer argument becomes a literal. Other arguments stay (an
-operation, a primitive, a function of a staged index). The result is equal to the term by definition. -/
-partial def absNF (e : Expr) : MetaM Expr := do
-  let e ← whnfD e
-  let .const c _ := e.getAppFn | return e
-  let some (.ctorInfo ci) := (← getEnv).find? c | return e
-  unless irTypes.contains ci.induct do return e
-  let args ← e.getAppArgs.mapM fun a => do
-    let t ← whnfR (← inferType a)
-    if t.isConstOf ``Int then
-      match (← whnfD a) with
-      | .app (.const ``Int.ofNat _) n =>
-        match (← whnfD n).rawNatLit? with
-        | some v => return toExpr (v : Int)
-        | none => return a
-      | _ => return a
-    else if let .const n _ := t.getAppFn then
-      if irTypes.contains n then absNF a else return a
-    else return a
-  return mkAppN e.getAppFn args
 
 /-- The position of a variable `Var.there (… Var.here)`. -/
 partial def varIdx? (e : Expr) : Option Nat :=

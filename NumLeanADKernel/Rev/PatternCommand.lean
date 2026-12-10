@@ -14,6 +14,8 @@ public import NumLeanADKernel.Rev.PatternOne
 public meta import NumLeanADKernel.Rev.PatternOne
 public import NumLeanADKernel.Rev.PatternDirect
 public meta import NumLeanADKernel.Rev.PatternDirect
+public import NumLeanADKernel.Rev.PatternConditions
+public meta import NumLeanADKernel.Rev.PatternConditions
 
 /-!
 # `kernel_fwd` and `kernel_rev` for a launch through access patterns
@@ -50,9 +52,14 @@ in the order of the named arguments):
   of the named inputs;
 * `foo.arg_xval.HasRevFDeriv_rule`, `foo.arg_xval.HasRevFDerivUpdate_rule`: the `@[data_synth]` rules.
 
-`(assuming := (h : P) …)` adds hypotheses on the other arguments, and `(smooth := proof)` gives the proof of
-`K.SmoothRun rules allActive params bufs xs I` at the arguments of `foo` when the local function does not pass
-`PatternKernel.smoothCheck`.
+**A local function that does not pass `PatternKernel.smoothCheck`** (a division by a slot value, `sqrt`, `log`,
+…): the rules take the conditions of its operations as premises, `(hsmooth₁ : ∀ v : R, v ≠ 0) …`, which the
+engine leaves to its discharger. They are read off the program (`smoothConditions`,
+`Rev/PatternConditions.lean`), at every value of the reads, and `foo.fwdKernel_smooth` is then the proof of
+smoothness from them. `(assuming := (h : P) …)` adds hypotheses on the other arguments, and
+`(smooth := proof)` gives the proof of `K.SmoothRun rules allActive params bufs xs I` at the arguments of `foo`
+instead, for a local function that is smooth under a condition that is not a condition on its operations at
+every value of the reads.
 
 These are second elaborators of the syntax of `kernel_fwd` and `kernel_rev` (`Fwd/Command.lean`), which they
 leave to the first ones when `foo` is not a `PatternKernel.run`.
@@ -189,6 +196,10 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
         of a type without a tangent"
     let closedS ← exprToSyntax (mkAppN (mkConst closedName lvls) others)
     let smoothName := foo ++ `fwdKernel_smooth
+    -- the conditions of the operations of the local function, when it does not pass the check: premises of the
+    -- rules (`Rev/PatternConditions.lean`)
+    let mut conds : Array Lean.Expr := #[]
+    let mut byConds := false
     if smooth?.isNone then
       let saved ← saveState
       try
@@ -197,11 +208,29 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
             (`{cmd}`)."
       catch _ =>
         saved.restore
-        throwError "{cmd}: the local function of the kernel of {.ofConstName foo} does not pass \
-          `PatternKernel.smoothCheck`: an operation at a differentiated operand may have no derivative (a \
-          division, a square root, a comparison). When it has one under a condition on the inputs, state the \
-          condition with `(assuming := (h : …))` and give the proof of `PatternKernel.SmoothRun …` with \
-          `(smooth := …)`"
+        let thm ← elabTerm (← `(PatternKernel.Lemmas.smoothRun_of_smoothAt (R := $RS) $KS $rulesS allActive
+          $paramsS $bufsS)) none
+        synthesizeSyntheticMVarsNoPostponing
+        let P := (← whnf (← instantiateMVars (← inferType thm))).bindingDomain!
+        let (cs, proof) ←
+          try NumLeanADKernel.SmoothConditions.smoothConditions P
+          catch ex =>
+            throwError "{cmd}: the local function of the kernel of {.ofConstName foo} does not pass \
+              `PatternKernel.smoothCheck` (an operation at a differentiated operand may have no derivative: a \
+              division, a square root, a comparison), and its conditions could not be read off the program:\
+              {indentD ex.toMessageData}\nState the condition with `(assuming := (h : …))` and give the proof of \
+              `PatternKernel.SmoothRun …` with `(smooth := …)`"
+        conds := cs
+        byConds := true
+        let type ← instantiateMVars (← mkForallFVars others (← inferType proof))
+        let value ← instantiateMVars (← mkLambdaFVars others proof)
+        if type.hasFVar || value.hasFVar || type.hasMVar || value.hasMVar then
+          throwError "{cmd}: the conditions of the local function of {.ofConstName foo} depend on a named \
+            argument:{indentExpr type}"
+        addDecl (.thmDecl { name := smoothName, levelParams := info.levelParams, type, value })
+        addDocStringCore smoothName s!"The local function of `{foo}` meets no point without a derivative at any \
+          slot values, under the conditions of its operations (`{cmd}`, `smoothConditions`): the premises of \
+          the rules of `{foo}`."
     -- the forward derivative: the value and one launch of the tangent program
     let fwdName := foo ++ `fwdDeriv
     let fooApp ← exprToSyntax (mkAppN (mkConst foo lvls) xs)
@@ -222,7 +251,9 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
     let classes ← [← `(NumLean.ToReal $RS), ← `(NumLean.LawfulROps $RS), ← `(NumLean.TensorRingOps $RsS $RS),
       ← `(NumLean.LawfulTensorRingOps $RsS $RS)].mapM pure
     withClasses classes fun zs => do
-      elabBinders (assumed.map (·.raw)) fun hyps => do
+      elabBinders (assumed.map (·.raw)) fun hyps₀ =>
+      withLocalDeclsDND (conds.mapIdx fun k ty => (Name.mkSimple s!"hsmooth{k + 1}", ty)) fun hsm => do
+        let hyps := hyps₀ ++ hsm
         let V := mkIdent `V
         let v := mkIdent `v
         let dv := mkIdent `dv
@@ -241,10 +272,15 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
         -- smoothness, as a function of the named arguments
         let SM : Term ← match smooth? with
           | none =>
-            let sm ← exprToSyntax (mkAppN (mkConst smoothName lvls) others)
             let unders ← named.mapM fun _ => `(_)
-            `(fun $unders* => PatternKernel.Lemmas.smoothRun_of_check $KS $rulesS allActive $sm $paramsS $bufsS
-              (_ : Ins $RS (PatternKernel.xTys $KS)) $IS)
+            if !byConds then
+              let sm ← exprToSyntax (mkAppN (mkConst smoothName lvls) others)
+              `(fun $unders* => PatternKernel.Lemmas.smoothRun_of_check $KS $rulesS allActive $sm $paramsS $bufsS
+                (_ : Ins $RS (PatternKernel.xTys $KS)) $IS)
+            else
+              let sm ← exprToSyntax (mkAppN (mkConst smoothName lvls) (others ++ hsm))
+              `(fun $unders* => PatternKernel.Lemmas.smoothRun_of_smoothAt $KS $rulesS allActive $paramsS $bufsS
+                $sm (_ : Ins $RS (PatternKernel.xTys $KS)) $IS)
           | some sm => do
             let ty ← elabType (← `(PatternKernel.SmoothRun (R := $RS) $KS $rulesS allActive $paramsS $bufsS $xsS $IS))
             let e ← withoutErrToSorry (elabTermEnsuringType sm ty)

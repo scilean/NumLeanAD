@@ -37,6 +37,7 @@ import NumLeanADKernel.Rev.PatternEval
 import NumLeanADKernel.Rev.PatternRun
 import NumLeanADKernel.Rev.PatternDeriv
 import NumLeanADKernel.Rev.PatternRev
+import NumLeanADKernel.Rev.PatternConditions
 import NumLeanADKernel.Rev.PatternCommand
 import NumLeanADKernel.Rev.PatternExample
 import NumLeanADKernel.Rev.PatternAxis

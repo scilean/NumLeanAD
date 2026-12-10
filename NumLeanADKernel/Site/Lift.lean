@@ -36,13 +36,17 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    tangent, with its `HasFwdFDeriv` rule; and, when the program reads its active tensors at the index of the work
    item only, `L.arg_….revDeriv` with its `HasRevFDeriv` and `HasRevFDerivUpdate` rules. When the reverse rules
    are refused, `kernel_fwd` alone.
-4. **Reverse mode through access patterns.** A reverse goal on a launch whose reverse rules are refused (the
-   program reads an active tensor away from the index of its work item, or at it in the row-major form of a
-   launch with two axes): the site is the launch `foo.jitOfFn_1.reads_p₀…b₀…`, a `PatternKernel.run` of the
+4. **The launch through access patterns.** A goal on a launch whose rule is refused (a reverse goal on a
+   program that reads an active tensor away from the index of its work item, or at it in the row-major form of
+   a launch with two axes; a goal of either mode on a program with an operation that has no derivative
+   everywhere): the site is the launch `foo.jitOfFn_1.reads_p₀…b₀…`, a `PatternKernel.run` of the
    kernel with the reads of its active tensors and its active scalars as the slots of access patterns
-   (`patternSite?`, `Site/Pattern.lean`). Its reverse rules are those of
-   `Rev/PatternCommand.lean`: the reverse sweep of the item into the buffer of the slot cotangents, and the
-   transposes of the patterns.
+   (`patternSite?`, `Site/Pattern.lean`). Its rules are those of `Rev/PatternCommand.lean`: forward, one launch
+   of the tangent program; reverse, the sweep of the item into the buffer of the slot cotangents, and the
+   transposes of the patterns. For a division by a differentiated value, `sqrt`, `log`, `abs`, `min`, `max`
+   they take the conditions of the operations as premises (`∀ v : R, 1 + ROps.exp v ≠ 0`,
+   `Rev/PatternConditions.lean`), which the engine leaves to its discharger: `autodiff foo in x (disch := …)`
+   as for a division in a function without kernels.
 
 5. **Maps.** `x.map f` and `x.zipWith f y` are sites of the kernel of their tree (`mapSite?`, `Site/Map.lean`):
    the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
@@ -57,7 +61,7 @@ with the rules of `Tensor.ofFn`, a loop on the host: elements that are small
 tensors, a kernel that is not a closed term, an active input that is not a real scalar or a tensor of reals, a
 goal of a relation other than `HasFwdFDeriv`, `HasRevFDeriv` and `HasRevFDerivUpdate`, a reverse goal on a kernel
 whose reads of an active tensor are not of a recognised kind (`ReadKind`: at the index of the work item, in its
-row), a program that fails the smoothness check.
+row, along an axis, at a fixed distance).
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
 `set_option autodiff.kernelSites false` leaves every site to its specification;
 `set_option autodiff.kernelSites.required true` makes it an error that a site with an input that depends on the
@@ -240,7 +244,7 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
   if e'.hasMVar || proof.hasMVar then
     trace[NumLeanAD.kernelSite] "{name}: its arguments are not determined by the site"
     return none
-  trace[NumLeanAD.kernelSite] "{name} in {active}: reverse mode through access patterns"
+  trace[NumLeanAD.kernelSite] "{name} in {active}: the launch through access patterns"
   return some (e', proof)
 
 /-- **A site as a launch that has rules**: the new term and the proof that the site is equal to it, or `none`
@@ -331,8 +335,10 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
     addDocStringCore name s!"The kernel site `{name.getPrefix}` as one launch of its kernel, with the captured \
       parameters `p₀ …` and tensors `b₀ …` as arguments (`NumLeanADKernel/Site/Lift.lean`)."
   unless ← ensureRules name active mode do
-    -- a reverse goal on a launch that reads away from the index of its work item: the reads as access patterns
-    if mode == .rev then
+    -- a reverse goal on a launch that reads away from the index of its work item, or a goal on a launch with an
+    -- operation that has no derivative everywhere: the reads as access patterns, whose rules take the
+    -- conditions of the operations as premises
+    if mode != .spec then
       if let some r ← patternSite? s h₀ rhs name decls actuals active activeParams activeBufs then return some r
     return ← refuse m!"{name} in {active}: no rule for this goal"
   let L := mkAppN (mkAppN (mkConst name (cl.levelArgs.toList)) cl.exprArgs) actuals
