@@ -76,6 +76,9 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `DataSynth/Memo.lean` — `withMemo`/`memoized`: one synthesis and one kernel check per goal inside a scope.
 - `DataSynth/Preprocess.lean` — `@[data_synth_preprocess prio]`: a `Preprocessor` rewrites the function of a goal
   before the engine runs (`withPreprocess`, around `synthOf` and the simprocs); the proof is carried back.
+  `rewriteBelowLets`: a rewriting by `Simp` applied also below the `let`s at the head of a function whose body
+  depends on the value (a kernel site that captures the variable of a `let`); `letsToHaves` for what the engine
+  returns.
 - `DataSynth/Simproc.lean` — `fwdFDeriv_simproc`, `revFDeriv_simproc`, `revFDerivUpdate_simproc`.
 - `DataSynth/Elab.lean` — the `data_synth` tactic, `data_synth.check`, the term `data_synth% (R … f)`.
 - `Assuming.lean` — `assuming [insts] (_ : RCLike R := rclikeOfOps R) in e rewrite_by conv`: elaborate under assumed

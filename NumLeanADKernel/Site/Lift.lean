@@ -59,7 +59,10 @@ goal of a relation other than `HasFwdFDeriv`, `HasRevFDeriv` and `HasRevFDerivUp
 whose reads of an active tensor are not of a recognised kind (`ReadKind`: at the index of the work item, in its
 row), a program that fails the smoothness check.
 `set_option trace.NumLeanAD.kernelSite true` says what was done with each site and why;
-`set_option autodiff.kernelSites false` leaves every site to its specification.
+`set_option autodiff.kernelSites false` leaves every site to its specification;
+`set_option autodiff.kernelSites.required true` makes it an error that a site with an input that depends on the
+variable is left to its specification (for a function whose derivative has to be launches: a test of what is
+covered, a benchmark).
 -/
 
 public meta section
@@ -73,6 +76,19 @@ register_option autodiff.kernelSites : Bool := {
   defValue := true
   descr := "differentiate a `Tensor.ofFnK` site as a launch of the derivative of its kernel; when off, as the \
     `Tensor.ofFn` of its body" }
+
+register_option autodiff.kernelSites.required : Bool := {
+  defValue := false
+  descr := "an error when a `Tensor.ofFnK` site that depends on the variable is not differentiated as a launch of \
+    the derivative of its kernel" }
+
+/-- A site is left to its specification: a trace, and an error under `autodiff.kernelSites.required`. -/
+def refuse {α : Type} (msg : MessageData) : MetaM (Option α) := do
+  if autodiff.kernelSites.required.get (← getOptions) then
+    throwError "kernel site: {msg}\nThe site is not differentiated as a launch of its kernel \
+      (`autodiff.kernelSites.required`); `set_option trace.NumLeanAD.kernelSite true` says what was tried."
+  trace[NumLeanAD.kernelSite] msg
+  return none
 
 /-- What a goal asks of a site: the forward rule, the reverse rules, or the specification. -/
 inductive Mode where
@@ -233,10 +249,14 @@ variable that is not in it is bound inside the function of the goal. `name?` nam
 does not (a map). -/
 def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Name := none) :
     MetaM (Option (Expr × Expr)) := do
-  let some s ← KSite.parse? e
-    | trace[NumLeanAD.kernelSite] "not a site of scalars with a literal certificate and a closed kernel"
-      return none
+  -- a variable that is bound inside the function of the goal. The variable of a `let` at the head of the function
+  -- (`rewriteBelowLets`) is one whatever its value: the rule of the engine for a `let` differentiates the body in
+  -- the variable too
   let dep (t : Expr) : Bool := t.hasAnyFVar fun id => !outer.contains id
+  let some s ← KSite.parse? e
+    | if dep e then return ← refuse m!"not a site of scalars with a literal certificate and a closed kernel"
+      trace[NumLeanAD.kernelSite] "not a site of scalars with a literal certificate and a closed kernel"
+      return none
   -- the arguments of the launch: a parameter, the tensor of a buffer of reals, or a buffer as it is
   let mut decls : Array (Name × Expr) := #[]
   let mut actuals : Array Expr := #[]
@@ -250,8 +270,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
     actuals := actuals.push p
     if dep p then
       unless (← whnf s.pTys[i]!).isConstOf ``NumLean.KernelLang.Ty.real do
-        trace[NumLeanAD.kernelSite] "the parameter{indentExpr p}\nis not a real and depends on the variable"
-        return none
+        return ← refuse m!"the parameter{indentExpr p}\nis not a real and depends on the variable"
       active := active.push name
     activeParams := activeParams.push (dep p)
   for h : j in [0:s.bEntries.size] do
@@ -273,8 +292,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
       actuals := actuals.push b
       activeBufs := activeBufs.push false
       if dep b then
-        trace[NumLeanAD.kernelSite] "the buffer{indentExpr b}\nis not a tensor of reals and depends on the variable"
-        return none
+        return ← refuse m!"the buffer{indentExpr b}\nis not a tensor of reals and depends on the variable"
   if active.isEmpty then
     trace[NumLeanAD.kernelSite] "no input of the site depends on the variable"
     return none
@@ -305,8 +323,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
   match (← getEnv).find? name with
   | some info =>
     unless info.value? == some cl.value do
-      trace[NumLeanAD.kernelSite] "{name} exists and is another launch"
-      return none
+      return ← refuse m!"{name} exists and is another launch"
   | none =>
     addAndCompile (.defnDecl {
       name, levelParams := cl.levelParams.toList, type := cl.type, value := cl.value
@@ -317,8 +334,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
     -- a reverse goal on a launch that reads away from the index of its work item: the reads as access patterns
     if mode == .rev then
       if let some r ← patternSite? s h₀ rhs name decls actuals active activeParams activeBufs then return some r
-    trace[NumLeanAD.kernelSite] "{name} in {active}: no rule for this goal"
-    return none
+    return ← refuse m!"{name} in {active}: no rule for this goal"
   let L := mkAppN (mkAppN (mkConst name (cl.levelArgs.toList)) cl.exprArgs) actuals
   -- over `Fin n` the launch is the site; over another index type, its reindexing (`x.reindex rfl` is `x` by
   -- the eta rule of `Tensor` when the index type is the same)
@@ -330,8 +346,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
       let e' := mkApp2 rhs.appFn!.appFn! L rhs.appArg!
       let goal ← mkEq s.e e'
       unless ← isDefEq hT goal do
-        trace[NumLeanAD.kernelSite] "{name}: the launch is not the site by definition{indentExpr goal}"
-        return none
+        return ← refuse m!"{name}: the launch is not the site by definition{indentExpr goal}"
       pure (e', goal)
   trace[NumLeanAD.kernelSite] "{name} in {active}"
   return some (e', ← mkExpectedTypeHint h₀ goal)
@@ -370,8 +385,10 @@ def kernelSites : NumLeanAD.DataSynth.Preprocessor := fun pre => withDefault do
       -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/Map.lean`)
       | none => return .continue
     else return .continue
-  let (r, _) ← Simp.main f ctx (methods := { pre := site })
-  if r.expr == f then return none
-  return some (r.expr, ← r.getProof)
+  -- also below a `let` whose value a site captures (`rewriteBelowLets`)
+  NumLeanAD.DataSynth.rewriteBelowLets (f := f) fun e => do
+    let (r, _) ← Simp.main e ctx (methods := { pre := site })
+    if r.expr == e then return none
+    return some (r.expr, ← r.getProof)
 
 end NumLeanADKernel.Site

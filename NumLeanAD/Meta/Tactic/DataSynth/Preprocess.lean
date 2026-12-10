@@ -25,7 +25,9 @@ with its rules (`NumLeanADKernel/Site/`).
   to `f`. Every entry of the engine goes through it (the tactic,
   `data_synth%`, the simprocs);
 * `letsToHaves`: in what the engine returns, a `let` whose body does not depend on its value but which
-  `Lean.Meta.letToHave` does not recognise as such is a `have`, so that `simp` normalizes under it.
+  `Lean.Meta.letToHave` does not recognise as such is a `have`, so that `simp` normalizes under it;
+* `rewriteBelowLets rw f`: a rewriting `rw` by `Simp`, applied also below the `let`s at the head of `f` whose body
+  depends on the value (a `Tensor.ofFnK` site that captures a `let`-bound tensor), where `Simp` does not rewrite.
 
 A preprocessor runs on every goal, so it must return `none` fast when it has nothing to do.
 -/
@@ -117,6 +119,72 @@ where
     | .mdata _ b, .mdata _ b' => return e.updateMData! (← go b b')
     | .proj _ _ b, .proj _ _ b' => return e.updateProj! (← go b b')
     | _, _ => return e
+
+/-- **A rewriting of a function, also below the `let`s at its head.** `Simp` does not rewrite in the body of
+`let x := v; b` when `b` depends on the value `v` (it simplifies by definition only), and a `Tensor.ofFnK` site
+that captures a `let`-bound tensor is such a body: its certificate is about the value. So in
+
+    fun x => let s := Tensor.ofFnK …; Tensor.ofFnK fun i => x[i] * s[i]
+
+the second site is out of the reach of a preprocessor that rewrites by `Simp`.
+
+`rw e` is such a rewriting: the new term and the proof of the equation, or `none`. For a function with a `let`
+that is not a `have`, it is applied below the binders and the `let`s at the head of the function, whose variables
+are local definitions there (`lambdaLetTelescope`): to the body, and then from the innermost `let` outwards to
+the value of each `let` whose rewritten rest no longer depends on that value (checked by typechecking the rest with
+the variable opaque; such a `let` becomes a `have`). The equation of two terms under the same `let` is the
+equation of the two `let`s, by definition. Last, `rw` is applied to the whole function, for what is not at its
+head. -/
+def rewriteBelowLets (rw : Expr → MetaM (Option (Expr × Expr))) (f : Expr) : MetaM (Option (Expr × Expr)) := do
+  unless (f.find? fun s => s.isLet && !s.letNondep!).isSome do return ← rw f
+  let below? ← lambdaLetTelescope f fun xs body => do
+    let mut lhs := body
+    let mut rhs := body
+    -- the proof of `lhs = rhs`, once something was rewritten
+    let mut pf? : Option Expr := none
+    if let some (body', h) ← rw body then
+      rhs := body'
+      pf? := some h
+    for x in xs.reverse do
+      let decl ← x.fvarId!.getDecl
+      if decl.isLet then
+        let lhs' ← mkLetFVars #[x] lhs (usedLetOnly := false) (generalizeNondepLet := false)
+        let mid ← mkLetFVars #[x] rhs (usedLetOnly := false) (generalizeNondepLet := false)
+        if let some pf := pf? then
+          pf? := some (← mkExpectedTypeHint
+            (← mkLetFVars #[x] pf (usedLetOnly := false) (generalizeNondepLet := false)) (← mkEq lhs' mid))
+        -- the value, when the rest does not depend on it
+        let rest := rhs.abstract #[x]
+        let g := Expr.lam decl.userName decl.type rest .default
+        let mut new := mid
+        if let some (v', hv) ← rw decl.value then
+          if ← isTypeCorrect g then
+            new := .letE decl.userName decl.type v' rest true
+            let pv ← mkExpectedTypeHint (← mkCongrArg g hv) (← mkEq mid new)
+            pf? := some (← match pf? with
+              | some pf => mkEqTrans pf pv
+              | none => pure pv)
+        lhs := lhs'
+        rhs := new
+      else
+        let lhs' ← mkLambdaFVars #[x] lhs
+        let rhs' ← mkLambdaFVars #[x] rhs
+        if let some pf := pf? then
+          pf? := some (← mkAppOptM ``funext #[none, none, lhs', rhs', ← mkLambdaFVars #[x] pf])
+        lhs := lhs'
+        rhs := rhs'
+    match pf? with
+    | some pf => return some (rhs, ← mkExpectedTypeHint pf (← mkEq f rhs))
+    | none => return none
+  let (f₁, h₁?) ← match below? with
+    | some (f₁, h₁) => pure (f₁, some h₁)
+    | none => pure (f, none)
+  -- the whole function: what is not at its head
+  match ← rw f₁, h₁? with
+  | some (f₂, h₂), some h₁ => return some (f₂, ← mkEqTrans h₁ h₂)
+  | some (f₂, h₂), none => return some (f₂, h₂)
+  | none, some h₁ => return some (f₁, h₁)
+  | none, none => return none
 
 /-- `synth` on the goal `pre = R K … f` after the registered preprocessors: each may replace `f` by an equal
 function; the engine runs on the last one, and its proof of `R K … f̃ f'` is transported to `R K … f f'`

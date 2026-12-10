@@ -272,6 +272,22 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   `NumLeanAD/Rules/NumLean/Map.lean`).
 * **Sites inside sites.** The arguments of a lifted launch are visited, so a tensor that a site captures can be a
   site (`squash` in `Site/Example.lean`: a map of a `Tensor.ofFnK`).
+* **Sites in sequence.** `let s := Tensor.ofFnK …; Tensor.ofFnK fun i => x[i] * s[i]` is the usual way to write
+  two launches, and the certificate that `compile_ofFn` writes for the second site is about the value of `s`
+  (its `result` is a function of the variables of the definition, with the `let` unfolded). The body of the `let`
+  therefore depends on the value, and `Simp`, by which the preprocessors rewrite, only simplifies by definition
+  there: until 2026-12-10 such a function was not differentiable at all, with or without the kernel library ("no
+  rule for `Tensor.ofFnK`"). `DataSynth.rewriteBelowLets` (`NumLeanAD/Meta/Tactic/DataSynth/Preprocess.lean`)
+  opens the binders and the `let`s at the head of the function, rewrites the body there, and then the value of
+  every `let` whose rest no longer depends on it, from the innermost outwards; both preprocessors use it
+  (`chain` in `Site/Example.lean`, `stages` in the timing program). A `let` inside an argument or under another
+  term is not reached.
+* **A site without the variable stays its launch.** The preprocessor of the specification leaves a site that
+  mentions no variable bound inside the function of the goal: it is a constant of the goal, computed by the
+  compiled kernel of the site (before, it became `Tensor.ofFn` and a loop on the host).
+* **`set_option autodiff.kernelSites.required true`** makes it an error that a site which depends on the variable
+  is left to its specification. `Site/Example.lean` sets it, so a change that sends one of its sites to the
+  specification is noticed (it found two: `x[i.succ.succ]` and `x[i.castSucc]` of a longer tensor).
 * **What a site gets today.**
   | site | forward | reverse |
   |---|---|---|

@@ -12,6 +12,10 @@ The derivative of a site is a launch of the derivative of its kernel (`NumLeanAD
 derivative program of the own index, or, in reverse mode, of the kernel with its reads as the slots of access
 patterns (`NumLeanADKernel/Site/Pattern.lean`). A site that the kernel rules do not cover is differentiated as
 its specification `Tensor.ofFn`.
+
+The file sets `autodiff.kernelSites.required`: a site of these examples that is not differentiated as a launch is
+an error here, so that a change which sends one of them to its specification is noticed. The last example, which
+is about the specification, turns it off.
 -/
 
 open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD
@@ -19,6 +23,8 @@ open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD
 namespace NumLeanADKernel.Site.Example
 
 variable {R Rs : Type} [RealModelOps R Rs]
+
+set_option autodiff.kernelSites.required true
 
 /-! ### Two tensors read at the own index -/
 
@@ -870,6 +876,69 @@ autodiff poly in a x
 #guard_msgs in
 #eval (poly.revDeriv (⊞[1.0, 2.0, 3.0] : Float64^[3]) (⊞[2.0, -1.0] : Float64^[2])).2 ⊞[1.0, 10.0]
 
+/-! ### Sites in sequence -/
+
+/-- Three launches, each reading the result of the one before through a `let`. The certificate of a site that
+captures the variable of a `let` is about the value of the `let`, so the body of the `let` depends on the value
+and `Simp` does not rewrite in it; the preprocessors reach it through `DataSynth.rewriteBelowLets`. The
+derivative is the three derivative launches in sequence and their pullbacks in the opposite order. (A site of such
+a sequence that does not depend on the variable stays the launch that it is: `scaled` in
+`Site/ModuleExample.lean`.) -/
+def chain {n : Nat} (x : R^[n]) : R^[n] :=
+  let s : R^[n] := Tensor.ofFnK fun i => x[i] * x[i]
+  let t : R^[n] := Tensor.ofFnK fun i => s[i] + x[i]
+  Tensor.ofFnK fun i => x[i] * t[i]
+
+autodiff chain in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.chain.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let x_1 := chain.jitOfFn_1.launch.arg_b0.revDeriv x;
+  let w := x_1.1;
+  let dF := x_1.2;
+  let x_2 := chain.jitOfFn_2.launch.arg_b0b1.revDeriv w x;
+  let w := x_2.1;
+  let dF_1 := x_2.2;
+  let x := chain.jitOfFn_3.launch.arg_b0b1.revDeriv x w;
+  let w := x.1;
+  let dF_2 := x.2;
+  (w, fun dy =>
+    let x := dF_2 dy;
+    let db0 := x.1;
+    let db1 := x.2;
+    let x := dF_1 db1;
+    let db0_1 := x.1;
+    let db1 := x.2;
+    let dv₂ := db0 + db1;
+    let db0 := dF db0_1;
+    let dv := dv₂ + db0;
+    dv)
+-/
+#guard_msgs in
+#print chain.revDeriv
+
+-- `x (x² + x)` has the derivative `3 x² + 2 x`: the pullback of ones, and the tangent in the direction of ones
+/-- info: ([5.000000,16.000000,21.000000], [5.000000,16.000000,21.000000]) -/
+#guard_msgs in
+#eval ((chain.revDeriv (⊞[1.0, 2.0, -3.0] : Float64^[3])).2 ⊞[1.0, 1.0, 1.0],
+  (chain.fwdDeriv (⊞[1.0, 2.0, -3.0] : Float64^[3]) ⊞[1.0, 1.0, 1.0]).2)
+
+/-- The same program without the kernel library's preprocessor: every site is its specification, which the
+preprocessor of the core library reaches below the `let`s in the same way. -/
+def chainSpec {n : Nat} (x : R^[n]) : R^[n] :=
+  let s : R^[n] := Tensor.ofFnK fun i => x[i] * x[i]
+  let t : R^[n] := Tensor.ofFnK fun i => s[i] + x[i]
+  Tensor.ofFnK fun i => x[i] * t[i]
+
+set_option autodiff.kernelSites false in
+autodiff chainSpec in x
+
+/-- info: [5.000000,16.000000,21.000000] -/
+#guard_msgs in
+#eval (chainSpec.revDeriv (⊞[1.0, 2.0, -3.0] : Float64^[3])).2 ⊞[1.0, 1.0, 1.0]
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
@@ -1009,6 +1078,7 @@ not one of the recognised reads (`ReadKind`), so reverse mode is the derivative 
 def symm {n : Nat} (x : R^[n, n]) : R^[n, n] :=
   Tensor.ofFnK fun ij => x[ij] * x[ij.2, ij.1]
 
+set_option autodiff.kernelSites.required false in
 autodiff symm in x
 
 /--

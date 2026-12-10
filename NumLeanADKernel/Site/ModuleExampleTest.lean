@@ -31,3 +31,7 @@ info: [4.000000,2.000000]
 /-- info: [2.000000,30.806046,316.770633] -/
 #guard_msgs in
 #eval (smooth.revDeriv (⊞[0.0, 1.0, 2.0] : Float64^[3])).2 ⊞[1.0, 10.0, 100.0]
+
+-- `scaled` is not run here: its first site stays a launch of the compiled kernel of the site, which this library
+-- does not link for the interpreter. `stages` in `Benchmarks/NumLeanADSiteBench.lean` runs such a program
+-- compiled, against its specification.

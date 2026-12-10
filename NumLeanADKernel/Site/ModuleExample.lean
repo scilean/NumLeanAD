@@ -13,7 +13,7 @@ public import NumLeanADKernel.Site.Lift
 
 The library is in the module system, so a `module` file (the GradBench programs are) that imports
 `NumLeanADKernel.Site.Lift` gets the derivatives of its kernel sites as launches. Two functions with sites and
-their derivatives, as in `Site/Example.lean`; `Site/ModuleExampleTest.lean` imports this file and runs them, so
+their derivatives, as in `Site/Example.lean`, and two sites in sequence; `Site/ModuleExampleTest.lean` imports this file and runs them, so
 the definitions that the preprocessor generates here (`weighted.jitOfFn_1.reads_b1.revDeriv`, …) are checked to
 be visible and compiled for a module that imports this one.
 -/
@@ -69,5 +69,40 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 -/
 #guard_msgs in
 #print smooth.revDeriv
+
+/-- Two sites in sequence, the first without the variable: it stays the launch that it is, computed by the
+compiled kernel of its site, and the launch of the second is differentiated in `x` and in `s` (the engine's rule
+of a `let` asks for both). -/
+def scaled {n : Nat} (x y : R^[n]) : R^[n] :=
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  Tensor.ofFnK fun i => x[i] * s[i]
+
+autodiff scaled in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.ModuleExample.scaled.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x y =>
+  have y₁ :=
+    Tensor.ofFnK (fun i => y[i] * y[i])
+      {
+        kernel :=
+          { sig := { params := [], bufs := [KernelLang.Ty.real] },
+            body :=
+              KernelLang.Body.ret
+                (KernelLang.Expr.rbin KernelLang.RBin.mul (KernelLang.Expr.load KernelLang.Var.here KernelLang.Expr.gid)
+                  (KernelLang.Expr.load KernelLang.Var.here KernelLang.Expr.gid)) },
+        params := PUnit.unit, ins := (KernelLang.AnyBuf.ofTensor (KernelLang.flatT y), PUnit.unit), evalAt_eq := ⋯,
+        result := scaled.jitOfFn_1 y, result_eq := ⋯ };
+  have x := scaled.jitOfFn_2.launch.arg_b0b1.revDeriv x y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    db0)
+-/
+#guard_msgs in
+#print scaled.revDeriv
 
 end NumLeanADKernel.Site.ModuleExample

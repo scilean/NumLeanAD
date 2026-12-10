@@ -21,7 +21,10 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
 * `smooth`: a map over `n²` entries (the derivative program of the kernel of the tree);
 * `pdist`: the squared distances of all pairs of `n` points and `n` centres of the plane, differentiated in the
   centres (a read along the second axis: the reverse sweep, and a launch over the entries of the centres that
-  sums over the points).
+  sums over the points);
+* `stages`: three sites in sequence over `n²` entries, each reading the result of the one before through a `let`;
+  the first does not depend on the variable and stays the launch of its site in both columns. With `tanh` and a
+  division by a literal.
 
 Each row has the value and the pullback of one cotangent: one warm-up (the launches of the derivative kernels are
 compiled at their first call), then `reps` runs (default 20); the median and the minimum wall time in µs, the
@@ -65,10 +68,22 @@ def pdistSpec {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
   Tensor.ofFnK fun ij =>
     (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
 
+def stages {n : Nat} (y x : R^[n]) : R^[n] :=
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  let t : R^[n] := Tensor.ofFnK fun i => x[i] * s[i] + ROps.tanh x[i]
+  Tensor.ofFnK fun i => t[i] * t[i] / 2 + x[i]
+
+def stagesSpec {n : Nat} (y x : R^[n]) : R^[n] :=
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  let t : R^[n] := Tensor.ofFnK fun i => x[i] * s[i] + ROps.tanh x[i]
+  Tensor.ofFnK fun i => t[i] * t[i] / 2 + x[i]
+
 autodiff gray in x (rules := rev)
 autodiff weighted in x (rules := rev)
 autodiff smooth in x (rules := rev)
 autodiff pdist in C (rules := rev)
+set_option autodiff.kernelSites.required true in
+autodiff stages in x (rules := rev)
 
 set_option autodiff.kernelSites false
 
@@ -76,6 +91,7 @@ autodiff graySpec in x (rules := rev)
 autodiff weightedSpec in x (rules := rev)
 autodiff smoothSpec in x (rules := rev)
 autodiff pdistSpec in C (rules := rev)
+autodiff stagesSpec in x (rules := rev)
 
 end Programs
 
@@ -160,6 +176,8 @@ def main (args : List String) : IO Unit := do
   let pts := data 17 (Fin n × Fin 2)
   let ctr := data 19 (Fin n × Fin 2)
   row "pdist" reps (fun _ => both (pdist.revDeriv pts ctr) wImg) (fun _ => both (pdistSpec.revDeriv pts ctr) wImg)
+  let x₁ := data 23 (Fin (n * n))
+  row "stages" reps (fun _ => both (stages.revDeriv y x₁) w) (fun _ => both (stagesSpec.revDeriv y x₁) w)
 
 end NumLeanADSiteBench
 
