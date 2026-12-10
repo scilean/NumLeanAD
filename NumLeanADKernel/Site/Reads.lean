@@ -6,6 +6,7 @@ module
 
 public import NumLeanADKernel.Rev.PatternBroadcast
 public import NumLeanADKernel.Rev.PatternAxis
+public import NumLeanADKernel.Rev.PatternOffset
 public import NumLeanADKernel.Site.Launch
 public import NumLean.Kernel.IR.IndexLemmas
 
@@ -36,7 +37,9 @@ This file takes a per-element kernel to that form, and proves that the launch is
   of the item `i` and `x[i, j, c]` of the item `(i, j)` (`Expr.blockBase`). The forms of a launch with two axes
   name the parameters that hold the extent of the second axis, or a multiple of it (`DimOK`). In a launch with
   two axes also the reads along one axis (`axisFst s`, `axisSnd s`: `x[i]`, `x[i, c]` and `y[j]`, `y[j, c]` of
-  the item `(i, j)`, `Expr.axisBase`; the axis patterns, `Rev/PatternAxis.lean`). A real parameter that is
+  the item `(i, j)`, `Expr.axisBase`; the axis patterns, `Rev/PatternAxis.lean`), and in a launch with one axis
+  the read at a fixed distance from the item (`offset c`: `x[i + c]` of the item `i`, in a tensor with more
+  entries than there are items; `Rev/PatternOffset.lean`). A real parameter that is
   differentiated is an input of the kind `scalar`: a tensor with one entry that every item reads (the broadcast
   pattern, `Rev/PatternBroadcast.lean`). A buffer that is read in several of these ways is one input for each
   (`BufRole.input a cnt`).
@@ -334,6 +337,9 @@ inductive ReadKind where
   /-- In a launch with two axes, the entries of the row of the second index of the work item: `y[j]` and
   `y[j, c]` of the item `(i, j)`. -/
   | axisSnd (s : Nat)
+  /-- The entry at the distance `c` after the index of the work item, in a tensor with at least `c` entries more
+  than there are items: `x[i + c]` of the item `i`. -/
+  | offset (c : Nat)
   /-- A real scalar that every item reads: a parameter of the kernel that is differentiated. -/
   | scalar
   deriving DecidableEq, Repr
@@ -345,6 +351,7 @@ def ReadKind.pat (B : Sig) (nm m : IntExpr B) : ReadKind → AccessPattern B
   | .block s => .block B s
   | .axisFst s => .axisFst B s m
   | .axisSnd s => .axisSnd B s nm m
+  | .offset c => .offset B c nm
   | .scalar => .broadcast B nm
 
 /-- **The index expression is the index of the work item**: `gid`, or, in a launch with two axes, its row-major
@@ -390,6 +397,12 @@ an axis pattern. -/
 def Expr.axisSlot (ax s : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
   (e.axisBase ax s).bind fun c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
 
+/-- **The index expression is `gid + c`**: the forms are `gid` (`c = 0`) and `gid + c` with a literal `c`. -/
+def Expr.isOffset (c : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+  | _, .gid => c = 0
+  | _, .ibin .add .gid (.litInt c') => c' = (c : Int)
+  | _, _ => false
+
 /-- **The slot that an index expression reads**, for the reads of a kind. -/
 def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
   match κ with
@@ -397,6 +410,7 @@ def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e :
   | .block s => e.blockSlot dims s
   | .axisFst s => e.axisSlot 0 s
   | .axisSnd s => e.axisSlot 1 s
+  | .offset c => if e.isOffset c then some 0 else none
   | .scalar => none
 
 section Kinds
@@ -505,6 +519,19 @@ theorem Expr.Lemmas.eval_of_axisSlot (ax s : Nat) {Γ : List Ty} (e : Expr S Γ 
     rw [Expr.Lemmas.eval_of_axisBase ax s e b hb c ρ, Int.toNat_of_nonneg hc.1]
   · cases h
 
+/-- An index expression `gid + c` evaluates to it. -/
+theorem Expr.Lemmas.eval_of_isOffset (c : Nat) {Γ : List Ty} (e : Expr S Γ .int) (h : e.isOffset c = true)
+    (ctx : Ctx R S) (ρ : Env R Γ) : e.eval ctx ρ = (ctx.gid : Int) + (c : Int) := by
+  unfold Expr.isOffset at h
+  split at h
+  · obtain rfl : c = 0 := by simpa using h
+    simp [Expr.eval]
+  · rename_i c' _
+    have hc : c' = (c : Int) := by simpa using h
+    subst hc
+    rfl
+  · cases h
+
 /-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
 at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with
 the position of the item whose parameters of the extents hold the extents, when `m` evaluates to the extent of
@@ -517,6 +544,17 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
       (κ.pat B nm m).slotVal c x k = x.read (i.eval c₀ ρ) := by
   cases κ with
   | scalar => cases hk
+  | offset c =>
+    simp only [ReadKind.slot] at hk
+    split at hk
+    · rename_i ho
+      obtain rfl := Option.some.inj hk
+      refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid _ _ => ?_⟩
+      rw [Expr.Lemmas.eval_of_isOffset c i ho c₀ ρ]
+      simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.offset, Expr.eval, Cmp.evalInt, Env.get,
+        IBin.eval, hgid]
+      rfl
+    · cases hk
   | axisFst s =>
     obtain ⟨hks, hev⟩ := Expr.Lemmas.eval_of_axisSlot (R := R) 0 s i k hk
     refine ⟨hks, fun c₀ ρ c x hgid _ hm => ?_⟩

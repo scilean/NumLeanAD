@@ -24,7 +24,9 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item
    (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`); and, in
    a launch with two axes, the reads along one axis `gaxis 2 a` and `c + s * gaxis 2 a` (`x[i]`, `x[i, c]`,
-   `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`, `axisSnd`).
+   `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`, `axisSnd`); and `gid + c` with a literal `c`
+   (`x[i + c]` of the item `i`, `ReadKind.offset`: a buffer with such a read has its reads at `gid` as the
+   offset `0`, since its tensor is longer than the launch).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
@@ -36,7 +38,7 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    of the kernel of the site (`PatternKernel.Lemmas.ofSite_run`).
 4. **The rules.** `kernel_rev` of that launch in the active arguments (`Rev/PatternCommand.lean`), with the
    proofs that the patterns compute their relations (`identity_computes`, `block_computes`,
-   `broadcast_computes_toFin`, `axisFst_computes`, `axisSnd_computes`).
+   `broadcast_computes_toFin`, `axisFst_computes`, `axisSnd_computes`, `offset_computes`).
 
 `patternLaunch?` returns the launch, or `none` with the reason in the trace `NumLeanAD.kernelSite`.
 -/
@@ -185,6 +187,11 @@ def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
       (mkNatLit s)
   if isGidE dims i then
     return mkConst ``NumLean.KernelLang.ReadKind.own
+  -- `gid + c`
+  if i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (i.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add
+      && (i.getArg! 3).isAppOf ``NumLean.KernelLang.Expr.gid then
+    if let some c := litInt? (i.getArg! 4) then
+      if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
   for a in [0, 1] do
     if isAxis i a then return axis a 1
     if let some (_, s, e) := affine? i then
@@ -206,7 +213,13 @@ def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) : MetaM (Opti
       match readKind? dims e.appArg! with
       | some κ => ref.modify fun ks? => ks?.map fun ks => if ks.contains κ then ks else ks.push κ
       | none => ref.set none
-  return (← ref.get).filter (!·.isEmpty)
+  let some ks := (← ref.get).filter (!·.isEmpty) | return none
+  -- next to a read at an offset, the read at the index of the work item is the read at the offset `0`
+  if ks.any (·.isAppOf ``NumLean.KernelLang.ReadKind.offset) then
+    let zero := mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit 0)
+    return some <| (ks.map fun κ => if κ.isConstOf ``NumLean.KernelLang.ReadKind.own then zero else κ).foldl
+      (fun acc κ => if acc.contains κ then acc else acc.push κ) #[]
+  return some ks
 
 /-- The parameters that hold a multiple of the extent of the second axis: those of the index expressions of the
 program in the forms of a launch with two axes (`dimPair?`). -/
@@ -231,6 +244,8 @@ def kindPat (B nm m kind : Expr) : MetaM Expr := do
     mkAppM ``NumLean.KernelLang.AccessPattern.axisFst #[B, kind.appArg!, m]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisSnd then
     mkAppM ``NumLean.KernelLang.AccessPattern.axisSnd #[B, kind.appArg!, nm, m]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.offset then
+    mkAppM ``NumLean.KernelLang.AccessPattern.offset #[B, kind.appArg!, nm]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -246,6 +261,9 @@ def kindComputes (kind : Expr) : TermElabM Term := do
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl
         (by first | rfl | exact (Nat.mul_one _).symm | ring))
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.offset then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.offset_computes _ _ _ _ (by omega) _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisSnd then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisSnd_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl)) _ _ rfl

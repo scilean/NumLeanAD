@@ -229,7 +229,12 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      is one input for every kind of its reads** (`BufRole.input a cnt`, `readKinds?`): `x[i] * x[j]` of the item
      `(i, j)` makes a launch with two inputs, `foo.jitOfFn_1.reads_b0 b0 b0_1`, which the site applies to `x`
      twice (`eq_launch` is stated at equal arguments), and the engine adds the two cotangents as it does for any
-     variable that is used twice. A read is of the first input of its buffer whose kind recognises the index. An
+     variable that is used twice. A read is of the first input of its buffer whose kind recognises the index.
+     In a launch with one axis, `gid + c` with a literal `c ≥ 0` is the read at an offset (`ReadKind.offset c`,
+     `Rev/PatternOffset.lean`): `x[i.succ] - x[i.castSucc]` over `Fin n` with `x : R^[n + 1]` is the offsets `1`
+     and `0` (next to an offset, a read at `gid` is the offset `0`: the tensor is longer than the launch, so it
+     is not the identity pattern). That every read is in range is `n + c ≤ m` for the `m` entries of the tensor,
+     proved at the site by `omega` from the types; the kernel has no branch for a boundary. An
      active
      scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor
      with one entry, `Tensor.replicate a` at the site, which every item reads through the broadcast pattern; the
@@ -275,7 +280,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input (none for an input that has all the slots: `ofSlots`) |
   | reads along one axis of a launch over pairs (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: an outer product, a matrix scaled along an axis, all pairs of rows), mixed with the above | one launch of `Kernel.fwd` | access patterns: the sweep, then per input a launch over its entries that sums the other axis |
   | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is an input per kind of read, each delivered as above, and the cotangents are added |
-  | another read (`x[j, i]` of the item `(i, j)`, a neighbour); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
+  | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
+  | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
@@ -322,7 +328,7 @@ the kernel was written:
    | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`). An input that has all the slots of the kernel is delivered with no launch: the slot buffer is its cotangent (`PatternKernel.ofSlots`, `Rev/PatternDirect.lean`); with other inputs next to it, by a gather launch (a store from the sweep with several outputs is open, ask 4 and 7) |
    | axis | one index of a pair (`x[i]`, `y[j, c]` of the item `(i, j)`) | a reduction over the other axis: one work item per entry sums its row (its column) of slots, the stores independent | done for sites over pairs (`ReadKind.axisFst`, `axisSnd`); three axes open |
    | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for the scalar parameters of sites (`ReadKind.scalar`); a small array is open |
-   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`) |
+   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`, zero beyond the boundary); for sites, the offsets `c ≥ 0` of a launch with one axis whose reads are all in range (`ReadKind.offset`); two axes and a boundary branch are open |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
    | loop | an index that depends on a loop variable of the item | reduction, or scatter, per iteration | open (below) |
 
@@ -502,6 +508,8 @@ its pattern:
   `axisSnd_computes` (`Rev/PatternAxis.lean`): the reads along one axis of a launch over pairs are relations with
   their transposes, and the patterns compute them when their parameters hold the number of items and the extent
   of the second axis. `ReadKind.Lemmas.slotVal_of_slot` has the two kinds, so `ofSite_run` covers them.
+* `Rel.Lemmas.offset_transposed`, `AccessPattern.Lemmas.offset_computes` (`Rev/PatternOffset.lean`): the read at
+  a fixed offset, for a tensor with `n + c ≤ m` entries.
 * `Stmt.Lemmas.revC_spec`: the transpose is the adjoint of `Stmt.fwd`, for a pairing of tangents and cotangents
   over the locals of the source. It is algebra, with no smoothness hypothesis.
 * In every model: `gatherT_inPlace` and `oneK_inPlace` (the launches in place need no proof from the caller).

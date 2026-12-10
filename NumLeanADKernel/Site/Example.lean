@@ -671,6 +671,83 @@ autodiff selfDist in P
   (decide (Float.abs (dotF (gram.fwdDeriv x dx).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8),
     decide (Float.abs (dotF (selfDist.fwdDeriv P dP).2 w - rhs') < 1e-12), decide (Float.abs (fd' - rhs') < 1e-8))
 
+/-! ### Reads at a fixed distance from the item -/
+
+/-- A difference on a staggered grid: the item `i` of `n` reads the entries `i` and `i + 1` of a vector with
+`n + 1` entries (`load x gid`, `load x (gid + 1)`: `ReadKind.offset 0` and `offset 1`, two inputs). No read is
+out of range, so there is no branch for a boundary; the entry `j` gets the cotangent of the item `j - 1`
+through its slot at the offset `1` and of the item `j` through the other, each where there is such an item. -/
+def diff {n : Nat} (x : R^[n + 1]) : R^[n] :=
+  Tensor.ofFnK fun i => x[i.succ] * x[i.succ] - x[i.castSucc]
+
+autodiff diff in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.diff.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n + 1] → R^[n] × (R^[n] → R^[n + 1]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let x := diff.jitOfFn_1.reads_b0.revDeriv x x;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let db0 := x.1;
+    let db0_1 := x.2;
+    let dv := db0 + db0_1;
+    dv)
+-/
+#guard_msgs in
+#print diff.revDeriv
+
+/--
+info: def NumLeanADKernel.Site.Example.diff.jitOfFn_1.reads_b0.kernel : PatternKernel :=
+PatternKernel.ofReal [Ty.int, Ty.int] []
+  [AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here,
+    AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 0 fun {x} => Expr.param Var.here]
+  (Body.ret
+    (Expr.rbin RBin.sub
+      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0)) ((Expr.param Var.here).comp (Expr.litInt 0)))
+      ((Expr.param Var.here.there).comp (Expr.litInt 0))))
+-/
+#guard_msgs in
+#print diff.jitOfFn_1.reads_b0.kernel
+
+-- `∂/∂x[j] = 2 x[j] w[j - 1] − w[j]`, at `x = (1, 2, 3, 4)` and `w = (1, 10, 100)`
+/-- info: [-1.000000,-6.000000,-40.000000,800.000000] -/
+#guard_msgs in
+#eval (diff.revDeriv (⊞[1.0, 2.0, 3.0, 4.0] : Float64^[3 + 1])).2 ⊞[1.0, 10.0, 100.0]
+
+/-- A window of three entries, weighted by a vector at the index of the item: the second difference where the
+whole window is inside the data. -/
+def window {n : Nat} (y : R^[n]) (x : R^[n + 2]) : R^[n] :=
+  Tensor.ofFnK fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] * x[i.succ.castSucc] + x[i.succ.succ])
+
+autodiff window in y x
+
+/-- info: (true, true) -/
+#guard_msgs in
+#eval
+  let dotF {I : Type} {nI : Nat} [IndexType I nI] (u v : Tensor Float64 I) : Float64 :=
+    (List.finRange nI).foldl (fun s i => s + u[(IndexType.fromFin i : I)] * v[(IndexType.fromFin i : I)]) 0
+  let data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
+    Tensor.ofFn fun i => (Float.ofNat ((((IndexType.toFin i).val + seed) * 7919 + 13) % 4001) - 2000.0) * 0.0005
+  let shift {I : Type} {nI : Nat} [IndexType I nI] (x dx : Tensor Float64 I) (t : Float64) : Tensor Float64 I :=
+    Tensor.ofFn fun i => x[i] + t * dx[i]
+  let h : Float64 := 1e-5
+  let w := data 13 (Fin 6)
+  let y := data 1 (Fin 6)
+  let x := data 2 (Fin (6 + 2))
+  let dy := data 3 (Fin 6)
+  let dx := data 4 (Fin (6 + 2))
+  let (gy, gx) := (window.revDeriv y x).2 w
+  let rhs := dotF dy gy + dotF dx gx
+  let windowS (t : Float64) : Float64^[6] :=
+    let y := shift y dy t
+    let x := shift x dx t
+    Tensor.ofFn fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] * x[i.succ.castSucc] + x[i.succ.succ])
+  let fd := (dotF (windowS h) w - dotF (windowS (-h)) w) / (2 * h)
+  (decide (Float.abs (dotF (window.fwdDeriv y x (dy, dx)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
@@ -684,7 +761,7 @@ autodiff smooth in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := smooth.map_2.launch.arg_b0.revDeriv 2 x;
+  have x := smooth.map_1.launch.arg_b0.revDeriv 2 x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -698,7 +775,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.fwdDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {n} x p' =>
-  have y := smooth.map_2.launch.arg_b0.fwdDeriv 2 x p';
+  have y := smooth.map_1.launch.arg_b0.fwdDeriv 2 x p';
   y
 -/
 #guard_msgs in
