@@ -232,8 +232,9 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      variable that is used twice. A read is of the first input of its buffer whose kind recognises the index.
      In a launch with one axis, `gid + c` with a literal `c ≥ 0` is the read at an offset (`ReadKind.offset c`,
      `Rev/PatternOffset.lean`): `x[i.succ] - x[i.castSucc]` over `Fin n` with `x : R^[n + 1]` is the offsets `1`
-     and `0` (next to an offset, a read at `gid` is the offset `0`: the tensor is longer than the launch, so it
-     is not the identity pattern). That every read is in range is `n + c ≤ m` for the `m` entries of the tensor,
+     and `0`, and `i.succ.succ`, which `compile_ofFn` writes `(gid + 1) + 1`, is the offset `2` (`Expr.offset?`).
+     Next to an offset, or in a tensor that does not have the entries of the launch (`x[i.castSucc]` alone), a
+     read at `gid` is the offset `0`: the tensor is longer than the launch, so it is not the identity pattern. That every read is in range is `n + c ≤ m` for the `m` entries of the tensor,
      proved at the site by `omega` from the types; the kernel has no branch for a boundary. An
      active
      scalar parameter is an input too (`ReadKind.scalar`, `ParamRole.input`): the launch takes it as a tensor

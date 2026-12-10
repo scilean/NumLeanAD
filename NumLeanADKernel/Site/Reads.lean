@@ -397,11 +397,15 @@ an axis pattern. -/
 def Expr.axisSlot (ax s : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
   (e.axisBase ax s).bind fun c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
 
-/-- **The index expression is `gid + c`**: the forms are `gid` (`c = 0`) and `gid + c` with a literal `c`. -/
-def Expr.isOffset (c : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
-  | _, .gid => c = 0
-  | _, .ibin .add .gid (.litInt c') => c' = (c : Int)
-  | _, _ => false
+/-- **The distance of an index expression after the index of the work item**: `gid` is at `0`, and `e + c` with
+a literal `c` is `c` after `e` (`i.succ.succ` is `(gid + 1) + 1`). -/
+def Expr.offset? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
+  | _, .gid => some 0
+  | _, .ibin .add e (.litInt c) => e.offset?.map (· + c)
+  | _, _ => none
+
+/-- **The index expression is `gid + c`** (`Expr.offset?`). -/
+def Expr.isOffset (c : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Bool := e.offset? == some (c : Int)
 
 /-- **The slot that an index expression reads**, for the reads of a kind. -/
 def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
@@ -519,18 +523,27 @@ theorem Expr.Lemmas.eval_of_axisSlot (ax s : Nat) {Γ : List Ty} (e : Expr S Γ 
     rw [Expr.Lemmas.eval_of_axisBase ax s e b hb c ρ, Int.toNat_of_nonneg hc.1]
   · cases h
 
+/-- An index expression at the distance `k` after `gid` evaluates to `gid + k` (stated for an expression of any
+type that is an integer, for the induction). -/
+theorem Expr.Lemmas.eval_of_offset? {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) (ctx : Ctx R S) (ρ : Env R Γ) :
+    ∀ (k : Int), e.offset? = some k → ∀ hτ : τ = .int, (hτ ▸ e : Expr S Γ .int).eval ctx ρ = (ctx.gid : Int) + k := by
+  fun_induction Expr.offset? e with
+  | case1 =>
+    intro k h hτ
+    obtain rfl := Option.some.inj h
+    simp [Expr.eval]
+  | case2 e c ih =>
+    intro k h hτ
+    obtain ⟨k', hk', rfl⟩ := Option.map_eq_some_iff.mp h
+    have := ih k' hk' rfl
+    simp only [Expr.eval, IBin.eval] at this ⊢
+    rw [this, Int.add_assoc]
+  | case3 => intro k h; cases h
+
 /-- An index expression `gid + c` evaluates to it. -/
 theorem Expr.Lemmas.eval_of_isOffset (c : Nat) {Γ : List Ty} (e : Expr S Γ .int) (h : e.isOffset c = true)
-    (ctx : Ctx R S) (ρ : Env R Γ) : e.eval ctx ρ = (ctx.gid : Int) + (c : Int) := by
-  unfold Expr.isOffset at h
-  split at h
-  · obtain rfl : c = 0 := by simpa using h
-    simp [Expr.eval]
-  · rename_i c' _
-    have hc : c' = (c : Int) := by simpa using h
-    subst hc
-    rfl
-  · cases h
+    (ctx : Ctx R S) (ρ : Env R Γ) : e.eval ctx ρ = (ctx.gid : Int) + (c : Int) :=
+  Expr.Lemmas.eval_of_offset? e ctx ρ _ (by simpa [Expr.isOffset] using h) rfl
 
 /-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
 at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with

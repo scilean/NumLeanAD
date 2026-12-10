@@ -25,8 +25,9 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`); and, in
    a launch with two axes, the reads along one axis `gaxis 2 a` and `c + s * gaxis 2 a` (`x[i]`, `x[i, c]`,
    `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`, `axisSnd`); and `gid + c` with a literal `c`
-   (`x[i + c]` of the item `i`, `ReadKind.offset`: a buffer with such a read has its reads at `gid` as the
-   offset `0`, since its tensor is longer than the launch).
+   (`x[i + c]` of the item `i`, `ReadKind.offset`; `(gid + c₁) + c₂` is `gid + (c₁ + c₂)`, `Expr.offset?`). A
+   buffer with such a read, or whose tensor does not have the entries of the launch (`x[i.castSucc]` alone), has
+   its reads at `gid` as the offset `0`: its tensor is longer than the launch.
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
@@ -130,6 +131,15 @@ def litInt? (e : Expr) : Option Int :=
     | none => n.nat?.map Int.ofNat
   else none
 
+/-- An index expression `gid + c` with literals: `gid`, `gid + c`, `(gid + c₁) + c₂` (`Expr.offset?`). -/
+partial def gidPlus? (e : Expr) : Option Int :=
+  if e.isAppOf ``NumLean.KernelLang.Expr.gid then some 0
+  else if e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add then
+    match gidPlus? (e.getArg! 3), litInt? (e.getArg! 4) with
+    | some a, some c => some (a + c)
+    | _, _ => none
+  else none
+
 /-- The index `k` of the work item of a launch with two axes. -/
 def isAxis (e : Expr) (k : Nat) : Bool :=
   e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 && (e.getArg! 2).nat? == some 2 && (e.getArg! 3).nat? == some k
@@ -187,11 +197,9 @@ def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
       (mkNatLit s)
   if isGidE dims i then
     return mkConst ``NumLean.KernelLang.ReadKind.own
-  -- `gid + c`
-  if i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (i.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add
-      && (i.getArg! 3).isAppOf ``NumLean.KernelLang.Expr.gid then
-    if let some c := litInt? (i.getArg! 4) then
-      if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
+  -- `gid + c`, `(gid + c₁) + c₂`, …
+  if let some c := gidPlus? i then
+    if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
   for a in [0, 1] do
     if isAxis i a then return axis a 1
     if let some (_, s, e) := affine? i then
@@ -204,6 +212,13 @@ def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
   guard (isGidE dims e && 0 < s)
   return block s
 
+/-- The read of a buffer at the index of the work item, when the tensor of the buffer does not have the entries of
+the launch (it is longer: `x[i.castSucc]`): the read at the offset `0`. -/
+def ownAsOffset (ks : Array Expr) : Array Expr :=
+  let zero := mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit 0)
+  (ks.map fun κ => if κ.isConstOf ``NumLean.KernelLang.ReadKind.own then zero else κ).foldl
+    (fun acc κ => if acc.contains κ then acc else acc.push κ) #[]
+
 /-- The kinds of the reads of the buffer number `j` of a program, in the order of its loads; `none` when a load
 is not recognised. -/
 def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) : MetaM (Option (Array Expr)) := do
@@ -215,10 +230,7 @@ def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) : MetaM (Opti
       | none => ref.set none
   let some ks := (← ref.get).filter (!·.isEmpty) | return none
   -- next to a read at an offset, the read at the index of the work item is the read at the offset `0`
-  if ks.any (·.isAppOf ``NumLean.KernelLang.ReadKind.offset) then
-    let zero := mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit 0)
-    return some <| (ks.map fun κ => if κ.isConstOf ``NumLean.KernelLang.ReadKind.own then zero else κ).foldl
-      (fun acc κ => if acc.contains κ then acc else acc.push κ) #[]
+  if ks.any (·.isAppOf ``NumLean.KernelLang.ReadKind.offset) then return some (ownAsOffset ks)
   return some ks
 
 /-- The parameters that hold a multiple of the extent of the second axis: those of the index expressions of the
@@ -350,8 +362,15 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     if inp.activeBufs[j]! then
       let some ks ← readKinds? dims body j
         | trace[NumLeanAD.kernelSite] "{name}: a read of the buffer {j} is not at the index of the work item, \
-            in its row or along an axis (`ReadKind`)"
+            in its row, along an axis or at a fixed distance after the item (`ReadKind`)"
           return none
+      -- a tensor with other entries than the launch, read at `gid`: the offset `0`
+      let ks ← do
+        let ty ← whnfR inp.decls[inp.np + j]!.2
+        if ks.any (·.isConstOf ``NumLean.KernelLang.ReadKind.own) && ty.isAppOf ``NumLean.Tensor
+            && dims.isEmpty && !(← isDefEq (ty.getArg! 5) inp.jArgs[1]!) then
+          pure (ownAsOffset ks)
+        else pure ks
       bufKinds := bufKinds.set! j ks
       kinds := kinds ++ ks
     else keptTys := keptTys.push bTys[j]

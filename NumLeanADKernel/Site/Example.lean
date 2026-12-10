@@ -724,6 +724,31 @@ def window {n : Nat} (y : R^[n]) (x : R^[n + 2]) : R^[n] :=
 
 autodiff window in y x
 
+-- one launch with four inputs: `y` at the index of the item, `x` at the offsets `0`, `1` and `2`
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.window.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n + 2] → R^[n] × (R^[n] → R^[n] × R^[n + 2]) :=
+fun {R Rs} [RealModelOps R Rs] {n} y x =>
+  let y₁ := y;
+  let y₁_1 := x;
+  let x := window.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1 y₁_1 y₁_1;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let db0 := x.1;
+    let drest1 := x.2;
+    let db1 := drest1.1;
+    let drest2 := drest1.2;
+    let db1_1 := drest2.1;
+    let db1_2 := drest2.2;
+    let dv₂ := db1 + db1_1;
+    let dv₂ := dv₂ + db1_2;
+    (db0, dv₂))
+-/
+#guard_msgs in
+#print window.revDeriv
+
 /-- info: (true, true) -/
 #guard_msgs in
 #eval
