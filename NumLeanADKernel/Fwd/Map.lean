@@ -129,6 +129,10 @@ primitive (`PrimRule.find`).
 * `ok args ret f v` is the proposition under which `tan` is the tangent of a call of `f` at the values `v`: that
   `f` **is** the function the rule is about (its `spec`, an equation proved by `rfl`), and that this function has
   a derivative at `v`. It is stated in every model `R`. It is `False` at types the rule does not know. It becomes part of `Kernel.Smooth`.
+* `total args ret f` is a check of the primitive under which `ok` holds at all values (`total_ok`): for a rule of
+  an operation of NumLean's library that has a derivative everywhere, that `f` is that operation (`f.lib`, whose
+  meaning is `f.spec` by `Prim.lib_spec`). A call that passes it is accepted by the check of a program
+  (`Kernel.smoothCheck`). The default accepts nothing, and then `ok` is proved where the rule is used.
 
 That the rule is right is `PrimRule.Correct` (`Fwd/ExprCorrect.lean`), a proof given with the rule. -/
 structure PrimRule : Type 2 where
@@ -137,6 +141,10 @@ structure PrimRule : Type 2 where
     (xs dxs : (i : Fin args.length) → Expr S Γ (args.get i)) → (fb : Expr S Γ ret) → Expr S Γ ret
   ok : {R : Type} → [ROps R] → {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps R Rt] → (args : List Ty) →
     (ret : Ty) → Prim args ret → Env R args → Prop
+  total : (args : List Ty) → (ret : Ty) → Prim args ret → Bool := fun _ _ _ => false
+  total_ok : ∀ {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (args : List Ty)
+      (ret : Ty) (f : Prim args ret), total args ret f = true → ∀ v : Env R args, ok args ret f v := by
+    intros; contradiction
 
 /-- The rule of the primitive with the name `name`: the first one of the list. -/
 def PrimRule.find (rules : List PrimRule) (name : String) : Option PrimRule :=

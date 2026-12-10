@@ -748,6 +748,55 @@ autodiff window in y x
   let fd := (dotF (windowS h) w - dotF (windowS (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (window.fwdDeriv y x (dy, dx)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
 
+/-! ### A primitive of the kernel library -/
+
+/-- A layer of cells with a weight and a bias per cell: the kernel calls the primitive `tanh` of NumLean's
+library at a differentiated value. Its derivative rule (`tanhRule`, `Fwd/Rules.lean`) accepts the primitive by
+its library operation, so the launch passes the check of smoothness as the built-in operations do. -/
+def cell {n : Nat} (w : R^[n, 2]) (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => ROps.tanh (w[i, 0] * x[i] + w[i, 1])
+
+autodiff cell in w x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.cell.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, 2] → R^[n] → R^[n] × (R^[n] → R^[n, 2] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} w x =>
+  have y₁ := w;
+  have y₁ := y₁.reindex ⋯;
+  have y₁_1 := x;
+  have x := cell.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    have dx := db0.reindex ⋯;
+    (dx, db1))
+-/
+#guard_msgs in
+#print cell.revDeriv
+
+-- with `t = tanh (w₀ x + w₁)` and the cotangent `c`: `(c (1 − t²) x, c (1 − t²))` in `w` and `c (1 − t²) w₀` in `x`;
+-- and the tangent in the direction `(w, x)` against the pullback
+/-- info: (true, true) -/
+#guard_msgs in
+#eval
+  let w : Float64^[2, 2] := ⊞[[0.5, -0.25], [-1.5, 0.75]]
+  let x : Float64^[2] := ⊞[2.0, 0.5]
+  let ct : Float64^[2] := ⊞[1.0, 10.0]
+  let (dw, dx) := (cell.revDeriv w x).2 ct
+  let close (a b : Float64) : Bool := decide (Float.abs (a - b) < 1e-12)
+  let fw := (cell.fwdDeriv w x (w, x)).2
+  let sumF (f : Fin 2 → Float64) : Float64 := f 0 + f 1
+  ((List.finRange 2).all fun i =>
+      let t := Float.tanh ((w[i, 0]) * x[i] + (w[i, 1]))
+      let g := ct[i] * (1 - t * t)
+      close (dw[i, 0]) (g * x[i]) && close (dw[i, 1]) g && close (dx[i]) (g * (w[i, 0])),
+    close (sumF fun i => fw[i] * ct[i])
+      (sumF fun i => (dw[i, 0]) * (w[i, 0]) + (dw[i, 1]) * (w[i, 1]) + dx[i] * x[i]))
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the

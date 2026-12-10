@@ -156,7 +156,7 @@ theorem gemmTiled_smooth (ts : Nat) (params : Env R (gemmTiled ts).sig.params)
   Kernel.Lemmas.smooth_of_smoothFree _ fwd_rules% (by kernel_smooth_free) _ _ _ pa ba
 
 /-- The registered rules, and the proof that they are right. -/
-example : fwd_rules% = [fmaRule] := rfl
+example : fwd_rules% = [fmaRule, tanhRule] := rfl
 example : ∀ r ∈ fwd_rules%, r.Correct := fwd_rules_correct%
 
 /-! ### The theorem at a program -/

@@ -134,7 +134,7 @@ proofs, the commands, the sites) are in the module system; the examples and the 
 
 - `Basic.lean` — the example programs `axpy` and `groupDot`.
 - Forward mode, the transformation: `Fwd/Map.lean` (`VMap`, `SMap`, `PrimRule`), `Fwd/Transform.lean`
-  (`Expr.tan`, `Stmt.fwd`, `Prog.fwd`, `Kernel.fwd`; activity), `Fwd/Rules.lean` (`fmaRule`),
+  (`Expr.tan`, `Stmt.fwd`, `Prog.fwd`, `Kernel.fwd`; activity), `Fwd/Rules.lean` (`fmaRule`, `tanhRule`),
   `Fwd/RuleAttr.lean` (`@[kernel_fwd_rule]`, `fwd_rules%`, `fwd_rules_correct%`).
 - Forward mode, smoothness: `Fwd/Smooth.lean` (`Kernel.Smooth`), `Fwd/SmoothFree.lean` (`Kernel.SmoothFree`,
   `kernel_smooth_free`, `Kernel.smoothCheck`), `Fwd/Staged.lean` (staged loops with a symbolic number of

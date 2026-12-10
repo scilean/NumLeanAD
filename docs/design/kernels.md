@@ -356,9 +356,14 @@ one launch each.
   item (a reduction into a small array, per group, then over the groups). None of this exists.
 * *Elements that are small tensors* (`Ba.reprojErr`: a row of `R^[p, 2]` per item, cameras read as rows through
   a table): the sweep exists for several outputs (`outs`); the reads are block reads through a table.
-* *`min`, `max` at a tie, `select`*: the sweep takes the branch of the primal, as forward mode does; a site that
-  needs a hypothesis (`0 < x`) has no way to state it yet (`autodiff … (assuming := …)` does not reach the
-  generated rules).
+* *Operations without a derivative everywhere* (a division, `sqrt`, `log`, `abs`, `min`, `max`, a comparison of
+  differentiated values): the launch does not pass `Kernel.smoothCheck`, and the site needs the condition as a
+  hypothesis of its rule (`Kernel.Smooth`, `PatternKernel.SmoothRun`, statements about the run of the kernel).
+  The hand-written commands take it (`(assuming := …) (smooth := …)`); a site has no way to state it yet
+  (`autodiff … (assuming := …)` does not reach the generated rules, and nothing turns `∀ i, y[i] ≠ 0` into the
+  statement about the kernel). Such a site is differentiated as its specification, with the side conditions of
+  the scalar rules. A call of a primitive of NumLean's library with a derivative everywhere (`tanh`, `fma`) does
+  pass: its rule accepts the primitive by its library operation (`PrimRule.total`, by `Prim.lib_spec`).
 
 **The generators.** `kernel_fwd`, `kernel_rev` (`Fwd/Command.lean`) and the pattern commands
 (`Rev/PatternCommand.lean`) write their definitions and proofs as syntax, argument by argument. With one scheme
@@ -403,6 +408,11 @@ it.
    are the value and the tangent; before the work-around below, the pullback of a map over 16 000 entries took
    0.37 s. Proposed: `launchNewWith`/`launchWith` compiled for a list of outputs. With it `fwdDerivImpl` goes
    away and the value and the tangent are one pass again.
+
+8. *`Tensor.map` and `Tensor.zipWith` with `tanh`.* `compile_map` knows `abs`, `sqrt`, `exp`, `log`, `sin`,
+   `cos`, `min`, `max`; `x.map fun a => ROps.tanh a` is an error ("compile_map: unsupported term"), while
+   `Tensor.ofFnK fun i => ROps.tanh x[i]` compiles to the call of `Lib.tanh`. Hit: the probe of `tanh` sites
+   for this document. Proposed: the same translation in `compile_map`.
 
 ## Compiled launches (2026-12-09)
 
@@ -510,6 +520,9 @@ its pattern:
   of the second axis. `ReadKind.Lemmas.slotVal_of_slot` has the two kinds, so `ofSite_run` covers them.
 * `Rel.Lemmas.offset_transposed`, `AccessPattern.Lemmas.offset_computes` (`Rev/PatternOffset.lean`): the read at
   a fixed offset, for a tensor with `n + c ≤ m` entries.
+* `tanhRule_correct`, `fmaRule_correct` (`Fwd/Rules.lean`): the derivative rules of the two real primitives of
+  NumLean's library; `PrimRule.total_ok`: a rule that accepts a primitive by its library operation holds at every
+  argument, so `Expr.Lemmas.smooth_of_smoothCheck` covers calls of them at differentiated values.
 * `Stmt.Lemmas.revC_spec`: the transpose is the adjoint of `Stmt.fwd`, for a pairing of tangents and cotangents
   over the locals of the source. It is algebra, with no smoothness hypothesis.
 * In every model: `gatherT_inPlace` and `oneK_inPlace` (the launches in place need no proof from the caller).

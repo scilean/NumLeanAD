@@ -19,6 +19,13 @@ A rule is a `PrimRule` (`Fwd/Map.lean`) with the proof `PrimRule.Correct` that i
   (`NumLean/Kernel/Lib/Fma.lean`). Its tangent
   is `fma(da, x, fma(a, dx, dy))`: two fused multiply-adds, as the primitive itself.
 
+* `tanhRule`, `tanhRule_correct`: the hyperbolic tangent `tanh(x)` of the kernel library. Its tangent is
+  `(1 - tanh(x)²) dx`.
+
+Both are rules of operations of NumLean's library that have a derivative everywhere, so they accept the primitive
+by its library operation (`PrimRule.total`), and a program that calls them at a differentiated value passes
+`Kernel.smoothCheck`.
+
 To add the rule of another primitive, in any module: define the `PrimRule` (the name of the primitive, the tangent
 at the types of its arguments, and the proposition `ok` that says which function it is about), prove
 `PrimRule.Correct`, and tag the proof.
@@ -48,6 +55,19 @@ def fmaRule : PrimRule where
     | [.real, .real, .real], .real, f =>
       ∀ w : Env R [.real, .real, .real], f.spec w = ROps.fma w.1 w.2.1 w.2.2.1
     | _, _, _ => False
+  total args ret f :=
+    match args, ret, f with
+    | [.real, .real, .real], .real, f => match f.lib with
+      | some .fma => true
+      | _ => false
+    | _, _, _ => false
+  total_ok args ret f h v := by
+    split at h
+    · split at h
+      · rename_i hl
+        exact fun w => Prim.lib_spec _ _ hl w
+      · cases h
+    · cases h
 
 attribute [local instance] nnfOfOps
 
@@ -75,6 +95,52 @@ theorem fmaRule_correct : fmaRule.Correct := by
     have key := Lemmas.fma_hasTan (R := R) (x0 := X ⟨0, by decide⟩) (x1 := X ⟨1, by decide⟩) (x2 := X ⟨2, by decide⟩)
       (hdx ⟨0, by decide⟩) (hdx ⟨1, by decide⟩) (hdx ⟨2, by decide⟩)
     rw [← hx ⟨0, by decide⟩, ← hx ⟨1, by decide⟩] at key
+    exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key
+  · exact hok.elim
+
+/-- **The rule of `tanh(x)`**: the tangent `(1 - tanh(x)²) dx`. It is about a primitive whose function is the
+hyperbolic tangent of the model, `ROps.tanh`. -/
+def tanhRule : PrimRule where
+  name := "tanh"
+  tan args ret xs dxs fb :=
+    match args, ret, xs, dxs, fb with
+    | [.real], .real, xs, dxs, _ =>
+      .rbin .mul (dxs ⟨0, by decide⟩)
+        (.rbin .sub (.litNat 1)
+          (.rbin .mul (Lib.tanh.call (xs ⟨0, by decide⟩, ⟨⟩)) (Lib.tanh.call (xs ⟨0, by decide⟩, ⟨⟩))))
+    | _, _, _, _, fb => fb
+  ok := fun {R} [ROps R] {Rt} [SmallTensorOps R Rt] args ret f _ =>
+    match args, ret, f with
+    | [.real], .real, f => ∀ w : Env R [.real], f.spec w = ROps.tanh w.1
+    | _, _, _ => False
+  total args ret f :=
+    match args, ret, f with
+    | [.real], .real, f => match f.lib with
+      | some .tanh => true
+      | _ => false
+    | _, _, _ => false
+  total_ok args ret f h v := by
+    split at h
+    · split at h
+      · rename_i hl
+        exact fun w => Prim.lib_spec _ _ hl w
+      · cases h
+    · cases h
+
+theorem Lemmas.tanh_hasTan {R : Type} [ROps R] [ToReal R] [LawfulROps R] {P : Type} [NormedAddCommGroup P]
+    [NormedSpace R P] {p₀ dp : P} {x : P → R} {d : R} (h : HasTan p₀ dp x d) :
+    HasTan p₀ dp (fun p => ROps.tanh (x p)) (d * (1 - ROps.tanh (x p₀) * ROps.tanh (x p₀))) :=
+  HasTan.comp (NumLeanAD.Scalar.hasDerivAt_tanh (x p₀)) h
+
+@[kernel_fwd_rule]
+theorem tanhRule_correct : tanhRule.Correct := by
+  intro R _ _ _ P _ _ p₀ dp Rt _ S Γ c ρ args ret f xs dxs fb X hx hdx hok
+  unfold tanhRule at hok
+  simp only at hok
+  split at hok
+  · rename_i f
+    have key := Lemmas.tanh_hasTan (R := R) (x := X ⟨0, by decide⟩) (hdx ⟨0, by decide⟩)
+    rw [← hx ⟨0, by decide⟩] at key
     exact HasTan.congr (.of_forall fun p => hok (Env.ofFn _ fun i => X i p)) key
   · exact hok.elim
 

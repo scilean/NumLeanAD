@@ -207,7 +207,9 @@ theorem Kernel.Lemmas.smooth_of_smoothFree (k : Kernel) (rules : List PrimRule) 
 `Kernel.smoothCheck k pa ba rules acts` is a check of the program for given flags: an operation that may fail to
 have a derivative is allowed **when its operands are not active**. So a comparison of geometry, a division by a
 parameter that is not differentiated, a square root of a constant pass. It is a `Bool`, evaluated by `kernel_rfl`.
-(A call of a primitive with an active argument does not pass: for those, `Kernel.SmoothFree`.) -/
+A call of a primitive with an active argument passes when its rule accepts the primitive at all values
+(`PrimRule.total`: the operations of NumLean's library with a derivative everywhere, `fma` and `tanh`); for
+another primitive, `Kernel.SmoothFree`. -/
 
 def Expr.smoothCheck (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S Γ τ → Bool
   | _, .var _ | _, .param _ | _, .gid | _, .len _ | _, .dim _ _ | _, .odim _ | _, .gaxis _ _
@@ -232,9 +234,12 @@ def Expr.smoothCheck (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S �
   | _, .vbin op a b =>
     a.smoothCheck σ m && b.smoothCheck σ m && (!(a.active σ m || b.active σ m) || op.smoothFree)
   | _, .comp a k => a.smoothCheck σ m && k.smoothCheck σ m
-  | _, .call (args := args) _ xs =>
+  | _, .call (args := args) (ret := ret) f xs =>
     ((List.finRange _).all fun i => (xs i).smoothCheck σ m) &&
-      !((List.finRange _).any fun i => (args.get i).isDiff && (xs i).active σ m)
+      (!((List.finRange _).any fun i => (args.get i).isDiff && (xs i).active σ m) ||
+        match PrimRule.find σ.rules f.name with
+        | some r => r.total args ret f
+        | none => false)
   | _, .dot a b => a.smoothCheck σ m && b.smoothCheck σ m
 
 def Stmt.smoothCheck (σ : SMap S S') (acts : Nat → Bool) : {Γ Γ' : List Ty} → VMap Γ Γ' → Stmt S Γ → Bool
@@ -328,8 +333,15 @@ theorem Expr.Lemmas.smooth_of_smoothCheck (σ : SMap S S') (m : VMap Γ Γ') (c 
     simp only [Expr.smoothCheck, Bool.and_eq_true] at h
     exact ⟨iha h.1, ihk h.2⟩
   | call f xs ih =>
-    simp only [Expr.smoothCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
-    exact ⟨fun i => ih i (h.1 i (List.mem_finRange i)), fun hb => by rw [h.2] at hb; cases hb⟩
+    simp only [Expr.smoothCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    refine ⟨fun i => ih i (h.1 i (List.mem_finRange i)), fun hb => ?_⟩
+    rcases h.2 with h2 | h2
+    · rw [h2] at hb; cases hb
+    · cases hr : PrimRule.find σ.rules f.name with
+      | none => rw [hr] at h2; cases h2
+      | some r =>
+        rw [hr] at h2
+        exact r.total_ok (R := R) (Rt := Rt) _ _ _ h2 _
   | dot a b iha ihb =>
     simp only [Expr.smoothCheck, Bool.and_eq_true] at h
     exact ⟨iha h.1, ihb h.2⟩
