@@ -46,7 +46,10 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    transposes of the patterns. For a division by a differentiated value, `sqrt`, `log`, `abs`, `min`, `max`
    they take the conditions of the operations as premises (`∀ v : R, 1 + ROps.exp v ≠ 0`,
    `Rev/PatternConditions.lean`), which the engine leaves to its discharger: `autodiff foo in x (disch := …)`
-   as for a division in a function without kernels.
+   as for a division in a function without kernels. The reads are looked at in the kernel with the integer
+   parameters that are literals at the site written as literals (`Site/Literals.lean`: the staged indices of
+   `⊞ (k : Fin 3) => x[i, k]`) and with its loops of literal bounds as their iterations (`Site/Unroll.lean`:
+   `Fin.foldl 3 fun s k => s + x[i, k]`), which is the same launch (`Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`).
 
 5. **Maps.** `x.map f` and `x.zipWith f y` are sites of the kernel of their tree (`mapSite?`, `Site/Map.lean`):
    the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
@@ -212,21 +215,42 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
   let refuse : MetaM (Option (Expr × Expr)) := do
     modifyEnv (refusedExt.modifyState · fun r => { r with pat := r.pat.insert key })
     return none
-  let la := rhs.appFn!.appArg!.getAppArgs
   -- `ofFnK_eq_launch`: `R Rs _ Rt _ _ _ J nJ _ q sh _ _ f c`
-  let jArgs := h₀.getAppArgs.extract 7 13
+  let ha := h₀.getAppArgs
+  let jArgs := ha.extract 7 13
   let st ← saveState
   let r? ← try
-      (patternLaunch? launch {
-        K := s.K, params := s.params, ins := s.ins, bEntries := s.bEntries, prefixArgs := la.extract 0 8
-        rhs := rhs, jArgs := jArgs, decls := decls, actuals := actuals, np := s.pEntries.size
-        activeParams := activeParams, activeBufs := activeBufs, active := active
-        rebuild := rebuildTuple }).run'
+      (do
+        -- the integers that are literals at the site are literals of the program (`Site/Literals.lean`): the
+        -- staged indices of a row gathered into a small tensor, which say where in the row a read is. And a
+        -- loop of literal bounds is its iterations (`Site/Unroll.lean`): there the index of a read is a literal
+        let (K, h₀, rhs, view?, lits) ← do
+          let (L, hL, view, lits) ← siteLits s.K s.pEntries s.pTys ha[0]! ha[3]! ha[4]!
+          let K₁ ← mkAppM ``NumLean.KernelLang.ElemKernel.lits #[s.K, L]
+          let rhsOf (h : Expr) : MetaM Expr := do
+            let some (_, _, rhs') := (← inferType h).eq? | throwError "kernel site: the literals of the site"
+            pure rhs'
+          match ← (if hasLiteralLoop view then siteUnroll? K₁ view else pure none) with
+          | some (hok, view') =>
+            let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_lits_unroll #[s.f, s.c, L, hL, hok]
+            pure (← mkAppM ``NumLean.KernelLang.ElemKernel.unroll #[K₁], h, ← rhsOf h, some view', lits)
+          | none =>
+            if lits.isEmpty then pure (s.K, h₀, rhs, none, lits)
+            else
+              let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_lits #[s.f, s.c, L, hL]
+              pure (K₁, h, ← rhsOf h, some view, lits)
+        let la := rhs.appFn!.appArg!.getAppArgs
+        let r? ← patternLaunch? launch {
+          K := K, params := s.params, ins := s.ins, bEntries := s.bEntries, prefixArgs := la.extract 0 8
+          rhs := rhs, jArgs := jArgs, decls := decls, actuals := actuals, np := s.pEntries.size
+          activeParams := activeParams, activeBufs := activeBufs, active := active
+          rebuild := rebuildTuple, view? := view?, lits := lits }
+        pure (r?.map fun r => (r, h₀, rhs))).run'
     catch ex =>
       st.restore
       trace[NumLeanAD.kernelSite] "{launch} in {active}: no launch through access patterns{indentD ex.toMessageData}"
       pure none
-  let some (name, eqName, bound) := r? | refuse
+  let some ((name, eqName, bound), h₀, rhs) := r? | refuse
   -- the theorem at the arguments of the site
   let thm ← mkConstWithFreshMVarLevels eqName
   let (ms, _, ty) ← forallMetaTelescope (← inferType thm)

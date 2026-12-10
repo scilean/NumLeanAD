@@ -83,9 +83,11 @@ def opHeads : List Name :=
   [``NumLean.KernelLang.RUn.SmoothAt, ``NumLean.KernelLang.RBin.SmoothAt, ``NumLean.KernelLang.Cmp.SmoothAt]
 
 /-- The definitions unfolded in the value of an operand: the evaluation of an expression and of its operations,
-and the substitutions that `absNF` leaves under a staged index. -/
+of the statements before it (the value of a variable that a fold assigns) and the substitutions that `absNF`
+leaves under a staged index. -/
 def evalDecls : List Name :=
   [``NumLean.KernelLang.Expr.eval, ``NumLean.KernelLang.RBin.eval, ``NumLean.KernelLang.RUn.eval,
+   ``NumLean.KernelLang.Stmt.eval, ``NumLean.KernelLang.Env.set,
    ``NumLean.KernelLang.Expr.subst, ``NumLean.KernelLang.Expr.substWith, ``NumLean.KernelLang.Subst.under,
    ``NumLean.KernelLang.Expr.rename, ``NumLean.KernelLang.Subst.id, ``NumLean.KernelLang.litSciVal,
    ``NumLean.KernelLang.intToReal]

@@ -6,6 +6,8 @@ module
 
 public import NumLeanADKernel.Site.Reads
 public meta import NumLeanADKernel.Site.Reads
+public import NumLeanADKernel.Site.Unroll
+public meta import NumLeanADKernel.Site.Unroll
 public import NumLeanADKernel.Rev.PatternCommand
 public meta import NumLeanADKernel.Rev.PatternCommand
 
@@ -29,12 +31,16 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    buffer with such a read, or whose tensor does not have the entries of the launch (`x[i.castSucc]` alone), has
    its reads at `gid` as the offset `0`: its tensor is longer than the launch.
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
-   one of its kinds.
+   one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
+   integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`) and the loops
+   of literal bounds as their iterations (`siteUnroll?`, `Site/Unroll.lean`). The loads are looked at in a
+   copy of its body evaluated to its constructors (`PatternInput.view?`); the check is on the kernel itself.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
    patterns, and the body after the traversal, evaluated to a literal (`absNF`), so that what the commands and
    the reader see is a program and not the traversal of one.
 3. **The launch.** `foo.jitOfFn_1.reads_b0 p₀ … b₀ … := kernel.run …`, with the arguments of the launch of the
-   site (an active parameter as a tensor with one entry; the parameter that holds an extent is not an argument),
+   site (an active parameter as a tensor with one entry; the parameter that holds an extent is not an argument,
+   nor is one that is a literal at the site),
    and `foo.jitOfFn_1.reads_b0.eq_launch`: at `Tensor.replicate a` for an active parameter `a`, it is the launch
    of the kernel of the site (`PatternKernel.Lemmas.ofSite_run`).
 4. **The rules.** `kernel_rev` of that launch in the active arguments (`Rev/PatternCommand.lean`), with the
@@ -50,7 +56,7 @@ namespace NumLeanADKernel.Site
 
 open Lean Meta Elab Term
 open NumLean NumLean.KernelLang NumLean.KernelLang.FwdCommand
-open NumLeanADKernel.SmoothConditions (absNF)
+open NumLeanADKernel.SmoothConditions (absNF natLit?)
 
 initialize registerTraceClass `NumLeanAD.kernelSite
 
@@ -216,6 +222,93 @@ def dimPairs (body : Expr) : MetaM (Array (Nat × Nat)) := do
     if let some q := dimPair? e then ref.modify fun a => if a.contains q then a else a.push q
   ref.get
 
+/-- The integer that a closed term of `Int` evaluates to. -/
+def intLit? (e : Expr) : MetaM (Option Int) := do
+  if e.hasFVar || e.hasMVar then return none
+  match ← whnfD e with
+  | .app (.const ``Int.ofNat _) n => return (← natLit? n).map Int.ofNat
+  | .app (.const ``Int.negSucc _) n => return (← natLit? n).map Int.negSucc
+  | _ => return none
+
+/-- What is known of no local or parameter: `fun {_} v => nomatch v`, over the empty list. -/
+def nilLits : TermElabM Expr := do
+  let tyE := Lean.mkConst ``NumLean.KernelLang.Ty
+  let nilTy ← withLocalDecl `τ .implicit tyE fun τ => do
+    mkForallFVars #[τ] (← mkArrow (← mkAppM ``NumLean.KernelLang.Var #[← mkListLit tyE [], τ])
+      (mkApp (Lean.mkConst ``NumLean.KernelLang.ParamLit) τ))
+  let L ← withoutErrToSorry (elabTermEnsuringType (← `(fun {_} v => nomatch v)) nilTy)
+  synthesizeSyntheticMVarsNoPostponing
+  instantiateMVars L
+
+/-- **The literals of a site** (`Site/Literals.lean`): which integer parameters of the kernel `K` hold a literal
+at the site (`pEntries`: the parameters of the site, `pTys`: their types), other than the parameters of the
+extents. The result is the function `L` of what is known of every parameter, the proof that the parameters hold
+it (`ParamLit.Holds`), the body of the kernel with the literals written in, in which the reads are looked at, and
+the positions of the literals (none when no parameter is a literal: then `L` keeps every parameter). `R Rt inst`:
+the scalar with its small tensors. -/
+def siteLits (K : Expr) (pEntries pTys : Array Expr) (R Rt inst : Expr) :
+    TermElabM (Expr × Expr × Expr × Array Nat) := do
+  let body ← whnfD (← mkAppM ``NumLean.KernelLang.ElemKernel.body #[K])
+  let dims ← dimPairs body
+  let mut lits : Array (Option Int) := #[]
+  for h : i in [0:pEntries.size] do
+    if (← whnf pTys[i]!).isConstOf ``NumLean.KernelLang.Ty.int && !dims.any (·.1 == i) then
+      lits := lits.push (← intLit? pEntries[i])
+    else lits := lits.push none
+  let tyE := Lean.mkConst ``NumLean.KernelLang.Ty
+  let listFrom (i : Nat) : MetaM Expr := mkListLit tyE (pTys.extract i pTys.size).toList
+  let motive := Lean.mkConst ``NumLean.KernelLang.ParamLit
+  let mut L ← nilLits
+  let mut hL ← mkAppOptM ``NumLean.KernelLang.ParamLit.Lemmas.holds_nil
+    #[R, Rt, inst, L, Lean.mkConst ``Unit.unit]
+  let mut ρ := Lean.mkConst ``Unit.unit
+  for i' in [0:pTys.size] do
+    let i := pTys.size - 1 - i'
+    let a := pEntries[i]!
+    let (l, h) ← match lits[i]! with
+      | some n =>
+        let l := mkApp (Lean.mkConst ``NumLean.KernelLang.ParamLit.lit) (toExpr n)
+        -- the parameter is the literal by evaluation
+        let ty ← mkAppOptM ``NumLean.KernelLang.ParamLit.Holds #[R, Rt, inst, pTys[i]!, l, a]
+        pure (l, ← mkExpectedTypeHint (← mkEqRefl a) ty)
+      | none => pure (mkApp (Lean.mkConst ``NumLean.KernelLang.ParamLit.keep) pTys[i]!, Lean.mkConst ``True.intro)
+    let Γ ← listFrom (i + 1)
+    hL ← mkAppOptM ``NumLean.KernelLang.ParamLit.Lemmas.holds_cons
+      #[R, Rt, inst, pTys[i]!, Γ, l, L, a, ρ, h, hL]
+    L ← mkAppOptM ``NumLean.KernelLang.Var.cons #[pTys[i]!, Γ, motive, l, L]
+    ρ ← mkAppM ``Prod.mk #[a, ρ]
+  -- the program with the literals written in: `Expr.param v` of a literal is `Expr.litInt n`
+  let view := body.replace fun t =>
+    if t.isAppOfArity ``NumLean.KernelLang.Expr.param 4 then
+      match (varIdx? t.appArg!).bind fun i => (lits[i]?).join with
+      | some n => some (mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) (t.getArg! 0) (t.getArg! 1) (toExpr n))
+      | none => none
+    else none
+  return (L, hL, view, (Array.range lits.size).filter fun i => lits[i]!.isSome)
+
+/-- The program has a loop that `Stmt.unroll` writes as its iterations: its bounds are literals, at most
+`unrollMax` apart. -/
+def hasLiteralLoop (view : Expr) : Bool :=
+  (view.find? fun t =>
+    t.isAppOfArity ``NumLean.KernelLang.Stmt.forRange 5 &&
+      match litInt? (t.getArg! 2), litInt? (t.getArg! 3) with
+      | some l, some h => (h - l).toNat ≤ NumLean.KernelLang.unrollMax
+      | _, _ => false).isSome
+
+/-- **The loops of literal bounds of a site as their iterations** (`Site/Unroll.lean`): for the kernel `K`, with
+`view` the body in which the reads are looked at, the proof that `K` passes the check of the unrolling
+(`ElemKernel.unrollOk`) and the body of the unrolled program evaluated to its constructors; `none` when the check
+fails (the program assigns the index of a loop). -/
+def siteUnroll? (K view : Expr) : TermElabM (Option (Expr × Expr)) := do
+  let okE ← mkAppM ``NumLean.KernelLang.ElemKernel.unrollOk #[K]
+  unless (← whnfD okE).isConstOf ``Bool.true do
+    trace[NumLeanAD.kernelSite] "the loops of literal bounds are not unrolled: the program assigns the index of one"
+    return none
+  let hok ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq okE (mkConst ``Bool.true))
+  let view' ← absNF (← mkAppM ``NumLean.KernelLang.Body.unroll #[← nilLits, view])
+  trace[NumLeanAD.kernelSite] "the loops of literal bounds as their iterations"
+  return some (hok, view')
+
 /-- A right-nested tuple that ends in `()`. -/
 def mkTuple (es : Array Expr) : MetaM Expr := do
   es.foldrM (fun e acc => mkAppM ``Prod.mk #[e, acc]) (mkConst ``Unit.unit)
@@ -293,19 +386,29 @@ structure PatternInput where
   active : Array Name
   /-- A right-nested tuple with its entries replaced, by position. -/
   rebuild : Expr → Array Expr → Expr
+  /-- The body of the kernel in which the reads are looked at, when it is not the body of `K` as it evaluates:
+  the body with the literals of the site written in, for a `K` that is `ElemKernel.lits` (`siteLits`), and with
+  its loops unrolled, for one that is `ElemKernel.unroll` (`siteUnroll?`). -/
+  view? : Option Expr := none
+  /-- The parameters that are literals at the site (`siteLits`): not arguments of the launch. -/
+  lits : Array Nat := #[]
 
 /-- **The launch of a site through access patterns, with reverse rules in the active buffers**: the name of the
 launch, of the theorem that it is the launch of the kernel of the site, and which of the arguments `decls` are
-arguments of the launch (the parameter of the extent is not: it is the extent of the site); `none` when the
+arguments of the launch (the parameter of the extent is not: it is the extent of the site; a parameter that is a
+literal at the site is not); `none` when the
 reads are not recognised or a step fails. -/
 def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Name × Name × Array Nat)) := do
   let tag := inp.active.foldl (fun s a => s ++ a.toString) "reads_"
   let name := launch.getPrefix ++ Name.mkSimple tag
   let eqName := name ++ `eq_launch
   let body ← whnfD (← mkAppM ``NumLean.KernelLang.ElemKernel.body #[inp.K])
-  -- a parameter that holds an extent is not an argument of the launch: it is the extent of the site
-  let dims ← dimPairs body
-  let isDim (i : Nat) : Bool := dims.any (·.1 == i)
+  -- the program in which the reads are looked at (what is read off it is checked on `body`, by evaluation)
+  let view := inp.view?.getD body
+  -- a parameter that holds an extent is not an argument of the launch: it is the extent of the site. Neither is
+  -- one that is a literal at the site
+  let dims ← dimPairs view
+  let isDim (i : Nat) : Bool := dims.any (·.1 == i) || inp.lits.contains i
   let bound := (Array.range inp.decls.size).filter fun i => !isDim i
   let sig ← mkAppM ``NumLean.KernelLang.ElemKernel.sig #[inp.K]
   let pTysE ← mkAppM ``NumLean.KernelLang.Sig.params #[sig]
@@ -335,7 +438,7 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let mut bufKinds : Array (Array Expr) := Array.replicate bTys.size #[]
   for h : j in [0:bTys.size] do
     if inp.activeBufs[j]! then
-      let some ks ← readKinds? dims body j
+      let some ks ← readKinds? dims view j
         | trace[NumLeanAD.kernelSite] "{name}: a read of the buffer {j} is not at the index of the work item, \
             in its row, along an axis or at a fixed distance after the item (`ReadKind`)"
           return none

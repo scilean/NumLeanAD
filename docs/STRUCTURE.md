@@ -180,8 +180,14 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   access patterns: `ReadAbs`, `Expr.abs`/`Body.abs` with the check `absOk` and `Body.Lemmas.eval_abs`;
   `ReadKind` (own index, row, one axis of a launch over pairs, a fixed offset, scalar; a buffer is an input per
   kind of its reads, `BufRole.input a cnt`), `ParamRole`, `PatternKernel.ofSite`,
-  `PatternKernel.Lemmas.ofSite_run`: the pattern kernel of a site runs to its launch), `Site/Pattern.lean` (`patternLaunch?`: the launch `foo.jitOfFn_1.reads_b₀…` of a site through access
-  patterns, with the reverse rules of `Rev/PatternCommand.lean`), `Site/Map.lean` (`Tensor.map` and
+  `PatternKernel.Lemmas.ofSite_run`: the pattern kernel of a site runs to its launch), `Site/Literals.lean`
+  (the integer parameters of a kernel that are literals at its launch, as literals of the program: `ParamLit`,
+  `ElemKernel.lits`, `Tensor.Lemmas.ofFnK_eq_launch_lits`; the staged indices of a row gathered into a small
+  tensor), `Site/Unroll.lean` (a loop with literal bounds as its iterations, each with its index as a literal:
+  `Expr.known`, `Stmt.unroll` with the check `unrollOk` and `Stmt.Lemmas.eval_unroll`, `ElemKernel.unroll`,
+  `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`; a fold over a row), `Site/Pattern.lean` (`patternLaunch?`: the
+  launch `foo.jitOfFn_1.reads_b₀…` of a site through access patterns, with the reverse rules of
+  `Rev/PatternCommand.lean`; `siteLits`, `siteUnroll?`: the two transformations above for a site), `Site/Map.lean` (`Tensor.map` and
   `Tensor.zipWith` as sites: the kernel of the tree `MapExpr.elemKernel` as the certificate, `OfFnKernel.ofEval`,
   `Tensor.Lemmas.map_eq_ofFnK`, `mapSite?`), `Site/Example.lean`, `Site/ModuleExample.lean` and
   `Site/ModuleExampleTest.lean` (sites in a file of the module system, and their derivatives run from a module

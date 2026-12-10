@@ -298,8 +298,40 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | reads along one axis of a launch over pairs (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: an outer product, a matrix scaled along an axis, all pairs of rows), mixed with the above | one launch of `Kernel.fwd` | access patterns: the sweep, then per input a launch over its entries that sums the other axis |
   | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is an input per kind of read, each delivered as above, and the cotangents are added |
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
-  | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
+  | the row of the item gathered into a small tensor (`⊞ (k : Fin 3) => x[i, k]`, then `dot`, a norm, …), or read in a fold with a literal bound (`Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`) | one launch of `Kernel.fwd` | access patterns, as the rows of the item (below: "The row of the item in a small tensor, and in a fold") |
+  | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
+* **The row of the item in a small tensor, and in a fold** (2026-12-10). Two ways to write a function of a row
+  with a fixed number of entries compile to reads whose place in the row is not in the index expression:
+
+  ```lean
+  def rowNorm2 (x : R^[n, 3]) : R^[n] :=
+    Tensor.ofFnK fun i => let v : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, k]; v.dot v
+  -- the staged indices are integer parameters of the kernel: `load x (p₀ + 3 * gid)`, … with `p = (0, 1, 2)`
+  def lum (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
+    Tensor.ofFnK fun ij => Fin.foldl 3 (fun s k => s + w[k] * img[ij.1, ij.2, k]) 0
+  -- a loop `for k in [0, 3)` with the reads `load img ((k + 3 * gaxis 2 1) + p * gaxis 2 0)`
+  ```
+
+  Both are facts that a transformation of the program can state, so the site reader states them **before** it
+  looks at the reads, by two transformations of the per-element kernel with proofs that the launch is the same:
+  `ElemKernel.lits L` (`Site/Literals.lean`) writes an integer parameter that is a literal at the site as the
+  literal (`L`: what is known of every parameter, `ParamLit.Holds`: the parameters of the site hold it, proved
+  by evaluation), and `ElemKernel.unroll` (`Site/Unroll.lean`) writes a loop whose bounds are literals at most
+  `unrollMax = 16` apart as its iterations, iteration `k` being the body under the declaration of its index as
+  the literal `lo + k`, with the index replaced by that literal in the body (`Expr.known`; the check
+  `unrollOk`: the program does not assign the index). The site is
+  `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll : ofFnK f c = ((c.kernel.lits L).unroll.launch …).reindex rfl`,
+  and `PatternKernel.ofSite` is applied to that kernel: the reads are block reads, and everything after is as
+  for `x[i, c]` with a literal `c`. A parameter that is a literal is not an argument of the launch
+  (`rowNorm2.jitOfFn_1.reads_b0 : R^[n * 3] → R^[n]`). The value of a variable that the fold assigns is unfolded
+  in the conditions of smoothness (`normRatio`, `Site/Example.lean`: a division by the result of a fold asks
+  `∀ v v_1, 0 + v * v + v_1 * v_1 ≠ 0`). The reader looks at the reads in a copy of the program with the
+  literals written in and the loops evaluated; what it reads off is checked on the transformed kernel by
+  evaluation (`Body.absOk`), so a mismatch between the two is a refusal, not an error in the rule. Not covered:
+  the forward rule of such a site is still the one of the own-index launch (which takes the literals as
+  arguments), a loop whose bound is a number of the launch (below, "Loops"), and a literal bound above
+  `unrollMax`.
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
@@ -400,7 +432,8 @@ one launch each.
   hypothesis that the site proves. The second is done for two axes (`DimOK`: a list of parameters, each with
   the multiple of the extent that it holds, which covers `x[i, j]` and `x[i, j, c]` of the item `(i, j)`).
   Launches with three axes need the same for two extents.
-* *Loops.* `KMeans.minDists` reads `points[i, l]` and `centroids[j, l]` under loops over `l < d` and `j ≤ k` with
+* *Loops.* A loop with literal bounds is its iterations ("The row of the item in a small tensor, and in a fold"
+  above). `KMeans.minDists` reads `points[i, l]` and `centroids[j, l]` under loops over `l < d` and `j ≤ k` with
   `d`, `k` numbers of the launch. The slots of an item are then not a fixed list. The sweep needs the transpose of
   an accumulation loop (`s := s + f(l)`: its iterations are independent, so the transpose is a loop too and
   needs no tape of the loop), slots indexed by the loop variable, and a delivery that accumulates inside the

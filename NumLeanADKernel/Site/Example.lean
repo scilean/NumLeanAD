@@ -992,6 +992,182 @@ info: ([0.500000,0.500000]
   let x : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
   (normalize.revDeriv x ⊞[2.0, 4.0]).2 (⊞ _ => (1 : Float))
 
+/-! ### The row of the work item in a small tensor, and in a fold -/
+
+/-- The squared norm of every row, with the row gathered into a small tensor. `compile_ofFn` makes the staged
+indices `0`, `1`, `2` of the gather integer parameters of the kernel, so the reads are `load x (p + 3 * gid)`:
+that they are in the row of the work item is a fact about the site. The literals of the site go back into the
+program (`Site/Literals.lean`), where the reads are the block pattern; the launch does not take them as
+arguments. -/
+def rowNorm2 {n : Nat} (x : R^[n, 3]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let v : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, k]
+    v.dot v
+
+autodiff rowNorm2 in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.rowNorm2.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, 3] → R^[n] × (R^[n] → R^[n, 3]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  have y₁ := x.reindex ⋯;
+  have x := rowNorm2.jitOfFn_1.reads_b0.revDeriv y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    have dx := db0.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print rowNorm2.revDeriv
+
+/--
+info: @rowNorm2.jitOfFn_1.reads_b0 : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → [inst_1 : KernelOps R] → R^[n * 3] → R^[n]
+-/
+#guard_msgs in
+#check @rowNorm2.jitOfFn_1.reads_b0
+
+-- the rows `(1, 2, 3)` and `(4, 5, 6)`: the norms `14` and `77`, and `∂/∂x_{ik} = 2 x_{ik} wᵢ`
+/--
+info: ([14.000000,77.000000], [2.000000,4.000000,6.000000]
+[80.000000,100.000000,120.000000])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 3] := ⊞ ij => (ij.1.val.toFloat * 3 + ij.2.val.toFloat + 1 : Float)
+  ((rowNorm2.revDeriv x).1, (rowNorm2.revDeriv x).2 ⊞[1.0, 10.0])
+
+/-- The distance of the rows of two tensors, over a positive `eps`: the difference of the rows in a small tensor,
+and a square root, whose condition is a premise of the rule (the section above). -/
+def rowDist {n : Nat} (eps : R) (x y : R^[n, 3]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let d : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, k] - y[i, k]
+    ROps.sqrt (d.dot d + eps)
+
+autodiff rowDist in x y (assuming := (hpos : ∀ a : R, 0 < a))
+  (disch := intros; first | exact Scalar.ne_zero_of_pos (hpos _) | exact Scalar.sqrt_ne_zero_of_pos (hpos _))
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.rowDist.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n, 3] → R^[n, 3] → R^[n] × (R^[n] → R^[n, 3] × R^[n, 3]) :=
+fun {R Rs} [RealModelOps R Rs] {n} eps x y =>
+  have y₁ := x;
+  have y₁ := y₁.reindex ⋯;
+  have y₁_1 := y;
+  have y₁_2 := y₁_1.reindex ⋯;
+  have x := rowDist.jitOfFn_1.reads_b0b1.revDeriv eps y₁ y₁_2;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    have dx := db0.reindex ⋯;
+    have dy := db1.reindex ⋯;
+    (dx, dy))
+-/
+#guard_msgs in
+#print rowDist.revDeriv
+
+-- the rows `(1, 2, 3)`, `(4, 5, 6)` against `(0, 1, 2)`: the differences `(1, 1, 1)` and `(4, 4, 4)`, the
+-- distances `√3` and `4 √3`, and the unit vectors `±(1, 1, 1) / √3`
+/--
+info: ([1.732051,6.928203], ([0.577350,0.577350,0.577350]
+[0.577350,0.577350,0.577350], [-0.577350,-0.577350,-0.577350]
+[-0.577350,-0.577350,-0.577350]))
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 3] := ⊞ ij => (ij.1.val.toFloat * 3 + ij.2.val.toFloat + 1 : Float)
+  let y : Float64^[2, 3] := ⊞ ij => (ij.2.val.toFloat : Float)
+  ((rowDist.revDeriv 0.0 x y).1, (rowDist.revDeriv 0.0 x y).2 ⊞[1.0, 1.0])
+
+/-- The luminance of every pixel: a fold over its channels. The fold compiles to a loop with the bounds `0` and
+`3`, whose reads are `load img ((k + 3 · j) + (3 m) · i)` at the loop variable `k`. A loop with literal bounds is
+its iterations, each with its index as a literal (`Site/Unroll.lean`), and there the reads are the block
+pattern. -/
+def lum {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
+  Tensor.ofFnK fun ij => Fin.foldl 3 (fun s (k : Fin 3) => s + w[k] * img[ij.1, ij.2, k]) 0
+
+autodiff lum in img
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.lum.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[3] → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[n, m, 3]) :=
+fun {R Rs} [RealModelOps R Rs] {n m} w img =>
+  have y₁ := img.reindex ⋯;
+  have x := lum.jitOfFn_1.reads_b1.revDeriv w y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db1 := dF dy;
+    have dx := db1.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print lum.revDeriv
+
+-- the pixels `(1, 2, 3)` and `(4, 5, 6)` with the weights `(1, 10, 100)`: `321` and `654`, and `∂/∂img = w`
+/--
+info: ([[321.000000,654.000000]], [1.000000,10.000000,100.000000]
+[1.000000,10.000000,100.000000])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[1, 2, 3] := ⊞ ijc => (ijc.2.1.val.toFloat * 3 + ijc.2.2.val.toFloat + 1 : Float)
+  ((lum.revDeriv ⊞[1.0, 10.0, 100.0] x).1, (lum.revDeriv ⊞[1.0, 10.0, 100.0] x).2 (⊞ _ => (1 : Float)))
+
+/-- The squared norm of a row of `x` over that of the row of `y`: two folds and a division by the result of the
+second. The condition of the division is a premise of the rule, at the value that the fold computes from the
+reads: `0 + v * v + v_1 * v_1 ≠ 0`. -/
+def normRatio {n : Nat} (x y : R^[n, 2]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let a := Fin.foldl 2 (fun s (k : Fin 2) => s + x[i, k] * x[i, k]) 0
+    let b := Fin.foldl 2 (fun s (k : Fin 2) => s + y[i, k] * y[i, k]) 0
+    a / b
+
+autodiff normRatio in x y (assuming := (hpos : ∀ a : R, 0 < a))
+  (disch := intros; exact Scalar.ne_zero_of_pos (hpos _))
+
+/--
+info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+  [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
+  (∀ (v v_1 : R), 0 + v * v + v_1 * v_1 ≠ 0) →
+    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
+      (b0f b1f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)} {b1f' : V → R^[n * 2] × (R^[n * 2] → V → V)},
+      HasRevFDeriv R b0f b0f' →
+        HasRevFDerivUpdate R b1f b1f' →
+          HasRevFDeriv R (fun v => normRatio.jitOfFn_1.reads_b0b1 (b0f v) (b1f v)) fun v =>
+            let x := b0f' v;
+            let b0v := x.1;
+            let b0pb := x.2;
+            let x := b1f' v;
+            let b1v := x.1;
+            let b1pb := x.2;
+            let x := normRatio.jitOfFn_1.reads_b0b1.revDeriv b0v b1v;
+            let w := x.1;
+            let dF := x.2;
+            (w, fun dw =>
+              let x := dF dw;
+              let db0 := x.1;
+              let db1 := x.2;
+              let dv := b0pb db0;
+              let dv := b1pb db1 dv;
+              dv)
+-/
+#guard_msgs in
+#check @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule
+
+-- `x = (1, 2)`, `y = (3, 4)`: `5 / 25`, `∂/∂x = 2 x / 25`, `∂/∂y = −5 · 2 y / 25²`
+/-- info: ([0.200000], ([[0.080000,0.160000]], [[-0.048000,-0.064000]])) -/
+#guard_msgs in
+#eval
+  let x : Float64^[1, 2] := ⊞[1.0, 2.0].reindex (J := Fin 1 × Fin 2) (by simp)
+  let y : Float64^[1, 2] := ⊞[3.0, 4.0].reindex (J := Fin 1 × Fin 2) (by simp)
+  ((normRatio.revDeriv x y).1, (normRatio.revDeriv x y).2 ⊞[1.0])
+
 /-! ### Coefficients -/
 
 /-- A polynomial with its coefficients in a small tensor, differentiated in the coefficients and in the points.
