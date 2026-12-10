@@ -65,6 +65,13 @@ theorem congr (h : f =ᶠ[𝓝 p₀] g) (hg : HasTan p₀ dp g dg) : HasTan p₀
 theorem of_eventually_const (h : ∀ᶠ p in 𝓝 p₀, f p = f p₀) : HasTan p₀ dp f 0 :=
   congr (g := fun _ => f p₀) h (const _)
 
+/-- The tangent of a family that is constant near the point is zero. -/
+theorem eq_zero_of_eventually_const (hf : HasTan p₀ dp f df) (h : ∀ᶠ p in 𝓝 p₀, f p = f p₀) : df = 0 := by
+  obtain ⟨f', hf, rfl⟩ := hf
+  have h0 : HasFDerivAt f (0 : P →L[R] R) p₀ := (hasFDerivAt_const (f p₀) p₀).congr_of_eventuallyEq h
+  rw [hf.unique h0]
+  rfl
+
 theorem continuousAt (hf : HasTan p₀ dp f df) : ContinuousAt f p₀ := by
   obtain ⟨f', hf, -⟩ := hf
   exact hf.continuousAt

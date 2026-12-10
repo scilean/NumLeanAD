@@ -797,6 +797,37 @@ fun {R Rs} [RealModelOps R Rs] {n} w x =>
     close (sumF fun i => fw[i] * ct[i])
       (sumF fun i => (dw[i, 0]) * (w[i, 0]) + (dw[i, 1]) * (w[i, 1]) + dx[i] * x[i]))
 
+/-! ### A division by a value that is not differentiated -/
+
+/-- A quotient by data and by a parameter: `x[i]² / (h y[i])`, differentiated in `x`. A quotient by a value that
+is not differentiated is linear in the dividend whatever the value, so the division asks for no condition
+(`RBin.asks`, `Fwd/Smooth.lean`) and the launch passes the check of smoothness. Differentiated in `y` it would
+need `∀ i, h * y[i] ≠ 0`, which a site cannot state yet (`docs/design/kernels.md`). -/
+def ratio {n : Nat} (h : R) (x y : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => x[i] * x[i] / (h * y[i])
+
+autodiff ratio in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.ratio.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} h x y =>
+  have x := ratio.jitOfFn_1.launch.arg_b0.revDeriv h x y;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    db0)
+-/
+#guard_msgs in
+#print ratio.revDeriv
+
+-- `∂/∂x[i] = 2 x[i] / (h y[i])`: `(2 · 3 / (2 · 2)) · 1` and `(2 · (−1) / (2 · 4)) · 10`; then the tangent
+/-- info: ([1.500000,-2.500000], [1.500000,-2.500000]) -/
+#guard_msgs in
+#eval ((ratio.revDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0]).2 ⊞[1.0, 10.0],
+  (ratio.fwdDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0] ⊞[1.0, 10.0]).2)
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the

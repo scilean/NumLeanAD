@@ -205,8 +205,9 @@ theorem Kernel.Lemmas.smooth_of_smoothFree (k : Kernel) (rules : List PrimRule) 
 /-! ### The check that knows what is differentiated
 
 `Kernel.smoothCheck k pa ba rules acts` is a check of the program for given flags: an operation that may fail to
-have a derivative is allowed **when its operands are not active**. So a comparison of geometry, a division by a
-parameter that is not differentiated, a square root of a constant pass. It is a `Bool`, evaluated by `kernel_rfl`.
+have a derivative is allowed **when its operands are not active** (for a division: when its divisor is not,
+`RBin.asks`). So a comparison of geometry, a division by a parameter or by data that is not differentiated, a
+square root of a constant pass. It is a `Bool`, evaluated by `kernel_rfl`.
 A call of a primitive with an active argument passes when its rule accepts the primitive at all values
 (`PrimRule.total`: the operations of NumLean's library with a derivative everywhere, `fma` and `tanh`); for
 another primitive, `Kernel.SmoothFree`. -/
@@ -218,7 +219,7 @@ def Expr.smoothCheck (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S �
   | _, .loadv _ _ i => i.smoothCheck σ m
   | _, .runa op a => a.smoothCheck σ m && (!a.active σ m || op.smoothFree)
   | _, .rbin op a b =>
-    a.smoothCheck σ m && b.smoothCheck σ m && (!(a.active σ m || b.active σ m) || op.smoothFree)
+    a.smoothCheck σ m && b.smoothCheck σ m && (!op.asks (a.active σ m) (b.active σ m) || op.smoothFree)
   | _, .ineg a => a.smoothCheck σ m
   | _, .ibin _ a b => a.smoothCheck σ m && b.smoothCheck σ m
   | _, .rcmp _ a b => a.smoothCheck σ m && b.smoothCheck σ m && !(a.active σ m || b.active σ m)
@@ -232,7 +233,7 @@ def Expr.smoothCheck (σ : SMap S S') (m : VMap Γ Γ') : {τ : Ty} → Expr S �
   | _, .vconst a => a.smoothCheck σ m
   | _, .vuna op a => a.smoothCheck σ m && (!a.active σ m || op.smoothFree)
   | _, .vbin op a b =>
-    a.smoothCheck σ m && b.smoothCheck σ m && (!(a.active σ m || b.active σ m) || op.smoothFree)
+    a.smoothCheck σ m && b.smoothCheck σ m && (!op.asks (a.active σ m) (b.active σ m) || op.smoothFree)
   | _, .comp a k => a.smoothCheck σ m && k.smoothCheck σ m
   | _, .call (args := args) (ret := ret) f xs =>
     ((List.finRange _).all fun i => (xs i).smoothCheck σ m) &&

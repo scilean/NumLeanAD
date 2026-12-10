@@ -17,7 +17,10 @@ depend on a flagged parameter or buffer); an operation on values that are not di
 so `select(h < 0.5, …)` with `h` not flagged is free:
 
 * a unary operation at an active operand: `abs`, `sqrt` and `log` are not taken at `0` (`RUn.SmoothAt`);
-* a binary operation: no division by `0`, and `min` and `max` are not taken at equal arguments (`RBin.SmoothAt`);
+* a binary operation: no division by `0`, and `min` and `max` are not taken at equal arguments (`RBin.SmoothAt`).
+  A division asks this only of an **active divisor** (`RBin.asks`): a quotient by a value that is not
+  differentiated is linear in the dividend whatever the value, so `x / 2`, `x / h` and `x[i] / y[i]` with `h`,
+  `y` not flagged are free;
 * a comparison `<` or `≤` of reals of which one is active: the two sides differ (so the comparison keeps its
   value near the point); `==` and `!=` of active reals are not accepted (`Cmp.SmoothAt`);
 * `select` and `if`: only the branch that is taken is asked to be smooth;
@@ -53,6 +56,13 @@ def RBin.SmoothAt : RBin → R → R → Prop
   | .max, a, b => a ≠ b
   | _, _, _ => True
 
+/-- **The activity of the operands that makes the condition of a binary operation matter.** A quotient by a value
+that is not differentiated is linear in the dividend whatever the value (in a lawful scalar `x / 0 = 0`), so a
+division asks its condition only of an active divisor; the other operations, of either operand. -/
+def RBin.asks : RBin → Bool → Bool → Bool
+  | .div, _, ba => ba
+  | _, aa, ba => aa || ba
+
 /-- The comparison keeps its value near `(a, b)`: the sides differ. An equality test of values that are
 differentiated is never smooth (it holds on a set without interior, and the equality of a model is not a law). -/
 def Cmp.SmoothAt : Cmp → R → R → Prop
@@ -69,7 +79,7 @@ def Expr.Smooth (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx R S) (ρ : Env R Γ)
   | _, .runa op a => a.Smooth σ m c ρ ∧ (a.active σ m = true → op.SmoothAt (a.eval c ρ))
   | _, .rbin op a b =>
     a.Smooth σ m c ρ ∧ b.Smooth σ m c ρ ∧
-      ((a.active σ m || b.active σ m) = true → op.SmoothAt (a.eval c ρ) (b.eval c ρ))
+      (op.asks (a.active σ m) (b.active σ m) = true → op.SmoothAt (a.eval c ρ) (b.eval c ρ))
   | _, .ineg a => a.Smooth σ m c ρ
   | _, .ibin _ a b => a.Smooth σ m c ρ ∧ b.Smooth σ m c ρ
   | _, .rcmp op a b =>
@@ -87,7 +97,7 @@ def Expr.Smooth (σ : SMap S S') (m : VMap Γ Γ') (c : Ctx R S) (ρ : Env R Γ)
   | _, .vuna op a => a.Smooth σ m c ρ ∧ (a.active σ m = true → ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k))
   | _, .vbin op a b =>
     a.Smooth σ m c ρ ∧ b.Smooth σ m c ρ ∧
-      ((a.active σ m || b.active σ m) = true →
+      (op.asks (a.active σ m) (b.active σ m) = true →
         ∀ k, op.SmoothAt ((a.eval c ρ).getFlat k) ((b.eval c ρ).getFlat k))
   | _, .comp a k => a.Smooth σ m c ρ ∧ k.Smooth σ m c ρ
   | _, .call (args := args) (ret := ret) f xs =>

@@ -356,8 +356,9 @@ one launch each.
   item (a reduction into a small array, per group, then over the groups). None of this exists.
 * *Elements that are small tensors* (`Ba.reprojErr`: a row of `R^[p, 2]` per item, cameras read as rows through
   a table): the sweep exists for several outputs (`outs`); the reads are block reads through a table.
-* *Operations without a derivative everywhere* (a division, `sqrt`, `log`, `abs`, `min`, `max`, a comparison of
-  differentiated values): the launch does not pass `Kernel.smoothCheck`, and the site needs the condition as a
+* *Operations without a derivative everywhere* (a division by a differentiated value, `sqrt`, `log`, `abs`,
+  `min`, `max`, a comparison of differentiated values; a division by a value that is not differentiated asks
+  for nothing, `RBin.asks`): the launch does not pass `Kernel.smoothCheck`, and the site needs the condition as a
   hypothesis of its rule (`Kernel.Smooth`, `PatternKernel.SmoothRun`, statements about the run of the kernel).
   The hand-written commands take it (`(assuming := …) (smooth := …)`); a site has no way to state it yet
   (`autodiff … (assuming := …)` does not reach the generated rules, and nothing turns `∀ i, y[i] ≠ 0` into the
@@ -523,6 +524,8 @@ its pattern:
 * `tanhRule_correct`, `fmaRule_correct` (`Fwd/Rules.lean`): the derivative rules of the two real primitives of
   NumLean's library; `PrimRule.total_ok`: a rule that accepts a primitive by its library operation holds at every
   argument, so `Expr.Lemmas.smooth_of_smoothCheck` covers calls of them at differentiated values.
+* `RBin.hasTan'` (`Fwd/ExprCorrect.lean`): the tangent of a binary operation under the condition that the activity
+  of its operands asks for (`RBin.asks`); a quotient by a family that is constant near the point needs none.
 * `Stmt.Lemmas.revC_spec`: the transpose is the adjoint of `Stmt.fwd`, for a pairing of tangents and cotangents
   over the locals of the source. It is algebra, with no smoothness hypothesis.
 * In every model: `gatherT_inPlace` and `oneK_inPlace` (the launches in place need no proof from the caller).

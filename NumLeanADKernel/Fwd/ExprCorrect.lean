@@ -198,6 +198,32 @@ theorem RBin.hasTan (op : RBin) {f g : P → R} {df dg : R} (hf : HasTan p₀ dp
         Bool.eq_false_iff.mpr fun e => absurd ((Lemmas.evalReal_le _ _).mp e) (not_le.mpr h)
       simpa only [RBin.tanVal, e, Bool.cond_false] using this
 
+/-- **The tangent of a binary operation, with its condition asked for by the activity of the operands**
+(`RBin.asks`): a quotient by a family that is constant near the point needs no condition, since a quotient by zero
+is zero. -/
+theorem RBin.hasTan' (op : RBin) {aa ba : Bool} {f g : P → R} {df dg : R} (hf : HasTan p₀ dp f df)
+    (hg : HasTan p₀ dp g dg) (hgc : ba = false → ∀ᶠ p in 𝓝 p₀, g p = g p₀) (hact : (aa || ba) = true)
+    (hs : op.asks aa ba = true → op.SmoothAt (f p₀) (g p₀)) :
+    HasTan p₀ dp (fun p => op.eval (f p) (g p)) (op.tanVal (f p₀) (g p₀) df dg) := by
+  cases op with
+  | add => exact RBin.hasTan .add hf hg (hs hact)
+  | sub => exact RBin.hasTan .sub hf hg (hs hact)
+  | mul => exact RBin.hasTan .mul hf hg (hs hact)
+  | min => exact RBin.hasTan .min hf hg (hs hact)
+  | max => exact RBin.hasTan .max hf hg (hs hact)
+  | div =>
+    cases ba with
+    | true => exact RBin.hasTan .div hf hg (hs rfl)
+    | false =>
+      have hc := hgc rfl
+      obtain rfl := hg.eq_zero_of_eventually_const hc
+      by_cases h0 : g p₀ = 0
+      · have : HasTan p₀ dp (fun p => RBin.eval .div (f p) (g p)) 0 :=
+          HasTan.congr (g := fun _ => 0)
+            (hc.mono fun p hp => by show f p / g p = 0; rw [hp, h0, div_zero]) (HasTan.const 0)
+        simpa only [RBin.tanVal, h0, mul_zero, sub_self, zero_div] using this
+      · exact RBin.hasTan .div hf hg h0
+
 /-- A comparison `<` or `≤` of two families of reals that differ at the point is constant near it. -/
 theorem Cmp.eventually_const (op : Cmp) {f g : P → R} {df dg : R} (hf : HasTan p₀ dp f df)
     (hg : HasTan p₀ dp g dg) (hs : op.SmoothAt (f p₀) (g p₀)) :
@@ -491,7 +517,7 @@ theorem Expr.tan_correct' (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀
     | true =>
       have ha : HasTan p₀ dp (fun p => a.eval (c p) (ρ p)) ((a.tan σ m).eval c' ρ') := (iha hs.1).1
       have hb : HasTan p₀ dp (fun p => b.eval (c p) (ρ p)) ((b.tan σ m).eval c' ρ') := (ihb hs.2.1).1
-      have := op.hasTan ha hb (hs.2.2 hact)
+      have := op.hasTan' ha hb (fun hb' => (ihb hs.2.1).2 hb') hact hs.2.2
       refine ⟨?_, fun h' => by simp [Expr.active, hact] at h'⟩
       simp only [Expr.tan, hact]
       show HasTan p₀ dp _ ((op.tan (a.prim σ m) (b.prim σ m) (a.tan σ m) (b.tan σ m)).eval c' ρ')
@@ -594,7 +620,8 @@ theorem Expr.tan_correct' (hr : ∀ r ∈ σ.rules, r.Correct) (hc : CtxRel p₀
       refine ⟨fun k => ?_, fun h' => by simp [Expr.active, hact] at h'⟩
       have ha := (iha hs.1).1 k
       have hb := (ihb hs.2.1).1 k
-      have := op.hasTan ha hb (hs.2.2 hact k)
+      have := op.hasTan' ha hb (fun hb' => ((ihb hs.2.1).2 hb').mono fun p hp => congrArg (·.getFlat k) hp) hact
+        (fun h => hs.2.2 h k)
       simp only [Expr.eval, Lemmas.getFlat_vzip]
       cases op <;>
         simpa only [Expr.tan, hact, Expr.eval, Lemmas.getFlat_vzip, SmallTensor.Lemmas.getFlat_ofFlat,
