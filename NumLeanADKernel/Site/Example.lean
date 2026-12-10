@@ -828,6 +828,23 @@ fun {R Rs} [RealModelOps R Rs] {n} h x y =>
 #eval ((ratio.revDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0]).2 ⊞[1.0, 10.0],
   (ratio.fwdDeriv 2.0 (⊞[3.0, -1.0] : Float64^[2]) ⊞[2.0, 4.0] ⊞[1.0, 10.0]).2)
 
+/-! ### Coefficients -/
+
+/-- A polynomial with its coefficients in a small tensor, differentiated in the coefficients and in the points.
+`compile_ofFn` makes a read at a constant index a scalar parameter of the kernel, so the coefficients are three
+parameters `p0`, `p1`, `p2` of the launch (the kind `scalar`: every item reads them, and their cotangents are
+sums over the items); the engine puts them back into the tensor. -/
+def poly {n : Nat} (a : R^[3]) (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => a[0] + a[1] * x[i] + a[2] * x[i] * x[i]
+
+autodiff poly in a x
+
+-- at `a = (1, 2, 3)`, `x = (2, −1)` and the cotangent `(1, 10)`: `Σ w = 11`, `Σ w x = −8`, `Σ w x² = 14` in `a`,
+-- and `w (a₁ + 2 a₂ x) = (14, −40)` in `x`
+/-- info: ([11.000000,-8.000000,14.000000], [14.000000,-40.000000]) -/
+#guard_msgs in
+#eval (poly.revDeriv (⊞[1.0, 2.0, 3.0] : Float64^[3]) (⊞[2.0, -1.0] : Float64^[2])).2 ⊞[1.0, 10.0]
+
 /-! ### Maps -/
 
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
