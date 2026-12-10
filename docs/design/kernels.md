@@ -332,11 +332,17 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   literals written in and the loops evaluated; what it reads off is checked on the transformed kernel by
   evaluation (`Body.absOk`), so a mismatch between the two is a refusal, not an error in the rule. Not covered:
   the forward rule of such a site is still the one of the own-index launch (which takes the literals as
-  arguments), a loop whose bound is a number of the launch (below, "Loops"), a literal bound above
-  `unrollMax`, and a tensor of coefficients that is read in the fold and differentiated (`w[k]` at the loop
-  index is a read of a fixed entry of `w`, for which there is no kind of read: `autodiff lum in w img` takes
-  the specification, where `poly` with `a[0]`, `a[1]`, `a[2]` written out is covered, since `compile_ofFn`
-  makes those reads scalar parameters).
+  arguments), a loop whose bound is a number of the launch (below, "Loops"), and a literal bound above
+  `unrollMax`.
+
+  **A tensor of coefficients read in the fold** (`w[k]` at the loop index, `C[j, l]` at the indices of two
+  folds) is, after the unrolling, read at literals: the same entries for every item. That is the kind
+  `ReadKind.fixed s` (`Site/Reads.lean`), for a tensor whose number of entries `s` is a numeral, with the
+  pattern `AccessPattern.broadcastN` (`Rev/PatternBroadcast.lean`: every item has `s` slots, the slot `k` reads
+  the entry `k`; the cotangent of an entry is the sum of its slot over the items, as for a scalar parameter).
+  So `autodiff lum in w img` and `autodiff spread in C` (the sum of the squared distances of every point to
+  two centres) are launches; a read `a[0]` that is written out was covered before, since `compile_ofFn` makes
+  it a scalar parameter (`poly`).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a

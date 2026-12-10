@@ -29,7 +29,9 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`, `axisSnd`); and `gid + c` with a literal `c`
    (`x[i + c]` of the item `i`, `ReadKind.offset`; `(gid + c₁) + c₂` is `gid + (c₁ + c₂)`, `Expr.offset?`). A
    buffer with such a read, or whose tensor does not have the entries of the launch (`x[i.castSucc]` alone), has
-   its reads at `gid` as the offset `0`: its tensor is longer than the launch.
+   its reads at `gid` as the offset `0`: its tensor is longer than the launch. And a literal, in a tensor whose
+   number of entries is a numeral (`w[k]` of a small tensor of coefficients, at the index of an unrolled loop:
+   `ReadKind.fixed`, every item reads the same entries).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
    integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`), the loops
@@ -170,15 +172,20 @@ def isGidE (dims : Array (Nat × Nat)) (i : Expr) : Bool :=
     | some (a, p) => isAxis a 1 && dims.contains (p, 1)
     | none => false
 
-/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot`, `Expr.blockSlot` and
-`Expr.axisSlot`). -/
-def readKind? (dims : Array (Nat × Nat)) (i : Expr) : Option Expr := do
+/-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot`, `Expr.blockSlot`,
+`Expr.axisSlot` and `Expr.fixedSlot`); `size?`: the number of entries of the tensor, when it is a numeral. -/
+def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Option Expr := do
   let block (s : Int) : Expr := mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
   let axis (a : Nat) (s : Nat) : Expr :=
     mkApp (mkConst (if a == 0 then ``NumLean.KernelLang.ReadKind.axisFst else ``NumLean.KernelLang.ReadKind.axisSnd))
       (mkNatLit s)
   if isGidE dims i then
     return mkConst ``NumLean.KernelLang.ReadKind.own
+  -- a literal: an entry of a tensor that every item reads
+  if let some c := litInt? i then
+    let s ← size?
+    guard (0 ≤ c && c < s)
+    return mkApp (mkConst ``NumLean.KernelLang.ReadKind.fixed) (mkNatLit s)
   -- `gid + c`, `(gid + c₁) + c₂`, …
   if let some c := gidPlus? i then
     if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
@@ -202,12 +209,13 @@ def ownAsOffset (ks : Array Expr) : Array Expr :=
     (fun acc κ => if acc.contains κ then acc else acc.push κ) #[]
 
 /-- The kinds of the reads of the buffer number `j` of a program, in the order of its loads; `none` when a load
-is not recognised. -/
-def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) : MetaM (Option (Array Expr)) := do
+is not recognised. `size?`: the number of entries of the tensor of the buffer, when it is a numeral. -/
+def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) (size? : Option Nat := none) :
+    MetaM (Option (Array Expr)) := do
   let ref ← IO.mkRef (some #[] : Option (Array Expr))
   Meta.forEachExpr body fun e => do
     if e.isAppOfArity ``NumLean.KernelLang.Expr.load 5 && varIdx? (e.getArg! 3) == some j then
-      match readKind? dims e.appArg! with
+      match readKind? dims size? e.appArg! with
       | some κ => ref.modify fun ks? => ks?.map fun ks => if ks.contains κ then ks else ks.push κ
       | none => ref.set none
   let some ks := (← ref.get).filter (!·.isEmpty) | return none
@@ -339,6 +347,8 @@ def kindPat (B nm m kind : Expr) : MetaM Expr := do
     mkAppM ``NumLean.KernelLang.AccessPattern.axisSnd #[B, kind.appArg!, nm, m]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.offset then
     mkAppM ``NumLean.KernelLang.AccessPattern.offset #[B, kind.appArg!, nm]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
+    mkAppM ``NumLean.KernelLang.AccessPattern.broadcastN #[B, kind.appArg!, nm]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -350,6 +360,9 @@ def kindComputes (kind : Expr) : TermElabM Term := do
         (NumLean.KernelLang.AccessPattern.Lemmas.identity_computes Fin.val _) _ _ rfl rfl)
   else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.broadcast_computes_toFin _ _ _ (fun _ => rfl))
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.broadcastN_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl
@@ -451,7 +464,11 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let mut bufKinds : Array (Array Expr) := Array.replicate bTys.size #[]
   for h : j in [0:bTys.size] do
     if inp.activeBufs[j]! then
-      let some ks ← readKinds? dims view j
+      -- the number of entries of the tensor, when it is a numeral: a read at a literal is one of its entries
+      let size? ← do
+        let ty ← whnfR inp.decls[inp.np + j]!.2
+        if ty.isAppOf ``NumLean.Tensor && ty.getAppNumArgs > 5 then natLit? (ty.getArg! 5) else pure none
+      let some ks ← readKinds? dims view j size?
         | trace[NumLeanAD.kernelSite] "{name}: a read of the buffer {j} is not at the index of the work item, \
             in its row, along an axis or at a fixed distance after the item (`ReadKind`)"
           return none

@@ -342,6 +342,9 @@ inductive ReadKind where
   | offset (c : Nat)
   /-- A real scalar that every item reads: a parameter of the kernel that is differentiated. -/
   | scalar
+  /-- An entry of a tensor with `s` entries, the same for every item: `w[c]` with a literal `c` (a small tensor
+  of coefficients read at the index of an unrolled loop). -/
+  | fixed (s : Nat)
   deriving DecidableEq, Repr
 
 /-- The access pattern of the reads of a kind (`nm`: the number of items, `m`: the extent of the second axis
@@ -353,6 +356,7 @@ def ReadKind.pat (B : Sig) (nm m : IntExpr B) : ReadKind → AccessPattern B
   | .axisSnd s => .axisSnd B s nm m
   | .offset c => .offset B c nm
   | .scalar => .broadcast B nm
+  | .fixed s => .broadcastN B s nm
 
 /-- **The index expression is the index of the work item**: `gid`, or, in a launch with two axes, its row-major
 form `gaxis 2 1 + nx * gaxis 2 0` (the form `compile_ofFn` gives the read `x[i, j]` of the item `(i, j)`), where
@@ -407,6 +411,12 @@ def Expr.offset? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
 /-- **The index expression is `gid + c`** (`Expr.offset?`). -/
 def Expr.isOffset (c : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Bool := e.offset? == some (c : Int)
 
+/-- **The index expression is a literal below `s`**: the entry of a tensor with `s` entries that every item
+reads. -/
+def Expr.fixedSlot (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Nat
+  | _, .litInt c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
+  | _, _ => none
+
 /-- **The slot that an index expression reads**, for the reads of a kind. -/
 def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
   match κ with
@@ -416,6 +426,7 @@ def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e :
   | .axisSnd s => e.axisSlot 1 s
   | .offset c => if e.isOffset c then some 0 else none
   | .scalar => none
+  | .fixed s => e.fixedSlot s
 
 section Kinds
 
@@ -545,6 +556,18 @@ theorem Expr.Lemmas.eval_of_isOffset (c : Nat) {Γ : List Ty} (e : Expr S Γ .in
     (ctx : Ctx R S) (ρ : Env R Γ) : e.eval ctx ρ = (ctx.gid : Int) + (c : Int) :=
   Expr.Lemmas.eval_of_offset? e ctx ρ _ (by simpa [Expr.isOffset] using h) rfl
 
+/-- An index expression that is a literal below `s` evaluates to it. -/
+theorem Expr.Lemmas.eval_of_fixedSlot (s : Nat) {Γ : List Ty} (e : Expr S Γ .int) (k : Nat)
+    (h : e.fixedSlot s = some k) : k < s ∧ ∀ (c : Ctx R S) (ρ : Env R Γ), e.eval c ρ = (k : Int) := by
+  unfold Expr.fixedSlot at h
+  split at h
+  · split at h
+    · rename_i hc
+      obtain rfl := Option.some.inj h
+      exact ⟨by omega, fun c ρ => by simp only [Expr.eval, Int.toNat_of_nonneg hc.1]⟩
+    · cases h
+  · cases h
+
 /-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
 at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with
 the position of the item whose parameters of the extents hold the extents, when `m` evaluates to the extent of
@@ -557,6 +580,12 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
       (κ.pat B nm m).slotVal c x k = x.read (i.eval c₀ ρ) := by
   cases κ with
   | scalar => cases hk
+  | fixed s =>
+    obtain ⟨hks, hev⟩ := Expr.Lemmas.eval_of_fixedSlot (R := R) s i k hk
+    refine ⟨hks, fun c₀ ρ c x _ _ _ => ?_⟩
+    have hlt : decide ((k : Int) < (s : Int)) = true := by rw [decide_eq_true_eq]; omega
+    simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.broadcastN, Expr.eval, Cmp.evalInt, Env.get,
+      hlt, Bool.cond_true, hev c₀ ρ]
   | offset c =>
     simp only [ReadKind.slot] at hk
     split at hk

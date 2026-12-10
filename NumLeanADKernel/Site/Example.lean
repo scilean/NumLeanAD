@@ -1084,40 +1084,76 @@ info: ([1.732051,6.928203], ([0.577350,0.577350,0.577350]
   let y : Float64^[2, 3] := ⊞ ij => (ij.2.val.toFloat : Float)
   ((rowDist.revDeriv 0.0 x y).1, (rowDist.revDeriv 0.0 x y).2 ⊞[1.0, 1.0])
 
-/-- The luminance of every pixel: a fold over its channels. The fold compiles to a loop with the bounds `0` and
-`3`, whose reads are `load img ((k + 3 · j) + (3 m) · i)` at the loop variable `k`. A loop with literal bounds is
-its iterations, each with its index as a literal (`Site/Unroll.lean`), and there the reads are the block
-pattern. -/
+/-- The luminance of every pixel: a fold over its channels, differentiated in the weights and in the image. The
+fold compiles to a loop with the bounds `0` and `3`, whose reads are `load img ((k + 3 · j) + (3 m) · i)` and
+`load w k` at the loop variable `k`. A loop with literal bounds is its iterations, each with its index as a
+literal (`Site/Unroll.lean`), and there the reads of the image are the block pattern, and those of the weights
+are the entries of a tensor that every item reads (`ReadKind.fixed`: the cotangent of a weight is a sum over the
+pixels). -/
 def lum {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
   Tensor.ofFnK fun ij => Fin.foldl 3 (fun s (k : Fin 3) => s + w[k] * img[ij.1, ij.2, k]) 0
 
-autodiff lum in img
+autodiff lum in w img
 
 /--
 info: @[irreducible] def NumLeanADKernel.Site.Example.lum.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[3] → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[n, m, 3]) :=
+  [inst : RealModelOps R Rs] → {n m : ℕ} → R^[3] → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[3] × R^[n, m, 3]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} w img =>
-  have y₁ := img.reindex ⋯;
-  have x := lum.jitOfFn_1.reads_b1.revDeriv w y₁;
+  have y₁ := w;
+  have y₁_1 := img;
+  have y₁_2 := y₁_1.reindex ⋯;
+  have x := lum.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_2;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
-    have db1 := dF dy;
-    have dx := db1.reindex ⋯;
-    dx)
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    have dy := db1.reindex ⋯;
+    (db0, dy))
 -/
 #guard_msgs in
 #print lum.revDeriv
 
--- the pixels `(1, 2, 3)` and `(4, 5, 6)` with the weights `(1, 10, 100)`: `321` and `654`, and `∂/∂img = w`
+-- the pixels `(1, 2, 3)` and `(4, 5, 6)` with the weights `(1, 10, 100)`: `321` and `654`; with the cotangent
+-- `(1, 10)`: `∂/∂w = 1 · (1, 2, 3) + 10 · (4, 5, 6)` and `∂/∂img = (w, 10 w)`
 /--
-info: ([[321.000000,654.000000]], [1.000000,10.000000,100.000000]
-[1.000000,10.000000,100.000000])
+info: ([[321.000000,654.000000]], ([41.000000,52.000000,63.000000], [1.000000,10.000000,100.000000]
+[10.000000,100.000000,1000.000000]))
 -/
 #guard_msgs in
 #eval
   let x : Float64^[1, 2, 3] := ⊞ ijc => (ijc.2.1.val.toFloat * 3 + ijc.2.2.val.toFloat + 1 : Float)
-  ((lum.revDeriv ⊞[1.0, 10.0, 100.0] x).1, (lum.revDeriv ⊞[1.0, 10.0, 100.0] x).2 (⊞ _ => (1 : Float)))
+  let r := lum.revDeriv ⊞[1.0, 10.0, 100.0] x
+  (r.1, r.2 (⊞ ij => (10 : Float) ^ ij.2.val.toFloat))
+
+/-- The sum of the squared distances of every point to two centres, differentiated in the centres: two folds, the
+centres read at the indices of both. Every item reads all four entries of `C`. -/
+def spread {n : Nat} (P : R^[n, 2]) (C : R^[2, 2]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    Fin.foldl 2 (fun s (j : Fin 2) =>
+      Fin.foldl 2 (fun t (l : Fin 2) => t + (P[i, l] - C[j, l]) * (P[i, l] - C[j, l])) s) 0
+
+autodiff spread in C
+
+/--
+info: @spread.jitOfFn_1.reads_b1 : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → [inst_1 : KernelOps R] → R^[n * 2] → R^[2 * 2] → R^[n]
+-/
+#guard_msgs in
+#check @spread.jitOfFn_1.reads_b1
+
+-- the points `(1, 2)`, `(3, 4)` and the centres `(0, 0)`, `(1, 1)`: `5 + 1` and `25 + 13`; with the cotangent
+-- `(1, 10)`: `∂/∂C_{jl} = −2 Σᵢ wᵢ (P_{il} − C_{jl})`
+/--
+info: ([6.000000,38.000000], [-62.000000,-84.000000]
+[-40.000000,-62.000000])
+-/
+#guard_msgs in
+#eval
+  let P : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat * 2 + ij.2.val.toFloat + 1 : Float)
+  let C : Float64^[2, 2] := ⊞ ij => (ij.1.val.toFloat : Float)
+  ((spread.revDeriv P C).1, (spread.revDeriv P C).2 ⊞[1.0, 10.0])
 
 /-- The squared norm of a row of `x` over that of the row of `y`: two folds and a division by the result of the
 second. The condition of the division is a premise of the rule, at the value that the fold computes from the
