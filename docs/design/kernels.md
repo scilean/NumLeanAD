@@ -301,8 +301,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: a slot per offset; the launch over the entries copies, for each offset, the slot of the one item that read the entry |
   | the row of the item gathered into a small tensor (`⊞ (k : Fin 3) => x[i, k]`, then `dot`, a norm, …), or read in a fold with a literal bound (`Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`) | one launch of `Kernel.fwd` | access patterns, as the rows of the item (below: "The row of the item in a small tensor, and in a fold") |
   | the neighbours of the item in a tensor with the entries of the launch, each under the guard that says it exists, zero elsewhere (`if h : i + 1 < n then x[i + 1] else 0`, `if h : 0 < i then x[i - 1] else 0`: a stencil on a line with zero outside) | one launch of `Kernel.fwd` | access patterns: a slot per distance, of either sign (below: "Neighbours with zero outside") |
-  | the neighbours of the item along an axis of a launch with two axes, each under the guard on its axis, zero elsewhere (`if h : i + 1 < ny then u[(⟨i + 1, h⟩, j)] else 0`, `if h : 0 < j then u[(i, ⟨j - 1, _⟩)] else 0`: a stencil on a grid with zero outside), with the centre or not | one launch of `Kernel.fwd` | access patterns: a slot per neighbour (below: "Neighbours on a grid") |
-  | another read (`x[j, i]` of the item `(i, j)`, a diagonal neighbour in a launch with two axes, a neighbour with another boundary rule); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
+  | the neighbours of the item along an axis of a launch with two axes, each under the guard on its axis, zero elsewhere (`if h : i + 1 < ny then u[(⟨i + 1, h⟩, j)] else 0`, `if h : 0 < j then u[(i, ⟨j - 1, _⟩)] else 0`: a stencil on a grid with zero outside), with the centre or not; and the diagonal neighbours, each under the guards of its two indices, as one conjunction or one inside the other (a stencil of nine points) | one launch of `Kernel.fwd` | access patterns: a slot per neighbour (below: "Neighbours on a grid") |
+  | another read (`x[j, i]` of the item `(i, j)`, a neighbour with another boundary rule, a neighbour whose distance is not a literal in the kernel); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **The row of the item in a small tensor, and in a fold** (2026-12-10). Two ways to write a function of a row
   with a fixed number of entries compile to reads whose place in the row is not in the index expression:
@@ -394,7 +394,26 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   extent of its axis. Both are in `ItemsOK`, which is now a statement at every work item of the launch
   (`PatternKernel.Lemmas.ofSite_run` takes it for `i < nJ`); `site_items` proves it by `rfl`.
   `stencil5` in `Site/Example.lean` (four neighbours with different weights and the square of the centre).
-  Not covered: a diagonal neighbour (both indices moved: two guards for one read) and three axes.
+  **A diagonal neighbour** has both indices moved, so no condition bounds its index alone. `Expr.guardIdx` then
+  takes the two conditions that bound its two indices (`Expr.guardPair?`), wherever they are among the
+  conditions of the selections around the read (one conjunction, or one `if` inside the other), and writes their
+  conjunction at the read. The read is the kind `ReadKind.shiftGrid c₁ p₁ c₂ p₂`, and its pattern is a
+  composition (`Rev/PatternSeq.lean`): `AccessPattern.seq1 p q` reads through `p`, then through `q`, each with
+  one slot (`Rel.seq1`, `AccessPattern.Lemmas.seq1_computes`), and `AccessPattern.shiftGrid` is the neighbour in
+  the row, then the point `c₁` rows from it. So the diagonal neighbour reuses the two proofs above; what is new
+  is that the index expression under its two guards is the position that the composition reads
+  (`Rel.gridPos`, `Expr.Lemmas.grid_nbr`, `AccessPattern.Lemmas.eval_shiftGrid_fwd`).
+  `stencil9` in `Site/Example.lean` (nine points; two diagonal neighbours multiplied, one squared; its value and
+  cotangent agree with the stencil written out entry by entry).
+  Not covered: three axes, and a neighbour whose distance is computed in the kernel. A convolution written as a
+  fold over its window (`Fin.foldl 3 fun s a => Fin.foldl 3 fun s b => s + if h : 1 ≤ i + a ∧ i + a < ny + 1 ∧ …
+  then w[(a, b)] * u[(⟨i + a - 1, _⟩, ⟨j + b - 1, _⟩)] else 0`) unrolls to reads at
+  `max ((gaxis 2 0 + a) - 1) 0` under `1 ≤ gaxis 2 0 + a` and `gaxis 2 0 + a < param` with the parameter
+  `ny + 1`: the same neighbours, but not in the forms of `Expr.axisNbr?` (the literals are not adjacent, the
+  comparison is `≤`, the bound is the extent plus one). The site is refused and left to the specification;
+  there `autodiff` of this function ran out of heartbeats (`whnf`, 200000), with kernel sites switched off as
+  well, so that is a limit of the specification route on a nested fold with a guard, not of the sites. The step
+  for the sites is to read guards and indices as affine forms `gaxis + c` and compare them as such.
 * **One tensor, several kinds of reads: one pattern.** A tensor was an input of the launch per kind of its
   reads, each with its own gather launch, the cotangents added by the engine; and `kernel_rev` takes at most
   four named arguments, so the five-point stencil with its centre was refused. Now the kinds of a tensor are

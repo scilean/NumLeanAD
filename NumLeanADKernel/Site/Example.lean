@@ -931,6 +931,64 @@ info: ([5.000000,-7.000000,-27.000000,-65.000000]
   ((stencil5.revDeriv u).1, (stencil5.revDeriv u).2 w, ((stencil5.fwdDeriv u du).2).dot w,
     du.dot ((stencil5.revDeriv u).2 w))
 
+/-- A stencil of nine points, with zero outside: the neighbours along the axes and the four diagonal ones. A
+diagonal neighbour is under two guards, one per axis, as one conjunction or one inside the other; `Expr.cfold`
+writes both at the read (`Expr.guardPair?`), and the read is the kind `ReadKind.shiftGrid c₁ p₁ c₂ p₂`: the
+neighbour in the row, and from there the point `c₁` rows away (`AccessPattern.shiftGrid`, the composition
+`AccessPattern.seq1` of the two patterns, `Rev/PatternSeq.lean`). Nine slots of the one input `u`; two of the
+diagonal neighbours are multiplied and one is squared. -/
+def stencil9 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
+  Tensor.ofFnK fun ij =>
+    let dn := if h : ij.1.val + 1 < ny then u[((⟨ij.1.val + 1, h⟩ : Fin ny), ij.2)] else 0
+    let up := if h : 0 < ij.1.val then u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), ij.2)] else 0
+    let rt := if h : ij.2.val + 1 < nx then u[(ij.1, (⟨ij.2.val + 1, h⟩ : Fin nx))] else 0
+    let lf := if h : 0 < ij.2.val then u[(ij.1, (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
+    let dr := if h : ij.1.val + 1 < ny ∧ ij.2.val + 1 < nx then
+      u[((⟨ij.1.val + 1, h.1⟩ : Fin ny), (⟨ij.2.val + 1, h.2⟩ : Fin nx))] else 0
+    let dl := if h : ij.1.val + 1 < ny ∧ 0 < ij.2.val then
+      u[((⟨ij.1.val + 1, h.1⟩ : Fin ny), (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
+    let ur := if h : 0 < ij.1.val then
+      if h' : ij.2.val + 1 < nx then u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), (⟨ij.2.val + 1, h'⟩ : Fin nx))] else 0
+      else 0
+    let ul := if h : 0 < ij.1.val ∧ 0 < ij.2.val then
+      u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
+    dn - up + 2 * rt - 3 * lf + 5 * dr * dr - 6 * dl + 7 * ur * ul - 4 * u[ij]
+
+autodiff stencil9 in u
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.stencil9.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {ny nx : ℕ} → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
+fun {R Rs} [RealModelOps R Rs] {ny nx} u =>
+  have y₁ := u.reindex ⋯;
+  have x := stencil9.jitOfFn_1.reads_b0.revDeriv y₁;
+  have w := x.1;
+  have dF := x.2;
+  (w, fun dy =>
+    have db0 := dF dy;
+    have dx := db0.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print stencil9.revDeriv
+
+-- the value, the cotangent, and `⟪tangent(du), w⟫ = ⟪du, pullback(w)⟫`; the value and the cotangent are those
+-- of the stencil written out entry by entry, the cotangent also by central differences
+/--
+info: ([185.000000,216.000000,281.000000,-59.000000]
+[500.000000,555.000000,694.000000,-111.000000]
+[-21.000000,194.000000,279.000000,-89.000000], ([-26.500000,281.000000,-22.000000,132.000000]
+[-2.000000,48.500000,-19.250000,-67.500000]
+[-6.000000,-55.750000,-401.000000,800.500000], (-3225.000000, -3225.000000)))
+-/
+#guard_msgs in
+#eval
+  let u : Float64^[3, 4] := ⊞[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
+  let w : Float64^[3, 4] := ⊞[[1.0, 0.5, 0.0, 2.0], [0.0, -1.0, 10.0, 0.0], [3.0, 0.0, 0.25, 100.0]]
+  let du : Float64^[3, 4] := ⊞[[0.5, -1.0, 2.0, 0.25], [3.0, 1.5, -2.0, 4.0], [-0.5, 1.0, 0.75, -3.0]]
+  ((stencil9.revDeriv u).1, (stencil9.revDeriv u).2 w, ((stencil9.fwdDeriv u du).2).dot w,
+    du.dot ((stencil9.revDeriv u).2 w))
+
 /-! ### A primitive of the kernel library -/
 
 /-- A layer of cells with a weight and a bias per cell: the kernel calls the primitive `tanh` of NumLean's

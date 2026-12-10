@@ -230,7 +230,7 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
         let (K, h₀, rhs, view?, lits) ← do
           let (L, hL, view, lits) ← siteLits s.K s.pEntries s.pTys ha[0]! ha[3]! ha[4]!
           let K₁ ← mkAppM ``NumLean.KernelLang.ElemKernel.lits #[s.K, L]
-          match ← (if !lits.isEmpty || hasLiteralLoop view || hasGuardedLoad view then siteUnroll? K₁ view
+          match ← (if !lits.isEmpty || hasLiteralLoop view || (← hasGuardedLoad view) then siteUnroll? K₁ view
             else pure none) with
           | some (hok, view') =>
             let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_folded #[s.f, s.c, L, hL, hok]

@@ -22,6 +22,8 @@ literals. This file evaluates those:
   `Expr.bounds`: the guards and the indices this is done for (`Expr.lineShift?`: `gid + c < n` with `gid + c`,
   and `a < gid` with `max (gid - (a + 1)) 0`; `Expr.fstShift?`, `Expr.sndShift?`: the same along an axis of a launch
   with two axes, in a row-major index); `Expr.conjuncts`: a guard that is a conjunction gives its conditions;
+  `Expr.guardPair?`: a neighbour along both axes of a launch with two axes (a diagonal neighbour) is bounded by
+  two conditions, one per axis, and both are written at the read, as their conjunction;
 * `Expr.cfold atoms`: the expression with every integer operation built by `ibinC` and every index of a read
   by `guardIdx`, bottom up, the first branch of a selection under the conditions of the selection;
 * `Stmt.mapE f`, `Body.mapE f`: a statement and a body with `f` applied to their expressions, which compute the
@@ -153,15 +155,31 @@ def Expr.conjuncts {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → List (Expr S 
   | .bool, e => [e]
   | _, _ => []
 
+/-- **Two conditions that together say that a row-major index, a neighbour of the work item along both axes of a
+launch with two axes, is inside**: among the conditions `atoms`, the first that bounds its first index and the
+first that bounds its second (`Expr.axisNbr?`). -/
+def Expr.guardPair? {Γ : List Ty} (atoms : List (Expr S Γ .bool)) (i : Expr S Γ .int) :
+    Option (Expr S Γ .bool × Expr S Γ .bool) :=
+  match i.rowMajor? with
+  | some (i₀, i₁, _) =>
+    match atoms.find? (fun g => (g.axisNbr? 0 i₀).isSome), atoms.find? (fun g => (g.axisNbr? 1 i₁).isSome) with
+    | some g₁, some g₂ => some (g₁, g₂)
+    | _, _ => none
+  | none => none
+
 /-- **The index of a read, with the guard that bounds it written at the read**: among the conditions `atoms`
 under which the read is evaluated, the first that says the index is inside (`Expr.bounds`) selects the index,
-with `-1`, where a read is zero, elsewhere. Under the conditions it is the index; and it says by itself where the
-read is nothing, the form in which the neighbours of a stencil with zero outside are recognised
-(`ReadKind.shift`). -/
+with `-1`, where a read is zero, elsewhere; when no condition does alone, the two that bound the two indices of
+a neighbour along both axes (`Expr.guardPair?`) select it together. Under the conditions it is the index; and it
+says by itself where the read is nothing, the form in which the neighbours of a stencil with zero outside are
+recognised (`ReadKind.shift`, `ReadKind.shiftGrid`). -/
 def Expr.guardIdx {Γ : List Ty} (atoms : List (Expr S Γ .bool)) (i : Expr S Γ .int) : Expr S Γ .int :=
   match atoms.find? (·.bounds i) with
   | some g => .select g i (.litInt (-1))
-  | none => i
+  | none =>
+    match Expr.guardPair? atoms i with
+    | some (g₁, g₂) => .select (.and g₁ g₂) i (.litInt (-1))
+    | none => i
 
 /-- **The expression with its integer operations on literals evaluated, and the guards of its reads written at
 the reads**, bottom up: `atoms` are the conditions under which the expression is evaluated, and the first branch
@@ -260,6 +278,19 @@ theorem Expr.Lemmas.eval_of_mem_conjuncts {Γ : List Ty} (ρ : Env R Γ) (k : Ex
     (hk : k.eval c ρ = true) : ∀ g ∈ k.conjuncts, g.eval c ρ = true :=
   Expr.Lemmas.eval_of_mem_conjuncts' ρ k rfl hk
 
+/-- The two conditions of a neighbour along both axes are among the conditions. -/
+theorem Expr.Lemmas.mem_of_guardPair? {Γ : List Ty} (atoms : List (Expr S Γ .bool)) (i : Expr S Γ .int)
+    {g₁ g₂ : Expr S Γ .bool} (h : Expr.guardPair? atoms i = some (g₁, g₂)) : g₁ ∈ atoms ∧ g₂ ∈ atoms := by
+  unfold Expr.guardPair? at h
+  split at h
+  · split at h
+    · rename_i h₁ h₂
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨List.mem_of_find?_eq_some h₁, List.mem_of_find?_eq_some h₂⟩
+    · cases h
+  · cases h
+
 /-- **An index with its guard written at it is the index**, under the conditions. -/
 theorem Expr.Lemmas.eval_guardIdx {Γ : List Ty} (ρ : Env R Γ) (atoms : List (Expr S Γ .bool))
     (h : ∀ g ∈ atoms, g.eval c ρ = true) (i : Expr S Γ .int) : (Expr.guardIdx atoms i).eval c ρ = i.eval c ρ := by
@@ -267,7 +298,11 @@ theorem Expr.Lemmas.eval_guardIdx {Γ : List Ty} (ρ : Env R Γ) (atoms : List (
   split
   · rename_i g hg
     simp only [Expr.eval, h g (List.mem_of_find?_eq_some hg), Bool.cond_true]
-  · rfl
+  · split
+    · rename_i g₁ g₂ hp
+      obtain ⟨h₁, h₂⟩ := Expr.Lemmas.mem_of_guardPair? atoms i hp
+      simp only [Expr.eval, h g₁ h₁, h g₂ h₂, Bool.and_self, Bool.cond_true]
+    · rfl
 
 /-- **An expression with its integer operations on literals evaluated, and the guards of its reads written at
 the reads, computes the same**, under the conditions. -/
