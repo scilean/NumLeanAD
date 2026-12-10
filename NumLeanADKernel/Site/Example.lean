@@ -779,6 +779,126 @@ fun {R Rs} [RealModelOps R Rs] {n} y x =>
   let fd := (dotF (windowS h) w - dotF (windowS (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (window.fwdDeriv y x (dy, dx)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
 
+/-! ### Neighbours with zero outside -/
+
+/-- The second difference of a vector, with zero outside: the neighbours of the item, each under the guard that
+says it exists. The kernel is `select (gid + 1 < n) (load x (gid + 1)) 0` and
+`select (0 < gid) (load x (max (gid - 1) 0)) 0`. The guard of a read is written at the read (`Expr.guardIdx`,
+`Site/FoldInt.lean`): `load x (select (gid + 1 < n) (gid + 1) (-1))`, an index that says by itself where the
+read is nothing, since a read out of bounds is zero. Such a read is the kind `ReadKind.shift c`
+(`AccessPattern.shift1`, `Rev/PatternOffset.lean`): the entry `j` gets the cotangent of the item `j - c`, when
+there is one. Three inputs of the one tensor: the distances `1` and `-1`, and the item itself. -/
+def lap {n : Nat} (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let r := if h : i.val + 1 < n then x[(⟨i.val + 1, h⟩ : Fin n)] else 0
+    let l := if h : 0 < i.val then x[(⟨i.val - 1, by omega⟩ : Fin n)] else 0
+    r - 2 * x[i] + l
+
+autodiff lap in x
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.lap.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
+  let x := lap.jitOfFn_1.reads_b0.revDeriv x x x;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let db0 := x.1;
+    let drest1 := x.2;
+    let db0_1 := drest1.1;
+    let db0_2 := drest1.2;
+    let dv := db0 + db0_1;
+    let dv := dv + db0_2;
+    dv)
+-/
+#guard_msgs in
+#print lap.revDeriv
+
+-- the squares: the second difference is `2` inside, and `0 - 2 · 16 + 9` at the end; the matrix is symmetric, so
+-- the cotangent `w` gives the second difference of `w`
+/--
+info: ([2.000000,2.000000,2.000000,-23.000000], ([8.000000,81.000000,810.000000,-1900.000000], [8.000000,81.000000,810.000000,-1900.000000]))
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[4] := ⊞[1.0, 4.0, 9.0, 16.0]
+  ((lap.revDeriv x).1, (lap.revDeriv x).2 ⊞[1.0, 10.0, 100.0, 1000.0], (lap.fwdDeriv x ⊞[1.0, 10.0, 100.0, 1000.0]).2)
+
+/-- A step of the heat equation with the coefficient `k`, differentiated in the state and in the coefficient:
+the guard covers a neighbour two entries away as well (`1 < i` with `i - 2`). -/
+def heat2 {n : Nat} (x : R^[n]) (k : R) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let r := if h : i.val + 2 < n then x[(⟨i.val + 2, h⟩ : Fin n)] else 0
+    let l := if h : 1 < i.val then x[(⟨i.val - 2, by omega⟩ : Fin n)] else 0
+    x[i] + k * (r - 2 * x[i] + l)
+
+autodiff heat2 in x k
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.heat2.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R → R^[n] × (R^[n] → R^[n] × R) :=
+fun {R Rs} [RealModelOps R Rs] {n} x k =>
+  let y₁ := k;
+  let x₁ := replicate y₁;
+  let y₁ := x;
+  let x := heat2.jitOfFn_1.reads_p1b0.revDeriv x₁ y₁ y₁ y₁;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let dp1 := x.1;
+    let drest1 := x.2;
+    let db0 := drest1.1;
+    let drest2 := drest1.2;
+    let db0_1 := drest2.1;
+    let db0_2 := drest2.2;
+    let dv₂ := dp1.dot (replicate 1);
+    let dv₁ := db0 + db0_1;
+    let dv₁ := dv₁ + db0_2;
+    (dv₁, dv₂))
+-/
+#guard_msgs in
+#print heat2.revDeriv
+
+/--
+info: ([15.000000,20.000000,-25.000000,-40.000000], ([197.000000,1970.000000,-298.000000,-2980.000000], -29613.000000))
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[4] := ⊞[1.0, 4.0, 9.0, 16.0]
+  ((heat2.revDeriv x 2.0).1, (heat2.revDeriv x 2.0).2 ⊞[1.0, 10.0, 100.0, 1000.0])
+
+/-- The central difference inside, zero at both ends: one guard over an expression, a conjunction. Each of its
+conditions is written at the read whose index it bounds; the selection stays in the kernel of an item. -/
+def cdiff {n : Nat} (x : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    if h : 0 < i.val ∧ i.val + 1 < n then x[(⟨i.val + 1, h.2⟩ : Fin n)] - x[(⟨i.val - 1, by omega⟩ : Fin n)] else 0
+
+autodiff cdiff in x
+
+-- `x₂ - x₀` and `x₃ - x₁` at the two items inside; the cotangent `(1, 10, 100, 1000)` gives `-10` and `-100` to
+-- the entries before them and `10` and `100` to those after
+/-- info: ([0.000000,8.000000,12.000000,0.000000], [-10.000000,-100.000000,10.000000,100.000000]) -/
+#guard_msgs in
+#eval
+  let x : Float64^[4] := ⊞[1.0, 4.0, 9.0, 16.0]
+  ((cdiff.revDeriv x).1, (cdiff.revDeriv x).2 ⊞[1.0, 10.0, 100.0, 1000.0])
+
+/-- A selection that is not a guard of an index stays what it was: the read at the item, under a condition on
+another tensor. -/
+def gate {n : Nat} (x y : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => if 0 < y[i] then x[i] * x[i] else 0
+
+autodiff gate in x
+
+/-- info: ([1.000000,0.000000], [2.000000,0.000000]) -/
+#guard_msgs in
+#eval
+  let r := gate.revDeriv (⊞[1.0, 4.0] : Float64^[2]) ⊞[1.0, -1.0]
+  (r.1, r.2 ⊞[1.0, 10.0])
+
 /-! ### A primitive of the kernel library -/
 
 /-- A layer of cells with a weight and a bias per cell: the kernel calls the primitive `tanh` of NumLean's

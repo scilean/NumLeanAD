@@ -21,6 +21,15 @@ boundary, and the entry `j` is read by the one item `j - c`, when there is one.
   themselves, in every context in which the expression evaluates to the number of items.
 
 Launch B of such an input is one work item per entry, which copies the slot of its item or writes zero.
+
+In a tensor with the entries of the launch, a read at a distance can be outside, and is zero there (the
+neighbours `x[i + 1]` and `x[i - 1]` of a stencil under a guard):
+
+* `Rel.shift1 n c`: the relation of the read at the distance `c`, of either sign, nothing when it is outside;
+  `Rel.Lemmas.shift1_transposed`;
+* `AccessPattern.shift1 S c nm`, `AccessPattern.Lemmas.shift1_computes`: its pattern, which checks the bound
+  that the sign of `c` leaves open, with no division (the grid shift `AccessPattern.shiftN` of NumLean with one
+  axis is the same relation, computed from the row-major position).
 -/
 
 @[expose] public section
@@ -113,5 +122,102 @@ theorem AccessPattern.Lemmas.offset_computes (c : Nat) (nmE : IntExpr S) (n m : 
       simp only [Rel.offset, dite_eq_left hp, ite_eq_left hk, Rel.encSlot, hj]
       rw [Nat.mul_one, Nat.add_zero, Nat.cast_sub hp.1]
     · simp [Rel.offset, hp] at hlt
+
+/-! ### A read at a distance in a tensor with the entries of the launch -/
+
+/-- The point at the distance `c` from the point `i` of a line of `n` points, nothing when it is outside. -/
+def Rel.lineShift (n : Nat) (c : Int) (i : Fin n) : Option (Fin n) :=
+  if h : 0 ≤ (i.val : Int) + c ∧ (i.val : Int) + c < (n : Int) then
+    some ⟨((i.val : Int) + c).toNat, by omega⟩
+  else none
+
+/-- The point at a distance exists exactly when the sum is its position. -/
+theorem Rel.Lemmas.lineShift_eq_some_iff (n : Nat) (c : Int) (i j : Fin n) :
+    Rel.lineShift n c i = some j ↔ (j.val : Int) = (i.val : Int) + c := by
+  unfold Rel.lineShift
+  split
+  · rename_i h
+    rw [Option.some.injEq, Fin.ext_iff]
+    show ((i.val : Int) + c).toNat = j.val ↔ _
+    omega
+  · rename_i h
+    refine ⟨fun e => (nomatch e), fun e => absurd ?_ h⟩
+    have := j.isLt
+    omega
+
+/-- **The relation of a read at the distance `c`, in a tensor with the entries of the launch**: the one slot of
+the item `i` reads the entry `i + c`, nothing when that is outside (`c` of either sign: the neighbours of a
+stencil whose boundary reads are zero); the entry `j` is read by the item `j - c`. -/
+def Rel.shift1 (n : Nat) (c : Int) : Rel (Fin n) (Fin n) :=
+  Rel.ofSlots 1 (fun _ => Rel.lineShift n c) (fun _ => Rel.lineShift n (-c))
+
+/-- The relation of a read at a distance is a relation with its transpose. -/
+theorem Rel.Lemmas.shift1_transposed (n : Nat) (c : Int) : (Rel.shift1 n c).Transposed :=
+  Rel.Lemmas.ofSlots_transposed _ _ _ fun _ _ i j => by
+    rw [Rel.Lemmas.lineShift_eq_some_iff, Rel.Lemmas.lineShift_eq_some_iff]
+    omega
+
+/-- **The pattern of a read at the distance `c`, in a tensor with the entries of the launch** (`nm`: their
+number, an expression): the one slot of the item `i` reads `i + c`, or nothing (`-1`) when that is outside; the
+one backward slot of the entry `j` names the slot of the item `j - c`, or nothing. Of the two bounds, the one
+that the sign of `c` leaves open is checked. -/
+def AccessPattern.shift1 (S : Sig) (c : Int) (nm : IntExpr S) : AccessPattern S where
+  slots := 1
+  fcount _ := .litInt 1
+  fwd i _ :=
+    if 0 ≤ c then .select (.icmp .lt (.ibin .add i (.litInt c)) nm) (.ibin .add i (.litInt c)) (.litInt (-1))
+    else .select (.icmp .le (.litInt 0) (.ibin .add i (.litInt c))) (.ibin .add i (.litInt c)) (.litInt (-1))
+  bcount _ := .litInt 1
+  bwd j _ :=
+    if 0 ≤ c then .select (.icmp .le (.litInt 0) (.ibin .sub j (.litInt c))) (.ibin .sub j (.litInt c)) (.litInt (-1))
+    else .select (.icmp .lt (.ibin .sub j (.litInt c)) nm) (.ibin .sub j (.litInt c)) (.litInt (-1))
+
+/-- **The pattern of a read at a distance computes its relation**, with the items and the entries numbered by
+themselves, in every context in which `nmE` evaluates to the number of items. -/
+theorem AccessPattern.Lemmas.shift1_computes (c : Int) (nmE : IntExpr S) (n : Nat) (ctx : Ctx R S)
+    (hn : ∀ {Γ : List Ty} (ρ : Env R Γ), (nmE (Γ := Γ)).eval ctx ρ = (n : Int)) :
+    (AccessPattern.shift1 S c nmE).Computes (Rel.shift1 n c) Fin.val Fin.val ctx where
+  transposed := Rel.Lemmas.shift1_transposed n c
+  fcount_le _ := Nat.le_refl _
+  eval_fcount _ _ _ _ := rfl
+  eval_fwd ρ ie ke g k hi _ _ := by
+    have hg := g.isLt
+    show (AccessPattern.fwd (AccessPattern.shift1 S c nmE) ie ke).eval ctx ρ
+      = Rel.encSrc Fin.val (Rel.lineShift n c g)
+    by_cases hc : 0 ≤ c
+    · simp only [AccessPattern.shift1, ite_eq_left hc, Expr.eval, Cmp.evalInt, IBin.eval, hi, hn ρ]
+      by_cases h : (g.val : Int) + c < (n : Int)
+      · rw [decide_eq_true h, Bool.cond_true, Rel.lineShift, dite_eq_left ⟨by omega, h⟩]
+        exact (Int.toNat_of_nonneg (by omega)).symm
+      · rw [decide_eq_false h, Bool.cond_false, Rel.lineShift, dite_eq_right (fun h' => h h'.2)]
+        rfl
+    · simp only [AccessPattern.shift1, ite_eq_right hc, Expr.eval, Cmp.evalInt, IBin.eval, hi]
+      by_cases h : (0 : Int) ≤ (g.val : Int) + c
+      · rw [decide_eq_true h, Bool.cond_true, Rel.lineShift, dite_eq_left ⟨h, by omega⟩]
+        exact (Int.toNat_of_nonneg h).symm
+      · rw [decide_eq_false h, Bool.cond_false, Rel.lineShift, dite_eq_right (fun h' => h h'.1)]
+        rfl
+  eval_bcount _ _ _ _ := rfl
+  eval_bwd ρ je ke p k' hj _ hlt := by
+    have hp := p.isLt
+    have hk : k' = 0 := by have : k' < 1 := hlt; omega
+    subst hk
+    show (AccessPattern.bwd (AccessPattern.shift1 S c nmE) je ke).eval ctx ρ
+      = Rel.encSlot Fin.val 1 ((Rel.lineShift n (-c) p).map fun i => (i, 0))
+    by_cases hc : 0 ≤ c
+    · simp only [AccessPattern.shift1, ite_eq_left hc, Expr.eval, Cmp.evalInt, IBin.eval, hj]
+      by_cases h : (0 : Int) ≤ (p.val : Int) - c
+      · rw [decide_eq_true h, Bool.cond_true, Rel.lineShift, dite_eq_left ⟨by omega, by omega⟩]
+        show _ = (((((p.val : Int) + -c).toNat * 1 + 0 : Nat)) : Int)
+        omega
+      · rw [decide_eq_false h, Bool.cond_false, Rel.lineShift, dite_eq_right (fun h' => h (by omega))]
+        rfl
+    · simp only [AccessPattern.shift1, ite_eq_right hc, Expr.eval, Cmp.evalInt, IBin.eval, hj, hn ρ]
+      by_cases h : (p.val : Int) - c < (n : Int)
+      · rw [decide_eq_true h, Bool.cond_true, Rel.lineShift, dite_eq_left ⟨by omega, by omega⟩]
+        show _ = (((((p.val : Int) + -c).toNat * 1 + 0 : Nat)) : Int)
+        omega
+      · rw [decide_eq_false h, Bool.cond_false, Rel.lineShift, dite_eq_right (fun h' => h (by omega))]
+        rfl
 
 end NumLean.KernelLang

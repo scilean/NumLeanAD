@@ -31,7 +31,10 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    buffer with such a read, or whose tensor does not have the entries of the launch (`x[i.castSucc]` alone), has
    its reads at `gid` as the offset `0`: its tensor is longer than the launch. And a literal, in a tensor whose
    number of entries is a numeral (`w[k]` of a small tensor of coefficients, at the index of an unrolled loop:
-   `ReadKind.fixed`, every item reads the same entries).
+   `ReadKind.fixed`, every item reads the same entries). And, in a tensor with the entries of the launch, the
+   index of a read under a guard at a distance from the item (`ReadKind.shift`: the neighbours
+   `if h : i + 1 < n then x[i + 1] else 0` of a stencil with zero outside, which `Expr.cfold` writes as reads at
+   a guarded index).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
    integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`), the loops
@@ -86,6 +89,19 @@ def siteParams (as : Array Term) : MacroM Term := do
       | ($tac:tactic))
   `(by intro _ v; repeat' (rcases v with _ | v)
        all_goals first | exact (rfl : _ = _) | ($tac:tactic))
+
+/-- The tactic of the proof that the parameters of the number of items hold it (`ItemsOK`): for every kind of
+a read under a guard after the item, the cases of the variable of the parameter. -/
+macro "site_items" : tactic =>
+  `(tactic| (repeat' apply And.intro
+             all_goals first
+               | exact True.intro
+               | exact fun h => absurd h (by decide)
+               | (refine fun _ v hv => ?_
+                  repeat' (rcases v with _ | v)
+                  all_goals first
+                    | rfl
+                    | exact absurd hv (by decide))))
 
 /-- The tactic of the proof that the parameters of the extents hold the extents (`DimOK`): for every pair, the
 cases of the variable of the parameter. -/
@@ -172,8 +188,51 @@ def isGidE (dims : Array (Nat × Nat)) (i : Expr) : Bool :=
     | some (a, p) => isAxis a 1 && dims.contains (p, 1)
     | none => false
 
+/-- The conditions of a conjunction (`Expr.conjuncts`). -/
+partial def conjunctsE (k : Expr) : Array Expr :=
+  if k.isAppOfArity ``NumLean.KernelLang.Expr.and 4 then conjunctsE (k.getArg! 2) ++ conjunctsE (k.getArg! 3)
+  else #[k]
+
+/-- The guard `g` says that the index `i` is inside (`Expr.bounds`): the distance of the index from the work
+item, and the parameter of the bound. The forms are `gid + c < param p` with `gid + c`, and `a < gid` with
+`max (gid - (a + 1)) 0`. -/
+def boundsE? (g i : Expr) : Option (Int × Nat) := do
+  guard (g.isAppOfArity ``NumLean.KernelLang.Expr.icmp 5 && (g.getArg! 2).isConstOf ``NumLean.KernelLang.Cmp.lt)
+  let x := g.getArg! 3
+  let y := g.getArg! 4
+  if y.isAppOfArity ``NumLean.KernelLang.Expr.param 4 then
+    let c ← gidPlus? x
+    guard (0 < c && gidPlus? i == some c)
+    return (c, ← varIdx? y.appArg!)
+  let a ← litInt? x
+  guard (y.isAppOf ``NumLean.KernelLang.Expr.gid && 0 ≤ a)
+  guard (i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (i.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.max
+    && litInt? (i.getArg! 4) == some 0)
+  let d := i.getArg! 3
+  guard (d.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (d.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.sub
+    && (d.getArg! 3).isAppOf ``NumLean.KernelLang.Expr.gid && litInt? (d.getArg! 4) == some (a + 1))
+  return (-(a + 1), 0)
+
+/-- The distance and the parameter of the bound of a read under a guard at a distance from the work item, with
+the index expression `i` (`ReadKind.shift`; the form `select g e (-1)` of `Expr.shiftSlot`, which
+`Expr.guardIdx` writes). -/
+def shiftForm? (i : Expr) : Option (Int × Nat) := do
+  guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
+  boundsE? (i.getArg! 3) (i.getArg! 4)
+
+/-- The parameters that bound a read under a guard after the work item: they hold the number of items
+(`ReadKind.ItemsOK`), and are not arguments of the launch. -/
+def itemParams (view : Expr) : MetaM (Array Nat) := do
+  let ref ← IO.mkRef (#[] : Array Nat)
+  Meta.forEachExpr view fun e => do
+    if e.isAppOfArity ``NumLean.KernelLang.Expr.load 5 then
+      if let some (c, p) := shiftForm? e.appArg! then
+        if 0 ≤ c then ref.modify fun ps => if ps.contains p then ps else ps.push p
+  ref.get
+
 /-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot`, `Expr.blockSlot`,
-`Expr.axisSlot` and `Expr.fixedSlot`); `size?`: the number of entries of the tensor, when it is a numeral. -/
+`Expr.axisSlot`, `Expr.fixedSlot` and `Expr.shiftSlot`); `size?`: the number of entries of the tensor, when it is
+a numeral. -/
 def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Option Expr := do
   let block (s : Int) : Expr := mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
   let axis (a : Nat) (s : Nat) : Expr :=
@@ -186,6 +245,9 @@ def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Opti
     let s ← size?
     guard (0 ≤ c && c < s)
     return mkApp (mkConst ``NumLean.KernelLang.ReadKind.fixed) (mkNatLit s)
+  -- under a guard, at a distance from the item
+  if let some (c, p) := shiftForm? i then
+    return mkApp2 (mkConst ``NumLean.KernelLang.ReadKind.shift) (toExpr c) (mkNatLit p)
   -- `gid + c`, `(gid + c₁) + c₂`, …
   if let some c := gidPlus? i then
     if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
@@ -304,10 +366,32 @@ def hasLiteralLoop (view : Expr) : Bool :=
       | some l, some h => (h - l).toNat ≤ NumLean.KernelLang.unrollMax
       | _, _ => false).isSome
 
-/-- The program with its integer operations on literals evaluated, as `Expr.cfold` evaluates them
-(`Site/FoldInt.lean`). -/
+/-- The first branch of a selection with the guard `k`, with the conditions of the guard written at the reads
+whose indices they bound (`Expr.guardIdx`); `none` when there is no such read. -/
+def guardBranch? (k a : Expr) : Option Expr :=
+  let atoms := conjunctsE k
+  let a' := a.replace fun l =>
+    if l.isAppOfArity ``NumLean.KernelLang.Expr.load 5 then
+      (atoms.find? fun g => (boundsE? g l.appArg!).isSome).map fun g =>
+        mkApp l.appFn! (mkAppN (Lean.mkConst ``NumLean.KernelLang.Expr.select)
+          #[l.getArg! 0, l.getArg! 1, Lean.mkConst ``NumLean.KernelLang.Ty.int, g, l.appArg!,
+            mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) (l.getArg! 0) (l.getArg! 1) (toExpr (-1 : Int))])
+    else none
+  if a' == a then none else some a'
+
+/-- The program has a read under a guard that bounds its index, which `Expr.cfold` writes as a read at a guarded
+index. -/
+def hasGuardedLoad (view : Expr) : Bool :=
+  (view.find? fun t =>
+    t.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && (guardBranch? (t.getArg! 3) (t.getArg! 4)).isSome).isSome
+
+/-- The program with its integer operations on literals evaluated and the guards of its reads written at the
+reads, as `Expr.cfold` writes them (`Site/FoldInt.lean`). -/
 def foldView (view : Expr) : MetaM Expr :=
   Meta.transform view (post := fun t => do
+    if t.isAppOfArity ``NumLean.KernelLang.Expr.select 6 then
+      if let some a' := guardBranch? (t.getArg! 3) (t.getArg! 4) then
+        return .done (mkAppN t.getAppFn (t.getAppArgs.set! 4 a'))
     if t.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 then
       if let (some x, some y) := (litInt? (t.getArg! 3), litInt? (t.getArg! 4)) then
         let v ← mkAppM ``NumLean.KernelLang.IBin.eval #[t.getArg! 2, toExpr x, toExpr y]
@@ -349,6 +433,8 @@ def kindPat (B nm m kind : Expr) : MetaM Expr := do
     mkAppM ``NumLean.KernelLang.AccessPattern.offset #[B, kind.appArg!, nm]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
     mkAppM ``NumLean.KernelLang.AccessPattern.broadcastN #[B, kind.appArg!, nm]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
+    mkAppM ``NumLean.KernelLang.AccessPattern.shift1 #[B, kind.appFn!.appArg!, nm]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -363,6 +449,9 @@ def kindComputes (kind : Expr) : TermElabM Term := do
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.broadcastN_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.shift1_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl
@@ -432,9 +521,10 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   -- the program in which the reads are looked at (what is read off it is checked on `body`, by evaluation)
   let view := inp.view?.getD body
   -- a parameter that holds an extent is not an argument of the launch: it is the extent of the site. Neither is
-  -- one that is a literal at the site
+  -- one that is a literal at the site, nor one that holds the number of items (the bound of a read under a guard)
   let dims ← dimPairs view
-  let isDim (i : Nat) : Bool := dims.any (·.1 == i) || inp.lits.contains i
+  let items ← itemParams view
+  let isDim (i : Nat) : Bool := dims.any (·.1 == i) || inp.lits.contains i || items.contains i
   let bound := (Array.range inp.decls.size).filter fun i => !isDim i
   let sig ← mkAppM ``NumLean.KernelLang.ElemKernel.sig #[inp.K]
   let pTysE ← mkAppM ``NumLean.KernelLang.Sig.params #[sig]
@@ -697,7 +787,13 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     let hdim ← withoutErrToSorry (elabTermEnsuringType (← `(by site_dim)) dimTy)
     synthesizeSyntheticMVarsNoPostponing
     -- and that the second parameter holds the extent of the second axis: by evaluation of the shape
-    let proof := mkApp2 partialApp (← instantiateMVars hdim) (← mkEqRefl mSecond)
+    let partialApp := mkApp2 partialApp (← instantiateMVars hdim) (← mkEqRefl mSecond)
+    -- and that the parameter that bounds a read under a guard holds the number of items
+    let .forallE _ itemsTy _ _ ← whnf (← inferType partialApp)
+      | throwError "kernel site: `ofSite_run` has no hypothesis on the number of items"
+    let hitems ← withoutErrToSorry (elabTermEnsuringType (← `(by site_items)) itemsTy)
+    synthesizeSyntheticMVarsNoPostponing
+    let proof := mkApp partialApp (← instantiateMVars hitems)
     let proof ← mkExpectedTypeHint (← instantiateMVars proof) stmt
     return (← mkForallFVars (#[ko] ++ ys) stmt, ← mkLambdaFVars (#[ko] ++ ys) proof)
   let thmType ← instantiateMVars thmType

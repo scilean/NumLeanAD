@@ -225,11 +225,13 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
         -- the integers that are literals at the site are literals of the program (`Site/Literals.lean`): the
         -- staged indices of a row gathered into a small tensor, which say where in the row a read is. A loop
         -- of literal bounds is its iterations (`Site/Unroll.lean`): there the index of a read is a literal. And
-        -- the integer operations on literals are evaluated (`Site/FoldInt.lean`)
+        -- the integer operations on literals are evaluated, and the guard of a read is written at the read
+        -- (`Site/FoldInt.lean`)
         let (K, h₀, rhs, view?, lits) ← do
           let (L, hL, view, lits) ← siteLits s.K s.pEntries s.pTys ha[0]! ha[3]! ha[4]!
           let K₁ ← mkAppM ``NumLean.KernelLang.ElemKernel.lits #[s.K, L]
-          match ← (if !lits.isEmpty || hasLiteralLoop view then siteUnroll? K₁ view else pure none) with
+          match ← (if !lits.isEmpty || hasLiteralLoop view || hasGuardedLoad view then siteUnroll? K₁ view
+            else pure none) with
           | some (hok, view') =>
             let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_folded #[s.f, s.c, L, hL, hok]
             let some (_, _, rhs') := (← inferType h).eq? | throwError "kernel site: the literals of the site"

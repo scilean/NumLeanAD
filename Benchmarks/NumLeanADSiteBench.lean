@@ -30,7 +30,9 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
 * `rownorm`: the squared norm of every row of a matrix `n² × 3`, with the row gathered into a small tensor (the
   staged indices are literals of the site, `Site/Literals.lean`);
 * `lum`: a weighted sum of the channels of every pixel of an image `n × n × 3`, written as a fold over the
-  channels (a loop with literal bounds, unrolled by `Site/Unroll.lean`).
+  channels (a loop with literal bounds, unrolled by `Site/Unroll.lean`);
+* `heat`: a step of the heat equation over `n²` entries with zero outside, each neighbour under the guard that
+  says it exists (the guard is written at the read, `Site/FoldInt.lean`; `ReadKind.shift`).
 
 Each row has the value and the pullback of one cotangent: one warm-up (the launches of the derivative kernels are
 compiled at their first call), then `reps` runs (default 20); the median and the minimum wall time in µs, the
@@ -106,6 +108,18 @@ def lum {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
 def lumSpec {n m : Nat} (w : R^[3]) (img : R^[n, m, 3]) : R^[n, m] :=
   Tensor.ofFnK fun ij => Fin.foldl 3 (fun s (k : Fin 3) => s + w[k] * img[ij.1, ij.2, k]) 0
 
+def heat {n : Nat} (x : R^[n]) (k : R) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let r := if h : i.val + 1 < n then x[(⟨i.val + 1, h⟩ : Fin n)] else 0
+    let l := if h : 0 < i.val then x[(⟨i.val - 1, by omega⟩ : Fin n)] else 0
+    x[i] + k * (r - 2 * x[i] + l)
+
+def heatSpec {n : Nat} (x : R^[n]) (k : R) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let r := if h : i.val + 1 < n then x[(⟨i.val + 1, h⟩ : Fin n)] else 0
+    let l := if h : 0 < i.val then x[(⟨i.val - 1, by omega⟩ : Fin n)] else 0
+    x[i] + k * (r - 2 * x[i] + l)
+
 autodiff gray in x (rules := rev)
 autodiff weighted in x (rules := rev)
 autodiff smooth in x (rules := rev)
@@ -118,6 +132,8 @@ set_option autodiff.kernelSites.required true in
 autodiff rownorm in x (rules := rev)
 set_option autodiff.kernelSites.required true in
 autodiff lum in img (rules := rev)
+set_option autodiff.kernelSites.required true in
+autodiff heat in x (rules := rev)
 
 set_option autodiff.kernelSites false
 
@@ -129,6 +145,7 @@ autodiff stagesSpec in x (rules := rev)
 autodiff logisticSpec in x (rules := rev)
 autodiff rownormSpec in x (rules := rev)
 autodiff lumSpec in img (rules := rev)
+autodiff heatSpec in x (rules := rev)
 
 end Programs
 
@@ -220,6 +237,7 @@ def main (args : List String) : IO Unit := do
   row "rownorm" reps (fun _ => both (rownorm.revDeriv x₃) w) (fun _ => both (rownormSpec.revDeriv x₃) w)
   let wc : Float64^[3] := ⊞[0.299, 0.587, 0.114]
   row "lum" reps (fun _ => both (lum.revDeriv wc img) wImg) (fun _ => both (lumSpec.revDeriv wc img) wImg)
+  row "heat" reps (fun _ => both (heat.revDeriv x₁ 0.25) w) (fun _ => both (heatSpec.revDeriv x₁ 0.25) w)
 
 end NumLeanADSiteBench
 

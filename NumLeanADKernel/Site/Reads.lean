@@ -7,7 +7,7 @@ module
 public import NumLeanADKernel.Rev.PatternBroadcast
 public import NumLeanADKernel.Rev.PatternAxis
 public import NumLeanADKernel.Rev.PatternOffset
-public import NumLeanADKernel.Site.Launch
+public import NumLeanADKernel.Site.FoldInt
 public import NumLean.Kernel.IR.IndexLemmas
 
 /-!
@@ -345,6 +345,11 @@ inductive ReadKind where
   /-- An entry of a tensor with `s` entries, the same for every item: `w[c]` with a literal `c` (a small tensor
   of coefficients read at the index of an unrolled loop). -/
   | fixed (s : Nat)
+  /-- The entry at the distance `c`, of either sign, from the index of the work item, in a tensor with the
+  entries of the launch, and nothing (zero) when that is outside: the neighbours `x[i + 1]` and `x[i - 1]` of a
+  stencil under a guard. `p` is the position of the parameter of the kernel that holds the number of items (the
+  bound of the guard of a neighbour after the item). -/
+  | shift (c : Int) (p : Nat)
   deriving DecidableEq, Repr
 
 /-- The access pattern of the reads of a kind (`nm`: the number of items, `m`: the extent of the second axis
@@ -357,6 +362,7 @@ def ReadKind.pat (B : Sig) (nm m : IntExpr B) : ReadKind → AccessPattern B
   | .offset c => .offset B c nm
   | .scalar => .broadcast B nm
   | .fixed s => .broadcastN B s nm
+  | .shift c _ => .shift1 B c nm
 
 /-- **The index expression is the index of the work item**: `gid`, or, in a launch with two axes, its row-major
 form `gaxis 2 1 + nx * gaxis 2 0` (the form `compile_ofFn` gives the read `x[i, j]` of the item `(i, j)`), where
@@ -401,14 +407,7 @@ an axis pattern. -/
 def Expr.axisSlot (ax s : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Option Nat :=
   (e.axisBase ax s).bind fun c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
 
-/-- **The distance of an index expression after the index of the work item**: `gid` is at `0`, and `e + c` with
-a literal `c` is `c` after `e` (`i.succ.succ` is `(gid + 1) + 1`). -/
-def Expr.offset? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
-  | _, .gid => some 0
-  | _, .ibin .add e (.litInt c) => e.offset?.map (· + c)
-  | _, _ => none
-
-/-- **The index expression is `gid + c`** (`Expr.offset?`). -/
+/-- **The index expression is `gid + c`** (`Expr.offset?`, in `Site/FoldInt.lean`). -/
 def Expr.isOffset (c : Nat) {Γ : List Ty} {τ : Ty} (e : Expr S Γ τ) : Bool := e.offset? == some (c : Int)
 
 /-- **The index expression is a literal below `s`**: the entry of a tensor with `s` entries that every item
@@ -416,6 +415,17 @@ reads. -/
 def Expr.fixedSlot (s : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Nat
   | _, .litInt c => if 0 ≤ c ∧ c < (s : Int) then some c.toNat else none
   | _, _ => none
+
+/-- **The index expression of a read under a guard, at the distance `c` from the work item** (the forms that
+`Expr.guardIdx` gives the neighbours of a stencil): after the item, `select (gid + c < n) (gid + c) (-1)` with `n`
+the parameter at the position `p`; before it, `select (a < gid) (max (gid - d) 0) (-1)` with `d = a + 1 = -c`
+(`i - d` of a natural number `i` is `max (i - d) 0`, and under the guard it is `i - d`). -/
+def Expr.shiftSlot (c : Int) (p : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Bool
+  | _, .select (.icmp .lt e (.param v)) e' (.litInt z) =>
+    decide (0 ≤ c) && e.offset? == some c && e'.offset? == some c && v.idx == p && z == -1
+  | _, .select (.icmp .lt (.litInt a) .gid) (.ibin .max (.ibin .sub .gid (.litInt d)) (.litInt z₀)) (.litInt z) =>
+    d == a + 1 && decide (0 ≤ a) && c == -d && z₀ == 0 && z == -1
+  | _, _ => false
 
 /-- **The slot that an index expression reads**, for the reads of a kind. -/
 def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e : Expr S Γ .int) : Option Nat :=
@@ -427,6 +437,7 @@ def ReadKind.slot (dims : List (Nat × Nat)) (κ : ReadKind) {Γ : List Ty} (e :
   | .offset c => if e.isOffset c then some 0 else none
   | .scalar => none
   | .fixed s => e.fixedSlot s
+  | .shift c p => if e.shiftSlot c p then some 0 else none
 
 section Kinds
 
@@ -452,6 +463,29 @@ theorem DimOK.get {ps : List Ty} {params : Env R ps} {od : List Nat} {dims : Lis
     · subst h
       exact hd.1 v hv
     · exact ih hd.2 h
+
+/-- **The parameter of the number of items holds it**: for the reads of a kind whose index expressions are
+bounded by that parameter (`ReadKind.shift` at a distance after the item), every parameter of integers at its
+position is `m`. -/
+def ReadKind.ItemsOK {ps : List Ty} (params : Env R ps) (m : Int) : ReadKind → Prop
+  | .shift c p => 0 ≤ c → ∀ v : Var ps .int, v.idx = p → params.get v = m
+  | _ => True
+
+/-- The parameters of the number of items hold it, for every kind of a list. -/
+def ItemsOK {ps : List Ty} : List ReadKind → Env R ps → Int → Prop
+  | [], _, _ => True
+  | κ :: kinds, params, m => κ.ItemsOK params m ∧ ItemsOK kinds params m
+
+omit [ROps R] in
+/-- The parameter of the number of items holds it, for a kind of the list. -/
+theorem ItemsOK.get {ps : List Ty} {params : Env R ps} {m : Int} :
+    ∀ {kinds : List ReadKind}, ItemsOK kinds params m → ∀ {a : Nat} {κ : ReadKind}, kinds[a]? = some κ →
+      κ.ItemsOK params m
+  | [], _, _, _, h => by cases h
+  | _ :: _, hk, 0, _, h => by
+    obtain rfl := Option.some.inj h
+    exact hk.1
+  | _ :: _, hk, _ + 1, _, h => ItemsOK.get hk.2 h
 
 /-- **An index expression that is the index of the work item evaluates to it**, in a context whose parameters of
 the extents hold the extents. -/
@@ -568,6 +602,38 @@ theorem Expr.Lemmas.eval_of_fixedSlot (s : Nat) {Γ : List Ty} (e : Expr S Γ .i
     · cases h
   · cases h
 
+/-- **The index expression of a read under a guard at the distance `c` evaluates to the index at the distance,
+or to `-1` outside the bound that the sign of `c` leaves open**, in a context whose parameter at the position
+`p` holds `m`. -/
+theorem Expr.Lemmas.eval_of_shiftSlot (c : Int) (p : Nat) {Γ : List Ty} (e : Expr S Γ .int)
+    (h : e.shiftSlot c p = true) (ctx : Ctx R S) (ρ : Env R Γ) (m : Int)
+    (hp : 0 ≤ c → ∀ v : Var S.params .int, v.idx = p → ctx.params.get v = m) :
+    e.eval ctx ρ =
+      if 0 ≤ c then (bif decide ((ctx.gid : Int) + c < m) then (ctx.gid : Int) + c else -1)
+      else (bif decide ((0 : Int) ≤ (ctx.gid : Int) + c) then (ctx.gid : Int) + c else -1) := by
+  unfold Expr.shiftSlot at h
+  split at h
+  · rename_i e₁ v e₂ z _
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨hc, h₁⟩, h₂⟩, hv⟩, rfl⟩ := h
+    have e1 := Expr.Lemmas.eval_of_offset? e₁ ctx ρ c h₁ rfl
+    have e2 := Expr.Lemmas.eval_of_offset? e₂ ctx ρ c h₂ rfl
+    simp only at e1 e2
+    simp only [Expr.eval, Cmp.evalInt, e1, e2, hp hc v hv, ite_eq_left hc]
+  · rename_i a d z₀ z _
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨rfl, ha⟩, rfl⟩, rfl⟩, rfl⟩ := h
+    have hc : ¬ (0 : Int) ≤ -(a + 1) := by omega
+    simp only [Expr.eval, Cmp.evalInt, IBin.eval, ite_eq_right hc]
+    by_cases hg : a < (ctx.gid : Int)
+    · have h₂ : (0 : Int) ≤ (ctx.gid : Int) + -(a + 1) := by omega
+      have h₃ : ¬ ((ctx.gid : Int) - (a + 1) < 0) := by omega
+      simp only [hg, h₂, h₃, decide_true, Bool.cond_true, ite_false]
+      exact Int.sub_eq_add_neg
+    · have h₂ : ¬ (0 : Int) ≤ (ctx.gid : Int) + -(a + 1) := by omega
+      simp only [hg, h₂, decide_false, Bool.cond_false]
+  · cases h
+
 /-- **The slot of a recognised read has the value of the load**: the slot is one of the pattern, and its value
 at an item, from a buffer `x`, is the entry of `x` at the index expression, in every context of the program with
 the position of the item whose parameters of the extents hold the extents, when `m` evaluates to the extent of
@@ -577,12 +643,28 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
     k < (κ.pat B nm m).slots ∧ ∀ (c₀ : Ctx R S) (ρ : Env R Γ) (c : Ctx R B) (x : BufView R .real),
       c.gid = c₀.gid → DimOK dims c₀.params c₀.odims →
       (m (Γ := [.int, .int])).eval c ((c.gid : Int), (k : Int), ()) = ((c₀.odims[1]?.getD 1 : Nat) : Int) →
+      κ.ItemsOK c₀.params ((nm (Γ := [.int, .int])).eval c ((c.gid : Int), (k : Int), ())) →
       (κ.pat B nm m).slotVal c x k = x.read (i.eval c₀ ρ) := by
   cases κ with
   | scalar => cases hk
+  | shift d p =>
+    simp only [ReadKind.slot] at hk
+    split at hk
+    · rename_i hs
+      obtain rfl := Option.some.inj hk
+      refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid _ _ hit => ?_⟩
+      rw [Expr.Lemmas.eval_of_shiftSlot d p i hs c₀ ρ _ hit]
+      by_cases hd : 0 ≤ d
+      · simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.shift1, Expr.eval, Cmp.evalInt, Env.get,
+          IBin.eval, hgid, ite_eq_left hd]
+        rfl
+      · simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.shift1, Expr.eval, Cmp.evalInt, Env.get,
+          IBin.eval, hgid, ite_eq_right hd]
+        rfl
+    · cases hk
   | fixed s =>
     obtain ⟨hks, hev⟩ := Expr.Lemmas.eval_of_fixedSlot (R := R) s i k hk
-    refine ⟨hks, fun c₀ ρ c x _ _ _ => ?_⟩
+    refine ⟨hks, fun c₀ ρ c x _ _ _ _ => ?_⟩
     have hlt : decide ((k : Int) < (s : Int)) = true := by rw [decide_eq_true_eq]; omega
     simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.broadcastN, Expr.eval, Cmp.evalInt, Env.get,
       hlt, Bool.cond_true, hev c₀ ρ]
@@ -591,7 +673,7 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
     split at hk
     · rename_i ho
       obtain rfl := Option.some.inj hk
-      refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid _ _ => ?_⟩
+      refine ⟨Nat.one_pos, fun c₀ ρ ctx x hgid _ _ _ => ?_⟩
       rw [Expr.Lemmas.eval_of_isOffset c i ho c₀ ρ]
       simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.offset, Expr.eval, Cmp.evalInt, Env.get,
         IBin.eval, hgid]
@@ -599,7 +681,7 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
     · cases hk
   | axisFst s =>
     obtain ⟨hks, hev⟩ := Expr.Lemmas.eval_of_axisSlot (R := R) 0 s i k hk
-    refine ⟨hks, fun c₀ ρ c x hgid _ hm => ?_⟩
+    refine ⟨hks, fun c₀ ρ c x hgid _ hm _ => ?_⟩
     have hlt : decide ((k : Int) < (s : Int)) = true := by rw [decide_eq_true_eq]; omega
     rw [hgid] at hm
     simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.axisFst, Expr.eval, Cmp.evalInt, Env.get,
@@ -609,7 +691,7 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
       Int.add_comm]
   | axisSnd s =>
     obtain ⟨hks, hev⟩ := Expr.Lemmas.eval_of_axisSlot (R := R) 1 s i k hk
-    refine ⟨hks, fun c₀ ρ c x hgid _ hm => ?_⟩
+    refine ⟨hks, fun c₀ ρ c x hgid _ hm _ => ?_⟩
     have hlt : decide ((k : Int) < (s : Int)) = true := by rw [decide_eq_true_eq]; omega
     rw [hgid] at hm
     simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.axisSnd, Expr.eval, Cmp.evalInt, Env.get,
@@ -621,7 +703,7 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
     split at hk
     · rename_i hg
       obtain rfl := Option.some.inj hk
-      refine ⟨Nat.one_pos, fun c₀ ρ c x hgid hd _ => ?_⟩
+      refine ⟨Nat.one_pos, fun c₀ ρ c x hgid hd _ _ => ?_⟩
       rw [Expr.Lemmas.eval_of_isGid dims i hg c₀ ρ hd]
       simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.identity, Expr.eval, Cmp.evalInt, Env.get, hgid]
       rfl
@@ -633,7 +715,7 @@ theorem ReadKind.Lemmas.slotVal_of_slot {B : Sig} (nm m : IntExpr B) (dims : Lis
     · rename_i hc
       obtain ⟨hc0, hcs⟩ := hc
       obtain rfl := Option.some.inj hk
-      refine ⟨by show c.toNat < s; omega, fun c₀ ρ cb x hgid hd _ => ?_⟩
+      refine ⟨by show c.toNat < s; omega, fun c₀ ρ cb x hgid hd _ _ => ?_⟩
       have hlt : decide (((c.toNat : Nat) : Int) < (s : Int)) = true := by
         rw [decide_eq_true_eq]; omega
       simp only [AccessPattern.slotVal, ReadKind.pat, AccessPattern.block, Expr.eval, Cmp.evalInt, Env.get,
@@ -833,7 +915,8 @@ theorem ofSite_sound (m m₁ : Int) (params params' : Env R k.sig.params) (B₀ 
     (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ),
       (prole v).Holds (sitePats k.sig.params P kinds) (params.get v) (params'.get v) X)
-    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) (hm₁ : m₁ = ((od[1]?.getD 1 : Nat) : Int)) :
+    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) (hm₁ : m₁ = ((od[1]?.getD 1 : Nat) : Int))
+    (hitems : ItemsOK kinds params m) :
     (siteAbs k P kinds dims role prole).Sound (R := R) { params := params, bufs := B₀, gid := i, odims := od }
       ((ofSite k P kinds dims role prole).lctx ((ofSite k P kinds dims role prole).bctx (m, m₁, params') BP i od)
         ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, m₁, params') BP i od) X)) where
@@ -915,7 +998,7 @@ theorem ofSite_sound (m m₁ : Int) (params params' : Env R k.sig.params) (B₀ 
       ((ofSite k P kinds dims role prole).bctx (m, m₁, params') BP i od) X) (n : Int)) hoff).trans ?_
     refine (NumLean.KernelLang.Lemmas.vcomp_natCast _ _ (off_add_lt (ofSite k P kinds dims role prole) hin hcp)).trans ?_
     refine (slotVals_block (ofSite k P kinds dims role prole) _ X hin hcp).trans ?_
-    refine Eq.trans (hval { params := params, bufs := B₀, gid := i, odims := od } ρ _ _ rfl hdim ?_)
+    refine Eq.trans (hval { params := params, bufs := B₀, gid := i, odims := od } ρ _ _ rfl hdim ?_ (hitems.get hκ))
       (congrArg (fun v : BufView R .real => v.read (e.eval _ ρ)) hX)
     exact hm₁
 
@@ -927,7 +1010,8 @@ theorem ofSite_localVal (hok : k.body.absOk (siteAbs k P kinds dims role prole) 
     (hrole : ∀ {τ : Ty} (b : Var k.sig.bufs τ), (role b).Holds (sitePats k.sig.params P kinds) (B₀.get b) BP X)
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ),
       (prole v).Holds (sitePats k.sig.params P kinds) (params.get v) (params'.get v) X)
-    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) (hm₁ : m₁ = ((od[1]?.getD 1 : Nat) : Int)) :
+    (i : Nat) (od : List Nat) (hdim : DimOK dims params od) (hm₁ : m₁ = ((od[1]?.getD 1 : Nat) : Int))
+    (hitems : ItemsOK kinds params m) :
     (ofSite k P kinds dims role prole).localVal ((ofSite k P kinds dims role prole).bctx (m, m₁, params') BP i od)
         ((ofSite k P kinds dims role prole).slotVals ((ofSite k P kinds dims role prole).bctx (m, m₁, params') BP i od) X)
       = SmallTensor.ofFlat fun _ => k.evalAt params B₀ i od := by
@@ -936,7 +1020,7 @@ theorem ofSite_localVal (hok : k.body.absOk (siteAbs k P kinds dims role prole) 
     (fun v : R => (SmallTensor.ofFlat fun _ => v : SmallTensor R h(1))) _ (fun _ _ => rfl)
     (k.body.abs (siteAbs k P kinds dims role prole)) ()).trans ?_
   rw [Body.Lemmas.eval_abs
-    (ofSite_sound k P kinds dims role prole m m₁ params params' B₀ BP X hrole hprole i od hdim hm₁) k.body hok ()]
+    (ofSite_sound k P kinds dims role prole m m₁ params params' B₀ BP X hrole hprole i od hdim hm₁ hitems) k.body hok ()]
   rfl
 
 end PatternKernel.Lemmas
@@ -961,7 +1045,8 @@ theorem PatternKernel.Lemmas.ofSite_run (k : ElemKernel .real) (P : List Ty) (ki
     (hprole : ∀ {τ : Ty} (v : Var k.sig.params τ), (prole v).Holds (sitePats k.sig.params P kinds) (params.get v)
       (params'.get v) (Ins.views (ofSite k P kinds dims role prole).xTys xs))
     (J : Type) {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q} [TensorIndexType J nJ q sh]
-    (hdim : DimOK dims params sh.toList) (hm₁ : m₁ = ((sh.toList[1]?.getD 1 : Nat) : Int)) :
+    (hdim : DimOK dims params sh.toList) (hm₁ : m₁ = ((sh.toList[1]?.getD 1 : Nat) : Int))
+    (hitems : ItemsOK kinds params m) :
     (ofSite k P kinds dims role prole).run (m, m₁, params') insP xs J J (Nat.mul_one nJ)
       = (k.launch params ins sh.toList nJ).reindex (J := J) rfl := by
   rw [← ElemKernel.Lemmas.run_eq_launch]
@@ -971,7 +1056,7 @@ theorem PatternKernel.Lemmas.ofSite_run (k : ElemKernel .real) (P : List Ty) (ki
   refine Eq.trans ?_ (ElemKernel.Lemmas.getElem_run k params ins J o).symm
   refine (congrArg (fun v => Ty.scalar (.vec 1) v ((IndexType.toFin o).val % 1))
     (ofSite_localVal k P kinds dims role prole hok m m₁ params params' (Ins.views k.sig.bufs ins) (Ins.views P insP) _
-      hrole hprole ((IndexType.toFin o).val / 1) sh.toList hdim hm₁)).trans ?_
+      hrole hprole ((IndexType.toFin o).val / 1) sh.toList hdim hm₁ hitems)).trans ?_
   simp only [Nat.mod_one, Nat.div_one, Ty.scalar]
   rw [dite_eq_left (by decide)]
   exact SmallTensor.Lemmas.getFlat_ofFlat _ _

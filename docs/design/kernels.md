@@ -299,7 +299,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is an input per kind of read, each delivered as above, and the cotangents are added |
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
   | the row of the item gathered into a small tensor (`⊞ (k : Fin 3) => x[i, k]`, then `dot`, a norm, …), or read in a fold with a literal bound (`Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`) | one launch of `Kernel.fwd` | access patterns, as the rows of the item (below: "The row of the item in a small tensor, and in a fold") |
-  | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
+  | the neighbours of the item in a tensor with the entries of the launch, each under the guard that says it exists, zero elsewhere (`if h : i + 1 < n then x[i + 1] else 0`, `if h : 0 < i then x[i - 1] else 0`: a stencil on a line with zero outside) | one launch of `Kernel.fwd` | access patterns: an input per distance, of either sign (below: "Neighbours with zero outside") |
+  | another read (`x[j, i]` of the item `(i, j)`, a neighbour in a launch with two axes, a neighbour with another boundary rule); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **The row of the item in a small tensor, and in a fold** (2026-12-10). Two ways to write a function of a row
   with a fixed number of entries compile to reads whose place in the row is not in the index expression:
@@ -343,6 +344,31 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   So `autodiff lum in w img` and `autodiff spread in C` (the sum of the squared distances of every point to
   two centres) are launches; a read `a[0]` that is written out was covered before, since `compile_ofFn` makes
   it a scalar parameter (`poly`).
+* **Neighbours with zero outside** (2026-12-10). A stencil on a line that is zero outside reads each neighbour
+  under the guard that says it exists: `if h : i + 1 < n then x[⟨i + 1, h⟩] else 0` compiles to
+  `select (gid + 1 < n) (load x (gid + 1)) 0`, and `if h : 0 < i then x[⟨i - 1, _⟩] else 0` to
+  `select (0 < gid) (load x (max (gid - 1) 0)) 0`. The reverse scheme replaces a load by a slot of its item, and
+  that replacement knows nothing of the selection around the load; so the load alone has to say what it reads.
+  It can: a read out of bounds is zero, so under the guard `g` the read `load x i` is `load x (select g i (-1))`.
+  `Expr.cfold` (`Site/FoldInt.lean`, the pass that already evaluates the integer operations on literals) now
+  carries the conditions under which an expression is evaluated (the conjuncts of the guards of the selections
+  around it) and writes at every read the first condition that bounds its index (`Expr.guardIdx`,
+  `Expr.bounds`: `gid + c < n` with the index `gid + c`, and `a < gid` with `max (gid - (a + 1)) 0`). It is the
+  same program in every model (`Expr.Lemmas.eval_cfold`: under the conditions, the guarded index is the index),
+  with no hypothesis on the sizes of the buffers. The index `select (gid + c < n) (gid + c) (-1)` is then the
+  slot of the kind `ReadKind.shift c p` (`Site/Reads.lean`, `Expr.shiftSlot`), whose pattern
+  `AccessPattern.shift1` (`Rev/PatternOffset.lean`) is the relation "the item `i` reads `i + c`, nothing when
+  that is outside" on a line, with its transpose "the entry `j` is read by `j - c`": one input per distance,
+  as for the offsets of a staggered grid, but with `c` of either sign and with the check of the one bound that
+  the sign leaves open (no division, where the grid shift `shiftN` of NumLean computes the same relation from a
+  row-major position). The guard `gid + c < n` compares with a parameter of the kernel; that this parameter is
+  the number of items is the hypothesis `ItemsOK` of `PatternKernel.Lemmas.ofSite_run`, proved at the site by
+  `rfl` (the parameter is not an argument of the launch: it is the number of items of the site).
+  `lap`, `heat2`, `cdiff` (a guard that is a conjunction, over a difference) and `gate` (a selection that is
+  not a guard of an index, unchanged) in `Site/Example.lean`; `heat` in `sitebench`.
+  Not covered: a guard in another form (`i ≠ 0`, `i < n - 1`), the other branch of the selection (`if i = 0
+  then 0 else x[i - 1]`), a boundary rule other than zero (a clamped or periodic neighbour is a read of another
+  entry, not of nothing), and two axes (the pattern is `shift2`; the guards are on `gaxis`).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
@@ -422,7 +448,7 @@ the kernel was written:
    | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`). An input that has all the slots of the kernel is delivered with no launch: the slot buffer is its cotangent (`PatternKernel.ofSlots`, `Rev/PatternDirect.lean`); with other inputs next to it, by a gather launch (a store from the sweep with several outputs is open, ask 4 and 7) |
    | axis | one index of a pair (`x[i]`, `y[j, c]` of the item `(i, j)`) | a reduction over the other axis: one work item per entry sums its row (its column) of slots, the stores independent | done for sites over pairs (`ReadKind.axisFst`, `axisSnd`); three axes open |
    | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for the scalar parameters of sites (`ReadKind.scalar`), which covers a small tensor read at constant indices (`a[0] + a[1] * x[i]`: `compile_ofFn` makes each such read a scalar parameter); an array read at an index computed in the item is the table class |
-   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`, zero beyond the boundary); for sites, the offsets `c ≥ 0` of a launch with one axis whose reads are all in range (`ReadKind.offset`); two axes and a boundary branch are open |
+   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`, zero beyond the boundary); for sites, the offsets `c ≥ 0` of a launch with one axis whose reads are all in range (`ReadKind.offset`), and the neighbours at a distance of either sign under their guards, zero outside (`ReadKind.shift`); two axes and other boundary rules are open |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
    | loop | an index that depends on a loop variable of the item | reduction, or scatter, per iteration | open (below) |
 
