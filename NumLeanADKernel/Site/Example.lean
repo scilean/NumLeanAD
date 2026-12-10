@@ -899,6 +899,66 @@ autodiff gate in x
   let r := gate.revDeriv (⊞[1.0, 4.0] : Float64^[2]) ⊞[1.0, -1.0]
   (r.1, r.2 ⊞[1.0, 10.0])
 
+/-! ### Neighbours on a grid -/
+
+/-- Four neighbours on a grid, each with its weight, with zero outside: a launch with two axes, in which a
+neighbour is under the guard on its axis (`gaxis 2 0 + 1 < ny`, `0 < gaxis 2 1`, …) and its index is row-major
+(`gaxis 2 1 + nx * (gaxis 2 0 + 1)`). `Expr.cfold` writes the guard at the read as on a line
+(`Expr.fstShift?`, `Expr.sndShift?`), and the read is the kind `ReadKind.shiftFst c` (a neighbour `c` rows
+away: the read at the distance `c * nx`, `AccessPattern.shiftFst`) or `ReadKind.shiftSnd c` (a neighbour in the
+row: the read at the distance `c` that stays in the row, `AccessPattern.shiftSnd`). The weights differ, so the
+operator is not its own transpose. -/
+def nbr4 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
+  Tensor.ofFnK fun ij =>
+    let dn := if h : ij.1.val + 1 < ny then u[((⟨ij.1.val + 1, h⟩ : Fin ny), ij.2)] else 0
+    let up := if h : 0 < ij.1.val then u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), ij.2)] else 0
+    let rt := if h : ij.2.val + 1 < nx then u[(ij.1, (⟨ij.2.val + 1, h⟩ : Fin nx))] else 0
+    let lf := if h : 0 < ij.2.val then u[(ij.1, (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
+    dn - up + 2 * rt - 3 * lf
+
+autodiff nbr4 in u
+
+/--
+info: @[irreducible] def NumLeanADKernel.Site.Example.nbr4.revDeriv : {R Rs : Type} →
+  [inst : RealModelOps R Rs] → {ny nx : ℕ} → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
+fun {R Rs} [RealModelOps R Rs] {ny nx} u =>
+  let y₁ := u.reindex ⋯;
+  let x := nbr4.jitOfFn_1.reads_b0.revDeriv y₁ y₁ y₁ y₁;
+  let w := x.1;
+  let dF := x.2;
+  (w, fun dy =>
+    let x := dF dy;
+    let db0 := x.1;
+    let drest1 := x.2;
+    let db0_1 := drest1.1;
+    let drest2 := drest1.2;
+    let db0_2 := drest2.1;
+    let db0_3 := drest2.2;
+    let dv := db0 + db0_1;
+    let dv := dv + db0_2;
+    let dv := dv + db0_3;
+    have dx := dv.reindex ⋯;
+    dx)
+-/
+#guard_msgs in
+#print nbr4.revDeriv
+
+-- the value; the cotangent with `1`, `10`, `100` at `(0, 0)`, `(1, 2)`, `(2, 3)`: the item `(0, 0)` gives `1` to
+-- the entry below it and `2` to the entry at its right, …; and `⟪tangent(du), w⟫ = ⟪du, pullback(w)⟫`
+/--
+info: ([9.000000,9.000000,9.000000,-1.000000]
+[20.000000,7.000000,6.000000,-13.000000]
+[15.000000,-11.000000,-13.000000,-41.000000], ([0.000000,2.000000,-10.000000,0.000000]
+[1.000000,-30.000000,0.000000,-80.000000]
+[0.000000,0.000000,-290.000000,0.000000], (-601.500000, -601.500000)))
+-/
+#guard_msgs in
+#eval
+  let u : Float64^[3, 4] := ⊞[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
+  let w : Float64^[3, 4] := ⊞[[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 10.0, 0.0], [0.0, 0.0, 0.0, 100.0]]
+  let du : Float64^[3, 4] := ⊞[[0.5, -1.0, 2.0, 0.25], [3.0, 1.5, -2.0, 4.0], [-0.5, 1.0, 0.75, -3.0]]
+  ((nbr4.revDeriv u).1, (nbr4.revDeriv u).2 w, ((nbr4.fwdDeriv u du).2).dot w, du.dot ((nbr4.revDeriv u).2 w))
+
 /-! ### A primitive of the kernel library -/
 
 /-- A layer of cells with a weight and a bias per cell: the kernel calls the primitive `tanh` of NumLean's

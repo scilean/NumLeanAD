@@ -300,7 +300,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
   | the row of the item gathered into a small tensor (`⊞ (k : Fin 3) => x[i, k]`, then `dot`, a norm, …), or read in a fold with a literal bound (`Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`) | one launch of `Kernel.fwd` | access patterns, as the rows of the item (below: "The row of the item in a small tensor, and in a fold") |
   | the neighbours of the item in a tensor with the entries of the launch, each under the guard that says it exists, zero elsewhere (`if h : i + 1 < n then x[i + 1] else 0`, `if h : 0 < i then x[i - 1] else 0`: a stencil on a line with zero outside) | one launch of `Kernel.fwd` | access patterns: an input per distance, of either sign (below: "Neighbours with zero outside") |
-  | another read (`x[j, i]` of the item `(i, j)`, a neighbour in a launch with two axes, a neighbour with another boundary rule); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
+  | the neighbours of the item along an axis of a launch with two axes, each under the guard on its axis, zero elsewhere (`if h : i + 1 < ny then u[(⟨i + 1, h⟩, j)] else 0`, `if h : 0 < j then u[(i, ⟨j - 1, _⟩)] else 0`: a stencil on a grid with zero outside), at most four kinds of reads of one tensor | one launch of `Kernel.fwd` | access patterns: an input per neighbour (below: "Neighbours on a grid") |
+  | another read (`x[j, i]` of the item `(i, j)`, a diagonal neighbour in a launch with two axes, a neighbour with another boundary rule); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **The row of the item in a small tensor, and in a fold** (2026-12-10). Two ways to write a function of a row
   with a fixed number of entries compile to reads whose place in the row is not in the index expression:
@@ -368,7 +369,35 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   not a guard of an index, unchanged) in `Site/Example.lean`; `heat` in `sitebench`.
   Not covered: a guard in another form (`i ≠ 0`, `i < n - 1`), the other branch of the selection (`if i = 0
   then 0 else x[i - 1]`), a boundary rule other than zero (a clamped or periodic neighbour is a read of another
-  entry, not of nothing), and two axes (the pattern is `shift2`; the guards are on `gaxis`).
+  entry, not of nothing).
+* **Neighbours on a grid** (2026-12-10). In a launch over `Fin ny × Fin nx` the index of the work item is the
+  pair `(gaxis 2 0, gaxis 2 1)` and the read `u[(i', j')]` has the row-major index `j' + nx * i'`, with `nx` a
+  parameter. A neighbour moves one of the two under the guard on that axis:
+  `select (gaxis 2 0 + 1 < ny) (load u (gaxis 2 1 + nx * (gaxis 2 0 + 1))) 0`,
+  `select (0 < gaxis 2 1) (load u (max (gaxis 2 1 - 1) 0 + nx * gaxis 2 0)) 0`. `Expr.bounds` knows these forms
+  (`Expr.fstShift?`, `Expr.sndShift?`: the guard `gaxis 2 a + c < n` with `gaxis 2 a + c`, or `k < gaxis 2 a`
+  with `max (gaxis 2 a - (k + 1)) 0`, in a row-major index whose other part is the index of the item), so
+  `Expr.cfold` writes the guard at the read as on a line. The two kinds:
+  - `ReadKind.shiftFst c p`, a neighbour `c` rows away. Its relation is the read at the distance `c * nx` on
+    the line of the row-major positions (`Rel.shift1 (ny * nx) (c * nx)`): staying in the grid is staying on the
+    line. The pattern `AccessPattern.shiftFst` is `shiftBy` (the pattern of `shift1`, with the distance an
+    expression): one multiplication and one comparison per slot, no division.
+  - `ReadKind.shiftSnd c p`, a neighbour in the row. Here the line is not enough: `i + c` may be a position of
+    the next row. The relation `Rel.shiftSnd ny nx c` reads `i + c` when the column `i mod nx` moved by `c` stays
+    in the row, and `AccessPattern.shiftSnd` checks the one bound of the column that the sign of `c` leaves
+    open (one remainder per slot).
+
+  That the index expression under its guard is the index of the pattern is arithmetic on the grid
+  (`Expr.Lemmas.grid_row`: the row `i + c` is before `ny` exactly when the position `gid + c * nx` is before
+  `ny * nx`), and needs that the work item is one of the launch and that the parameter of the guard holds the
+  extent of its axis. Both are in `ItemsOK`, which is now a statement at every work item of the launch
+  (`PatternKernel.Lemmas.ofSite_run` takes it for `i < nJ`); `site_items` proves it by `rfl`.
+  `nbr4` in `Site/Example.lean` (four neighbours with different weights).
+  Not covered: a diagonal neighbour (both indices moved: two guards for one read), three axes, and **more than
+  four kinds of reads of one tensor**: a tensor is an input of the launch per kind of its reads, and
+  `kernel_rev` takes at most four named arguments, so the five-point stencil with its centre
+  (`dn + up + rt + lf - 4 * u[ij]`) is refused. An input per kind is also a gather per kind. The reads of one
+  tensor through one pattern with a slot per kind is the next step (below).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
@@ -448,7 +477,7 @@ the kernel was written:
    | injective | `s · gid + c` (a row `x[i, c]`), a permutation | a store at `ρ(i, k)`: independent because `ρ` is injective | done for rows of sites (`ReadKind.block`). An input that has all the slots of the kernel is delivered with no launch: the slot buffer is its cotangent (`PatternKernel.ofSlots`, `Rev/PatternDirect.lean`); with other inputs next to it, by a gather launch (a store from the sweep with several outputs is open, ask 4 and 7) |
    | axis | one index of a pair (`x[i]`, `y[j, c]` of the item `(i, j)`) | a reduction over the other axis: one work item per entry sums its row (its column) of slots, the stores independent | done for sites over pairs (`ReadKind.axisFst`, `axisSnd`); three axes open |
    | broadcast | the same entries for every item (a scalar, a small array of coefficients) | a reduction over the items | done for the scalar parameters of sites (`ReadKind.scalar`), which covers a small tensor read at constant indices (`a[0] + a[1] * x[i]`: `compile_ofFn` makes each such read a scalar parameter); an array read at an index computed in the item is the table class |
-   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`, zero beyond the boundary); for sites, the offsets `c ≥ 0` of a launch with one axis whose reads are all in range (`ReadKind.offset`), and the neighbours at a distance of either sign under their guards, zero outside (`ReadKind.shift`); two axes and other boundary rules are open |
+   | stencil | `gid + off` on a grid | the gather with the opposite offsets | done for hand-written patterns (`shiftN`, zero beyond the boundary); for sites, the offsets `c ≥ 0` of a launch with one axis whose reads are all in range (`ReadKind.offset`), and the neighbours at a distance of either sign under their guards, zero outside, on a line (`ReadKind.shift`) and along an axis of a grid (`ReadKind.shiftFst`, `shiftSnd`); diagonal neighbours, three axes and other boundary rules are open |
    | table | an index read from a buffer | the gather through the transposed table when it is given; else `Tensor.scatterAdd` of the slot cotangents on the host | done for a given transpose; scatter open |
    | loop | an index that depends on a loop variable of the item | reduction, or scatter, per iteration | open (below) |
 

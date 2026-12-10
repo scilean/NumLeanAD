@@ -19,8 +19,9 @@ literals. This file evaluates those:
   `if h : i + 1 < n then x[i + 1] else 0` of a stencil is `select (gid + 1 < n) (load x (gid + 1)) 0`; under the
   guard, the read is `load x (select (gid + 1 < n) (gid + 1) (-1))`, whose index says by itself where the read is
   nothing (a read out of bounds is zero): the form in which such a read is recognised (`ReadKind.shift`).
-  `Expr.bounds`: the guards and the indices this is done for (`gid + c < n` with `gid + c`, and `a < gid` with
-  `max (gid - (a + 1)) 0`); `Expr.conjuncts`: a guard that is a conjunction gives its conditions;
+  `Expr.bounds`: the guards and the indices this is done for (`Expr.lineShift?`: `gid + c < n` with `gid + c`,
+  and `a < gid` with `max (gid - (a + 1)) 0`; `Expr.fstShift?`, `Expr.sndShift?`: the same along an axis of a launch
+  with two axes, in a row-major index); `Expr.conjuncts`: a guard that is a conjunction gives its conditions;
 * `Expr.cfold atoms`: the expression with every integer operation built by `ibinC` and every index of a read
   by `guardIdx`, bottom up, the first branch of a selection under the conditions of the selection;
 * `Stmt.mapE f`, `Body.mapE f`: a statement and a body with `f` applied to their expressions, which compute the
@@ -56,9 +57,10 @@ def Expr.offset? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
   | _, .ibin .add e (.litInt c) => e.offset?.map (· + c)
   | _, _ => none
 
-/-- The distance `c` of a guard `gid + c < n` with `n` a parameter: the guard of a neighbour after the item. -/
-def Expr.upper? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
-  | _, .icmp .lt e (.param _) => e.offset?
+/-- The distance `c` of a guard `gid + c < n` with `n` a parameter, and the position of the parameter: the guard
+of a neighbour after the item. -/
+def Expr.upper? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option (Int × Nat)
+  | _, .icmp .lt e (.param v) => e.offset?.map (·, v.idx)
   | _, _ => none
 
 /-- The literal `a` of a guard `a < gid`: the guard of a neighbour before the item. -/
@@ -71,15 +73,78 @@ def Expr.before? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
   | _, .ibin .max (.ibin .sub .gid (.litInt d)) (.litInt z) => if z = 0 then some d else none
   | _, _ => none
 
-/-- **The guard says that the index is inside**: `gid + c < n` of the index `gid + c` after the item, and
-`a < gid` of the index `max (gid - (a + 1)) 0` before it. -/
+/-- **The guard says that the index, at a distance from the work item on a line, is inside**: the distance, and
+the position of the parameter of the bound (`0` when there is none). The forms are `gid + c < n` with the index
+`gid + c` after the item, and `a < gid` with the index `max (gid - (a + 1)) 0` before it. -/
+def Expr.lineShift? {Γ : List Ty} (g : Expr S Γ .bool) (i : Expr S Γ .int) : Option (Int × Nat) :=
+  match g.upper?, g.lower?, i.before? with
+  | some (c, p), _, _ => if decide (0 < c) && i.offset? == some c then some (c, p) else none
+  | none, some a, some d => if decide (0 ≤ a) && d == a + 1 then some (-d, 0) else none
+  | _, _, _ => none
+
+/-! In a launch with two axes the index of the work item is the pair `(gaxis 2 0, gaxis 2 1)`, and the read
+`x[i', j']` has the row-major index `j' + nx * i'` with `nx` a parameter. A neighbour moves one of the two. -/
+
+/-- The distance of an expression after the index `a` of the work item of a launch with two axes: `gaxis 2 a`
+is at `0`, and `e + c` with a literal `c` is `c` after `e`. -/
+def Expr.axisOffset? (a : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
+  | _, .gaxis r a' => if r = 2 ∧ a' = a then some 0 else none
+  | _, .ibin .add e (.litInt c) => (e.axisOffset? a).map (· + c)
+  | _, _ => none
+
+/-- The distance `d` of an expression `max (gaxis 2 a - d) 0`: the index `i - d` of a natural number `i`. -/
+def Expr.axisBefore? (a : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
+  | _, .ibin .max (.ibin .sub (.gaxis r a') (.litInt d)) (.litInt z) =>
+    if r = 2 ∧ a' = a ∧ z = 0 then some d else none
+  | _, _ => none
+
+/-- The distance `c` of a guard `gaxis 2 a + c < n` with `n` a parameter, and the position of the parameter. -/
+def Expr.upperAx? (a : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option (Int × Nat)
+  | _, .icmp .lt e (.param v) => (e.axisOffset? a).map (·, v.idx)
+  | _, _ => none
+
+/-- The literal `k` of a guard `k < gaxis 2 a`. -/
+def Expr.lowerAx? (a : Nat) {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option Int
+  | _, .icmp .lt (.litInt k) (.gaxis r a') => if r = 2 ∧ a' = a then some k else none
+  | _, _ => none
+
+/-- The parts of a row-major index `j' + nx * i'` with `nx` a parameter: `i'`, `j'` and the position of the
+parameter. -/
+def Expr.rowMajor? {Γ : List Ty} : {τ : Ty} → Expr S Γ τ → Option (Expr S Γ .int × Expr S Γ .int × Nat)
+  | _, .ibin .add j (.ibin .mul (.param v) i) => some (i, j, v.idx)
+  | _, _ => none
+
+/-- **The guard says that an index along the axis `a` of a launch with two axes, at a distance from that of the
+work item, is inside**: the distance, and the position of the parameter of the bound (`0` when there is none).
+The forms are `gaxis 2 a + c < n` with the index `gaxis 2 a + c`, and `k < gaxis 2 a` with the index
+`max (gaxis 2 a - (k + 1)) 0`. -/
+def Expr.axisNbr? (a : Nat) {Γ : List Ty} (g : Expr S Γ .bool) (e : Expr S Γ .int) : Option (Int × Nat) :=
+  match g.upperAx? a, g.lowerAx? a, e.axisBefore? a with
+  | some (c, p), _, _ => if decide (0 < c) && e.axisOffset? a == some c then some (c, p) else none
+  | none, some k, some d => if decide (0 ≤ k) && d == k + 1 then some (-d, 0) else none
+  | _, _, _ => none
+
+/-- **The guard says that the index, a neighbour of the work item along the first axis of a launch with two
+axes, is inside**: the distance, the position of the parameter of the bound and that of the parameter of the
+row-major index `j + nx * i'`, in which `j` is the second index of the item. -/
+def Expr.fstShift? {Γ : List Ty} (g : Expr S Γ .bool) (i : Expr S Γ .int) : Option (Int × Nat × Nat) :=
+  match i.rowMajor? with
+  | some (i₀, i₁, s) =>
+    if i₁.axisOffset? 1 == some 0 then (g.axisNbr? 0 i₀).map fun cp => (cp.1, cp.2, s) else none
+  | none => none
+
+/-- **The guard says that the index, a neighbour of the work item along the second axis, is inside**: the same
+for the row-major index `j' + nx * i`, in which `i` is the first index of the item. -/
+def Expr.sndShift? {Γ : List Ty} (g : Expr S Γ .bool) (i : Expr S Γ .int) : Option (Int × Nat × Nat) :=
+  match i.rowMajor? with
+  | some (i₀, i₁, s) =>
+    if i₀.axisOffset? 0 == some 0 then (g.axisNbr? 1 i₁).map fun cp => (cp.1, cp.2, s) else none
+  | none => none
+
+/-- **The guard says that the index is inside**: a neighbour of the work item on a line (`Expr.lineShift?`), or
+along an axis of a launch with two axes (`Expr.fstShift?`, `Expr.sndShift?`). -/
 def Expr.bounds {Γ : List Ty} (g : Expr S Γ .bool) (i : Expr S Γ .int) : Bool :=
-  (match g.upper? with
-    | some c => decide (0 < c) && i.offset? == some c
-    | none => false) ||
-  (match g.lower?, i.before? with
-    | some a, some d => decide (0 ≤ a) && d == a + 1
-    | _, _ => false)
+  (g.lineShift? i).isSome || (g.fstShift? i).isSome || (g.sndShift? i).isSome
 
 /-- The conditions of a conjunction (stated for an expression of any type, for the recursion: one that is not a
 condition has none). -/

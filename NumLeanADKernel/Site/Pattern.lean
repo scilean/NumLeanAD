@@ -34,7 +34,7 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    `ReadKind.fixed`, every item reads the same entries). And, in a tensor with the entries of the launch, the
    index of a read under a guard at a distance from the item (`ReadKind.shift`: the neighbours
    `if h : i + 1 < n then x[i + 1] else 0` of a stencil with zero outside, which `Expr.cfold` writes as reads at
-   a guarded index).
+   a guarded index; along an axis of a launch with two axes, `ReadKind.shiftFst` and `ReadKind.shiftSnd`).
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
    integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`), the loops
@@ -90,12 +90,16 @@ def siteParams (as : Array Term) : MacroM Term := do
   `(by intro _ v; repeat' (rcases v with _ | v)
        all_goals first | exact (rfl : _ = _) | ($tac:tactic))
 
-/-- The tactic of the proof that the parameters of the number of items hold it (`ItemsOK`): for every kind of
-a read under a guard after the item, the cases of the variable of the parameter. -/
+/-- The tactic of the proof of what the reads under a guard ask of the launch (`ItemsOK`), at every work item:
+that the number of items is the product of the extents and the item is one of them, and, for every kind of a read
+after the item, the cases of the variable of the parameter of its bound. -/
 macro "site_items" : tactic =>
-  `(tactic| (repeat' apply And.intro
+  `(tactic| (intro _ hi
+             repeat' apply And.intro
              all_goals first
                | exact True.intro
+               | exact hi
+               | rfl
                | exact fun h => absurd h (by decide)
                | (refine fun _ v hv => ?_
                   repeat' (rcases v with _ | v)
@@ -220,18 +224,75 @@ def shiftForm? (i : Expr) : Option (Int × Nat) := do
   guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
   boundsE? (i.getArg! 3) (i.getArg! 4)
 
-/-- The parameters that bound a read under a guard after the work item: they hold the number of items
-(`ReadKind.ItemsOK`), and are not arguments of the launch. -/
+/-- An index expression `gaxis 2 a + c` with literals (`Expr.axisOffset?`). -/
+partial def axisPlus? (a : Nat) (e : Expr) : Option Int :=
+  if isAxis e a then some 0
+  else if e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add then
+    match axisPlus? a (e.getArg! 3), litInt? (e.getArg! 4) with
+    | some x, some c => some (x + c)
+    | _, _ => none
+  else none
+
+/-- The parts of a row-major index `j' + param p * i'` (`Expr.rowMajor?`): `i'`, `j'` and the number of the
+parameter. -/
+def rowMajorParts? (i : Expr) : Option (Expr × Expr × Nat) := do
+  guard (i.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (i.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.add)
+  let m := i.getArg! 4
+  guard (m.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (m.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.mul
+    && (m.getArg! 3).isAppOfArity ``NumLean.KernelLang.Expr.param 4)
+  return (m.getArg! 4, i.getArg! 3, ← varIdx? (m.getArg! 3).appArg!)
+
+/-- The guard `g` says that the index `e` along the axis `a` of a launch with two axes is inside
+(`Expr.axisNbr?`): the distance from the index of the work item, and the parameter of the bound. The forms are
+`gaxis 2 a + c < param p` with `gaxis 2 a + c`, and `k < gaxis 2 a` with `max (gaxis 2 a - (k + 1)) 0`. -/
+def axisNbrE? (a : Nat) (g e : Expr) : Option (Int × Nat) := do
+  guard (g.isAppOfArity ``NumLean.KernelLang.Expr.icmp 5 && (g.getArg! 2).isConstOf ``NumLean.KernelLang.Cmp.lt)
+  let x := g.getArg! 3
+  let y := g.getArg! 4
+  if y.isAppOfArity ``NumLean.KernelLang.Expr.param 4 then
+    let c ← axisPlus? a x
+    guard (0 < c && axisPlus? a e == some c)
+    return (c, ← varIdx? y.appArg!)
+  let k ← litInt? x
+  guard (isAxis y a && 0 ≤ k)
+  guard (e.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (e.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.max
+    && litInt? (e.getArg! 4) == some 0)
+  let d := e.getArg! 3
+  guard (d.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 && (d.getArg! 2).isConstOf ``NumLean.KernelLang.IBin.sub
+    && isAxis (d.getArg! 3) a && litInt? (d.getArg! 4) == some (k + 1))
+  return (-(k + 1), 0)
+
+/-- The guard `g` says that the row-major index `i`, a neighbour of the work item along an axis of a launch with
+two axes, is inside (`Expr.fstShift?`, `Expr.sndShift?`): whether the axis is the first, the distance, the
+parameter of the bound and the parameter of the row-major index. -/
+def axisShiftE? (g i : Expr) : Option (Bool × Int × Nat × Nat) := do
+  let (i₀, i₁, s) ← rowMajorParts? i
+  if axisPlus? 1 i₁ == some 0 then
+    if let some (c, p) := axisNbrE? 0 g i₀ then return (true, c, p, s)
+  if axisPlus? 0 i₀ == some 0 then
+    if let some (c, p) := axisNbrE? 1 g i₁ then return (false, c, p, s)
+  none
+
+/-- The same for a read under a guard with the index expression `i` (`ReadKind.shiftFst`, `ReadKind.shiftSnd`;
+the form `select g e (-1)` of `Expr.fstShiftSlot` and `Expr.sndShiftSlot`). -/
+def axisShiftForm? (i : Expr) : Option (Bool × Int × Nat × Nat) := do
+  guard (i.isAppOfArity ``NumLean.KernelLang.Expr.select 6 && litInt? (i.getArg! 5) == some (-1))
+  axisShiftE? (i.getArg! 3) (i.getArg! 4)
+
+/-- The parameters that bound a read under a guard after the work item: they hold the number of items, or the
+extent of the axis of the neighbour (`ReadKind.ItemsOK`), and are not arguments of the launch. -/
 def itemParams (view : Expr) : MetaM (Array Nat) := do
   let ref ← IO.mkRef (#[] : Array Nat)
   Meta.forEachExpr view fun e => do
     if e.isAppOfArity ``NumLean.KernelLang.Expr.load 5 then
       if let some (c, p) := shiftForm? e.appArg! then
         if 0 ≤ c then ref.modify fun ps => if ps.contains p then ps else ps.push p
+      if let some (_, c, p, _) := axisShiftForm? e.appArg! then
+        if 0 ≤ c then ref.modify fun ps => if ps.contains p then ps else ps.push p
   ref.get
 
 /-- The kind of the read with the index expression `i` (the forms of `Expr.ownSlot`, `Expr.blockSlot`,
-`Expr.axisSlot`, `Expr.fixedSlot` and `Expr.shiftSlot`); `size?`: the number of entries of the tensor, when it is
+`Expr.axisSlot`, `Expr.fixedSlot`, `Expr.shiftSlot`, `Expr.fstShiftSlot` and `Expr.sndShiftSlot`); `size?`: the number of entries of the tensor, when it is
 a numeral. -/
 def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Option Expr := do
   let block (s : Int) : Expr := mkApp (mkConst ``NumLean.KernelLang.ReadKind.block) (mkNatLit s.toNat)
@@ -248,6 +309,11 @@ def readKind? (dims : Array (Nat × Nat)) (size? : Option Nat) (i : Expr) : Opti
   -- under a guard, at a distance from the item
   if let some (c, p) := shiftForm? i then
     return mkApp2 (mkConst ``NumLean.KernelLang.ReadKind.shift) (toExpr c) (mkNatLit p)
+  -- under a guard, a neighbour along an axis of a launch with two axes
+  if let some (fst, c, p, s) := axisShiftForm? i then
+    guard (dims.contains (s, 1))
+    return mkApp2 (mkConst (if fst then ``NumLean.KernelLang.ReadKind.shiftFst
+      else ``NumLean.KernelLang.ReadKind.shiftSnd)) (toExpr c) (mkNatLit p)
   -- `gid + c`, `(gid + c₁) + c₂`, …
   if let some c := gidPlus? i then
     if 0 ≤ c then return mkApp (mkConst ``NumLean.KernelLang.ReadKind.offset) (mkNatLit c.toNat)
@@ -286,11 +352,14 @@ def readKinds? (dims : Array (Nat × Nat)) (body : Expr) (j : Nat) (size? : Opti
   return some ks
 
 /-- The parameters that hold a multiple of the extent of the second axis: those of the index expressions of the
-program in the forms of a launch with two axes (`dimPair?`). -/
+program in the forms of a launch with two axes (`dimPair?`), and those of the row-major indices of the neighbours
+of the work item under a guard (`axisShiftForm?`). -/
 def dimPairs (body : Expr) : MetaM (Array (Nat × Nat)) := do
   let ref ← IO.mkRef (#[] : Array (Nat × Nat))
   Meta.forEachExpr body fun e => do
     if let some q := dimPair? e then ref.modify fun a => if a.contains q then a else a.push q
+    if let some (_, _, _, s) := axisShiftForm? e then
+      ref.modify fun a => if a.contains (s, 1) then a else a.push (s, 1)
   ref.get
 
 /-- The integer that a closed term of `Int` evaluates to. -/
@@ -372,7 +441,7 @@ def guardBranch? (k a : Expr) : Option Expr :=
   let atoms := conjunctsE k
   let a' := a.replace fun l =>
     if l.isAppOfArity ``NumLean.KernelLang.Expr.load 5 then
-      (atoms.find? fun g => (boundsE? g l.appArg!).isSome).map fun g =>
+      (atoms.find? fun g => (boundsE? g l.appArg!).isSome || (axisShiftE? g l.appArg!).isSome).map fun g =>
         mkApp l.appFn! (mkAppN (Lean.mkConst ``NumLean.KernelLang.Expr.select)
           #[l.getArg! 0, l.getArg! 1, Lean.mkConst ``NumLean.KernelLang.Ty.int, g, l.appArg!,
             mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) (l.getArg! 0) (l.getArg! 1) (toExpr (-1 : Int))])
@@ -435,6 +504,10 @@ def kindPat (B nm m kind : Expr) : MetaM Expr := do
     mkAppM ``NumLean.KernelLang.AccessPattern.broadcastN #[B, kind.appArg!, nm]
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
     mkAppM ``NumLean.KernelLang.AccessPattern.shift1 #[B, kind.appFn!.appArg!, nm]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftFst then
+    mkAppM ``NumLean.KernelLang.AccessPattern.shiftFst #[B, kind.appFn!.appArg!, m, nm]
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftSnd then
+    mkAppM ``NumLean.KernelLang.AccessPattern.shiftSnd #[B, kind.appFn!.appArg!, m]
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
@@ -452,6 +525,13 @@ def kindComputes (kind : Expr) : TermElabM Term := do
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shift1_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftFst then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.shiftFst_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl))
+        _ _ rfl rfl)
+  else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftSnd then
+    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+        (NumLean.KernelLang.AccessPattern.Lemmas.shiftSnd_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
     `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl

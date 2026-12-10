@@ -173,7 +173,8 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `Rel.axisSnd`, `AccessPattern.axisFst`, `axisSnd`); `Rev/PatternOffset.lean` (an input read at a fixed
   distance after the item, in a tensor longer than the launch: `Rel.offset`, `AccessPattern.offset`; and at a
   distance of either sign in a tensor with the entries of the launch, nothing outside: `Rel.shift1`,
-  `AccessPattern.shift1`).
+  `AccessPattern.shiftBy`, `AccessPattern.shift1`; on a grid, a neighbour in another row,
+  `AccessPattern.shiftFst`, and in the row of the item, `Rel.shiftSnd`, `AccessPattern.shiftSnd`).
 - Kernel sites (a `Tensor.ofFnK` inside a function that the engine differentiates): `Site/Launch.lean`
   (`ElemKernel.launch`, `Tensor.Lemmas.ofFnK_eq_launch`: a site is one launch of the work-group program of its
   kernel), `Site/Lift.lean` (the preprocessor `kernelSites`: the site becomes a named launch `foo.jitOfFn_1.launch`
@@ -181,7 +182,8 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `autodiff.kernelSites`, `trace.NumLeanAD.kernelSite`), `Site/Reads.lean` (the reads of a kernel as the slots of
   access patterns: `ReadAbs`, `Expr.abs`/`Body.abs` with the check `absOk` and `Body.Lemmas.eval_abs`;
   `ReadKind` (own index, row, one axis of a launch over pairs, a fixed offset, scalar, a fixed entry of a
-  tensor that every item reads, a neighbour under its guard; a buffer is an input per
+  tensor that every item reads, a neighbour under its guard on a line or along an axis of a grid; a buffer is
+  an input per
   kind of its reads, `BufRole.input a cnt`), `ParamRole`, `PatternKernel.ofSite`,
   `PatternKernel.Lemmas.ofSite_run`: the pattern kernel of a site runs to its launch), `Site/Literals.lean`
   (the integer parameters of a kernel that are literals at its launch, as literals of the program: `ParamLit`,
@@ -190,7 +192,8 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `Expr.known`, `Stmt.unroll` with the check `unrollOk` and `Stmt.Lemmas.eval_unroll`, `ElemKernel.unroll`,
   `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`; a fold over a row), `Site/FoldInt.lean` (the integer
   operations on literals that the two leave, evaluated, and the guard of a read written at the read:
-  `Expr.ibinC`, `Expr.guardIdx`, `Expr.cfold`, `Stmt.mapE`, `ElemKernel.cfold`,
+  `Expr.ibinC`, `Expr.bounds` (`Expr.lineShift?`, `Expr.fstShift?`, `Expr.sndShift?`), `Expr.guardIdx`,
+  `Expr.cfold`, `Stmt.mapE`, `ElemKernel.cfold`,
   `Tensor.Lemmas.ofFnK_eq_launch_folded`, the kernel in which the reads of a site are looked at),
   `Site/Pattern.lean` (`patternLaunch?`: the
   launch `foo.jitOfFn_1.reads_b₀…` of a site through access patterns, with the reverse rules of
