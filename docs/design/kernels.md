@@ -371,6 +371,14 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   Not covered: a guard in another form (`i ≠ 0`, `i < n - 1`), the other branch of the selection (`if i = 0
   then 0 else x[i - 1]`), a boundary rule other than zero (a clamped or periodic neighbour is a read of another
   entry, not of nothing).
+  The recogniser of the site looks at the program after the fold through a copy of the fold in the
+  elaborator (`foldViewAt`, `Site/Pattern.lean`), next to the proved `Expr.cfold`. A disagreement of the two
+  is a refused site (the check `absOk` runs on the proved one), not a wrong derivative. One source was tried
+  and rejected (2026-12-10, `Site/Example.lean`, loaded machine): the proved fold evaluated by `whnfD` gives
+  the same program at 19 of 26 sites and the same up to an unevaluated `Expr.cfold []` under a binder at the
+  other 7, at 3 to 5 times the time of the step (4.3 s against 0.8 s at the largest); evaluated by the reducer
+  of the kernel, the stored programs contain auxiliary definitions that the compiler refuses
+  (`Failed to find LCNF signature for List.map._f`).
 * **Neighbours on a grid** (2026-12-10). In a launch over `Fin ny × Fin nx` the index of the work item is the
   pair `(gaxis 2 0, gaxis 2 1)` and the read `u[(i', j')]` has the row-major index `j' + nx * i'`, with `nx` a
   parameter. A neighbour moves one of the two under the guard on that axis:
