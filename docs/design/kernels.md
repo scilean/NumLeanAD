@@ -283,6 +283,13 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
   | another read (`x[j, i]` of the item `(i, j)`, a neighbour behind a branch for the boundary, an offset in a launch with two axes); a read under a loop; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
+* **Which operations a covered site may use.** The launch has to pass the check of smoothness
+  (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`), since the rule of a site has no hypothesis: `+`, `-`, `*`,
+  `exp`, `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
+  division by a value that is not differentiated (`x[i] / 2`, `x[i] / h`, `x[i] / y[i]` with `y` data). A division
+  by a differentiated value, `sqrt`, `log`, `abs`, `min`, `max` and a comparison at a differentiated value send
+  the site to its specification, where the scalar rules ask for their side conditions ("What blocks which
+  kernels" below).
 * **Cost.** Generating the rules of a site takes seconds of elaboration (the proofs of `kernel_fwd` are checked by
   evaluation of closed programs). It is paid once per site and active set in a file.
 * **The launches of a generated definition take `[KernelOps R]` as a binder.** With the instance that
