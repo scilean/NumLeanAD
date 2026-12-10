@@ -43,6 +43,7 @@ import NumLeanADKernel.Rev.PatternExample
 import NumLeanADKernel.Rev.PatternAxis
 import NumLeanADKernel.Rev.PatternAxisExample
 import NumLeanADKernel.Rev.PatternOffset
+import NumLeanADKernel.Rev.PatternAppend
 import NumLeanADKernel.Rev.PatternBroadcast
 import NumLeanADKernel.Rev.PatternBroadcastExample
 import NumLeanADKernel.Rev.PatternDirect

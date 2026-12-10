@@ -21,8 +21,9 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
 
 1. **The inputs.** An active parameter (a real scalar) is an input of the kind `scalar`: a tensor with one entry
    that every item reads. For every active buffer, the loads of it in the program give the kinds of its reads
-   (`ReadKind`), and the buffer is one input per kind: a tensor that the kernel reads in two ways (`x[i]` and
-   `x[j]` of the item `(i, j)`) is two inputs of the launch, both given the tensor at the site. The kinds: the read at the index of the work item, written `Expr.gid` or, in a launch with two axes,
+   (`ReadKind`), and the buffer is one input, read through its kinds side by side (`ReadKind.app`,
+   `AccessPattern.append`): a tensor that the kernel reads in two ways (`x[i]` and `x[j]` of the item `(i, j)`)
+   has the slots of the one, then those of the other, and one cotangent. The kinds: the read at the index of the work item, written `Expr.gid` or, in a launch with two axes,
    `gaxis 2 1 + nx * gaxis 2 0`; and `c + s * i` with `i` that index, the read of the row of the work item
    (in a launch with two axes also `(c + s * gaxis 2 1) + (s nx) * gaxis 2 0`, the read `x[i, j, c]`); and, in
    a launch with two axes, the reads along one axis `gaxis 2 a` and `c + s * gaxis 2 a` (`x[i]`, `x[i, c]`,
@@ -67,14 +68,11 @@ open NumLeanADKernel.SmoothConditions (absNF natLit?)
 initialize registerTraceClass `NumLeanAD.kernelSite
 
 /-- The tactic of the proof that the buffers of a launch are where their roles say (`BufRole.Holds`): the cases
-of the variable of the buffer, each closed by `rfl`; for a differentiated buffer, one `rfl` per input
-(`InputsHold`). -/
+of the variable of the buffer, each closed by `rfl`. -/
 macro "site_roles" : tactic =>
   `(tactic| (intro _ b; repeat' (rcases b with _ | b)
-             all_goals (repeat' apply And.intro)
              all_goals first
                | exact (rfl : _ = _)
-               | exact True.intro
                | exact Exists.intro _ (And.intro rfl rfl)
                | fail "the buffer is not where its role says"))
 
@@ -489,8 +487,11 @@ def mkTuple (es : Array Expr) : MetaM Expr := do
 
 /-- The pattern of a kind, as a term over the signature `B` (`nm`: the number of items, `m`: the extent of the
 second axis, each an `IntExpr B`). -/
-def kindPat (B nm m kind : Expr) : MetaM Expr := do
-  if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
+partial def kindPat (B nm m kind : Expr) : MetaM Expr := do
+  if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.app 2 then
+    mkAppM ``NumLean.KernelLang.AccessPattern.append
+      #[← kindPat B nm m (kind.getArg! 0), ← kindPat B nm m (kind.getArg! 1)]
+  else if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
     mkAppM ``NumLean.KernelLang.AccessPattern.identity #[B]
   else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
     mkAppM ``NumLean.KernelLang.AccessPattern.broadcast #[B, nm]
@@ -511,41 +512,50 @@ def kindPat (B nm m kind : Expr) : MetaM Expr := do
   else
     mkAppM ``NumLean.KernelLang.AccessPattern.block #[B, kind.appArg!]
 
-/-- The proof that the pattern of a kind computes its relation, for `(computes := …)` of `kernel_rev`: between the
-index type of the site and the entries of the tensor (`Computes.onIndex`). -/
-def kindComputes (kind : Expr) : TermElabM Term := do
-  if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+/-- The proof that the pattern of a kind computes its relation, in a context: between the index type of the site
+and the entries of the tensor (`Computes.onIndex`); for the kinds of a tensor read in several ways, the proofs
+side by side (`AccessPattern.Lemmas.append_computes`). -/
+partial def kindComputesAt (kind : Expr) : TermElabM Term := do
+  if kind.isAppOfArity ``NumLean.KernelLang.ReadKind.app 2 then
+    `(NumLean.KernelLang.AccessPattern.Lemmas.append_computes $(← kindComputesAt (kind.getArg! 0))
+        $(← kindComputesAt (kind.getArg! 1)))
+  else if kind.isConstOf ``NumLean.KernelLang.ReadKind.own then
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.identity_computes Fin.val _) _ _ rfl rfl)
   else if kind.isConstOf ``NumLean.KernelLang.ReadKind.scalar then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.broadcast_computes_toFin _ _ _ (fun _ => rfl))
+    `(NumLean.KernelLang.AccessPattern.Lemmas.broadcast_computes_toFin _ _ _ (fun _ => rfl))
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.fixed then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.broadcastN_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shift then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shift1_computes _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftFst then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shiftFst_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl))
         _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.shiftSnd then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.shiftSnd_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisFst then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisFst_computes _ _ _ _ _ (fun _ => rfl)) _ _ rfl
         (by first | rfl | exact (Nat.mul_one _).symm | ring))
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.offset then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.offset_computes _ _ _ _ (by omega) _ (fun _ => rfl)) _ _ rfl rfl)
   else if kind.isAppOf ``NumLean.KernelLang.ReadKind.axisSnd then
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.axisSnd_computes _ _ _ _ _ _ (fun _ => rfl) (fun _ => rfl)) _ _ rfl
         (by first | rfl | exact (Nat.mul_one _).symm | ring))
   else
-    `(fun _ _ => NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
+    `(NumLean.KernelLang.AccessPattern.Lemmas.Computes.onIndex
         (NumLean.KernelLang.AccessPattern.Lemmas.block_computes _ _ _) _ _ rfl (by first | rfl | ring))
+
+/-- The proof that the pattern of a kind computes its relation, for `(computes := …)` of `kernel_rev`: at every
+work item and all extents. -/
+def kindComputes (kind : Expr) : TermElabM Term := do
+  `(fun _ _ => $(← kindComputesAt kind))
 
 /-- The extent of the second axis of a launch with the shape `sh` (`1` with one axis): the second entry of
 `sh.toList`, as it is written in the shape. -/
@@ -630,8 +640,7 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let nAP := (inp.activeParams.filter id).size
   let mut kinds : Array Expr := Array.replicate nAP (Lean.mkConst ``NumLean.KernelLang.ReadKind.scalar)
   let mut keptTys : Array Expr := #[]
-  -- for every buffer, the kinds of its reads: an active buffer is one input per kind
-  let mut bufKinds : Array (Array Expr) := Array.replicate bTys.size #[]
+  -- an active buffer is one input, with the kinds of its reads
   for h : j in [0:bTys.size] do
     if inp.activeBufs[j]! then
       -- the number of entries of the tensor, when it is a numeral: a read at a literal is one of its entries
@@ -649,19 +658,15 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
             && dims.isEmpty && !(← isDefEq (ty.getArg! 5) inp.jArgs[1]!) then
           pure (ownAsOffset ks)
         else pure ks
-      bufKinds := bufKinds.set! j ks
-      kinds := kinds ++ ks
+      -- its kinds side by side (`ReadKind.app`): the slots of the first, then those of the next, …
+      kinds := kinds.push
+        (ks.pop.foldr (fun κ acc => mkApp2 (Lean.mkConst ``NumLean.KernelLang.ReadKind.app) κ acc) ks.back!)
     else keptTys := keptTys.push bTys[j]
-  let nKinds (j : Nat) : Nat := bufKinds[j]!.size
-  -- the names of the inputs: an active argument, and `b_c` for the input `c ≥ 1` of a buffer
-  let extraName (i c : Nat) : Name := Name.mkSimple s!"{inp.decls[i]!.1}_{c}"
+  -- the names of the inputs: the active arguments
   let mut named : Array Name := #[]
   for i in [0:inp.decls.size] do
-    if i < inp.np then
-      if inp.activeParams[i]! then named := named.push inp.decls[i]!.1
-    else if inp.activeBufs[i - inp.np]! then
+    if (i < inp.np && inp.activeParams[i]!) || (i ≥ inp.np && inp.activeBufs[i - inp.np]!) then
       named := named.push inp.decls[i]!.1
-      for c in [1:nKinds (i - inp.np)] do named := named.push (extraName i c)
   let suffix := Name.mkSimple (named.foldl (fun s a => s ++ a.toString) "arg_")
   let revRule := name ++ suffix ++ `HasRevFDeriv_rule
   if (← getEnv).contains revRule && (← getEnv).contains eqName then return some (name, eqName, bound)
@@ -706,8 +711,8 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     let j := bTys.size - 1 - j'
     let r ←
       if inp.activeBufs[j]! then
-        a := a - nKinds j
-        mkAppOptM ``NumLean.KernelLang.BufRole.input #[P, mkNatLit a, mkNatLit (nKinds j)]
+        a := a - 1
+        mkAppOptM ``NumLean.KernelLang.BufRole.input #[P, mkNatLit a]
       else
         kept := kept - 1
         mkAppOptM ``NumLean.KernelLang.BufRole.keep #[P, bTys[j]!, ← mkVar keptTys kept]
@@ -759,12 +764,10 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
   let mItems ← mkAppOptM ``Nat.cast #[Lean.mkConst ``Int, none, nJ]
   let mSecond ← mkAppOptM ``Nat.cast #[Lean.mkConst ``Int, none, ← secondExtent inp.jArgs[4]!]
   -- the arguments of the pattern kernel, from the arguments `xs` of the launch of the site (all of them), where
-  -- `ts[i]` is the tensor with one entry of the active parameter `i` and `extra j c` the tensor of the input
-  -- `c ≥ 1` of the buffer `j`: the parameters (the number of items, and
+  -- `ts[i]` is the tensor with one entry of the active parameter `i`: the parameters (the number of items, and
   -- the extent of the second axis, and zero at an active parameter, which the local function does not read), the
   -- kept buffers, the inputs
-  let mkArgs (xs : Array Expr) (ts : Array Expr) (extra : Nat → Nat → Expr) :
-      MetaM (Expr × Expr × Expr × Expr) := do
+  let mkArgs (xs : Array Expr) (ts : Array Expr) : MetaM (Expr × Expr × Expr × Expr) := do
     let zero ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit 0, none]
     let psK := (Array.range inp.np).map fun i => if inp.activeParams[i]! then zero else xs[i]!
     let paramsK ← mkAppM ``Prod.mk #[mItems, ← mkAppM ``Prod.mk #[mSecond, inp.rebuild inp.params psK]]
@@ -776,33 +779,18 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
     for i in [0:inp.np] do
       if inp.activeParams[i]! then acts := acts.push (← mkAppM ``NumLean.KernelLang.AnyBuf.ofTensor #[ts[i]!])
     for j in [0:nb] do
-      if inp.activeBufs[j]! then
-        acts := acts.push bs'[j]!
-        for c in [1:nKinds j] do acts := acts.push (mkApp inp.bEntries[j]!.appFn! (extra j c))
+      if inp.activeBufs[j]! then acts := acts.push bs'[j]!
       else keptBs := keptBs.push bs'[j]!
     return (paramsK, ins', ← mkTuple keptBs, ← mkTuple acts)
-  -- the binders of the launch: an active parameter is a tensor with one entry, and a buffer with several kinds
-  -- of reads is followed by a binder for each further input
-  let mut declsL : Array (Name × Expr) := #[]
-  -- for every binder: the argument of the site, and which of its inputs
-  let mut binderOf : Array (Nat × Nat) := #[]
-  for i in bound do
-    if i < inp.np && inp.activeParams[i]! then declsL := declsL.push (inp.decls[i]!.1, scalarTy)
-    else declsL := declsL.push inp.decls[i]!
-    binderOf := binderOf.push (i, 0)
-    if i ≥ inp.np && inp.activeBufs[i - inp.np]! then
-      for c in [1:nKinds (i - inp.np)] do
-        declsL := declsL.push (extraName i c, inp.decls[i]!.2)
-        binderOf := binderOf.push (i, c)
+  -- the binders of the launch: an active parameter is a tensor with one entry
+  let declsL := bound.map fun i =>
+    if i < inp.np && inp.activeParams[i]! then (inp.decls[i]!.1, scalarTy) else inp.decls[i]!
   -- `KernelOps R` is a binder of the launch: against the instance of a model, the unifier would unfold the
   -- launches of the rules down to the semantics of the program
   let koTy ← inferType inp.prefixArgs[7]!
   let value ← withLocalDecl `inst .instImplicit koTy fun ko => withLocalDeclsDND declsL fun zs => do
-    let ys := (zs.zip binderOf).filterMap fun (z, _, c) => if c == 0 then some z else none
-    let xs := full ys
-    let extra (j c : Nat) : Expr :=
-      ((zs.zip binderOf).find? fun (_, i, c') => i == inp.np + j && c' == c).map (·.1) |>.getD xs[inp.np + j]!
-    let (paramsK, _, insP, xsT) ← mkArgs xs xs extra
+    let xs := full zs
+    let (paramsK, _, insP, xsT) ← mkArgs xs xs
     let hout ← mkAppM ``Nat.mul_one #[nJ]
     -- the kernel object of the launch: a closed term, which the compiled code builds once
     let obj ← mkAppM ``NumLean.KernelLang.ElemKernel.toKernel #[← mkAppM ``NumLean.KernelLang.PatternKernel.forward #[PK]]
@@ -833,10 +821,9 @@ def patternLaunch? (launch : Name) (inp : PatternInput) : TermElabM (Option (Nam
         instantiateMVars t
       else pure x
     let params' := inp.rebuild inp.params (xs.extract 0 inp.np)
-    -- every input of a buffer is the tensor of the buffer
-    let (paramsK, ins', insP, xsT) ← mkArgs xs ts fun j _ => xs[inp.np + j]!
+    let (paramsK, ins', insP, xsT) ← mkArgs xs ts
     let lhs := mkAppN (mkAppN (mkConst name cl.levelArgs.toList) cl.exprArgs)
-      (#[ko] ++ binderOf.map fun (i, _) => ts[i]!)
+      (#[ko] ++ bound.map fun i => ts[i]!)
     -- the launch of the site at the arguments
     let la := inp.rhs.appFn!.appArg!.getAppArgs
     let launch' := mkAppN inp.rhs.appFn!.appArg!.getAppFn (pre ++ #[inp.K, params', ins', la[11]!, la[12]!])

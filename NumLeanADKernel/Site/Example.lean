@@ -608,9 +608,10 @@ autodiff scaleCols in A u v
 /-! ### A tensor read in two ways -/
 
 /-- A matrix of all pairs of the entries of one vector: the item `(i, j)` reads `x[i]` and `x[j]`. A tensor is
-one input of the launch for every kind of its reads (`BufRole.input a cnt`), so the launch has two inputs, both
-given `x` at the site, and the engine adds the two cotangents: the sum over the row and the sum over the
-column. -/
+one input of the launch however it is read: its kinds of reads are side by side in one pattern
+(`ReadKind.app`, `AccessPattern.append`, `Rev/PatternAppend.lean`), here a slot along the first axis and a slot
+along the second. The cotangent is one launch over the entries of `x`, which adds the sum over the row and the
+sum over the column. -/
 def gram {n : Nat} (x : R^[n]) : R^[n, n] :=
   Tensor.ofFnK fun ij => x[ij.1] * x[ij.2] + x[ij.1] * x[ij.1] * x[ij.2]
 
@@ -620,15 +621,12 @@ autodiff gram in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.gram.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n, n] × (R^[n, n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  let x := gram.jitOfFn_1.reads_b0.revDeriv x x;
-  let w := x.1;
-  let dF := x.2;
+  have x := gram.jitOfFn_1.reads_b0.revDeriv x;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let db0 := x.1;
-    let db0_1 := x.2;
-    let dv := db0 + db0_1;
-    dv)
+    have db0 := dF dy;
+    db0)
 -/
 #guard_msgs in
 #print gram.revDeriv
@@ -680,7 +678,8 @@ autodiff selfDist in P
 /-! ### Reads at a fixed distance from the item -/
 
 /-- A difference on a staggered grid: the item `i` of `n` reads the entries `i` and `i + 1` of a vector with
-`n + 1` entries (`load x gid`, `load x (gid + 1)`: `ReadKind.offset 0` and `offset 1`, two inputs). No read is
+`n + 1` entries (`load x gid`, `load x (gid + 1)`: `ReadKind.offset 0` and `offset 1`, two slots of the one
+input). No read is
 out of range, so there is no branch for a boundary; the entry `j` gets the cotangent of the item `j - 1`
 through its slot at the offset `1` and of the item `j` through the other, each where there is such an item. -/
 def diff {n : Nat} (x : R^[n + 1]) : R^[n] :=
@@ -692,15 +691,12 @@ autodiff diff in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.diff.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n + 1] → R^[n] × (R^[n] → R^[n + 1]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  let x := diff.jitOfFn_1.reads_b0.revDeriv x x;
-  let w := x.1;
-  let dF := x.2;
+  have x := diff.jitOfFn_1.reads_b0.revDeriv x;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let db0 := x.1;
-    let db0_1 := x.2;
-    let dv := db0 + db0_1;
-    dv)
+    have db0 := dF dy;
+    db0)
 -/
 #guard_msgs in
 #print diff.revDeriv
@@ -708,12 +704,12 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 /--
 info: def NumLeanADKernel.Site.Example.diff.jitOfFn_1.reads_b0.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int] []
-  [AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here,
-    AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 0 fun {x} => Expr.param Var.here]
+  [(AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here).append
+      (AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 0 fun {x} => Expr.param Var.here)]
   (Body.ret
     (Expr.rbin RBin.sub
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0)) ((Expr.param Var.here).comp (Expr.litInt 0)))
-      ((Expr.param Var.here.there).comp (Expr.litInt 0))))
+      ((Expr.param Var.here).comp (Expr.litInt 1))))
 -/
 #guard_msgs in
 #print diff.jitOfFn_1.reads_b0.kernel
@@ -730,27 +726,21 @@ def window {n : Nat} (y : R^[n]) (x : R^[n + 2]) : R^[n] :=
 
 autodiff window in y x
 
--- one launch with four inputs: `y` at the index of the item, `x` at the offsets `0`, `1` and `2`
+-- one launch with two inputs: `y` at the index of the item, and `x` with three slots, the offsets `0`, `1`, `2`
 /--
 info: @[irreducible] def NumLeanADKernel.Site.Example.window.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n + 2] → R^[n] × (R^[n] → R^[n] × R^[n + 2]) :=
 fun {R Rs} [RealModelOps R Rs] {n} y x =>
-  let y₁ := y;
-  let y₁_1 := x;
-  let x := window.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1 y₁_1 y₁_1;
-  let w := x.1;
-  let dF := x.2;
+  have y₁ := y;
+  have y₁_1 := x;
+  have x := window.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let db0 := x.1;
-    let drest1 := x.2;
-    let db1 := drest1.1;
-    let drest2 := drest1.2;
-    let db1_1 := drest2.1;
-    let db1_2 := drest2.2;
-    let dv₂ := db1 + db1_1;
-    let dv₂ := dv₂ + db1_2;
-    (db0, dv₂))
+    have x := dF dy;
+    have db0 := x.1;
+    have db1 := x.2;
+    (db0, db1))
 -/
 #guard_msgs in
 #print window.revDeriv
@@ -787,7 +777,7 @@ says it exists. The kernel is `select (gid + 1 < n) (load x (gid + 1)) 0` and
 `Site/FoldInt.lean`): `load x (select (gid + 1 < n) (gid + 1) (-1))`, an index that says by itself where the
 read is nothing, since a read out of bounds is zero. Such a read is the kind `ReadKind.shift c`
 (`AccessPattern.shift1`, `Rev/PatternOffset.lean`): the entry `j` gets the cotangent of the item `j - c`, when
-there is one. Three inputs of the one tensor: the distances `1` and `-1`, and the item itself. -/
+there is one. The tensor is one input with three slots: the distances `1` and `-1`, and the item itself. -/
 def lap {n : Nat} (x : R^[n]) : R^[n] :=
   Tensor.ofFnK fun i =>
     let r := if h : i.val + 1 < n then x[(⟨i.val + 1, h⟩ : Fin n)] else 0
@@ -800,18 +790,12 @@ autodiff lap in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.lap.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  let x := lap.jitOfFn_1.reads_b0.revDeriv x x x;
-  let w := x.1;
-  let dF := x.2;
+  have x := lap.jitOfFn_1.reads_b0.revDeriv x;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let db0 := x.1;
-    let drest1 := x.2;
-    let db0_1 := drest1.1;
-    let db0_2 := drest1.2;
-    let dv := db0 + db0_1;
-    let dv := dv + db0_2;
-    dv)
+    have db0 := dF dy;
+    db0)
 -/
 #guard_msgs in
 #print lap.revDeriv
@@ -840,24 +824,18 @@ autodiff heat2 in x k
 info: @[irreducible] def NumLeanADKernel.Site.Example.heat2.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R → R^[n] × (R^[n] → R^[n] × R) :=
 fun {R Rs} [RealModelOps R Rs] {n} x k =>
-  let y₁ := k;
-  let x₁ := replicate y₁;
-  let y₁ := x;
-  let x := heat2.jitOfFn_1.reads_p1b0.revDeriv x₁ y₁ y₁ y₁;
-  let w := x.1;
-  let dF := x.2;
+  have y₁ := k;
+  have x₁ := replicate y₁;
+  have y₁ := x;
+  have x := heat2.jitOfFn_1.reads_p1b0.revDeriv x₁ y₁;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let dp1 := x.1;
-    let drest1 := x.2;
-    let db0 := drest1.1;
-    let drest2 := drest1.2;
-    let db0_1 := drest2.1;
-    let db0_2 := drest2.2;
-    let dv₂ := dp1.dot (replicate 1);
-    let dv₁ := db0 + db0_1;
-    let dv₁ := dv₁ + db0_2;
-    (dv₁, dv₂))
+    have x := dF dy;
+    have dp1 := x.1;
+    have db0 := x.2;
+    have dv₂ := dp1.dot (replicate 1);
+    (db0, dv₂))
 -/
 #guard_msgs in
 #print heat2.revDeriv
@@ -901,63 +879,57 @@ autodiff gate in x
 
 /-! ### Neighbours on a grid -/
 
-/-- Four neighbours on a grid, each with its weight, with zero outside: a launch with two axes, in which a
-neighbour is under the guard on its axis (`gaxis 2 0 + 1 < ny`, `0 < gaxis 2 1`, …) and its index is row-major
-(`gaxis 2 1 + nx * (gaxis 2 0 + 1)`). `Expr.cfold` writes the guard at the read as on a line
-(`Expr.fstShift?`, `Expr.sndShift?`), and the read is the kind `ReadKind.shiftFst c` (a neighbour `c` rows
-away: the read at the distance `c * nx`, `AccessPattern.shiftFst`) or `ReadKind.shiftSnd c` (a neighbour in the
-row: the read at the distance `c` that stays in the row, `AccessPattern.shiftSnd`). The weights differ, so the
-operator is not its own transpose. -/
-def nbr4 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
+/-- A stencil of five points on a grid, with zero outside: the four neighbours, each with its weight, and the
+square of the centre. A launch with two axes, in which a neighbour is under the guard on its axis
+(`gaxis 2 0 + 1 < ny`, `0 < gaxis 2 1`, …) and its index is row-major (`gaxis 2 1 + nx * (gaxis 2 0 + 1)`).
+`Expr.cfold` writes the guard at the read as on a line (`Expr.fstShift?`, `Expr.sndShift?`), and the read is the
+kind `ReadKind.shiftFst c` (a neighbour `c` rows away: the read at the distance `c * nx`,
+`AccessPattern.shiftFst`) or `ReadKind.shiftSnd c` (a neighbour in the row: the read at the distance `c` that
+stays in the row, `AccessPattern.shiftSnd`). The five kinds of reads are the five slots of the one input `u`.
+The weights differ and the centre is squared, so the derivative is not its own transpose. -/
+def stencil5 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
   Tensor.ofFnK fun ij =>
     let dn := if h : ij.1.val + 1 < ny then u[((⟨ij.1.val + 1, h⟩ : Fin ny), ij.2)] else 0
     let up := if h : 0 < ij.1.val then u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), ij.2)] else 0
     let rt := if h : ij.2.val + 1 < nx then u[(ij.1, (⟨ij.2.val + 1, h⟩ : Fin nx))] else 0
     let lf := if h : 0 < ij.2.val then u[(ij.1, (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
-    dn - up + 2 * rt - 3 * lf
+    dn - up + 2 * rt - 3 * lf - 4 * u[ij] * u[ij]
 
-autodiff nbr4 in u
+autodiff stencil5 in u
 
 /--
-info: @[irreducible] def NumLeanADKernel.Site.Example.nbr4.revDeriv : {R Rs : Type} →
+info: @[irreducible] def NumLeanADKernel.Site.Example.stencil5.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {ny nx : ℕ} → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
 fun {R Rs} [RealModelOps R Rs] {ny nx} u =>
-  let y₁ := u.reindex ⋯;
-  let x := nbr4.jitOfFn_1.reads_b0.revDeriv y₁ y₁ y₁ y₁;
-  let w := x.1;
-  let dF := x.2;
+  have y₁ := u.reindex ⋯;
+  have x := stencil5.jitOfFn_1.reads_b0.revDeriv y₁;
+  have w := x.1;
+  have dF := x.2;
   (w, fun dy =>
-    let x := dF dy;
-    let db0 := x.1;
-    let drest1 := x.2;
-    let db0_1 := drest1.1;
-    let drest2 := drest1.2;
-    let db0_2 := drest2.1;
-    let db0_3 := drest2.2;
-    let dv := db0 + db0_1;
-    let dv := dv + db0_2;
-    let dv := dv + db0_3;
-    have dx := dv.reindex ⋯;
+    have db0 := dF dy;
+    have dx := db0.reindex ⋯;
     dx)
 -/
 #guard_msgs in
-#print nbr4.revDeriv
+#print stencil5.revDeriv
 
 -- the value; the cotangent with `1`, `10`, `100` at `(0, 0)`, `(1, 2)`, `(2, 3)`: the item `(0, 0)` gives `1` to
--- the entry below it and `2` to the entry at its right, …; and `⟪tangent(du), w⟫ = ⟪du, pullback(w)⟫`
+-- the entry below it, `2` to the entry at its right and `-8 u` to its own, …; and
+-- `⟪tangent(du), w⟫ = ⟪du, pullback(w)⟫`
 /--
-info: ([9.000000,9.000000,9.000000,-1.000000]
-[20.000000,7.000000,6.000000,-13.000000]
-[15.000000,-11.000000,-13.000000,-41.000000], ([0.000000,2.000000,-10.000000,0.000000]
-[1.000000,-30.000000,0.000000,-80.000000]
-[0.000000,0.000000,-290.000000,0.000000], (-601.500000, -601.500000)))
+info: ([5.000000,-7.000000,-27.000000,-65.000000]
+[-80.000000,-137.000000,-190.000000,-269.000000]
+[-309.000000,-411.000000,-497.000000,-617.000000], ([-8.000000,2.000000,-10.000000,0.000000]
+[1.000000,-30.000000,-560.000000,-80.000000]
+[0.000000,0.000000,-290.000000,-9600.000000], (29314.500000, 29314.500000)))
 -/
 #guard_msgs in
 #eval
   let u : Float64^[3, 4] := ⊞[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
   let w : Float64^[3, 4] := ⊞[[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 10.0, 0.0], [0.0, 0.0, 0.0, 100.0]]
   let du : Float64^[3, 4] := ⊞[[0.5, -1.0, 2.0, 0.25], [3.0, 1.5, -2.0, 4.0], [-0.5, 1.0, 0.75, -3.0]]
-  ((nbr4.revDeriv u).1, (nbr4.revDeriv u).2 w, ((nbr4.fwdDeriv u du).2).dot w, du.dot ((nbr4.revDeriv u).2 w))
+  ((stencil5.revDeriv u).1, (stencil5.revDeriv u).2 w, ((stencil5.fwdDeriv u du).2).dot w,
+    du.dot ((stencil5.revDeriv u).2 w))
 
 /-! ### A primitive of the kernel library -/
 

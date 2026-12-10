@@ -174,7 +174,10 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   distance after the item, in a tensor longer than the launch: `Rel.offset`, `AccessPattern.offset`; and at a
   distance of either sign in a tensor with the entries of the launch, nothing outside: `Rel.shift1`,
   `AccessPattern.shiftBy`, `AccessPattern.shift1`; on a grid, a neighbour in another row,
-  `AccessPattern.shiftFst`, and in the row of the item, `Rel.shiftSnd`, `AccessPattern.shiftSnd`).
+  `AccessPattern.shiftFst`, and in the row of the item, `Rel.shiftSnd`, `AccessPattern.shiftSnd`);
+  `Rev/PatternAppend.lean` (two patterns of one input side by side, for a tensor read in several ways:
+  `Rel.append`, `AccessPattern.append`, `AccessPattern.Lemmas.append_computes`, `slotVal_append_left`,
+  `slotVal_append_right`).
 - Kernel sites (a `Tensor.ofFnK` inside a function that the engine differentiates): `Site/Launch.lean`
   (`ElemKernel.launch`, `Tensor.Lemmas.ofFnK_eq_launch`: a site is one launch of the work-group program of its
   kernel), `Site/Lift.lean` (the preprocessor `kernelSites`: the site becomes a named launch `foo.jitOfFn_1.launch`
@@ -183,8 +186,7 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   access patterns: `ReadAbs`, `Expr.abs`/`Body.abs` with the check `absOk` and `Body.Lemmas.eval_abs`;
   `ReadKind` (own index, row, one axis of a launch over pairs, a fixed offset, scalar, a fixed entry of a
   tensor that every item reads, a neighbour under its guard on a line or along an axis of a grid; a buffer is
-  an input per
-  kind of its reads, `BufRole.input a cnt`), `ParamRole`, `PatternKernel.ofSite`,
+  one input, with the kinds of its reads side by side, `ReadKind.app`, `BufRole.input a`), `ParamRole`, `PatternKernel.ofSite`,
   `PatternKernel.Lemmas.ofSite_run`: the pattern kernel of a site runs to its launch), `Site/Literals.lean`
   (the integer parameters of a kernel that are literals at its launch, as literals of the program: `ParamLit`,
   `ElemKernel.lits`, `Tensor.Lemmas.ofFnK_eq_launch_lits`; the staged indices of a row gathered into a small

@@ -226,10 +226,11 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      extent, the read `x[i, j, c]`). In a launch with two axes also the reads along one axis: `gaxis 2 a` and
      `c + s · gaxis 2 a` (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: `ReadKind.axisFst`,
      `axisSnd`, the patterns of `Rev/PatternAxis.lean`), whose transposes sum over the other axis. **A tensor
-     is one input for every kind of its reads** (`BufRole.input a cnt`, `readKinds?`): `x[i] * x[j]` of the item
-     `(i, j)` makes a launch with two inputs, `foo.jitOfFn_1.reads_b0 b0 b0_1`, which the site applies to `x`
-     twice (`eq_launch` is stated at equal arguments), and the engine adds the two cotangents as it does for any
-     variable that is used twice. A read is of the first input of its buffer whose kind recognises the index.
+     is one input however it is read** (`readKinds?`): the kinds of its reads are side by side in one pattern
+     (`ReadKind.app`, `AccessPattern.append`, `Rev/PatternAppend.lean`: the slots of the first kind, then
+     those of the next), so `x[i] * x[j]` of the item `(i, j)` makes a launch with one input and two slots,
+     `foo.jitOfFn_1.reads_b0 x`, and its cotangent is one launch over the entries of `x` that adds what every
+     kind delivers. A read is the slot of the first kind that recognises the index.
      In a launch with one axis, `gid + c` with a literal `c ≥ 0` is the read at an offset (`ReadKind.offset c`,
      `Rev/PatternOffset.lean`): `x[i.succ] - x[i.castSucc]` over `Fin n` with `x : R^[n + 1]` is the offsets `1`
      and `0`, and `i.succ.succ`, which `compile_ofFn` writes `(gid + 1) + 1`, is the offset `2` (`Expr.offset?`).
@@ -296,11 +297,11 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   | a matrix read at the index of the item (`x[ij]`, launch over `Fin n × Fin m`), active tensors only | one launch of `Kernel.fwd` | access patterns, `one`: one launch |
   | rows of the item (`x[i, c]` of the item `i`, `x[i, j, c]` of the item `(i, j)`), own reads, active scalars, in any mix | one launch of `Kernel.fwd` | access patterns: the sweep, then a gather per active input (none for an input that has all the slots: `ofSlots`) |
   | reads along one axis of a launch over pairs (`x[i]`, `x[i, c]`, `y[j]`, `y[j, c]` of the item `(i, j)`: an outer product, a matrix scaled along an axis, all pairs of rows), mixed with the above | one launch of `Kernel.fwd` | access patterns: the sweep, then per input a launch over its entries that sums the other axis |
-  | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is an input per kind of read, each delivered as above, and the cotangents are added |
-  | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: an input per offset; each is delivered by a launch over the entries that copies the slot of the one item that read the entry |
+  | one tensor read in several of these ways (`x[i] * x[j]`: a Gram matrix, the distances within one set of points) | one launch of `Kernel.fwd` | access patterns: the tensor is one input with the slots of every kind of read (`AccessPattern.append`); one launch over its entries adds what the kinds deliver |
+  | reads at fixed distances after the item, in a tensor longer than the launch (`x[i.succ] - x[i.castSucc]`: a difference on a staggered grid, a window where it is inside the data) | one launch of `Kernel.fwd` | access patterns: a slot per offset; the launch over the entries copies, for each offset, the slot of the one item that read the entry |
   | the row of the item gathered into a small tensor (`⊞ (k : Fin 3) => x[i, k]`, then `dot`, a norm, …), or read in a fold with a literal bound (`Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`) | one launch of `Kernel.fwd` | access patterns, as the rows of the item (below: "The row of the item in a small tensor, and in a fold") |
-  | the neighbours of the item in a tensor with the entries of the launch, each under the guard that says it exists, zero elsewhere (`if h : i + 1 < n then x[i + 1] else 0`, `if h : 0 < i then x[i - 1] else 0`: a stencil on a line with zero outside) | one launch of `Kernel.fwd` | access patterns: an input per distance, of either sign (below: "Neighbours with zero outside") |
-  | the neighbours of the item along an axis of a launch with two axes, each under the guard on its axis, zero elsewhere (`if h : i + 1 < ny then u[(⟨i + 1, h⟩, j)] else 0`, `if h : 0 < j then u[(i, ⟨j - 1, _⟩)] else 0`: a stencil on a grid with zero outside), at most four kinds of reads of one tensor | one launch of `Kernel.fwd` | access patterns: an input per neighbour (below: "Neighbours on a grid") |
+  | the neighbours of the item in a tensor with the entries of the launch, each under the guard that says it exists, zero elsewhere (`if h : i + 1 < n then x[i + 1] else 0`, `if h : 0 < i then x[i - 1] else 0`: a stencil on a line with zero outside) | one launch of `Kernel.fwd` | access patterns: a slot per distance, of either sign (below: "Neighbours with zero outside") |
+  | the neighbours of the item along an axis of a launch with two axes, each under the guard on its axis, zero elsewhere (`if h : i + 1 < ny then u[(⟨i + 1, h⟩, j)] else 0`, `if h : 0 < j then u[(i, ⟨j - 1, _⟩)] else 0`: a stencil on a grid with zero outside), with the centre or not | one launch of `Kernel.fwd` | access patterns: a slot per neighbour (below: "Neighbours on a grid") |
   | another read (`x[j, i]` of the item `(i, j)`, a diagonal neighbour in a launch with two axes, a neighbour with another boundary rule); a read under a loop whose bound is a number of the launch; a read through a table; a launch with three axes | one launch of `Kernel.fwd` | the specification |
   | an element that is a small tensor (`OfFnKernel` over `SmallTensor`) | the specification | the specification |
 * **The row of the item in a small tensor, and in a fold** (2026-12-10). Two ways to write a function of a row
@@ -359,7 +360,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   with no hypothesis on the sizes of the buffers. The index `select (gid + c < n) (gid + c) (-1)` is then the
   slot of the kind `ReadKind.shift c p` (`Site/Reads.lean`, `Expr.shiftSlot`), whose pattern
   `AccessPattern.shift1` (`Rev/PatternOffset.lean`) is the relation "the item `i` reads `i + c`, nothing when
-  that is outside" on a line, with its transpose "the entry `j` is read by `j - c`": one input per distance,
+  that is outside" on a line, with its transpose "the entry `j` is read by `j - c`": one slot per distance,
   as for the offsets of a staggered grid, but with `c` of either sign and with the check of the one bound that
   the sign leaves open (no division, where the grid shift `shiftN` of NumLean computes the same relation from a
   row-major position). The guard `gid + c < n` compares with a parameter of the kernel; that this parameter is
@@ -392,12 +393,23 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   `ny * nx`), and needs that the work item is one of the launch and that the parameter of the guard holds the
   extent of its axis. Both are in `ItemsOK`, which is now a statement at every work item of the launch
   (`PatternKernel.Lemmas.ofSite_run` takes it for `i < nJ`); `site_items` proves it by `rfl`.
-  `nbr4` in `Site/Example.lean` (four neighbours with different weights).
-  Not covered: a diagonal neighbour (both indices moved: two guards for one read), three axes, and **more than
-  four kinds of reads of one tensor**: a tensor is an input of the launch per kind of its reads, and
-  `kernel_rev` takes at most four named arguments, so the five-point stencil with its centre
-  (`dn + up + rt + lf - 4 * u[ij]`) is refused. An input per kind is also a gather per kind. The reads of one
-  tensor through one pattern with a slot per kind is the next step (below).
+  `stencil5` in `Site/Example.lean` (four neighbours with different weights and the square of the centre).
+  Not covered: a diagonal neighbour (both indices moved: two guards for one read) and three axes.
+* **One tensor, several kinds of reads: one pattern.** A tensor was an input of the launch per kind of its
+  reads, each with its own gather launch, the cotangents added by the engine; and `kernel_rev` takes at most
+  four named arguments, so the five-point stencil with its centre was refused. Now the kinds of a tensor are
+  one pattern (`Rev/PatternAppend.lean`). `Rel.append s₁ r₁ r₂` has the slots of `r₁` (padded to `s₁`), then
+  those of `r₂`; an entry is read by the items of `r₁`, then by those of `r₂`
+  (`Rel.Lemmas.append_transposed`). `AccessPattern.append p q` computes it
+  (`AccessPattern.Lemmas.append_computes`): its forward function selects on the slot number, its backward
+  function on the count of `p`, and re-encodes the slot positions of each (`slotPosE`). The slot numbers are
+  literals at every use, so the selects are constant in the generated code. The functions of `p` and `q` are
+  applied at variables and instantiated (`Expr.inst`), which gives their values without a hypothesis that a
+  pattern function commutes with substitution. At the site, `ReadKind.app κ ρ` is that pattern
+  (`ReadKind.Lemmas.slotVal_of_slot` by induction on the kind), `BufRole.input a` is one input, and the
+  derivative of `stencil5` is `stencil5.jitOfFn_1.reads_b0.revDeriv u`: one sweep, one launch for the
+  cotangent, no sum on the host. A kind alone stays its own pattern, so a tensor that is only read at the
+  item keeps the direct path (`AccessPattern.Direct`).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a
