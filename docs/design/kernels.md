@@ -321,17 +321,22 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   `unrollMax = 16` apart as its iterations, iteration `k` being the body under the declaration of its index as
   the literal `lo + k`, with the index replaced by that literal in the body (`Expr.known`; the check
   `unrollOk`: the program does not assign the index). The site is
-  `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll : ofFnK f c = ((c.kernel.lits L).unroll.launch …).reindex rfl`,
-  and `PatternKernel.ofSite` is applied to that kernel: the reads are block reads, and everything after is as
-  for `x[i, c]` with a literal `c`. A parameter that is a literal is not an argument of the launch
+  `Tensor.Lemmas.ofFnK_eq_launch_folded : ofFnK f c = ((c.kernel.lits L).unroll.cfold.launch …).reindex rfl`,
+  where `ElemKernel.cfold` (`Site/FoldInt.lean`) evaluates the integer operations on literals that the two
+  steps leave (the entry `(b + 2 * a) + 4 * gid` of the matrix of an item, with `a` and `b` staged or loop
+  indices: `frob`, `rowsDot` in `Site/Example.lean`), and `PatternKernel.ofSite` is applied to that kernel: the
+  reads are block reads, and everything after is as for `x[i, c]` with a literal `c`. A parameter that is a literal is not an argument of the launch
   (`rowNorm2.jitOfFn_1.reads_b0 : R^[n * 3] → R^[n]`). The value of a variable that the fold assigns is unfolded
   in the conditions of smoothness (`normRatio`, `Site/Example.lean`: a division by the result of a fold asks
   `∀ v v_1, 0 + v * v + v_1 * v_1 ≠ 0`). The reader looks at the reads in a copy of the program with the
   literals written in and the loops evaluated; what it reads off is checked on the transformed kernel by
   evaluation (`Body.absOk`), so a mismatch between the two is a refusal, not an error in the rule. Not covered:
   the forward rule of such a site is still the one of the own-index launch (which takes the literals as
-  arguments), a loop whose bound is a number of the launch (below, "Loops"), and a literal bound above
-  `unrollMax`.
+  arguments), a loop whose bound is a number of the launch (below, "Loops"), a literal bound above
+  `unrollMax`, and a tensor of coefficients that is read in the fold and differentiated (`w[k]` at the loop
+  index is a read of a fixed entry of `w`, for which there is no kind of read: `autodiff lum in w img` takes
+  the specification, where `poly` with `a[0]`, `a[1]`, `a[2]` written out is covered, since `compile_ofFn`
+  makes those reads scalar parameters).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
   (`Kernel.smoothCheck`, `PatternKernel.smoothCheck`) has rules without a hypothesis: `+`, `-`, `*`, `exp`,
   `sin`, `cos`, `tanh` and `fma` (the primitives of NumLean's library, by their derivative rules), and a

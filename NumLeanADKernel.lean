@@ -58,6 +58,7 @@ import NumLeanADKernel.Site.Launch
 import NumLeanADKernel.Site.Reads
 import NumLeanADKernel.Site.Literals
 import NumLeanADKernel.Site.Unroll
+import NumLeanADKernel.Site.FoldInt
 import NumLeanADKernel.Site.Pattern
 import NumLeanADKernel.Site.Map
 import NumLeanADKernel.Site.Lift

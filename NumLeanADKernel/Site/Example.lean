@@ -1168,6 +1168,49 @@ info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : T
   let y : Float64^[1, 2] := ⊞[3.0, 4.0].reindex (J := Fin 1 × Fin 2) (by simp)
   ((normRatio.revDeriv x y).1, (normRatio.revDeriv x y).2 ⊞[1.0])
 
+/-- The squared Frobenius norm of the matrix of every item: two folds, one in the other. After the unrolling the
+index of a read is `(b + 2 * a) + 4 * gid` with literals for `a` and `b`; the operations on literals are
+evaluated (`Site/FoldInt.lean`), and the read is the entry `b + 2 a` of the row of four. -/
+def frob {n : Nat} (x : R^[n, 2, 2]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    Fin.foldl 2 (fun s (a : Fin 2) => Fin.foldl 2 (fun t (b : Fin 2) => t + x[i, a, b] * x[i, a, b]) s) 0
+
+autodiff frob in x
+
+-- the matrices `((1, 2), (3, 4))` and `((5, 6), (7, 8))`: `30` and `174`, and `∂/∂x = 2 x w`
+/--
+info: ([30.000000,174.000000], [2.000000,4.000000]
+[6.000000,8.000000]
+---
+[100.000000,120.000000]
+[140.000000,160.000000])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[2, 2, 2] :=
+    ⊞ iab => (iab.1.val.toFloat * 4 + iab.2.1.val.toFloat * 2 + iab.2.2.val.toFloat + 1 : Float)
+  ((frob.revDeriv x).1, (frob.revDeriv x).2 ⊞[1.0, 10.0])
+
+/-- The two rows of the matrix of every item, each in a small tensor, and their product: the staged index of the
+gather and the literal row are both literals of the index of a read. -/
+def rowsDot {n : Nat} (x : R^[n, 2, 3]) : R^[n] :=
+  Tensor.ofFnK fun i =>
+    let r₀ : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, 0, k]
+    let r₁ : SmallTensor R h(3) := ⊞ (k : Fin 3) => x[i, 1, k]
+    r₀.dot r₁
+
+autodiff rowsDot in x
+
+-- the rows `(1, 2, 3)` and `(4, 5, 6)`: `32`, and each row gets the other
+/--
+info: ([32.000000], [4.000000,5.000000,6.000000]
+[1.000000,2.000000,3.000000])
+-/
+#guard_msgs in
+#eval
+  let x : Float64^[1, 2, 3] := ⊞ iab => (iab.2.1.val.toFloat * 3 + iab.2.2.val.toFloat + 1 : Float)
+  ((rowsDot.revDeriv x).1, (rowsDot.revDeriv x).2 ⊞[1.0])
+
 /-! ### Coefficients -/
 
 /-- A polynomial with its coefficients in a small tensor, differentiated in the coefficients and in the points.

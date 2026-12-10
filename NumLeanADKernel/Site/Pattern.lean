@@ -6,8 +6,8 @@ module
 
 public import NumLeanADKernel.Site.Reads
 public meta import NumLeanADKernel.Site.Reads
-public import NumLeanADKernel.Site.Unroll
-public meta import NumLeanADKernel.Site.Unroll
+public import NumLeanADKernel.Site.FoldInt
+public meta import NumLeanADKernel.Site.FoldInt
 public import NumLeanADKernel.Rev.PatternCommand
 public meta import NumLeanADKernel.Rev.PatternCommand
 
@@ -32,9 +32,10 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    its reads at `gid` as the offset `0`: its tensor is longer than the launch.
    The check of the traversal (`Body.absOk`) then decides, by evaluation, whether every read of the buffer is of
    one of its kinds. The site gives a kernel in which an index expression says where the read is: with the
-   integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`) and the loops
-   of literal bounds as their iterations (`siteUnroll?`, `Site/Unroll.lean`). The loads are looked at in a
-   copy of its body evaluated to its constructors (`PatternInput.view?`); the check is on the kernel itself.
+   integer parameters that are literals at the site as literals (`siteLits`, `Site/Literals.lean`), the loops
+   of literal bounds as their iterations (`siteUnroll?`, `Site/Unroll.lean`) and the integer operations on
+   literals evaluated (`Site/FoldInt.lean`). The loads are looked at in a copy of its body evaluated to its
+   constructors (`PatternInput.view?`); the check is on the kernel itself.
 2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
    patterns, and the body after the traversal, evaluated to a literal (`absNF`), so that what the commands and
    the reader see is a program and not the traversal of one.
@@ -295,18 +296,30 @@ def hasLiteralLoop (view : Expr) : Bool :=
       | some l, some h => (h - l).toNat ≤ NumLean.KernelLang.unrollMax
       | _, _ => false).isSome
 
-/-- **The loops of literal bounds of a site as their iterations** (`Site/Unroll.lean`): for the kernel `K`, with
-`view` the body in which the reads are looked at, the proof that `K` passes the check of the unrolling
-(`ElemKernel.unrollOk`) and the body of the unrolled program evaluated to its constructors; `none` when the check
-fails (the program assigns the index of a loop). -/
+/-- The program with its integer operations on literals evaluated, as `Expr.cfold` evaluates them
+(`Site/FoldInt.lean`). -/
+def foldView (view : Expr) : MetaM Expr :=
+  Meta.transform view (post := fun t => do
+    if t.isAppOfArity ``NumLean.KernelLang.Expr.ibin 5 then
+      if let (some x, some y) := (litInt? (t.getArg! 3), litInt? (t.getArg! 4)) then
+        let v ← mkAppM ``NumLean.KernelLang.IBin.eval #[t.getArg! 2, toExpr x, toExpr y]
+        if let some n ← intLit? v then
+          return .done (mkApp3 (Lean.mkConst ``NumLean.KernelLang.Expr.litInt) (t.getArg! 0) (t.getArg! 1) (toExpr n))
+    return .done t)
+
+/-- **The loops of literal bounds of a site as their iterations** (`Site/Unroll.lean`), **and its integer
+operations on literals evaluated** (`Site/FoldInt.lean`): for the kernel `K`, with `view` the body in which the
+reads are looked at, the proof that `K` passes the check of the unrolling (`ElemKernel.unrollOk`) and the body
+of the transformed program evaluated to its constructors; `none` when the check fails (the program assigns the
+index of a loop). -/
 def siteUnroll? (K view : Expr) : TermElabM (Option (Expr × Expr)) := do
   let okE ← mkAppM ``NumLean.KernelLang.ElemKernel.unrollOk #[K]
   unless (← whnfD okE).isConstOf ``Bool.true do
     trace[NumLeanAD.kernelSite] "the loops of literal bounds are not unrolled: the program assigns the index of one"
     return none
   let hok ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq okE (mkConst ``Bool.true))
-  let view' ← absNF (← mkAppM ``NumLean.KernelLang.Body.unroll #[← nilLits, view])
-  trace[NumLeanAD.kernelSite] "the loops of literal bounds as their iterations"
+  let view' ← foldView (← absNF (← mkAppM ``NumLean.KernelLang.Body.unroll #[← nilLits, view]))
+  if hasLiteralLoop view then trace[NumLeanAD.kernelSite] "the loops of literal bounds as their iterations"
   return some (hok, view')
 
 /-- A right-nested tuple that ends in `()`. -/
@@ -387,8 +400,8 @@ structure PatternInput where
   /-- A right-nested tuple with its entries replaced, by position. -/
   rebuild : Expr → Array Expr → Expr
   /-- The body of the kernel in which the reads are looked at, when it is not the body of `K` as it evaluates:
-  the body with the literals of the site written in, for a `K` that is `ElemKernel.lits` (`siteLits`), and with
-  its loops unrolled, for one that is `ElemKernel.unroll` (`siteUnroll?`). -/
+  the body with the literals of the site written in, its loops unrolled and its integer operations on literals
+  evaluated, for a `K` that is `((k.lits L).unroll).cfold` (`siteLits`, `siteUnroll?`). -/
   view? : Option Expr := none
   /-- The parameters that are literals at the site (`siteLits`): not arguments of the launch. -/
   lits : Array Nat := #[]

@@ -185,7 +185,10 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   `ElemKernel.lits`, `Tensor.Lemmas.ofFnK_eq_launch_lits`; the staged indices of a row gathered into a small
   tensor), `Site/Unroll.lean` (a loop with literal bounds as its iterations, each with its index as a literal:
   `Expr.known`, `Stmt.unroll` with the check `unrollOk` and `Stmt.Lemmas.eval_unroll`, `ElemKernel.unroll`,
-  `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`; a fold over a row), `Site/Pattern.lean` (`patternLaunch?`: the
+  `Tensor.Lemmas.ofFnK_eq_launch_lits_unroll`; a fold over a row), `Site/FoldInt.lean` (the integer
+  operations on literals that the two leave, evaluated: `Expr.cfold`, `Stmt.mapE`, `ElemKernel.cfold`,
+  `Tensor.Lemmas.ofFnK_eq_launch_folded`, the kernel in which the reads of a site are looked at),
+  `Site/Pattern.lean` (`patternLaunch?`: the
   launch `foo.jitOfFn_1.reads_b₀…` of a site through access patterns, with the reverse rules of
   `Rev/PatternCommand.lean`; `siteLits`, `siteUnroll?`: the two transformations above for a site), `Site/Map.lean` (`Tensor.map` and
   `Tensor.zipWith` as sites: the kernel of the tree `MapExpr.elemKernel` as the certificate, `OfFnKernel.ofEval`,
