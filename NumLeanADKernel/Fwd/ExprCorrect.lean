@@ -47,6 +47,7 @@ def RUn.tanVal (op : RUn) (a da : R) : R :=
   | .log => da / a
   | .sin => da * ROps.cos a
   | .cos => -(da * ROps.sin a)
+  | .npow n => litNatVal n * RUn.eval (.npow (n - 1)) a * da
 
 /-- The value of the tangent of a binary operation. -/
 def RBin.tanVal (op : RBin) (a b da db : R) : R :=
@@ -102,6 +103,13 @@ theorem Lemmas.evalReal_le (x y : R) : Cmp.evalReal .le x y = true ↔ toReal x 
 theorem Lemmas.toReal_ne {x y : R} (h : x ≠ y) : toReal x ≠ toReal y :=
   fun e => h (LawfulROps.toReal_injective e)
 
+/-- The literal `n` in the model is the cast of `n`. -/
+theorem Lemmas.litNatVal_eq_cast (n : Nat) : (litNatVal n : R) = (n : R) := by
+  match n with
+  | 0 => exact Nat.cast_zero.symm
+  | 1 => exact Nat.cast_one.symm
+  | _ + 2 => rfl
+
 theorem RUn.hasTan (op : RUn) {f : P → R} {df : R} (hf : HasTan p₀ dp f df) (hs : op.SmoothAt (f p₀)) :
     HasTan p₀ dp (fun p => op.eval (f p)) (op.tanVal (f p₀) df) := by
   cases op with
@@ -155,6 +163,11 @@ theorem RUn.hasTan (op : RUn) {f : P → R} {df : R} (hf : HasTan p₀ dp f df) 
     have : HasTan p₀ dp (fun p => RUn.eval .cos (f p)) _ := hf.comp (NumLeanAD.Scalar.hasDerivAt_cos (f p₀))
     show HasTan p₀ dp _ (-(df * ROps.sin (f p₀)))
     rw [← mul_neg]
+    exact this
+  | npow n =>
+    have : HasTan p₀ dp (fun p => RUn.eval (.npow n) (f p)) _ := hf.comp (hasDerivAt_pow n (f p₀))
+    show HasTan p₀ dp _ (litNatVal n * RUn.eval (.npow (n - 1)) (f p₀) * df)
+    rw [Lemmas.litNatVal_eq_cast, mul_comm]
     exact this
 
 theorem RBin.hasTan (op : RBin) {f g : P → R} {df dg : R} (hf : HasTan p₀ dp f df) (hg : HasTan p₀ dp g dg)

@@ -58,6 +58,7 @@ def RUn.tan (op : RUn) (a da : Expr S Γ .real) : Expr S Γ .real :=
   | .log => .rbin .div da a
   | .sin => .rbin .mul da (.runa .cos a)
   | .cos => .runa .neg (.rbin .mul da (.runa .sin a))
+  | .npow n => .rbin .mul (.rbin .mul (.litNat n) (.runa (.npow (n - 1)) a)) da
 
 /-- The tangent of a binary operation at `a`, `b`, from the tangents `da`, `db`. -/
 def RBin.tan (op : RBin) (a b da db : Expr S Γ .real) : Expr S Γ .real :=

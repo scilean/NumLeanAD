@@ -226,6 +226,7 @@ theorem RUn.Lemmas.tanVal_mul (op : RUn) (a cv da : R) : op.tanVal a cv * da = c
   · rw [div_eq_mul_inv, div_eq_mul_inv]; ring
   · ring
   · ring
+  · ring
 
 /-- **The cotangents of the operands of a binary operation**: their products with the tangents of the operands
 add up to the cotangent times the tangent of the result. No operand needs to be nonzero. -/
