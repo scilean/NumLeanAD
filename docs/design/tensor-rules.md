@@ -190,8 +190,9 @@ The side condition of `‖f x‖₂` is over the **whole domain** of `f`, as for
 (`Rules/NumLean/Domain.lean`). So `‖x‖₂` and `‖x - b‖₂` as functions of `x` never satisfy it: they vanish at `0` and at `b`,
 and a theorem that assumes `∀ x, x ≠ 0` is about nothing. The rule is for an `f` that is nowhere zero: `A *ᵥ x - b` with `b`
 outside the range of `A`, `t • a + b` on a line that misses the origin. For a norm on the whole space write
-`ROps.sqrt (‖x‖₂² + ε)`, whose condition `∀ x, ‖x‖₂² + ε ≠ 0` holds for `ε > 0`; at a positive numeral `ε`,
-`scalar_ne_zero` proves it.
+`ROps.sqrt (‖x‖₂² + ε)`, whose condition `∀ x, ‖x‖₂² + ε ≠ 0` holds for `ε > 0`. At a positive literal `ε` (`1`, `1 / 1000`,
+`0.001`) and a tensor or scalar `x`, `scalar_ne_zero` proves it, so `autodiff` and `∇!` need no hypothesis; for a variable `ε`
+assume the condition.
 
 ## `Platform.select`
 

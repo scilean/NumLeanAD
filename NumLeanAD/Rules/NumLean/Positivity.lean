@@ -17,9 +17,11 @@ public meta import Lean
 The `log`, `sqrt` and division rules leave `∀ x, f x ≠ 0` to the discharger; at a lawful real
 scalar `R` the engine's default (`intros; first | assumption | norm_num`) proves only numerals.
 `scalar_ne_zero` reads the scalar through `toReal` (`ne_zero_of_toReal_pos`), pushes `toReal`
-through `+ − * / ^`, `exp`, `sumExp`, `‖x‖₂²` and the numerals (`toReal_simp`), and closes `0 < …` with
+through `+ − * / ^`, `exp`, `sqrt`, `sumExp`, `‖x‖₂²`, numerals and decimals, and closes `0 < …` with
 Mathlib's `positivity`; so `1 + exp (−x) ≠ 0` and `sumExp y + 2 ≠ 0` are discharged, as in
 `autodiff sigmoid in x (disch := scalar_ne_zero)` (`Benchmarks/NumLeanADGradBench/Lstm.lean`).
+
+`‖x‖₂²` is that of a tensor or of a scalar; the squared norm of a `SmallTensor` vector or of a pair is not read.
 -/
 
 @[expose] public section
@@ -67,6 +69,15 @@ theorem toReal_ofNat (n : ℕ) [n.AtLeastTwo] :
   letI := rclikeOfOps R
   exact map_ofNat (LawfulROps.toRealHom (R := R)) n
 
+/-- A decimal is the real decimal, which `positivity` reads (NumLean's lemma gives `scientificValue`). -/
+theorem toReal_ofScientific (m : ℕ) (s : Bool) (e : ℕ) :
+    toReal (OfScientific.ofScientific m s e : R) = (OfScientific.ofScientific m s e : ℝ) := by
+  rw [NumLean.LawfulFieldOps.ofScientific_def]
+  letI := rclikeOfOps R
+  exact (map_nnratCast (LawfulROps.toRealHom (R := R)) _).trans (NNRat.cast_ofScientific ..)
+
+theorem toReal_sqrt (x : R) : toReal (ROps.sqrt x) = √(toReal x) := LawfulROps.toReal_sqrt x
+
 theorem toReal_natCast (n : ℕ) : toReal (n : R) = n := by
   letI := rclikeOfOps R
   exact map_natCast (LawfulROps.toRealHom (R := R)) n
@@ -91,7 +102,8 @@ public meta section
 The rules of `/`, `log` and `sqrt` leave goals like `∀ x, 1 + ROps.exp (-x) ≠ 0`. At a generic
 scalar `R` (`[RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]`) Mathlib's `positivity` does
 not apply directly; the tactic moves the goal to `ℝ` through `toReal` (exact for `+ - * / ^`, `exp`,
-numerals, `Tensor.sumExp` and `‖x‖₂²`) and runs `positivity` there. `@[autodiff]` always tries it, so such
+`sqrt`, numerals, decimals, `Tensor.sumExp` and the `‖x‖₂²` of a tensor or a scalar, not of a `SmallTensor` vector or a
+pair) and runs `positivity` there. `@[autodiff]` always tries it, so such
 side conditions need no `(disch := …)`. -/
 macro "scalar_ne_zero" : tactic =>
   `(tactic| (intros
@@ -100,7 +112,8 @@ macro "scalar_ne_zero" : tactic =>
                NumLeanAD.Scalar.toReal_mul, NumLeanAD.Scalar.toReal_sub,
                NumLeanAD.Scalar.toReal_div, NumLeanAD.Scalar.toReal_exp,
                NumLeanAD.Scalar.toReal_one, NumLeanAD.Scalar.toReal_ofNat,
-               NumLeanAD.Scalar.toReal_natCast, NumLeanAD.Scalar.toReal_pow,
+               NumLeanAD.Scalar.toReal_natCast, NumLeanAD.Scalar.toReal_ofScientific,
+               NumLeanAD.Scalar.toReal_pow, NumLeanAD.Scalar.toReal_sqrt,
                NumLeanAD.Scalar.toReal_rnormSq, NumLeanAD.Tensor.toReal_rnormSq,
                NumLeanAD.Tensor.toReal_sumExp]
              positivity))

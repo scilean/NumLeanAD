@@ -71,6 +71,10 @@ example : ∀ x : R, x ^ 2 + 1 ≠ 0 := by scalar_ne_zero
 example {n : ℕ} : ∀ x : R^[n], ‖x‖₂² + 1 ≠ 0 := by scalar_ne_zero
 example : ∀ x : R, ‖x‖₂² + 1 ≠ 0 := by scalar_ne_zero
 
+/-- A decimal, and the smoothed norm itself. -/
+example {n : ℕ} : ∀ x : R^[n], ‖x‖₂² + 0.001 ≠ 0 := by scalar_ne_zero
+example {n : ℕ} : ∀ x : R^[n], ROps.sqrt (‖x‖₂² + 1e-12) ≠ 0 := by scalar_ne_zero
+
 /-- So the norm of the whole space, smoothed at `0`, is differentiable with no hypothesis. -/
 example {n : ℕ} : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => ROps.sqrt (‖x‖₂² + 1)) f' := ⟨_, by data_synth (disch := scalar_ne_zero)⟩

@@ -111,6 +111,11 @@ def invSq (A : R^[m, n]) : R := 1 / (‖A‖₂² + 1)
 
 autodiff invSq in A
 
+/-- `1 / √(‖x‖₂² + 0.001)`: a decimal, and the smoothed norm as a divisor. -/
+def invSmoothNorm (x : R^[n]) : R := 1 / ROps.sqrt (‖x‖₂² + 0.001)
+
+autodiff invSmoothNorm in x
+
 end
 
 /-! ## At `Float64` -/
@@ -195,3 +200,7 @@ def fSmall (t : Float64) : Float64 := ‖t • u + v‖₂ + ‖t • v‖₂²
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff ((invSq.revDeriv A).2 1) (fdGrad invSq A 1e-6) ≤ 1e-8
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff ((invSmoothNorm.revDeriv x).2 1) (fdGrad invSmoothNorm x 1e-6) ≤ 1e-8
