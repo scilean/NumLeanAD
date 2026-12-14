@@ -15,7 +15,7 @@ The engine's pullbacks of `sin`, `cos`, `tanh` at the scalar `R` itself (`fun x 
 the `simple` rules of `Rules/Trig.lean` through `assuming`), synthesized under the lawful
 assumptions and freed of them, run at `Float64` against the exact derivatives and against central
 finite differences (`tanh` at `0.3`, well inside its range: `tanh' 0.3 ≈ 0.915`). The compositions
-(`sin (x * x)`, `tanh (x * x)`) are pinned through the simproc in `TrigRuleTest.lean`.
+(`sin (x ^ 2)`, `tanh (x ^ 2)`) are pinned through the simproc in `TrigRuleTest.lean`.
 -/
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps Float64)

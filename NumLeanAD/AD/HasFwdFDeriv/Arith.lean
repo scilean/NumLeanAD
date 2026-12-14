@@ -238,4 +238,13 @@ theorem HPow.hPow.arg_a0.HasFwdFDeriv_rule {f : X → K} {f'} (n : ℕ) (hf : Ha
   · intro x dx
     simp only [hfv, ← hfd', smul_apply, smul_eq_mul]
 
+/-- The square: `2 * y` in place of the general rule's `↑2 * y ^ (2 - 1)`. -/
+@[data_synth 1100]
+theorem HPow.hPow.arg_a0.HasFwdFDeriv_sq_rule {f : X → K} {f'} (hf : HasFwdFDeriv K f f') :
+    HasFwdFDeriv K (fun x => f x ^ 2)
+      (fun x dx =>
+        let' (y, dy) := f' x dx;
+        (y ^ 2, 2 * y * dy)) := by
+  simpa only [Nat.cast_ofNat, Nat.add_one_sub_one, pow_one] using HPow.hPow.arg_a0.HasFwdFDeriv_rule 2 hf
+
 end NumLeanAD

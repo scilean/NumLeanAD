@@ -29,7 +29,7 @@ set_option autodiff.kernelSites.required true
 /-! ### Two tensors read at the own index -/
 
 /-- `a x² + y`, entry by entry, by one launch. -/
-def quad {n : Nat} (a : R) (x y : R^[n]) : R^[n] := Tensor.ofFnK fun i => a * x[i] * x[i] + y[i]
+def quad {n : Nat} (a : R) (x y : R^[n]) : R^[n] := Tensor.ofFnK fun i => a * x[i] ^ 2 + y[i]
 
 autodiff quad in x y
 
@@ -92,7 +92,7 @@ autodiff scale in a x
 /-! ### A site inside a function -/
 
 /-- `∑ᵢ xᵢ³ yᵢ`: a launch, then a dot product. -/
-def cubic {n : Nat} (x y : R^[n]) : R := (Tensor.ofFnK fun i => x[i] * x[i] * y[i] : R^[n]).dot x
+def cubic {n : Nat} (x y : R^[n]) : R := (Tensor.ofFnK fun i => x[i] ^ 2 * y[i] : R^[n]).dot x
 
 autodiff cubic in x
 
@@ -127,7 +127,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x y =>
 derivative program of the own index does not cover it (`x` is not read at the index of the work item); the
 reads are recognised as access patterns (`Site/Reads.lean`), whose transposes say where the cotangents go. -/
 def mix {n : Nat} (a : R) (x : R^[n, 2]) (y : R^[n]) : R^[n] :=
-  Tensor.ofFnK fun i => a * x[i, 0] * y[i] + x[i, 1] * x[i, 1]
+  Tensor.ofFnK fun i => a * x[i, 0] * y[i] + x[i, 1] ^ 2
 
 autodiff mix in x y
 
@@ -162,7 +162,7 @@ PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
       (Expr.rbin RBin.mul
         (Expr.rbin RBin.mul (Expr.param Var.here.there.there.there.there) ((Expr.param Var.here).comp (Expr.litInt 0)))
         ((Expr.param Var.here.there).comp (Expr.litInt 0)))
-      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1)) ((Expr.param Var.here).comp (Expr.litInt 1)))))
+      (Expr.runa (RUn.npow 2) ((Expr.param Var.here).comp (Expr.litInt 1)))))
 -/
 #guard_msgs in
 #print mix.jitOfFn_1.reads_b0b1.kernel
@@ -208,7 +208,7 @@ info: ([6.000000,28.000000,66.000000], ([2.000000,4.000000]
 
 /-- `yᵢ (xᵢ₀ + xᵢ₁²)`, differentiated in `x` alone: `y` is a buffer of the pattern kernel that is kept. -/
 def weighted {n : Nat} (x : R^[n, 2]) (y : R^[n]) : R^[n] :=
-  Tensor.ofFnK fun i => y[i] * (x[i, 0] + x[i, 1] * x[i, 1])
+  Tensor.ofFnK fun i => y[i] * (x[i, 0] + x[i, 1] ^ 2)
 
 autodiff weighted in x (rules := rev)
 
@@ -220,8 +220,7 @@ PatternKernel.ofReal [Ty.int, Ty.int] [Ty.real]
   (Body.ret
     (Expr.rbin RBin.mul (Expr.load Var.here Expr.gid)
       (Expr.rbin RBin.add ((Expr.param Var.here).comp (Expr.litInt 0))
-        (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 1))
-          ((Expr.param Var.here).comp (Expr.litInt 1))))))
+        (Expr.runa (RUn.npow 2) ((Expr.param Var.here).comp (Expr.litInt 1))))))
 -/
 #guard_msgs in
 #print weighted.jitOfFn_1.reads_b1.kernel
@@ -244,7 +243,7 @@ info: [1.000000,4.000000]
 site, and in the pattern kernel an input with one entry that every item reads (`ReadKind.scalar`, the broadcast
 pattern). Its cotangent is the sum over the items of the cotangent of its slot. -/
 def scaled {n : Nat} (a : R) (x : R^[n, 2]) : R^[n] :=
-  Tensor.ofFnK fun i => a * x[i, 0] + x[i, 1] * x[i, 1]
+  Tensor.ofFnK fun i => a * x[i, 0] + x[i, 1] ^ 2
 
 autodiff scaled in a x (rules := rev)
 
@@ -279,8 +278,7 @@ PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
     (Expr.rbin RBin.add
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
         ((Expr.param Var.here.there).comp (Expr.litInt 0)))
-      (Expr.rbin RBin.mul ((Expr.param Var.here.there).comp (Expr.litInt 1))
-        ((Expr.param Var.here.there).comp (Expr.litInt 1)))))
+      (Expr.runa (RUn.npow 2) ((Expr.param Var.here.there).comp (Expr.litInt 1)))))
 -/
 #guard_msgs in
 #print scaled.jitOfFn_1.reads_p0b0.kernel
@@ -304,7 +302,7 @@ parameter of the kernel. Forward mode is the launch of the derivative kernel. Fo
 recognised as the read at the index of the work item (`Expr.isGid`; that the parameter holds the extent is a
 hypothesis of the launch equality, proved at the site), so it is one launch: the reverse sweep of the item,
 which writes the cotangent of its own entry. -/
-def sq2 {n m : Nat} (x : R^[n, m]) : R^[n, m] := Tensor.ofFnK fun ij => x[ij] * x[ij]
+def sq2 {n m : Nat} (x : R^[n, m]) : R^[n, m] := Tensor.ofFnK fun ij => x[ij] ^ 2
 
 autodiff sq2 in x
 
@@ -423,7 +421,7 @@ info: [1.000000,6.000000,4.000000]
 not linear in any of them. -/
 def blend {n m : Nat} (a : R) (x : R^[n, m, 3]) (y : R^[n, m]) : R^[n, m] :=
   Tensor.ofFnK fun ij =>
-    a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] * x[ij.1, ij.2, 2] * y[ij] - a * a * x[ij.1, ij.2, 1]
+    a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] ^ 2 * y[ij] - a ^ 2 * x[ij.1, ij.2, 1]
 
 autodiff blend in a x y
 
@@ -451,7 +449,7 @@ autodiff blend in a x y
     let x : Float64^[5, 4, 3] := Tensor.ofFn fun i => x[i] + t * dx[i]
     let y : Float64^[5, 4] := Tensor.ofFn fun i => y[i] + t * dy[i]
     Tensor.ofFn fun ij =>
-      a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] * x[ij.1, ij.2, 2] * y[ij] - a * a * x[ij.1, ij.2, 1]
+      a * x[ij.1, ij.2, 0] * y[ij] + x[ij.1, ij.2, 2] ^ 2 * y[ij] - a ^ 2 * x[ij.1, ij.2, 1]
   let fd := (dotF (shifted h) w - dotF (shifted (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (blend.fwdDeriv a x y (da, dx, dy)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
 
@@ -462,7 +460,7 @@ each along one axis of the launch (`gaxis 2 0`, `gaxis 2 1`: `ReadKind.axisFst`,
 `x[i]` is a sum over the row `i` of items and that of `y[j]` a sum over the column `j`: one reverse sweep, then
 for each vector a launch with one work item per entry that adds its row (its column) of slot cotangents. -/
 def outer {n m : Nat} (x : R^[n]) (y : R^[m]) : R^[n, m] :=
-  Tensor.ofFnK fun ij => x[ij.1] * y[ij.2] + x[ij.1] * y[ij.2] * y[ij.2]
+  Tensor.ofFnK fun ij => x[ij.1] * y[ij.2] + x[ij.1] * y[ij.2] ^ 2
 
 autodiff outer in x y
 
@@ -494,10 +492,8 @@ PatternKernel.ofReal [Ty.int, Ty.int] []
     (Expr.rbin RBin.add
       (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
         ((Expr.param Var.here.there).comp (Expr.litInt 0)))
-      (Expr.rbin RBin.mul
-        (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
-          ((Expr.param Var.here.there).comp (Expr.litInt 0)))
-        ((Expr.param Var.here.there).comp (Expr.litInt 0)))))
+      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0))
+        (Expr.runa (RUn.npow 2) ((Expr.param Var.here.there).comp (Expr.litInt 0))))))
 -/
 #guard_msgs in
 #print outer.jitOfFn_1.reads_b0b1.kernel
@@ -537,7 +533,7 @@ of the points and the row `j` of the centres (`c + 2 * gaxis 2 0`, `c + 2 * gaxi
 centres is the sum over the points that a step of a clustering needs. -/
 def pdist {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
   Tensor.ofFnK fun ij =>
-    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+    (P[ij.1, 0] - C[ij.2, 0]) ^ 2 + (P[ij.1, 1] - C[ij.2, 1]) ^ 2
 
 autodiff pdist in P C
 
@@ -556,7 +552,7 @@ info: ([[-38.000000,24.000000]], [-2.000000,-4.000000]
 /-- A matrix with its columns scaled, and a term in the row: the matrix is read at the index of the item, `v`
 along the second axis and `u` along the first. -/
 def scaleCols {n m : Nat} (A : R^[n, m]) (u : R^[n]) (v : R^[m]) : R^[n, m] :=
-  Tensor.ofFnK fun ij => A[ij] * v[ij.2] * v[ij.2] + u[ij.1] * A[ij]
+  Tensor.ofFnK fun ij => A[ij] * v[ij.2] ^ 2 + u[ij.1] * A[ij]
 
 autodiff scaleCols in A u v
 
@@ -584,7 +580,7 @@ autodiff scaleCols in A u v
     let P := shift P dP t
     let C := shift C dC t
     Tensor.ofFn fun ij =>
-      (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+      (P[ij.1, 0] - C[ij.2, 0]) ^ 2 + (P[ij.1, 1] - C[ij.2, 1]) ^ 2
   let fd := (dotF (pdistS h) w - dotF (pdistS (-h)) w) / (2 * h)
   -- a matrix, a vector along each axis
   let A := data 5 (Fin 6 × Fin 4)
@@ -599,7 +595,7 @@ autodiff scaleCols in A u v
     let A := shift A dA t
     let u := shift u du t
     let v := shift v dv t
-    Tensor.ofFn fun ij => A[ij] * v[ij.2] * v[ij.2] + u[ij.1] * A[ij]
+    Tensor.ofFn fun ij => A[ij] * v[ij.2] ^ 2 + u[ij.1] * A[ij]
   let fd' := (dotF (scaleColsS h) w - dotF (scaleColsS (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (pdist.fwdDeriv P C (dP, dC)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8),
     decide (Float.abs (dotF (scaleCols.fwdDeriv A u v (dA, du, dv)).2 w - rhs') < 1e-12),
@@ -613,7 +609,7 @@ one input of the launch however it is read: its kinds of reads are side by side 
 along the second. The cotangent is one launch over the entries of `x`, which adds the sum over the row and the
 sum over the column. -/
 def gram {n : Nat} (x : R^[n]) : R^[n, n] :=
-  Tensor.ofFnK fun ij => x[ij.1] * x[ij.2] + x[ij.1] * x[ij.1] * x[ij.2]
+  Tensor.ofFnK fun ij => x[ij.1] * x[ij.2] + x[ij.1] ^ 2 * x[ij.2]
 
 autodiff gram in x
 
@@ -634,7 +630,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 /-- The squared distances of all pairs of the points of one set. -/
 def selfDist {n : Nat} (P : R^[n, 2]) : R^[n, n] :=
   Tensor.ofFnK fun ij =>
-    (P[ij.1, 0] - P[ij.2, 0]) * (P[ij.1, 0] - P[ij.2, 0]) + (P[ij.1, 1] - P[ij.2, 1]) * (P[ij.1, 1] - P[ij.2, 1])
+    (P[ij.1, 0] - P[ij.2, 0]) ^ 2 + (P[ij.1, 1] - P[ij.2, 1]) ^ 2
 
 autodiff selfDist in P
 
@@ -662,7 +658,7 @@ autodiff selfDist in P
   let rhs := dotF dx ((gram.revDeriv x).2 w)
   let gramS (t : Float64) : Float64^[5, 5] :=
     let x := shift x dx t
-    Tensor.ofFn fun ij => x[ij.1] * x[ij.2] + x[ij.1] * x[ij.1] * x[ij.2]
+    Tensor.ofFn fun ij => x[ij.1] * x[ij.2] + x[ij.1] ^ 2 * x[ij.2]
   let fd := (dotF (gramS h) w - dotF (gramS (-h)) w) / (2 * h)
   let P := data 3 (Fin 5 × Fin 2)
   let dP := data 4 (Fin 5 × Fin 2)
@@ -670,7 +666,7 @@ autodiff selfDist in P
   let selfDistS (t : Float64) : Float64^[5, 5] :=
     let P := shift P dP t
     Tensor.ofFn fun ij =>
-      (P[ij.1, 0] - P[ij.2, 0]) * (P[ij.1, 0] - P[ij.2, 0]) + (P[ij.1, 1] - P[ij.2, 1]) * (P[ij.1, 1] - P[ij.2, 1])
+      (P[ij.1, 0] - P[ij.2, 0]) ^ 2 + (P[ij.1, 1] - P[ij.2, 1]) ^ 2
   let fd' := (dotF (selfDistS h) w - dotF (selfDistS (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (gram.fwdDeriv x dx).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8),
     decide (Float.abs (dotF (selfDist.fwdDeriv P dP).2 w - rhs') < 1e-12), decide (Float.abs (fd' - rhs') < 1e-8))
@@ -683,7 +679,7 @@ input). No read is
 out of range, so there is no branch for a boundary; the entry `j` gets the cotangent of the item `j - 1`
 through its slot at the offset `1` and of the item `j` through the other, each where there is such an item. -/
 def diff {n : Nat} (x : R^[n + 1]) : R^[n] :=
-  Tensor.ofFnK fun i => x[i.succ] * x[i.succ] - x[i.castSucc]
+  Tensor.ofFnK fun i => x[i.succ] ^ 2 - x[i.castSucc]
 
 autodiff diff in x
 
@@ -707,8 +703,7 @@ PatternKernel.ofReal [Ty.int, Ty.int] []
   [(AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here).append
       (AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 0 fun {x} => Expr.param Var.here)]
   (Body.ret
-    (Expr.rbin RBin.sub
-      (Expr.rbin RBin.mul ((Expr.param Var.here).comp (Expr.litInt 0)) ((Expr.param Var.here).comp (Expr.litInt 0)))
+    (Expr.rbin RBin.sub (Expr.runa (RUn.npow 2) ((Expr.param Var.here).comp (Expr.litInt 0)))
       ((Expr.param Var.here).comp (Expr.litInt 1))))
 -/
 #guard_msgs in
@@ -722,7 +717,7 @@ PatternKernel.ofReal [Ty.int, Ty.int] []
 /-- A window of three entries, weighted by a vector at the index of the item: the second difference where the
 whole window is inside the data. -/
 def window {n : Nat} (y : R^[n]) (x : R^[n + 2]) : R^[n] :=
-  Tensor.ofFnK fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] * x[i.succ.castSucc] + x[i.succ.succ])
+  Tensor.ofFnK fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] ^ 2 + x[i.succ.succ])
 
 autodiff window in y x
 
@@ -765,7 +760,7 @@ fun {R Rs} [RealModelOps R Rs] {n} y x =>
   let windowS (t : Float64) : Float64^[6] :=
     let y := shift y dy t
     let x := shift x dx t
-    Tensor.ofFn fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] * x[i.succ.castSucc] + x[i.succ.succ])
+    Tensor.ofFn fun i => y[i] * (x[i.castSucc.castSucc] - 2 * x[i.succ.castSucc] ^ 2 + x[i.succ.succ])
   let fd := (dotF (windowS h) w - dotF (windowS (-h)) w) / (2 * h)
   (decide (Float.abs (dotF (window.fwdDeriv y x (dy, dx)).2 w - rhs) < 1e-12), decide (Float.abs (fd - rhs) < 1e-8))
 
@@ -867,7 +862,7 @@ autodiff cdiff in x
 /-- A selection that is not a guard of an index stays what it was: the read at the item, under a condition on
 another tensor. -/
 def gate {n : Nat} (x y : R^[n]) : R^[n] :=
-  Tensor.ofFnK fun i => if 0 < y[i] then x[i] * x[i] else 0
+  Tensor.ofFnK fun i => if 0 < y[i] then x[i] ^ 2 else 0
 
 autodiff gate in x
 
@@ -893,7 +888,7 @@ def stencil5 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
     let up := if h : 0 < ij.1.val then u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), ij.2)] else 0
     let rt := if h : ij.2.val + 1 < nx then u[(ij.1, (⟨ij.2.val + 1, h⟩ : Fin nx))] else 0
     let lf := if h : 0 < ij.2.val then u[(ij.1, (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
-    dn - up + 2 * rt - 3 * lf - 4 * u[ij] * u[ij]
+    dn - up + 2 * rt - 3 * lf - 4 * u[ij] ^ 2
 
 autodiff stencil5 in u
 
@@ -952,7 +947,7 @@ def stencil9 {ny nx : Nat} (u : R^[ny, nx]) : R^[ny, nx] :=
       else 0
     let ul := if h : 0 < ij.1.val ∧ 0 < ij.2.val then
       u[((⟨ij.1.val - 1, by omega⟩ : Fin ny), (⟨ij.2.val - 1, by omega⟩ : Fin nx))] else 0
-    dn - up + 2 * rt - 3 * lf + 5 * dr * dr - 6 * dl + 7 * ur * ul - 4 * u[ij]
+    dn - up + 2 * rt - 3 * lf + 5 * dr ^ 2 - 6 * dl + 7 * ur * ul - 4 * u[ij]
 
 autodiff stencil9 in u
 
@@ -1137,7 +1132,7 @@ fun {R Rs} [RealModelOps R Rs] {n} w x =>
   let sumF (f : Fin 2 → Float64) : Float64 := f 0 + f 1
   ((List.finRange 2).all fun i =>
       let t := Float.tanh ((w[i, 0]) * x[i] + (w[i, 1]))
-      let g := ct[i] * (1 - t * t)
+      let g := ct[i] * (1 - t ^ 2)
       close (dw[i, 0]) (g * x[i]) && close (dw[i, 1]) g && close (dx[i]) (g * (w[i, 0])),
     close (sumF fun i => fw[i] * ct[i])
       (sumF fun i => (dw[i, 0]) * (w[i, 0]) + (dw[i, 1]) * (w[i, 1]) + dx[i] * x[i]))
@@ -1149,7 +1144,7 @@ is not differentiated is linear in the dividend whatever the value, so the divis
 (`RBin.asks`, `Fwd/Smooth.lean`) and the launch passes the check of smoothness. Differentiated in `y` its rule
 takes the condition of the division as a premise (the next section). -/
 def ratio {n : Nat} (h : R) (x y : R^[n]) : R^[n] :=
-  Tensor.ofFnK fun i => x[i] * x[i] / (h * y[i])
+  Tensor.ofFnK fun i => x[i] ^ 2 / (h * y[i])
 
 autodiff ratio in x
 
@@ -1231,16 +1226,16 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 value that is differentiated and a square root. Two premises, one per operation, in the two reads of the row
 and the parameter `eps` of the launch; the hypothesis of the derivative (`(assuming := …)`) proves them. -/
 def unitFst {n : Nat} (eps : R) (x : R^[n, 2]) : R^[n] :=
-  Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] * x[i, 0] + x[i, 1] * x[i, 1] + eps)
+  Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] ^ 2 + x[i, 1] ^ 2 + eps)
 
-autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a * a + b * b + eps))
+autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a ^ 2 + b ^ 2 + eps))
   (disch := intros; first | exact Scalar.ne_zero_of_pos (hpos _ _) | exact Scalar.sqrt_ne_zero_of_pos (hpos _ _))
 
 /--
 info: @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] (p0 : R) [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
-  (∀ (v v_1 : R), v * v + v_1 * v_1 + p0 ≠ 0) →
-    (∀ (v v_1 : R), ROps.sqrt (v * v + v_1 * v_1 + p0) ≠ 0) →
+  (∀ (v v_1 : R), v ^ 2 + v_1 ^ 2 + p0 ≠ 0) →
+    (∀ (v v_1 : R), ROps.sqrt (v ^ 2 + v_1 ^ 2 + p0) ≠ 0) →
       ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
         [inst_8 : AdjointSpace R V] (b0f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)},
         HasRevFDeriv R b0f b0f' →
@@ -1446,7 +1441,7 @@ centres read at the indices of both. Every item reads all four entries of `C`. -
 def spread {n : Nat} (P : R^[n, 2]) (C : R^[2, 2]) : R^[n] :=
   Tensor.ofFnK fun i =>
     Fin.foldl 2 (fun s (j : Fin 2) =>
-      Fin.foldl 2 (fun t (l : Fin 2) => t + (P[i, l] - C[j, l]) * (P[i, l] - C[j, l])) s) 0
+      Fin.foldl 2 (fun t (l : Fin 2) => t + (P[i, l] - C[j, l]) ^ 2) s) 0
 
 autodiff spread in C
 
@@ -1471,11 +1466,11 @@ info: ([6.000000,38.000000], [-62.000000,-84.000000]
 
 /-- The squared norm of a row of `x` over that of the row of `y`: two folds and a division by the result of the
 second. The condition of the division is a premise of the rule, at the value that the fold computes from the
-reads: `0 + v * v + v_1 * v_1 ≠ 0`. -/
+reads: `0 + v ^ 2 + v_1 ^ 2 ≠ 0`. -/
 def normRatio {n : Nat} (x y : R^[n, 2]) : R^[n] :=
   Tensor.ofFnK fun i =>
-    let a := Fin.foldl 2 (fun s (k : Fin 2) => s + x[i, k] * x[i, k]) 0
-    let b := Fin.foldl 2 (fun s (k : Fin 2) => s + y[i, k] * y[i, k]) 0
+    let a := Fin.foldl 2 (fun s (k : Fin 2) => s + x[i, k] ^ 2) 0
+    let b := Fin.foldl 2 (fun s (k : Fin 2) => s + y[i, k] ^ 2) 0
     a / b
 
 autodiff normRatio in x y (assuming := (hpos : ∀ a : R, 0 < a))
@@ -1484,7 +1479,7 @@ autodiff normRatio in x y (assuming := (hpos : ∀ a : R, 0 < a))
 /--
 info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
-  (∀ (v v_1 : R), 0 + v * v + v_1 * v_1 ≠ 0) →
+  (∀ (v v_1 : R), 0 + v ^ 2 + v_1 ^ 2 ≠ 0) →
     ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
       [inst_8 : AdjointSpace R V] (b0f b1f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)}
       {b1f' : V → R^[n * 2] × (R^[n * 2] → V → V)},
@@ -1524,7 +1519,7 @@ index of a read is `(b + 2 * a) + 4 * gid` with literals for `a` and `b`; the op
 evaluated (`Site/FoldInt.lean`), and the read is the entry `b + 2 a` of the row of four. -/
 def frob {n : Nat} (x : R^[n, 2, 2]) : R^[n] :=
   Tensor.ofFnK fun i =>
-    Fin.foldl 2 (fun s (a : Fin 2) => Fin.foldl 2 (fun t (b : Fin 2) => t + x[i, a, b] * x[i, a, b]) s) 0
+    Fin.foldl 2 (fun s (a : Fin 2) => Fin.foldl 2 (fun t (b : Fin 2) => t + x[i, a, b] ^ 2) s) 0
 
 autodiff frob in x
 
@@ -1569,7 +1564,7 @@ info: ([32.000000], [4.000000,5.000000,6.000000]
 parameters `p0`, `p1`, `p2` of the launch (the kind `scalar`: every item reads them, and their cotangents are
 sums over the items); the engine puts them back into the tensor. -/
 def poly {n : Nat} (a : R^[3]) (x : R^[n]) : R^[n] :=
-  Tensor.ofFnK fun i => a[0] + a[1] * x[i] + a[2] * x[i] * x[i]
+  Tensor.ofFnK fun i => a[0] + a[1] * x[i] + a[2] * x[i] ^ 2
 
 autodiff poly in a x
 
@@ -1588,7 +1583,7 @@ derivative is the three derivative launches in sequence and their pullbacks in t
 a sequence that does not depend on the variable stays the launch that it is: `scaled` in
 `Site/ModuleExample.lean`.) -/
 def chain {n : Nat} (x : R^[n]) : R^[n] :=
-  let s : R^[n] := Tensor.ofFnK fun i => x[i] * x[i]
+  let s : R^[n] := Tensor.ofFnK fun i => x[i] ^ 2
   let t : R^[n] := Tensor.ofFnK fun i => s[i] + x[i]
   Tensor.ofFnK fun i => x[i] * t[i]
 
@@ -1631,7 +1626,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 /-- The same program without the kernel library's preprocessor: every site is its specification, which the
 preprocessor of the core library reaches below the `let`s in the same way. -/
 def chainSpec {n : Nat} (x : R^[n]) : R^[n] :=
-  let s : R^[n] := Tensor.ofFnK fun i => x[i] * x[i]
+  let s : R^[n] := Tensor.ofFnK fun i => x[i] ^ 2
   let t : R^[n] := Tensor.ofFnK fun i => s[i] + x[i]
   Tensor.ofFnK fun i => x[i] * t[i]
 
@@ -1647,7 +1642,7 @@ autodiff chainSpec in x
 /-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
 literal `2` of the function as a parameter. Both modes are launches of the derivative of that kernel. -/
 def smooth {n : Nat} (x : R^[n]) : R^[n] :=
-  x.map fun v => v * v + 2 * ROps.sin v
+  x.map fun v => v ^ 2 + 2 * ROps.sin v
 
 autodiff smooth in x
 

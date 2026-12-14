@@ -25,13 +25,13 @@ set_option linter.style.haveILetI false
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ} (a : R)
 
 example : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : R^[n] => x.map fun v => v * v) f' := ⟨_, by data_synth⟩
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => x.map fun v => v ^ 2) f' := ⟨_, by data_synth⟩
 
 example : letI := rclikeOfOps R
-    ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => x.map fun v => v * v) f' := ⟨_, by data_synth⟩
+    ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => x.map fun v => v ^ 2) f' := ⟨_, by data_synth⟩
 
 example : letI := rclikeOfOps R
-    ∃ f', HasFwdFDeriv R (fun x : R^[n] => x.map fun v => v * v) f' := ⟨_, by data_synth⟩
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => x.map fun v => v ^ 2) f' := ⟨_, by data_synth⟩
 
 -- A captured scalar is a constant of type `R`: its rule needs the instance of `rclikeOfOps R` in the context.
 example : letI := rclikeOfOps R
@@ -44,23 +44,21 @@ example : letI := rclikeOfOps R
   letI := rclikeOfOps R
   exact ⟨_, by data_synth⟩
 
-/-- The reverse output of a map: that of `⊞ i => x[i] * x[i]`. -/
+/-- The reverse output of a map: that of `⊞ i => x[i] ^ 2`. -/
 example :
-    (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x.map fun v => v * v)) =
+    (letI := rclikeOfOps R; revFDeriv R (fun x : R^[n] => x.map fun v => v ^ 2)) =
     (letI := rclikeOfOps R; fun x =>
-      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]), fun dy =>
-        Fin.foldl n (fun dx i =>
-          let dx := dx.set i (dx[i] + x[i] * dy[i])
-          dx.set i (dx[i] + x[i] * dy[i])) (0 : R^[n]))) := by
+      ((Tensor.ofFn fun i : Fin n => x[i] ^ 2 : R^[n]), fun dy =>
+        Fin.foldl n (fun dx i => dx.set i (dx[i] + (2 : R) * x[i] * dy[i])) (0 : R^[n]))) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
 /-- The forward output of a map: the entries' tangents, read into a tensor. -/
 example :
-    (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x.map fun v => v * v)) =
+    (letI := rclikeOfOps R; fwdFDeriv R (fun x : R^[n] => x.map fun v => v ^ 2)) =
     (letI := rclikeOfOps R; fun x dx =>
-      ((Tensor.ofFn fun i : Fin n => x[i] * x[i] : R^[n]),
-        (Tensor.ofFn fun i : Fin n => x[i] * dx[i] + x[i] * dx[i] : R^[n]))) := by
+      ((Tensor.ofFn fun i : Fin n => x[i] ^ 2 : R^[n]),
+        (Tensor.ofFn fun i : Fin n => (2 : R) * x[i] * dx[i] : R^[n]))) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
 

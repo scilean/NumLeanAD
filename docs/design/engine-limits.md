@@ -359,3 +359,10 @@ It is the component's zero (`Emit.zeroProj?`), so a tensor passed through a fold
   (the same read outside the loop is taken).
 - Where: `gmm` (`compTerm`, `pointTerm`, `sumPoints` have `rules := rev tape`), `ht` (`mappedTransforms`, E19).
 - Status: open.
+
+## E43: a read used once before a `set` is pulled back into a fresh zero tensor
+
+`HasRevFDeriv` of `x.set i (g x[j])` with `g` of one use (`x[j]` itself, `exp`, `x[j] ^ 2`): the value's pullback runs
+first, `Tensor.set 0 j (0[j] + dz)`, and the tensor's cotangent is added to it, `dx + dy`: a zero tensor and an `O(n)` sum.
+With two uses (`x[j] * x[j]`) the shared read is pulled back last, in place: `dy.set j (dy[j] + dz)` (`SetRuleTest`).
+The order of the two contributions should put the argument whose pullback is the cotangent itself first. Seen 2026-12-14.

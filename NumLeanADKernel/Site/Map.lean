@@ -156,7 +156,9 @@ partial def treeLits? (k : Expr) : Option (Array Expr) := do
   guard (c.getPrefix == ``NumLean.MapExpr && args.size > 3)
   if c == ``NumLean.MapExpr.lit then return #[args[3]!]
   if c == ``NumLean.MapExpr.var || c == ``NumLean.MapExpr.param then return #[]
-  (args.extract 3 args.size).foldlM (fun acc a => return acc ++ (← treeLits? a)) #[]
+  -- `npow n a`: the exponent is data of the node, not a subtree
+  let first := if c == ``NumLean.MapExpr.npow then 4 else 3
+  (args.extract first args.size).foldlM (fun acc a => return acc ++ (← treeLits? a)) #[]
 
 /-- **The site of a map** `x.map f` or `x.zipWith f y` (`Tensor.Lemmas.map_eq_ofFnK`, …): the certificate is
 `OfFnKernel.ofEval` of the kernel of the tree, evaluated to a closed term, on the tuple of the captured scalars

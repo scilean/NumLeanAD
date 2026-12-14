@@ -272,6 +272,16 @@ theorem HPow.hPow.arg_a0.HasVecFwdFDeriv_rule {f : X → K} {f' : X → XI → K
   funext x dX
   simp only [hf.1]
 
+/-- The square: `2 * y` in place of the general rule's `↑2 * y ^ (2 - 1)`. -/
+@[data_synth 1100]
+theorem HPow.hPow.arg_a0.HasVecFwdFDeriv_sq_rule {f : X → K} {f' : X → XI → K × KI}
+    (hf : HasVecFwdFDeriv K I f f') :
+    HasVecFwdFDeriv K I (fun x => f x ^ 2)
+      (fun x dX =>
+        let' (y, dY) := f' x dX
+        (y ^ 2, (2 * y) • dY)) := by
+  simpa only [Nat.cast_ofNat, Nat.add_one_sub_one, pow_one] using HPow.hPow.arg_a0.HasVecFwdFDeriv_rule 2 hf
+
 @[data_synth]
 theorem HDiv.hDiv.arg_a0.HasVecFwdFDeriv_comp_rule {f : X → K} (c : K)
     {f' : X → XI → K × KI} (hf : HasVecFwdFDeriv K I f f') :

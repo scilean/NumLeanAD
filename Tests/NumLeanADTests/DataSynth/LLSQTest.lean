@@ -12,7 +12,7 @@ meta import NumLeanADTests.Bench.Harness
 
 `y(x) = ½ ∑_{i<N} (s_i − ∑_{j<m} x_j t_i^j)²` with `t_i = −1 + 2i/(N−1)`, `s_i = sign t_i` and
 `N = 1024`, written within the supported surface: `x` a right-nested product, the inner sum unrolled
-into `x₀ + x₁ * t + x₂ * t ^ 2 + x₃ * t ^ 3`, the square as `d * d` (no `^` rule) and `t` written
+into `x₀ + x₁ * t + x₂ * t ^ 2 + x₃ * t ^ 3`, the square as `d * d` (two uses of `d`) and `t` written
 out at every occurrence (reverse mode takes no `let` under the sum's binder). `Bench.llsq 4` builds
 the same term (`GeneratorsTest` checks they are definitionally equal). Both engines synthesize it,
 the `f'` are pinned as `PortedTest` pins them, and the simproc form rewrites `revFDeriv ℝ llsq₄`.

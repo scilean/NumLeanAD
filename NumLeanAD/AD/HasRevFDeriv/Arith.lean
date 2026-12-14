@@ -438,4 +438,16 @@ theorem HPow.hPow.arg_a0.HasRevFDerivUpdate_rule (f : X → K) {f'} (n : ℕ)
   · simpa [nsmul_eq_mul, smul_smul, mul_comm] using (hfd x).pow n
   · simp only [hfv, hfu, HasAdjoint.clm_apply, ← map_smul (df' x), smul_eq_mul]
 
+/-- The square: `2 * y` in place of the general rule's `↑2 * y ^ (2 - 1)`. -/
+@[data_synth 1100]
+theorem HPow.hPow.arg_a0.HasRevFDerivUpdate_sq_rule (f : X → K) {f'} (hf : HasRevFDerivUpdate K f f') :
+    HasRevFDerivUpdate K (fun x => f x ^ 2)
+      (fun x =>
+        let' (y, df) := f' x
+        (y ^ 2, fun dy dx =>
+          let dz := conj (2 * y) * dy
+          df dz dx)) := by
+  simpa only [Nat.cast_ofNat, Nat.add_one_sub_one, pow_one] using
+    HPow.hPow.arg_a0.HasRevFDerivUpdate_rule f 2 hf
+
 end NumLeanAD

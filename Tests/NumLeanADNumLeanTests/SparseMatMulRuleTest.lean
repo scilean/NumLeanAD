@@ -34,12 +34,12 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun B : R^[m, l] => A *ᵥ B)) =
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc]
 
-/-- Through an entrywise square: `A *ᵥ (B ⊙ B)` has the tangent `A *ᵥ (B ⊙ dB + B ⊙ dB)`. -/
+/-- Through an entrywise square: `A *ᵥ (B ⊙ B)` has the tangent `A *ᵥ (2 B ⊙ dB)`. -/
 example : (letI := rclikeOfOps R;
-      fwdFDeriv R (fun B : R^[m, l] => A *ᵥ (Tensor.ofFn fun jk => B[jk] * B[jk] : R^[m, l]))) =
+      fwdFDeriv R (fun B : R^[m, l] => A *ᵥ (Tensor.ofFn fun jk => B[jk] ^ 2 : R^[m, l]))) =
     (letI := rclikeOfOps R; fun B dB =>
-      (A *ᵥ (Tensor.ofFn fun jk => B[jk] * B[jk] : R^[m, l]),
-        A *ᵥ (Tensor.ofFn fun jk => B[jk] * dB[jk] + B[jk] * dB[jk] : R^[m, l]))) := by
+      (A *ᵥ (Tensor.ofFn fun jk => B[jk] ^ 2 : R^[m, l]),
+        A *ᵥ (Tensor.ofFn fun jk => (2 : R) * B[jk] * dB[jk] : R^[m, l]))) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc]
 

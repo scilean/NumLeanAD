@@ -25,7 +25,7 @@ set_option linter.unusedVariables false in
 /-- The pullback of `x ↦ x.map fun v => v² + 2 sin v` at `x`, applied to `dy`. -/
 def pullbackMap {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x dy : R^[n]) : R^[n] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (revFDeriv R (fun x : R^[n] => x.map fun v => v * v + 2 * ROps.sin v) x).2 dy
+    (revFDeriv R (fun x : R^[n] => x.map fun v => v ^ 2 + 2 * ROps.sin v) x).2 dy
   rewrite_by autodiff
 
 set_option linter.unusedVariables false in
@@ -49,7 +49,7 @@ def w3 : Float64^[3] := ⊞[1.0, 10.0, 100.0]
 /-- info: true -/
 #guard_msgs in
 #eval maxAbsDiff (pullbackMap x3 w3)
-  (fdGrad (fun x => (x.map fun v => v * v + 2 * ROps.sin v).dot w3) x3 1e-6) ≤ 1e-5
+  (fdGrad (fun x => (x.map fun v => v ^ 2 + 2 * ROps.sin v).dot w3) x3 1e-6) ≤ 1e-5
 
 -- `(a exp yᵢ wᵢ, a xᵢ exp yᵢ wᵢ)` at `a = 2`.
 /-- info: ([3.297443,7.357589,256.805083], [0.000000,7.357589,513.610167]) -/

@@ -30,7 +30,7 @@ set_default_scalar R
 
 /-- A site that reads a row of `x` and `y` at the index of the item. -/
 def weighted {n : Nat} (y : R^[n]) (x : R^[n, 2]) : R^[n] :=
-  Tensor.ofFnK fun i => y[i] * (x[i, 0] * x[i, 0] + x[i, 1])
+  Tensor.ofFnK fun i => y[i] * (x[i, 0] ^ 2 + x[i, 1])
 
 autodiff weighted in x (rules := rev)
 
@@ -52,7 +52,7 @@ fun {R Rs} [RealModelOps R Rs] {n} y x =>
 
 /-- A map, with a literal of its function as a parameter of the kernel. -/
 def smooth {n : Nat} (x : R^[n]) : R^[n] :=
-  x.map fun v => v * v + 2 * ROps.sin v
+  x.map fun v => v ^ 2 + 2 * ROps.sin v
 
 autodiff smooth in x
 
@@ -74,7 +74,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 compiled kernel of its site, and the launch of the second is differentiated in `x` and in `s` (the engine's rule
 of a `let` asks for both). -/
 def scaled {n : Nat} (x y : R^[n]) : R^[n] :=
-  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] ^ 2
   Tensor.ofFnK fun i => x[i] * s[i]
 
 autodiff scaled in x
@@ -84,13 +84,13 @@ info: @[irreducible] def NumLeanADKernel.Site.ModuleExample.scaled.revDeriv : {R
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x y =>
   have y₁ :=
-    Tensor.ofFnK (fun i => y[i] * y[i])
+    Tensor.ofFnK (fun i => y[i] ^ 2)
       {
         kernel :=
           { sig := { params := [], bufs := [KernelLang.Ty.real] },
             body :=
               KernelLang.Body.ret
-                (KernelLang.Expr.rbin KernelLang.RBin.mul (KernelLang.Expr.load KernelLang.Var.here KernelLang.Expr.gid)
+                (KernelLang.Expr.runa (KernelLang.RUn.npow 2)
                   (KernelLang.Expr.load KernelLang.Var.here KernelLang.Expr.gid)) },
         params := PUnit.unit, ins := (KernelLang.AnyBuf.ofTensor (KernelLang.flatT y), PUnit.unit), evalAt_eq := ⋯,
         result := scaled.jitOfFn_1 y, result_eq := ⋯ };

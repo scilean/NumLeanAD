@@ -49,7 +49,7 @@ def primal {m : Nat} (x : R^[m]) (n : Nat) : R :=
   sum n (fun i =>
     let t := node (R := R) n i
     let r := sign t - horner x t
-    r * r) / 2
+    r ^ 2) / 2
 
 /-- GradBench `llsq/gradient`: `∇_x y(x)`. Both loops write their tapes to stacks (Horner's step
 tapes nothing, the outer one `(t, r)`) and run backward over them. -/

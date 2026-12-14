@@ -25,13 +25,13 @@ set_option linter.unusedVariables false in
 def tangentSparseSq {R Rs : Type} [RealModelOps R Rs] {n m l : ℕ} (A : CsrMatrix R (Fin n) (Fin m))
     (B dB : R^[m, l]) : R^[n, l] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
-    (fwdFDeriv R (fun B : R^[m, l] => A *ᵥ (Tensor.ofFn fun jk => B[jk] * B[jk] : R^[m, l])) B dB).2
+    (fwdFDeriv R (fun B : R^[m, l] => A *ᵥ (Tensor.ofFn fun jk => B[jk] ^ 2 : R^[m, l])) B dB).2
   rewrite_by simp only [fwdFDeriv_simproc]
 
 /-- The extracted program. -/
 example {R Rs : Type} [RealModelOps R Rs] {n m l : ℕ} (A : CsrMatrix R (Fin n) (Fin m))
     (B dB : R^[m, l]) :
-    tangentSparseSq A B dB = A *ᵥ (Tensor.ofFn fun jk => B[jk] * dB[jk] + B[jk] * dB[jk] : R^[m, l]) :=
+    tangentSparseSq A B dB = A *ᵥ (Tensor.ofFn fun jk => (2 : R) * B[jk] * dB[jk] : R^[m, l]) :=
   rfl
 
 /-! ## At `Float64` -/
@@ -44,7 +44,7 @@ def B42 : Float64^[4, 2] := ⊞[0.5, -1.0, 2.0, 1.5, -0.5, 1.0, 0.25, -2.0].resh
 def dB42 : Float64^[4, 2] := ⊞[1.0, 0.0, -1.0, 2.0, 0.5, 0.5, -0.25, 1.0].reshape h(4, 2)
 
 /-- `A *ᵥ (B ⊙ B)`. -/
-def sparseSq (B : Float64^[4, 2]) : Float64^[3, 2] := A34 *ᵥ (Tensor.ofFn fun jk => B[jk] * B[jk] : Float64^[4, 2])
+def sparseSq (B : Float64^[4, 2]) : Float64^[3, 2] := A34 *ᵥ (Tensor.ofFn fun jk => B[jk] ^ 2 : Float64^[4, 2])
 
 /-- The central difference of `sq` at `B` in the direction `dB`. -/
 def fdTangent (B dB : Float64^[4, 2]) (h : Float64) : Float64^[3, 2] :=

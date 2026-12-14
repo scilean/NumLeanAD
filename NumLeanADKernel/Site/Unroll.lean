@@ -10,7 +10,7 @@ public import NumLean.Kernel.IR.EvalLemmas
 /-!
 # The loops of a kernel with literal bounds, as their iterations
 
-A fold over a row with a fixed number of entries, `Fin.foldl 3 fun s k => s + x[i, k] * x[i, k]`, compiles to a
+A fold over a row with a fixed number of entries, `Fin.foldl 3 fun s k => s + x[i, k] ^ 2`, compiles to a
 loop `for k in [0, 3)` whose reads are `load x (k + 3 * gid)`: where in the row a read is depends on the loop
 variable, so a transformation that looks at the index expression of a read does not see it (`Site/Reads.lean`).
 This file writes such a loop as its iterations, each with its index as a literal:

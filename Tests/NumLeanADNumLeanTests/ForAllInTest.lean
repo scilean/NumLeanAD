@@ -11,7 +11,7 @@ meta import NumLean
 /-!
 # `for_all_fast` end to end at `Float64`
 
-The engine's pullback of `x ↦ Σ_i x_i * x_i` written as a `for_all_fast` loop, synthesized under
+The engine's pullback of `x ↦ Σ_i x_i ^ 2` written as a `for_all_fast` loop, synthesized under
 the lawful assumptions and freed of them (`for_all_simp` first: the `do` block as `forAllInAcc`),
 runs at `Float64` against the exact gradient `2 • x` and against central finite differences. The
 program is the closure-form tape: the loop runs forward with one closure per iteration, the
@@ -22,11 +22,11 @@ pullback runs them from the seed. Then a loop with two mutable variables (`Σ_i 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64)
 open NumLeanAD NumLeanADNumLeanTests
 
-/-- `Σ_i x_i * x_i` as a `for_all_fast` loop. -/
+/-- `Σ_i x_i ^ 2` as a `for_all_fast` loop. -/
 def loopSumSq {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) : R := Id.run do
   let mut s := 0
   for_all_fast i in 0...n do
-    s := s + x[i] * x[i]
+    s := s + x[i] ^ 2
   return s
 
 set_option linter.unusedVariables false in
@@ -38,22 +38,20 @@ def pullbackLoopSumSq {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (d
     simp only [loopSumSq, for_all_simp]
     simp -zeta only [revFDeriv_simproc, ops_simp]
 
-/-- The extracted program: the loop runs forward, each iteration's closure pulls back its two
-reads into one entry of `dx`; the pullback runs the closures from the seed `(dr, 0)`. -/
+/-- The extracted program: the loop runs forward, each iteration's closure pulls back its
+read into one entry of `dx`; the pullback runs the closures from the seed `(dr, 0)`. -/
 example {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (x : R^[n]) (dr : R) :
     pullbackLoopSumSq x dr =
       (let r := forAllInAcc (0...n) ((0 : R), fun (da : R) (dx : R^[n]) => (da, dx)) fun adf i h =>
         let a := adf.1
         let df := adf.2
         let x₁ := x[(⟨i, h.2⟩ : Fin n)]
-        let y₁ := x₁ * x₁
+        let y₁ := x₁ ^ 2
         let y₁ := a + y₁
         (y₁, fun da dx =>
           let dx₂ := da
-          let dy₁ := x₁ * da
-          let dy₂ := x₁ * da
-          let dx₁ := dx.set (⟨i, h.2⟩ : Fin n) (dx[(⟨i, h.2⟩ : Fin n)] + dy₁)
-          let dx₁ := dx₁.set (⟨i, h.2⟩ : Fin n) (dx₁[(⟨i, h.2⟩ : Fin n)] + dy₂)
+          let dz := 2 * x₁ * da
+          let dx₁ := dx.set (⟨i, h.2⟩ : Fin n) (dx[(⟨i, h.2⟩ : Fin n)] + dz)
           let r := df dx₂ dx₁
           let da := r.1
           let dx := r.2

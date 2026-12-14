@@ -51,13 +51,13 @@ def sqDist {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d]) (i : Fin
     (j : Fin (k + 1)) : R :=
   sum d fun l =>
     let r := points[i, l] - centroids[j, l]
-    r * r
+    r ^ 2
 
 /-- `sqDist` as its `sum`, for `compile_ofFn`: it applies the `@[kernel_rewrite]` equations before it
 inlines the body's definitions, so the `sum` inside `sqDist` is reached through this one. -/
 @[kernel_rewrite] theorem sqDist_eq_sum {n d k : Nat} (points : R^[n, d]) (centroids : R^[k + 1, d])
     (i : Fin n) (j : Fin (k + 1)) :
-    sqDist points centroids i j = sum d fun l => let r := points[i, l] - centroids[j, l]; r * r :=
+    sqDist points centroids i j = sum d fun l => let r := points[i, l] - centroids[j, l]; r ^ 2 :=
   rfl
 
 /-- The distance of every point to its closest centroid, `min_j ‖P_i − C_j‖²`: one launch over the

@@ -11,8 +11,8 @@ import NumLeanADNumLeanTests.DataSynthTrace
 # The `sin`, `cos`, `tanh` rules through the engine
 
 `ROps.sin`, `ROps.cos`, `ROps.tanh` at a generic lawful real scalar `R` with
-`letI := rclikeOfOps R`, alone and composed (`sin (x * x)`, `tanh (x * x)`); the outputs are pinned
-through the simproc forms, the raw output of `sin (x * x)` with `data_synth_trace`.
+`letI := rclikeOfOps R`, alone and composed (`sin (x ^ 2)`, `tanh (x ^ 2)`); the outputs are pinned
+through the simproc forms, the raw output of `sin (x ^ 2)` with `data_synth_trace`.
 -/
 
 open NumLean (RealModelOps LawfulRealModelOps ToReal ROps)
@@ -68,39 +68,36 @@ example : (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => ROps.tanh x)) =
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
 
-/-- Composed: `sin (x * x)`. -/
-example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.sin (x * x))) =
+/-- Composed: `sin (x ^ 2)`. -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.sin (x ^ 2))) =
     (letI := rclikeOfOps R; fun x =>
-      (ROps.sin (x * x), fun dr => x * (dr * ROps.cos (x * x)) + x * (dr * ROps.cos (x * x)))) := by
+      (ROps.sin (x ^ 2), fun dr => 2 * x * (dr * ROps.cos (x ^ 2)))) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
-/-- Composed: `tanh (x * x)`. -/
-example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.tanh (x * x))) =
+/-- Composed: `tanh (x ^ 2)`. -/
+example : (letI := rclikeOfOps R; revFDeriv R (fun x : R => ROps.tanh (x ^ 2))) =
     (letI := rclikeOfOps R; fun x =>
-      (ROps.tanh (x * x), fun dr =>
-        x * (dr * (1 - ROps.tanh (x * x) * ROps.tanh (x * x))) +
-          x * (dr * (1 - ROps.tanh (x * x) * ROps.tanh (x * x))))) := by
+      (ROps.tanh (x ^ 2), fun dr =>
+        2 * x * (dr * (1 - ROps.tanh (x ^ 2) * ROps.tanh (x ^ 2))))) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
 -- The engine's raw output, before the simproc forms normalize it (`data_synth_trace`,
--- `DataSynthTrace.lean`): `sin (x * x)`: the scalar rule's `conj x • dy`, which `ops_simp`
+-- `DataSynthTrace.lean`): `sin (x ^ 2)`: the scalar rule's `conj x • dy`, which `ops_simp`
 -- normalizes.
 /--
 info: fun x =>
-  let y₁ := x * x;
+  let y₁ := x ^ 2;
   let x₁ := ROps.sin y₁;
   (x₁, fun dy =>
     let dy := dy * ROps.cos y₁;
-    let dy₁ := (starRingEnd R) x • dy;
-    let dy₂ := (starRingEnd R) x • dy;
-    let dx := dy₁ + dy₂;
-    dx)
+    let dz := (starRingEnd R) (2 * x) * dy;
+    dz)
 -/
 #guard_msgs in
 example : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : R => ROps.sin (x * x)) f' := ⟨_, by data_synth_trace⟩
+    ∃ f', HasRevFDeriv R (fun x : R => ROps.sin (x ^ 2)) f' := ⟨_, by data_synth_trace⟩
 
 -- `tanh` alone: the shared `t`.
 /--

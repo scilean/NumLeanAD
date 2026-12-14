@@ -27,21 +27,21 @@ variable (f : ℝ × ℝ → ℝ) (g : ℝ → ℝ) (a b : ℝ)
 
 /-! ### What the forms mean -/
 
-/-- info: revFDeriv ℝ fun x => x * x : ℝ → ℝ × (ℝ → ℝ) -/
+/-- info: revFDeriv ℝ fun x => x ^ 2 : ℝ → ℝ × (ℝ → ℝ) -/
 #guard_msgs in
-#check <∂ x : ℝ, x * x
+#check <∂ x : ℝ, x ^ 2
 
-/-- info: revFDeriv ℝ (fun x => x * x) a : ℝ × (ℝ → ℝ) -/
+/-- info: revFDeriv ℝ (fun x => x ^ 2) a : ℝ × (ℝ → ℝ) -/
 #guard_msgs in
-#check <∂ (x := a), x * x
+#check <∂ (x := a), x ^ 2
 
-/-- info: fwdFDeriv ℝ (fun x => x * x) a b : ℝ × ℝ -/
+/-- info: fwdFDeriv ℝ (fun x => x ^ 2) a b : ℝ × ℝ -/
 #guard_msgs in
-#check ∂> (x := a; b), x * x
+#check ∂> (x := a; b), x ^ 2
 
-/-- info: (revFDeriv ℝ (fun x => x * x) a).2 1 : ℝ -/
+/-- info: (revFDeriv ℝ (fun x => x ^ 2) a).2 1 : ℝ -/
 #guard_msgs in
-#check ∇ (x := a), x * x
+#check ∇ (x := a), x ^ 2
 
 /-- info: (revFDeriv ℝ f (a, b)).2 1 : ℝ × ℝ -/
 #guard_msgs in
@@ -53,26 +53,26 @@ variable (f : ℝ × ℝ → ℝ) (g : ℝ → ℝ) (a b : ℝ)
 
 /-! ### Computing -/
 
-/-- The gradient of `x ↦ x * x` at `a` is `2 a` (the engine's `a * 1 + a * 1` form). -/
-example : (∇! (x := a), x * x) = a + a := rfl
+/-- The gradient of `x ↦ x ^ 2` at `a` is `2 a`. -/
+example : (∇! (x := a), x ^ 2) = 2 * a := rfl
 
 /-- Several variables: the gradient of `(x, y) ↦ x * y` at `(a, b)` is `(b, a)`. -/
 example : (∇! (x := a) (y := b), x * y) = (b, a) := by
   simp
 
-/-- Forward mode: the value and the derivative of `x ↦ x * x` at `a` in the direction `1`. -/
-example : (∂>! (x := a; 1), x * x) = (a * a, a + a) := by
+/-- Forward mode: the value and the derivative of `x ↦ x ^ 2` at `a` in the direction `1`. -/
+example : (∂>! (x := a; 1), x ^ 2) = (a ^ 2, 2 * a) := by
   simp
 
 -- the scalar derivative by forward mode, direction `1`: `∂! (x : ℝ), x ^ 2`
 /-- info: fun x =>
-  have y₂ := ↑2 * x ^ (2 - 1);
+  have y₂ := 2 * x;
   y₂ : ℝ → ℝ -/
 #guard_msgs in
 #check ∂! (x : ℝ), x ^ 2
 
 /-- At a point, and with a direction for any variable. -/
-example : (∂! (x := a), x * x) = a + a := rfl
+example : (∂! (x := a), x ^ 2) = 2 * a := rfl
 example : (∂! (x := (a, b); (1, 0)), x.1 * x.2) = b := by simp
 
 -- the computed gradient is plain arithmetic: the pullback's body at `1`

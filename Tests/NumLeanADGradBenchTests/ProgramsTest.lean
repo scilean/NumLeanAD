@@ -177,7 +177,7 @@ fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
       let y₁ := points[(i, finOfMem i_1 h)];
       let x₁ := centroids[(j, finOfMem i_1 h)];
       let y₁ := y₁ - x₁;
-      let y₁_1 := y₁ * y₁;
+      let y₁_1 := y₁ ^ 2;
       let y₁_2 := xa₂ + y₁_1;
       ⟨y₁_2, TapeStack.set as.snd (finOfMem i_1 h) y₁⟩;
   let a := as.fst;
@@ -189,10 +189,8 @@ fun {R Rs} [RealModelOps R Rs] {n d k} points centroids i j =>
         let dx₁ := dxda.fst;
         let t := TapeStack.get s (finOfMem k_1 h).rev;
         let dx₂ := dy;
-        let dy₁ := t * dy;
-        let dy₂ := t * dy;
-        let dx₂_1 := dy₁ + dy₂;
-        let dz := -dx₂_1;
+        let dz := 2 * t * dy;
+        let dz := -dz;
         have dx₁ := dx₁.set (j, (finOfMem k_1 h).rev) (dx₁[(j, (finOfMem k_1 h).rev)] + dz);
         ⟨dx₁, dx₂⟩;
     have dx := dxda.fst;

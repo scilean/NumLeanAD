@@ -243,10 +243,10 @@ proofs, the commands, the sites) are in the module system; the examples and the 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` —
   `data_synth_trace`.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`, the raw and the normalized outputs pinned:
-  `Dot`, `Norm`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`, `Ite`,
+  `Dot`, `Norm`, `Pow`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`, `Ite`,
   `Platform`, `Scalar`, `OfFn`, `Map`, `Replicate`, `Set`, `ForAllIn`, `DivConst`, `SmallTensor`, `Stack`.
 - `<Op>Test.lean` — the pullback extracted with `assuming`, pinned, run at `Float64` against the exact gradient and
-  finite differences: `Dot`, `Norm`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Map`, `Replicate`, `Trig`,
+  finite differences: `Dot`, `Norm`, `Pow`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Map`, `Replicate`, `Trig`,
   `RealFun`, `Ite`, `Platform`, `Set`, `ForAllIn`, `SmallTensor`, `VecFwd`.
 - `BatchMatMulRuleTest.lean`, `BatchMatMulTest.lean` — `batchMatMul`'s rules through the engine, and its
   pullbacks at `Float64` against central differences.

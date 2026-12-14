@@ -34,7 +34,7 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 /-- The potential of one charge at `(cx, cy)`. -/
 @[ad_inline] def charge (cx cy : R) (x : R × R) : R :=
-  1 / ROps.sqrt ((x.1 - cx) * (x.1 - cx) + (x.2 - cy) * (x.2 - cy))
+  1 / ROps.sqrt ((x.1 - cx) ^ 2 + (x.2 - cy) ^ 2)
 
 -- The side conditions, up to the second order, are `≠ 0` of a denominator or a radicand, stated by the
 -- engine over the `let` variables of the telescope (E22) and so of no fixed shape. `hr` says what they
@@ -79,7 +79,7 @@ abbrev State (R : Type) := (R × R) × (R × R)
 /-- `x_f₀²` from the crossing `x'` of the `x`-axis and the velocity `v` before it. -/
 @[ad_inline] def finish (s : State R) : R :=
   let xf := s.1.1 + -s.1.2 / s.2.2 * s.2.1
-  xf * xf
+  xf ^ 2
 
 /-- The loop's value after `n` more steps from `p = (w, s)`, then the crossing, the gradient in reverse mode. -/
 @[autodiff p

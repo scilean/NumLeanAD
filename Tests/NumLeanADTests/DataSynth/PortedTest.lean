@@ -17,7 +17,7 @@ engine (the tier on), its proof kernel-checked, and `f'` pinned: printed under
 `∃ f', R ℝ f f'` is closed by `data_synth`. The outputs are this engine's normal forms, not
 SciLean's text (names and splitting differ). The local-hypothesis cases are in `LocalHypTest`.
 
-Not ported: `x ^ 2`, `let _ : Nat := 42; x`, and `match` on a pair (no rule for
+Not ported: `let _ : Nat := 42; x`, and `match` on a pair (no rule for
 `match`).
 -/
 
@@ -168,6 +168,19 @@ info: fun x =>
 #eval show MetaM Unit from do
   portOut "fun x : ℝ => x * x * x * x * x" ``NumLeanAD.HasRevFDerivUpdate
 example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => x * x * x * x * x) f' := ⟨_, by data_synth⟩
+
+/--
+info: fun x =>
+  let y₁ := x ^ 2;
+  (y₁, fun dy dx =>
+    let dz := (starRingEnd ℝ) (2 * x) * dy;
+    let dx := dx + dz;
+    dx)
+-/
+#guard_msgs (info, drop warning) in
+#eval show MetaM Unit from do
+  portOut "fun x : ℝ => x ^ 2" ``NumLeanAD.HasRevFDerivUpdate
+example : ∃ f', HasRevFDerivUpdate ℝ (fun x : ℝ => x ^ 2) f' := ⟨_, by data_synth⟩
 
 /-- info: 21 bindings, hash 3343460331 -/
 #guard_msgs (info, drop warning) in

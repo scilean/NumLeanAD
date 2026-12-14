@@ -108,7 +108,7 @@ def projectiveToEuclidean (Xcam : SmallTensor R h(3)) : SmallTensor R h(2) :=
 @[autodiff rad proj (rules := rev)]
 def radialDistort (rad proj : SmallTensor R h(2)) : SmallTensor R h(2) :=
   let rsq := proj.dot proj
-  let L := 1 + rad[(0 : Fin 2)] * rsq + rad[(1 : Fin 2)] * rsq * rsq
+  let L := 1 + rad[(0 : Fin 2)] * rsq + rad[(1 : Fin 2)] * rsq ^ 2
   L • proj
 
 /-- `project`: the pixel position of `X` in camera `cam`. -/
@@ -139,7 +139,7 @@ def reprojErrObs (cam : SmallTensor R h(11)) (X : SmallTensor R h(3)) (w : R)
 
 /-- `computeZachWeightError`: `1 − w²`. -/
 @[autodiff w (rules := rev)]
-def wErrObs (w : R) : R := 1 - w * w
+def wErrObs (w : R) : R := 1 - w ^ 2
 
 -- the primal helpers inlined into their callers: a small tensor returned by an out-of-line call is a
 -- heap object, inlined it is straight-line scalar code (`SmallTensor/Basic.lean`'s advice)

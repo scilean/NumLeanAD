@@ -50,17 +50,19 @@ the code only when the C compiler does not contract `a * b + c` into an FMA. Num
 The tactic proves a relation and fills in the derivative when it is a metavariable:
 
 ```lean
-example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x * x; y + Real.sin x) f' := ⟨_, by data_synth⟩
+example : ∃ f', HasFwdFDeriv ℝ (fun x : ℝ => let y := x ^ 2; y + Real.sin x) f' := ⟨_, by data_synth⟩
 ```
 
 The simprocs rewrite `fwdFDeriv K f`, `revFDeriv K f` and `revFDerivUpdate K f` to the engine's program
 (`Tests/NumLeanADTests/DataSynth/SimprocTest.lean`):
 
 ```lean
-example : fwdFDeriv ℝ (fun x : ℝ => x * x + Real.sin x) =
-    fun x dx => (x * x + Real.sin x, x * dx + x * dx + dx * Real.cos x) := by
+example : fwdFDeriv ℝ (fun x : ℝ => x ^ 2 + Real.sin x) =
+    fun x dx => (x ^ 2 + Real.sin x, 2 * x * dx + dx * Real.cos x) := by
   simp only [fwdFDeriv_simproc]
 ```
+
+Write a square as `x ^ 2`: its derivative uses `x` once, that of `x * x` twice. The squared norm of a tensor is `‖x‖₂²`.
 
 `simp` removes the `let`s of a function before the simproc sees them; `simp -zeta only […]` keeps them.
 

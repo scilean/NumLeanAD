@@ -57,34 +57,34 @@ def graySpec {n m : Nat} (x : R^[n, m, 3]) : R^[n, m] :=
   Tensor.ofFnK fun ij => x[ij.1, ij.2, 0] + 2 * x[ij.1, ij.2, 1] * x[ij.1, ij.2, 2]
 
 def weighted {n : Nat} (y : R^[n]) (x : R^[n, 2]) : R^[n] :=
-  Tensor.ofFnK fun i => y[i] * (x[i, 0] * x[i, 0] + x[i, 1])
+  Tensor.ofFnK fun i => y[i] * (x[i, 0] ^ 2 + x[i, 1])
 
 def weightedSpec {n : Nat} (y : R^[n]) (x : R^[n, 2]) : R^[n] :=
-  Tensor.ofFnK fun i => y[i] * (x[i, 0] * x[i, 0] + x[i, 1])
+  Tensor.ofFnK fun i => y[i] * (x[i, 0] ^ 2 + x[i, 1])
 
 def smooth {n : Nat} (x : R^[n]) : R^[n] :=
-  x.map fun v => v * v + 2 * ROps.sin v
+  x.map fun v => v ^ 2 + 2 * ROps.sin v
 
 def smoothSpec {n : Nat} (x : R^[n]) : R^[n] :=
-  x.map fun v => v * v + 2 * ROps.sin v
+  x.map fun v => v ^ 2 + 2 * ROps.sin v
 
 def pdist {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
   Tensor.ofFnK fun ij =>
-    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+    (P[ij.1, 0] - C[ij.2, 0]) ^ 2 + (P[ij.1, 1] - C[ij.2, 1]) ^ 2
 
 def pdistSpec {n m : Nat} (P : R^[n, 2]) (C : R^[m, 2]) : R^[n, m] :=
   Tensor.ofFnK fun ij =>
-    (P[ij.1, 0] - C[ij.2, 0]) * (P[ij.1, 0] - C[ij.2, 0]) + (P[ij.1, 1] - C[ij.2, 1]) * (P[ij.1, 1] - C[ij.2, 1])
+    (P[ij.1, 0] - C[ij.2, 0]) ^ 2 + (P[ij.1, 1] - C[ij.2, 1]) ^ 2
 
 def stages {n : Nat} (y x : R^[n]) : R^[n] :=
-  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] ^ 2
   let t : R^[n] := Tensor.ofFnK fun i => x[i] * s[i] + ROps.tanh x[i]
-  Tensor.ofFnK fun i => t[i] * t[i] / 2 + x[i]
+  Tensor.ofFnK fun i => t[i] ^ 2 / 2 + x[i]
 
 def stagesSpec {n : Nat} (y x : R^[n]) : R^[n] :=
-  let s : R^[n] := Tensor.ofFnK fun i => y[i] * y[i]
+  let s : R^[n] := Tensor.ofFnK fun i => y[i] ^ 2
   let t : R^[n] := Tensor.ofFnK fun i => x[i] * s[i] + ROps.tanh x[i]
-  Tensor.ofFnK fun i => t[i] * t[i] / 2 + x[i]
+  Tensor.ofFnK fun i => t[i] ^ 2 / 2 + x[i]
 
 def logistic {n : Nat} (x : R^[n]) : R^[n] :=
   Tensor.ofFnK fun i => 1 / (1 + ROps.exp (-x[i]))

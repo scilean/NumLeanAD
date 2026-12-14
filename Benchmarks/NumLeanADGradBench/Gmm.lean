@@ -106,7 +106,7 @@ def logWishartPrior {k d : Nat} (m : Nat) (gamma : R) (sumQs : R^[k]) (qdiag : R
   let C : R := ((nw * d : Nat) : R) * (ROps.log gamma - ROps.log 2 / 2) - logGammaDistrib nw d
   -- `Σ_k ½ γ² (‖exp q_k‖² + ‖l_k‖²) − m Σ_k sumQs_k` with the sums over the components taken by the
   -- norms of the whole matrices (one `dot` each, no copy of a row)
-  let prior := gamma * gamma / 2 * (sqnorm qdiag + sqnorm l) - (m : R) * sum k fun ik => sumQs[ik]
+  let prior := gamma ^ 2 / 2 * (sqnorm qdiag + sqnorm l) - (m : R) * sum k fun ik => sumQs[ik]
   (k : R) * C - prior
 
 /-- `diag(exp q)` of every component (`Qdiags` of `gmm.hpp`). -/
@@ -172,7 +172,7 @@ def qMu {K d : Nat} (W : Tensor R (Fin d × (Fin K × Fin d))) (mu : R^[K, d]) :
 def mainTerms {K d n : Nat} (as : R^[K]) (XW : Tensor R (Fin n × (Fin K × Fin d))) (b : R^[K, d]) :
     R^[n, K] :=
   Tensor.ofFn fun ik : Fin n × Fin K =>
-    as[ik.2] - (sum d fun r => let t := XW[ik.1, (ik.2, r)] - b[ik.2, r]; t * t) / 2
+    as[ik.2] - (sum d fun r => let t := XW[ik.1, (ik.2, r)] - b[ik.2, r]; t ^ 2) / 2
 
 /-- `slse` of `gmm.hpp` from the main terms: the sum over the points of the log-sum-exp of their row. -/
 @[autodiff M (rules := rev)]

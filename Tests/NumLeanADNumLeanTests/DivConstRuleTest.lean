@@ -10,7 +10,7 @@ import NumLeanADNumLeanTests.DataSynthTrace
 /-!
 # Division by a constant and `scalar_ne_zero` through the engine
 
-`fun x : R => x * x / c` at a generic lawful real scalar: the `HDiv.hDiv.arg_a0.*_const_rule`s
+`fun x : R => x ^ 2 / c` at a generic lawful real scalar: the `HDiv.hDiv.arg_a0.*_const_rule`s
 (`Rules/DivConst.lean`) apply with no side condition (the divisor is a plain argument), where the
 engine's two-slot division rule would leave `c ≠ 0` to the discharger. `scalar_ne_zero`
 (`Rules/Positivity.lean`) discharges the positivity side conditions `1 + exp (−x) ≠ 0` and
@@ -27,33 +27,31 @@ variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]
 -- The engine's raw output: the pullback scales by `1 / c`, no side condition.
 /--
 info: fun x =>
-  let y₁ := x * x;
+  let y₁ := x ^ 2;
   let y₁ := y₁ / c;
   (y₁, fun dy =>
     let dy := dy * (1 / c);
-    let dy₁ := (starRingEnd R) x • dy;
-    let dy₂ := (starRingEnd R) x • dy;
-    let dx := dy₁ + dy₂;
-    dx)
+    let dz := (starRingEnd R) (2 * x) * dy;
+    dz)
 -/
 #guard_msgs in
 example (c : R) : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : R => x * x / c) f' :=
+    ∃ f', HasRevFDeriv R (fun x : R => x ^ 2 / c) f' :=
   ⟨_, by data_synth_trace⟩
 
 /-- The normalized reverse output. -/
 example (c : R) :
-    (letI := rclikeOfOps R; revFDeriv R (fun x : R => x * x / c)) =
-    (letI := rclikeOfOps R; fun x => (x * x / c, fun dy =>
+    (letI := rclikeOfOps R; revFDeriv R (fun x : R => x ^ 2 / c)) =
+    (letI := rclikeOfOps R; fun x => (x ^ 2 / c, fun dy =>
       let dy := dy * (1 / c)
-      x * dy + x * dy)) := by
+      2 * x * dy)) := by
   letI := rclikeOfOps R
   simp only [revFDeriv_simproc, ops_simp]
 
 /-- The forward output (`ops_simp` writes `dy * (1 / c)` as `dy / c`). -/
 example (c : R) :
-    (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => x * x / c)) =
-    (letI := rclikeOfOps R; fun x dx => (x * x / c, (x * dx + x * dx) / c)) := by
+    (letI := rclikeOfOps R; fwdFDeriv R (fun x : R => x ^ 2 / c)) =
+    (letI := rclikeOfOps R; fun x dx => (x ^ 2 / c, (2 * x * dx) / c)) := by
   letI := rclikeOfOps R
   simp only [fwdFDeriv_simproc, ops_simp]
 

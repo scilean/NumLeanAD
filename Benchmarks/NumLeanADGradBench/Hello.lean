@@ -8,7 +8,7 @@ public import NumLeanADGradBench.Common
 
 @[expose] public section
 
-/-! # GradBench `hello`: `square x = x * x`. -/
+/-! # GradBench `hello`: `square x = x ^ 2`. -/
 
 namespace NumLeanADGradBench.Hello
 
@@ -18,9 +18,9 @@ variable {R Rs : Type} [RealModelOps R Rs]
 
 set_default_scalar R
 
-/-- `square x = x * x` (GradBench `hello/square`). -/
+/-- `square x = x ^ 2` (GradBench `hello/square`). -/
 @[autodiff x (rules := rev)]
-def square (x : R) : R := x * x
+def square (x : R) : R := x ^ 2
 
 /-- The pullback of `square` at `x` applied to `dr`. -/
 def pullback (x dr : R) : R := (<∂! (x' := x), square x').2 dr
