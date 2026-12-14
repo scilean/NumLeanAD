@@ -176,6 +176,7 @@ A value used more than once is let-bound before the telescope is built (`Rev.sha
   hypothesis on its argument (`Ba.invNorm`, `Ba.projectiveToEuclidean`; E22).
 - Proposed: `unfoldDecls` substitutes the source `let` values too; or the domain-restricted relation.
 - Status: open.
+- See also: E45, the same cause for a subterm shared by two uses (`√(‖x‖₂² + 1) + ‖x‖₂²`).
 
 ## E19: forward mode of a `sum` inside an `ofFn` whose body is a product
 
@@ -399,3 +400,4 @@ Older than the rules of the norms: the last row fails the same way before them. 
 
 - Workaround: write the function so that the two terms share nothing: `√(‖x‖₂² + 1) + x.dot x` works.
 - Status: open.
+- See also: E18, the same cause for a `let` used once (`let s := ‖x‖₂²; √(s + 1)` asks for `∀ c, c + 1 ≠ 0`); sharing nothing does not help there, write the term inline.

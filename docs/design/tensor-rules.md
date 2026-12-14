@@ -193,7 +193,8 @@ outside the range of `A`, `t • a + b` on a line that misses the origin. For a 
 `ROps.sqrt (‖x‖₂² + ε)`, whose condition `∀ x, ‖x‖₂² + ε ≠ 0` holds for `ε > 0`. At a positive literal `ε` (`1`, `1 / 1000`,
 `0.001`) and a tensor or scalar `x`, `scalar_ne_zero` proves it, so `autodiff` and `∇!` need no hypothesis; for a variable `ε`
 assume the condition. In reverse mode a term shared with the norm, as in `√(‖x‖₂² + 1) + ‖x‖₂²`, makes the condition false: E45 of
-`engine-limits.md`, with a workaround.
+`engine-limits.md`, with a workaround. A `let` does the same even when used once (`let s := ‖x‖₂²; √(s + 1)`, E18):
+in reverse mode write the smoothed norm inline.
 
 ## `Platform.select`
 
