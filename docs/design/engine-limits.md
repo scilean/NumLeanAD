@@ -381,3 +381,12 @@ classes at every factor: `∇! (p := (a, b, c, d, e, f, g, h)), …` over eight 
 - Workaround: `set_option synthInstance.maxSize 1024 in` before the definition, or a structure with
   `derive_ad_structure`.
 - Status: open for `NormedAddCommGroup` of tensors.
+
+## E45: a shared subterm is generalized before the side condition is stated
+
+In reverse mode `fun t => ‖t • a + b‖₂ + ‖t • a‖₂²` shares `t • a`: it becomes a variable `c`, and the rule of the norm asks for
+`∀ c, c + b ≠ 0`, which is false, although `∀ t, t • a + b ≠ 0` can hold. The derivative fails with the condition printed.
+Forward mode of the same function works. Seen 2026-12-14 on `SmallTensor` vectors.
+
+- Workaround: write the function so that the two terms share nothing, as `NormTest` does.
+- Status: open.
