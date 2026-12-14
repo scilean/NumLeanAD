@@ -92,7 +92,7 @@ scalar (`dot` does not conjugate, so not at a complex one). -/
 instance instAdjointSpace {n : Nat} :
     letI := rclikeOfOps R; AdjointSpace R (SmallTensor R h(n)) := by
   letI := rclikeOfOps R
-  have e : (InnerProductSpace.toInner : Inner R (SmallTensor R h(n))) = SmallTensor.instInner :=
+  have e : (InnerProductSpace.toInner : Inner R (SmallTensor R h(n))) = innerSmallTensorOfROps :=
     congrArg Inner.mk (funext₂ inner_eq_dot)
   exact e ▸ instAdjointSpaceOfInnerProductSpace
 

@@ -54,6 +54,33 @@ term elaborated without the laws has, so `assuming` has one instance fewer to no
 instance (priority := high) starOfRCOps.{u, v} {R : Type u} {K : Type v} [NumLean.FieldOps R]
     [NumLean.RCOps R K] : Star K := NumLean.RCOps.toStar
 
+/-! ### `Inner` in few steps
+
+Each instance found counts towards `synthInstance.maxSize` (default 128), and a product adds up the counts of its
+factors. `AdjointSpace K X` takes `Inner K X` as an argument, so a statement over a product asks for it. NumLean's
+instances reach `Star`, `RingOps` or `Add` of the scalar through several classes, at every factor: eight tensors or
+six small vectors were too many. These are the same instances, stated at `ROps R` or `RCLike K` (E44 in
+`docs/design/engine-limits.md`; the limits are tested in `WideTupleTest`). They are here, below every rule, so that all
+rules and all goals have them: the engine compares instance arguments structurally. -/
+
+/-- NumLean's `dot` on tensors at a real scalar. -/
+instance (priority := high) innerTensorOfROps {R Rs I : Type} {nI : ℕ} [NumLean.ArrayType Rs R]
+    [NumLean.HasDefaultFlatRepr R Rs] [ROps R] [NumLean.TensorRingOps Rs R] [NumLean.IndexType I nI] :
+    Inner R (Tensor R I) := Tensor.instInnerTensor
+
+/-- NumLean's `dot` on small vectors at a real scalar. -/
+instance (priority := high) innerSmallTensorOfROps {R : Type} [ROps R]
+    {Ss : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps R Ss] {n : ℕ} :
+    Inner R (NumLean.SmallTensor R h(n)) := NumLean.SmallTensor.instInner
+
+/-- NumLean's inner product of a product at a real scalar. -/
+instance (priority := high) innerProdOfROps {R A B : Type*} [ROps R] [Inner R A] [Inner R B] : Inner R (A × B) :=
+  NumLean.instInnerProd
+
+/-- Mathlib's inner product of a scalar. -/
+noncomputable instance (priority := high) innerSelfOfRCLike {K : Type*} [RCLike K] : Inner K K :=
+  InnerProductSpace.toInner
+
 section Generic
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R] {n : ℕ}

@@ -366,3 +366,18 @@ It is the component's zero (`Emit.zeroProj?`), so a tensor passed through a fold
 first, `Tensor.set 0 j (0[j] + dz)`, and the tensor's cotangent is added to it, `dx + dy`: a zero tensor and an `O(n)` sum.
 With two uses (`x[j] * x[j]`) the shared read is pulled back last, in place: `dy.set j (dy[j] + dz)` (`SetRuleTest`).
 The order of the two contributions should put the argument whose pullback is the cotangent itself first. Seen 2026-12-14.
+
+## E44: a statement over a product of many factors exceeds `synthInstance.maxSize`
+
+Each instance found counts towards `synthInstance.maxSize` (default 128), and a product adds up the counts of its
+factors. `AdjointSpace K X` takes `Inner K X` as an argument, so a reverse statement asks for `NormedAddCommGroup`,
+`NormedSpace`, `Inner` and `AdjointSpace` of the whole product. NumLean's `Inner` instances reach the scalar through several
+classes at every factor: `∇! (p := (a, b, c, d, e, f, g, h)), …` over eight tensors failed, as did six small vectors.
+
+- Done: the same `Inner` instances stated at `ROps R` and `RCLike K`, with high priority (`Rules/NumLean/Basic.lean`).
+  The engine raises the limit for itself (`withTupleInsts`).
+- What remains, all four classes at the default limit (measured 2026-12-14): 9 tensors work and 10 fail, in
+  `NormedAddCommGroup`; 20 scalars or 20 small vectors work and 24 fail. `WideTupleTest` pins 9, 16 and 16.
+- Workaround: `set_option synthInstance.maxSize 1024 in` before the definition, or a structure with
+  `derive_ad_structure`.
+- Status: open for `NormedAddCommGroup` of tensors.

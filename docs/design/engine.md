@@ -354,6 +354,8 @@ the discharger.
 * **Tensor instance shortcuts.** High-priority instances `NormedSpace`/`InnerProductSpace`/`AdjointSpace R (Tensor R I)`
   at `rclikeOfOps R` cut the instance problems of elaboration, but the rules then fail with "the body does not match":
   the engine compares instance arguments structurally and the two forms meet. Withdrawn until the cause is found.
+  Shortcuts for `Inner` alone are in (`Rules/NumLean/Basic.lean`, E44): they unfold to NumLean's instances and stand
+  below every rule, so rules and goals have the same form.
 * **Tuple-valued cotangent sums** (`Prod.mk_add_mk` in the tier); the normalizer grows superlinearly on nested-product
   inputs.
 * **The `0 + dy` inside a materialized lambda** (the tier off in child scopes).

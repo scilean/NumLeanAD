@@ -96,7 +96,7 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 ## `NumLeanAD/Rules/NumLean/` — the rules for `Tensor`
 
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`;
-  `starOfRCOps`.
+  `starOfRCOps`; `Inner` of tensors, small vectors, products and the scalar in few instance steps.
 - `Dot.lean` — `dot`, the pattern every Tensor rule follows.
 - `Norm.lean` — `‖x‖₂²` everywhere and `‖x‖₂` away from `0`, for tensors, `SmallTensor` vectors, the scalar and
   (reverse mode) their products.
@@ -253,6 +253,7 @@ proofs, the commands, the sites) are in the module system; the examples and the 
   pullbacks at `Float64` against central differences.
 - `SparseMatMulRuleTest.lean`, `SparseMatMulTest.lean` — the sparse product's forward rules through the engine,
   and its tangent at `Float64` against the exact one and central differences.
+- `GradientTest.lean` — `∇` as Mathlib's `gradient`; `WideTupleTest.lean` — the instances of products of many factors.
 - `Vector3Test.lean`, `ParticleTest.lean` — `derive_ad_structure`.
 - `AutodiffTest.lean`, `NotationTest.lean`, `LetUnderBinderTest.lean` — `autodiff` end to end; the derivative
   notation; a `let` under a binder in reverse mode.
