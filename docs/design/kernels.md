@@ -331,7 +331,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   reads are block reads, and everything after is as for `x[i, c]` with a literal `c`. A parameter that is a literal is not an argument of the launch
   (`rowNorm2.jitOfFn_1.reads_b0 : R^[n * 3] → R^[n]`). The value of a variable that the fold assigns is unfolded
   in the conditions of smoothness (`normRatio`, `Site/Example.lean`: a division by the result of a fold asks
-  `∀ v v_1, 0 + v * v + v_1 * v_1 ≠ 0`). The reader looks at the reads in a copy of the program with the
+  `∀ v v_1, 0 + v ^ 2 + v_1 ^ 2 ≠ 0`). The reader looks at the reads in a copy of the program with the
   literals written in and the loops evaluated; what it reads off is checked on the transformed kernel by
   evaluation (`Body.absOk`), so a mismatch between the two is a refusal, not an error in the rule. Not covered:
   the forward rule of such a site is still the one of the own-index launch (which takes the literals as
@@ -480,9 +480,9 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   autodiff softplus in x                       -- `scalar_ne_zero`, the default discharger of `autodiff`
 
   def unitFst (eps : R) (x : R^[n, 2]) : R^[n] :=
-    Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] * x[i, 0] + x[i, 1] * x[i, 1] + eps)
-  -- (∀ v v_1 : R, v * v + v_1 * v_1 + p0 ≠ 0) → (∀ v v_1 : R, ROps.sqrt (v * v + v_1 * v_1 + p0) ≠ 0) → …
-  autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a * a + b * b + eps)) (disch := …)
+    Tensor.ofFnK fun i => x[i, 0] / ROps.sqrt (x[i, 0] ^ 2 + x[i, 1] ^ 2 + eps)
+  -- (∀ v v_1 : R, v ^ 2 + v_1 ^ 2 + p0 ≠ 0) → (∀ v v_1 : R, ROps.sqrt (v ^ 2 + v_1 ^ 2 + p0) ≠ 0) → …
+  autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a ^ 2 + b ^ 2 + eps)) (disch := …)
   ```
 
   The proof of smoothness from the premises is a term that the kernel checks (`foo.….fwdKernel_smooth`), so a

@@ -13,7 +13,7 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.0-rc2"
 
--- NumLean `main` 07e8dc8e (2026-12-09; Lean and Mathlib v4.37.0-rc2, the host fast paths of the matrix product):
+-- NumLean's tag `v4.37.0-rc2`, df10f8e8 (2026-12-14; Lean and Mathlib v4.37.0-rc2, fast small powers, the norm `‖x‖₂²`):
 -- `RealModelOps` carries `HasPlatform`, `TensorKernelOps` and the small tensors. The kernel language is in `NumLean/Kernel/`.
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"

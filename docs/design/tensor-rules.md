@@ -138,7 +138,7 @@ about it uses `silent_sorry` (`Tests/NumLeanADTests/SilentSorry.lean`).
 * **A constant divisor** has its own `fn` rules with no condition (`Rules/NumLean/DivConst.lean`): `y / c = y * c⁻¹`
   holds for every `c`, `c = 0` included.
 * **A divisor positive everywhere** is discharged by `scalar_ne_zero` (`Rules/NumLean/Positivity.lean`): it reads the
-  scalar through `toReal`, pushes `toReal` through `+ − * /`, `exp`, `sumExp` and numerals, and closes `0 < …` with
+  scalar through `toReal`, pushes `toReal` through `+ − * / ^`, `exp`, `sumExp`, `‖x‖₂²` and numerals, and closes `0 < …` with
   `positivity`. `autodiff` always adds it to the discharger, as do the `!` forms of the notation.
 * **A divisor nonzero only on the data** is the hypotheses form: a hypothesis on the data in `autodiff`'s `(assuming
   := …)`, discharged with `Scalar.ne_zero_of_pos` and `Scalar.sqrt_ne_zero_of_pos` (`Rules/NumLean/Domain.lean`), a
@@ -185,6 +185,13 @@ pullbacks scale the argument once. The reverse rules hold on every space `Y` wit
 of the inner product): tensors, `SmallTensor` vectors, the scalar, products. The forward output contains the inner
 product, which no premise determines, so the forward rules are stated per space and a product has none: write
 `‖p.1‖₂² + ‖p.2‖₂²` there.
+
+The side condition of `‖f x‖₂` is over the **whole domain** of `f`, as for `log`, `sqrt` and `/`
+(`Rules/NumLean/Domain.lean`). So `‖x‖₂` and `‖x - b‖₂` as functions of `x` never satisfy it: they vanish at `0` and at `b`,
+and a theorem that assumes `∀ x, x ≠ 0` is about nothing. The rule is for an `f` that is nowhere zero: `A *ᵥ x - b` with `b`
+outside the range of `A`, `t • a + b` on a line that misses the origin. For a norm on the whole space write
+`ROps.sqrt (‖x‖₂² + ε)`, whose condition `∀ x, ‖x‖₂² + ε ≠ 0` holds for `ε > 0`; at a positive numeral `ε`,
+`scalar_ne_zero` proves it.
 
 ## `Platform.select`
 

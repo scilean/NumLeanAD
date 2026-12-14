@@ -20,7 +20,9 @@ they are `⟪x, x⟫` and `√⟪x, x⟫`, so
 * `‖x‖₂²` is differentiable everywhere, with the derivative `dx ↦ 2 ⟪x, dx⟫` and its adjoint
   `dr ↦ (2 dr) • x`;
 * `‖x‖₂` is differentiable where `x ≠ 0`, with the derivative `dx ↦ ⟪x, dx⟫ / ‖x‖₂` and its adjoint
-  `dr ↦ (dr / ‖x‖₂) • x`. The condition is the side condition `∀ x, f x ≠ 0` of the rule.
+  `dr ↦ (dr / ‖x‖₂) • x`. The condition is the side condition `∀ x, f x ≠ 0` of the rule, over the whole
+  domain of `f`, as for `log`, `sqrt` and `/` (`Domain.lean`). Plain `‖x‖₂` and `‖x - b‖₂` never satisfy it, since they
+  vanish at `0` and at `b`; use `ROps.sqrt (‖x‖₂² + ε)`, whose condition `∀ x, ‖x‖₂² + ε ≠ 0` holds for `ε > 0`.
 
 In both the argument is used once: the pullback scales `x` once, where the rule of `x.dot x` scales it
 twice and adds.
