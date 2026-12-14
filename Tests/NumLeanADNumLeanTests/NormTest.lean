@@ -52,7 +52,7 @@ def tanNorm (A : R^[m, n]) (b : R^[m]) (x dx : R^[n]) : R × R :=
 
 /-- The gradient of `(x, t) ↦ ‖(x, t)‖₂² + ‖exp t‖₂`: the norm of a product, and the norm of the scalar. -/
 def gradPair (p : R^[n] × R) : R^[n] × R :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) 
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R)
       (h : ∀ p : R^[n] × R, ROps.exp p.2 ≠ 0) in
     (revFDeriv R (fun p : R^[n] × R => ‖p‖₂² + ‖ROps.exp p.2‖₂) p).2 1
   rewrite_by simp only [revFDeriv_simproc, ops_simp]
@@ -95,6 +95,21 @@ def gradSmall (a b : SmallTensor R h(3)) (t : R) : R :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ t : R, t • a + b ≠ 0) in
     (revFDeriv R (fun t => ‖t • a + b‖₂ + ‖t • b‖₂²) t).2 1
   rewrite_by simp only [revFDeriv_simproc, ops_simp]
+
+/-! The norm of the whole space, smoothed at `0`, through `autodiff`: the side condition `∀ x, ‖x‖₂² + 1 ≠ 0` is proved by
+its default discharger, with no hypothesis. Its context has the separate lawful classes, not `LawfulRealModelOps R`. -/
+
+set_default_scalar R
+
+/-- `√(‖x‖₂² + 1)`. -/
+def smoothNorm (x : R^[n]) : R := ROps.sqrt (‖x‖₂² + 1)
+
+autodiff smoothNorm in x
+
+/-- `1 / (‖A‖₂² + 1)`, of a matrix. -/
+def invSq (A : R^[m, n]) : R := 1 / (‖A‖₂² + 1)
+
+autodiff invSq in A
 
 end
 
@@ -168,3 +183,15 @@ def fSmall (t : Float64) : Float64 := ‖t • u + v‖₂ + ‖t • v‖₂²
 /-- info: true -/
 #guard_msgs in
 #eval ROps.abs (gradSmall u v 0.7 - fdDeriv fSmall 0.7 1e-6) ≤ 1e-7
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff ((smoothNorm.revDeriv x).2 1) (fdGrad smoothNorm x 1e-6) ≤ 1e-8
+
+/-- info: true -/
+#guard_msgs in
+#eval ROps.abs ((smoothNorm.fwdDeriv x dx).2 - (fdGrad smoothNorm x 1e-6).dot dx) ≤ 1e-8
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff ((invSq.revDeriv A).2 1) (fdGrad invSq A 1e-6) ≤ 1e-8

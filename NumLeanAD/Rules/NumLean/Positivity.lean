@@ -73,9 +73,10 @@ theorem toReal_natCast (n : ℕ) : toReal (n : R) = n := by
 
 end NumLeanAD.Scalar
 
-/-- `‖x‖₂²` of a tensor is a sum of squares. -/
+/-- `‖x‖₂²` of a tensor is a sum of squares. Stated under the separate lawful classes: the discharger of `autodiff`
+runs in a context without `LawfulRealModelOps R`. -/
 theorem NumLeanAD.Tensor.toReal_rnormSq {R Rs : Type} [NumLean.RealModelOps R Rs] [NumLean.ToReal R]
-    [NumLean.LawfulRealModelOps R] {I : Type} {nI : ℕ} [NumLean.IndexType I nI] [Fintype I]
+    [NumLean.LawfulROps R] [NumLean.LawfulTensorRingOps Rs R] {I : Type} {nI : ℕ} [NumLean.IndexType I nI] [Fintype I]
     (x : NumLean.Tensor R I) :
     NumLean.ToReal.toReal ‖x‖₂² = ∑ i : I, NumLean.ToReal.toReal x[i] ^ 2 := by
   letI := rclikeOfOps R
