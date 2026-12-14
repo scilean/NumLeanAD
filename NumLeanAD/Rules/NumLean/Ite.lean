@@ -29,12 +29,14 @@ are the engine's.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace)
+
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] in
 @[data_synth]
 theorem ite.arg_te.HasFwdFDeriv_rule (c : Prop) [Decidable c] (f g : X → Y) {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -67,7 +69,7 @@ theorem ite.arg_te.HasRevFDerivUpdate_rule (c : Prop) [Decidable c] (f g : X →
 The branches take the proof `h`, so neither can be evaluated outside its branch: the output is
 the pair of two `dite`s, with the projections of `f' h x` and `g' h x` under the binder. -/
 
-omit [AdjointSpace K X] [AdjointSpace K Y] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] in
 @[data_synth]
 theorem dite.arg_te.HasFwdFDeriv_rule (c : Prop) [Decidable c] (f : c → X → Y) (g : ¬c → X → Y)
     {f' : c → X → X → Y × Y} {g' : ¬c → X → X → Y × Y}

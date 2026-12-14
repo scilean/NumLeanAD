@@ -40,6 +40,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
 
@@ -86,7 +88,7 @@ theorem hasAdjoint_dot_right (y : Tensor R I) :
   letI := rclikeOfOps R
   constructor
   intro v dr
-  rw [inner_smul_left', RCLike.inner_apply, mul_comm]
+  rw [AdjointSpace.inner_smul_left, RCLike.inner_apply, mul_comm]
   rfl
 
 /-- The adjoint of `v ↦ ⟪v, z⟫` is `dr ↦ dr • z` (the inner product is symmetric at a real
@@ -97,7 +99,7 @@ theorem hasAdjoint_dot_left (z : Tensor R I) :
   letI := rclikeOfOps R
   constructor
   intro v dr
-  rw [inner_smul_left', ← inner_conj_symm' z v, RCLike.inner_apply]
+  rw [AdjointSpace.inner_smul_left, ← AdjointSpace.inner_conj_symm z v, RCLike.inner_apply]
   simp only [conj_eq_self]
   rw [mul_comm]
   rfl
@@ -150,7 +152,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => (f x).dot (g x))
       (fun x =>
@@ -163,7 +165,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDeriv_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_dot (R := R) (I := I)
@@ -186,7 +188,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → Tensor R I) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => (f x).dot (g x))
       (fun x =>
@@ -199,7 +201,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_dot (R := R) (I := I)

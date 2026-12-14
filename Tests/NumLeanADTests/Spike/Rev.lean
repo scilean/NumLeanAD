@@ -89,19 +89,21 @@ namespace NumLeanADTests.Spike.Rev
 
 open Lean Meta Packing
 
-/-- `fun T i₁ i₂ i₃ => inst` for the three instances of `ℝ × T`, from instance synthesis on a
+/-- `fun T i₁ i₂ i₃ i₄ => inst` for the four instances of `ℝ × T`, from instance synthesis on a
 free `T`, once per call. -/
-public def prodInsts3 (R : Expr) : MetaM (Expr × Expr × Expr) :=
+public def prodInsts4 (R : Expr) : MetaM (Expr × Expr × Expr × Expr) :=
   withLocalDeclD `T (mkSort 1) fun T => do
   withLocalDeclD `i₁ (← mkAppOptM ``NormedAddCommGroup #[T]) fun i₁ => do
   withLocalDeclD `i₂ (← mkAppOptM ``NormedSpace #[R, T, none, none]) fun i₂ => do
-  withLocalDeclD `i₃ (← mkAppOptM ``AdjointSpace #[R, T, none, none, none]) fun i₃ => do
+  withLocalDeclD `i₃ (← mkAppM ``Inner #[R, T]) fun i₃ => do
+  withLocalDeclD `i₄ (← mkAppOptM ``NumLean.AdjointSpace #[R, T, none, none, none, none]) fun i₄ => do
     let P ← mkAppM ``Prod #[R, T]
     let a ← synthInstance (← mkAppOptM ``NormedAddCommGroup #[P])
     let b ← synthInstance (← mkAppOptM ``NormedSpace #[R, P, none, none])
-    let c ← synthInstance (← mkAppOptM ``AdjointSpace #[R, P, none, none, none])
-    let vs := #[T, i₁, i₂, i₃]
-    return (← mkLambdaFVars vs a, ← mkLambdaFVars vs b, ← mkLambdaFVars vs c)
+    let c ← synthInstance (← mkAppM ``Inner #[R, P])
+    let d ← synthInstance (← mkAppOptM ``NumLean.AdjointSpace #[R, P, none, none, none, none])
+    let vs := #[T, i₁, i₂, i₃, i₄]
+    return (← mkLambdaFVars vs a, ← mkLambdaFVars vs b, ← mkLambdaFVars vs c, ← mkLambdaFVars vs d)
 
 /-- A context shape: the positions (`0` is `x`, `j` is `yⱼ`) from the outer `Prod` component
 inward, so that `T ctx = ℝ × T ctx.tail` and the last entry is the innermost. -/
@@ -115,11 +117,11 @@ public def shapes (n : Nat) : Array Ctx :=
   (Array.range (n + 1)).map fun k => (Array.range (k + 1)).reverse
 
 /-- The rules at universe level zero, the context types and their instances: `T[m]` is the
-context type with `m + 1` components (`T[0] = ℝ`, `T[m+1] = ℝ × T[m]`) with its three instances;
+context type with `m + 1` components (`T[0] = ℝ`, `T[m+1] = ℝ × T[m]`) with its four instances;
 `zero` is `(0 : ℝ)`. -/
 public structure Env where
-  (R rc nagR nsR adjR : Expr)
-  (T nag ns adj : Array Expr)
+  (R rc nagR nsR innR adjR : Expr)
+  (T nag ns inn adj : Array Expr)
   (idR compR letR convR fstR sndR mulR addR : Rule)
   /-- The `Prod.fst`/`Prod.snd` Update simple rules: the paths of a two-entry context. -/
   (fstU sndU : Rule)
@@ -168,25 +170,27 @@ def template (o : Expr) (nm y : Name) : MetaM Expr := do
 /-- `@HasRevFDeriv ℝ _ ℝ _ _ _ ℝ _ _ _ f` with its instances synthesized, as `Bench.mkPre`. -/
 public def realPre (f : Expr) : MetaM Expr := do
   let R := mkConst ``Real
-  mkAppOptM ``NumLeanAD.HasRevFDeriv #[R, none, R, none, none, none, R, none, none, none, f]
+  mkAppOptM ``NumLeanAD.HasRevFDeriv #[R, none, R, none, none, none, none, R, none, none, none, none, f]
 
 /-- The environment for contexts of up to `n + 1` components; the level-1 instances are taken
-from `pre` (`K`, `RCLike K` and the three instances of `X`; reverse `pre` has eleven arguments). -/
+from `pre` (`K`, `RCLike K` and the four instances of `X`; reverse `pre` has thirteen arguments). -/
 public def mkEnv (pre : Expr) (n : Nat) : MetaM Env := do
   let R := pre.getArg! 0
-  let (nagB, nsB, adjB) ← prodInsts3 R
+  let (nagB, nsB, innB, adjB) ← prodInsts4 R
   let mut T := #[R]
   let mut nag := #[pre.getArg! 3]
   let mut ns := #[pre.getArg! 4]
-  let mut adj := #[pre.getArg! 5]
+  let mut inn := #[pre.getArg! 5]
+  let mut adj := #[pre.getArg! 6]
   for k in [0:n] do
-    let vs := #[T[k]!, nag[k]!, ns[k]!, adj[k]!]
+    let vs := #[T[k]!, nag[k]!, ns[k]!, inn[k]!, adj[k]!]
     T := T.push (mkApp2 (prodConst ``Prod) R T[k]!)
     nag := nag.push (nagB.beta vs)
     ns := ns.push (nsB.beta vs)
+    inn := inn.push (innB.beta vs)
     adj := adj.push (adjB.beta vs)
   let rc := pre.getArg! 1
-  let XR := #[R, nag[0]!, ns[0]!, adj[0]!]
+  let XR := #[R, nag[0]!, ns[0]!, inn[0]!, adj[0]!]
   let idR ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.id_rule
   let letR ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.let_rule
   let mulR ← Rule.mk' ``HMul.hMul.arg_a0a1.HasRevFDerivUpdate_rule
@@ -205,8 +209,8 @@ public def mkEnv (pre : Expr) (n : Nat) : MetaM Env := do
     while e.isLet do e := e.letBody!
     return (e.getArg! 2).appFn!.appFn!
   return {
-    R := R, rc := rc, nagR := nag[0]!, nsR := ns[0]!, adjR := adj[0]!,
-    T := T, nag := nag, ns := ns, adj := adj,
+    R := R, rc := rc, nagR := nag[0]!, nsR := ns[0]!, innR := inn[0]!, adjR := adj[0]!,
+    T := T, nag := nag, ns := ns, inn := inn, adj := adj,
     idR := idR, letR := letR, mulR := mulR,
     compR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.comp_rule,
     convR := ← Rule.mk' ``NumLeanAD.HasRevFDerivUpdate.toHasRevFDeriv,
@@ -220,11 +224,12 @@ public def mkEnv (pre : Expr) (n : Nat) : MetaM Env := do
     smul₁ := ← template mulOut `dy₁ `y, smul₂ := ← template mulOut `dy₂ `z,
     mulOp := primal mulOut, addOp := primal addOut }
 
-/-- `T[s-1]` with its three instances: the type of a context of `s` entries. -/
-public def Env.X (E : Env) (s : Nat) : Array Expr := #[E.T[s-1]!, E.nag[s-1]!, E.ns[s-1]!, E.adj[s-1]!]
+/-- `T[s-1]` with its four instances: the type of a context of `s` entries. -/
+public def Env.X (E : Env) (s : Nat) : Array Expr :=
+  #[E.T[s-1]!, E.nag[s-1]!, E.ns[s-1]!, E.inn[s-1]!, E.adj[s-1]!]
 
-/-- `ℝ` with its three instances. -/
-public def Env.XR (E : Env) : Array Expr := #[E.R, E.nagR, E.nsR, E.adjR]
+/-- `ℝ` with its four instances. -/
+public def Env.XR (E : Env) : Array Expr := #[E.R, E.nagR, E.nsR, E.innR, E.adjR]
 
 /-- `snd^i c : T[s-1-i]` for `i < s`, `c : T[s-1]`. -/
 def Env.snds (E : Env) (s : Nat) (c : Expr) : Array Expr := Id.run do

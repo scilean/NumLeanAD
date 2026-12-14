@@ -182,7 +182,7 @@ projection chain, so a read of an entry of a field writes that entry of the fiel
 
 **The scalar.** `(scalar := R)` names it: a parameter of `S` (`Vector3 (R : Type)`; optional when `S` has one
 parameter), or a fresh name, in which case every declaration takes `{R : Type} [RCLike R]` and every non-scalar
-parameter that is a field type `[NormedAddCommGroup X] [NormedSpace R X] [AdjointSpace R X]`.
+parameter that is a field type `[NormedAddCommGroup X] [NormedSpace R X] [Inner R X] [AdjointSpace R X]`.
 
 **Limits.** A concrete scalar (`structure Vec3 where (x y z : Float64)`) is not supported. Fields must be the
 parameters or concrete types with the three Mathlib classes (no `Nat` or `Bool` fields), not dependent, at least two.

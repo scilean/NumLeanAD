@@ -1215,7 +1215,7 @@ def preOf (Y : Expr) : FwdM Pre := do
   canon (← getPre (← mkPre none Y))
 
 /-- The instances of the domain block of the engine's relation at the type `T` (for
-`HasRevFDerivUpdate`: `NormedAddCommGroup T`, `NormedSpace K T`, `AdjointSpace K T`), in the
+`HasRevFDerivUpdate`: `NormedAddCommGroup T`, `NormedSpace K T`, `Inner K T`, `AdjointSpace K T`), in the
 signature's order: `inst k d` gives the `k`-th from its goal `d`, the binder's type at the
 arguments before it (shared), which is the goal `mkPre` and a lemma's binder ask `synthInst` for. -/
 def domainInsts (T : Expr) (inst : Nat → Expr → FwdM Expr) : FwdM (Array Expr) := do
@@ -2079,7 +2079,7 @@ right-nested tuple in the order of `chains`. `K`, `instK` the scalar and its ins
 def lensOfChains (K instK X : Expr) (chains : Array (Array Name)) : MetaM (Expr × Expr × Expr) := do
   let st ← getStructTable
   let rec ofChain (X : Expr) : List Name → MetaM Expr
-    | [] => mkAppOptM `NumLeanAD.Lens.self #[K, instK, X, none, none, none]
+    | [] => mkAppOptM `NumLeanAD.Lens.self #[K, instK, X, none, none, none, none]
     | proj :: rest => do
       let X ← whnfR X
       let some C := st.fieldTypeOf? proj X
@@ -2157,11 +2157,12 @@ def lensPieces (r : Rule) (us : List Level) (vars : Array Expr) (chains : Array 
     let (ds, ps) := (c.goalPre.getAppArgs, pre₀.getAppArgs)
     let (hL, get, set) ← lensOfChains ds[0]! ds[1]! c.X chains
     let n := `NumLeanAD.HasRevFDerivUpdate.restrictLens
-    let lvls ← constLevels n #[(0, ds[0]!), (2, ds[2]!), (6, ps[6]!), (10, ps[2]!)]
+    -- the relation's prefix is `K`, its instance, then the domain and the codomain, each with its four
+    -- instances; the lemma's binders are `K X Z X₁`: the rule's codomain `Z`, its domain `X₁`
+    let lvls ← constLevels n #[(0, ds[0]!), (2, ds[2]!), (7, ps[7]!), (12, ps[2]!)]
     let lem := Expr.const n lvls
     let args (g' hg : Expr) : Array Expr :=
-      #[ds[0]!, ds[1]!, ds[2]!, ds[3]!, ds[4]!, ds[5]!, ps[6]!, ps[7]!, ps[8]!, ps[9]!,
-        ps[2]!, ps[3]!, ps[4]!, ps[5]!, get, set, hL, fs, g', hg]
+      ds.extract 0 7 ++ ps.extract 7 12 ++ ps.extract 2 7 ++ #[get, set, hL, fs, g', hg]
     let h := mkAppN lem (args f's hs)
     let lty ← instantiateTypeLevelParams (← getConstInfo n).toConstantVal lvls
     -- the conclusion with the rule's output the variable `gv`, beta-reduced at `x`, `get x` the
@@ -3385,6 +3386,12 @@ def zetaLeading (f : Expr) : SymM Expr := do
     | _ => break
   if g == f then return f else Sym.shareCommon g
 
+/-- `k` with room for the instances of the engine's tuples: a let telescope's context is a nested product whose
+size is the program's, and an `Inner` instance at a tensor counts about twenty towards `synthInstance.maxSize`
+(default 128), so that five tensors in a context exceed it. -/
+def withTupleInsts {α : Type} (k : MetaM α) : MetaM α :=
+  withOptions (fun o => synthInstance.maxSize.set o (max 4096 (synthInstance.maxSize.get o))) k
+
 /-- `f'` and a proof of `goal f'` for `goal = @R K _ X _ _ Y _ _ f`, the relation applied to
 everything but the output, `f'` normalized on emit unless `normalize := false` (the Phase 1
 output, each node's raw output bound as `let p := …`), with the propositional tier unless
@@ -3392,7 +3399,7 @@ output, each node's raw output bound as `let p := …`), with the propositional 
 by instance synthesis, else the rule fails (`discharge`). Nothing is checked: the consumer's
 kernel check is the only check. -/
 def synthFwd (goal : Expr) (normalize := true) (simp := true)
-    (discharge? : Option Discharger := none) : MetaM Result := SymM.run do
+    (discharge? : Option Discharger := none) : MetaM Result := withTupleInsts <| SymM.run do
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"

@@ -1189,8 +1189,8 @@ autodiff softplus in x
 info: @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v : R), 1 + ROps.exp v ≠ 0) →
-    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
-      (b0f : V → R^[n]) {b0f' : V → R^[n] × (R^[n] → V)},
+    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+      [inst_8 : AdjointSpace R V] (b0f : V → R^[n]) {b0f' : V → R^[n] × (R^[n] → V)},
       HasRevFDeriv R b0f b0f' →
         HasRevFDeriv R (fun v => softplus.jitOfFn_1.reads_b0 (b0f v)) fun v =>
           let x := b0f' v;
@@ -1241,8 +1241,8 @@ info: @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [
   [inst_1 : KernelOps R] (p0 : R) [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v v_1 : R), v * v + v_1 * v_1 + p0 ≠ 0) →
     (∀ (v v_1 : R), ROps.sqrt (v * v + v_1 * v_1 + p0) ≠ 0) →
-      ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
-        (b0f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)},
+      ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+        [inst_8 : AdjointSpace R V] (b0f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)},
         HasRevFDeriv R b0f b0f' →
           HasRevFDeriv R (fun v => unitFst.jitOfFn_1.reads_b0 p0 (b0f v)) fun v =>
             let x := b0f' v;
@@ -1485,8 +1485,9 @@ autodiff normRatio in x y (assuming := (hpos : ∀ a : R, 0 < a))
 info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v v_1 : R), 0 + v * v + v_1 * v_1 ≠ 0) →
-    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : _root_.AdjointSpace R V]
-      (b0f b1f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)} {b1f' : V → R^[n * 2] × (R^[n * 2] → V → V)},
+    ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+      [inst_8 : AdjointSpace R V] (b0f b1f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)}
+      {b1f' : V → R^[n * 2] × (R^[n * 2] → V → V)},
       HasRevFDeriv R b0f b0f' →
         HasRevFDerivUpdate R b1f b1f' →
           HasRevFDeriv R (fun v => normRatio.jitOfFn_1.reads_b0b1 (b0f v) (b1f v)) fun v =>

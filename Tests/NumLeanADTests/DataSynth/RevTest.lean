@@ -22,12 +22,12 @@ open Lean Meta Elab NumLeanAD.DataSynth NumLeanADTests
 /-- A function of three arguments, for a rule with three function premises. -/
 def fma3 (a b c : ℝ) : ℝ := a * b + c
 
-open NumLeanAD in
+open NumLeanAD NumLean in
 /-- `fma3` composed with three functions of `x`: the rule of `a * b + c` through the generic
 rules of `*` and `+`, whose output is their composition. -/
 @[data_synth]
 theorem fma3.arg_a0a1a2.HasRevFDerivUpdate_rule {X : Type} [NormedAddCommGroup X]
-    [NormedSpace ℝ X] [AdjointSpace ℝ X] (f g k : X → ℝ) (f' g' k')
+    [NormedSpace ℝ X] [Inner ℝ X] [AdjointSpace ℝ X] (f g k : X → ℝ) (f' g' k')
     (hf : HasRevFDerivUpdate ℝ f f') (hg : HasRevFDerivUpdate ℝ g g')
     (hk : HasRevFDerivUpdate ℝ k k') :
     HasRevFDerivUpdate ℝ (fun x => fma3 (f x) (g x) (k x))

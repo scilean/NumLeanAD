@@ -31,11 +31,13 @@ accumulating form `HasRevFDerivTapeUpdate` (`fB : τ → Y → X → X`, adding 
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace)
+
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
 variable (K) in
 /-- `fP x = (f x, t)` and `fB t` is the adjoint of the derivative of `f` at `x`: the closure

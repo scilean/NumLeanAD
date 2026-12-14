@@ -777,7 +777,7 @@ theorem hasAdjoint_tanRun_one (rules : List PrimRule) (acts : Nat → Bool) (hr 
       (fun j : J => (IndexType.toFin j).val) (K.bctx params (Ins.views K.bufs bufs) i od))
     (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
       (fun w : Tensor R O => K.pullOne p (K.off a) rules acts params bufs xs w 0 I) := by
   refine hasAdjoint_tanRun_of_cot K rules acts hr hcl params bufs xs I O h hS ha rel hC D hD _ fun w φ' hφ j => ?_
   rw [getElem_pullOne_sum K p (K.off a) rules acts hr hcl params bufs xs w 0 I hO hS rel hC φ' hφ j,

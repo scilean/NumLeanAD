@@ -29,20 +29,29 @@ the relations and the functions.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint adjoint)
+
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
 /-- `let y := v; f y` as an application: what the reverse engine matches a `let` under a binder as,
 where a node has no let levels (`Fwd.lean`, `visit`), so that its two rules, `letIn_rule` and
 `letIn_const_rule`, are ordinary rules. -/
 @[inline] def letIn {α : Sort*} {β : Sort*} (v : α) (f : α → β) : β := f v
 
+/-! `[AdjointSpace K X] [AdjointSpace K Y]` are arguments of the relations, `revFDeriv` and `revFDerivUpdate` although
+only the inner products occur in them: they are the laws under which the adjoint is unique, every rule needs them, and
+the engine takes the instances of a domain from the arguments of the goal (`domainInsts`, `Fwd.lean`). -/
+
 variable (K)
 @[data_synth out f' in f]
-structure HasRevFDeriv (f : X → Y) (f' : X → Y×(Y→X)) where
+structure HasRevFDeriv
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+    (f : X → Y) (f' : X → Y×(Y→X)) where
   val : ∀ x, (f' x).1 = f x
   deriv : ∃ df : X → X →L[K] Y,
       (∀ x, HasFDerivAt f (df x) x)
@@ -50,7 +59,10 @@ structure HasRevFDeriv (f : X → Y) (f' : X → Y×(Y→X)) where
       (∀ x, HasAdjoint K (df x) (f' x).2)
 
 @[data_synth out f' in f]
-structure HasRevFDerivUpdate (f : X → Y) (f' : X → Y×(Y→X→X)) where
+structure HasRevFDerivUpdate
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+    (f : X → Y) (f' : X → Y×(Y→X→X)) where
   val : ∀ x, (f' x).1 = f x
   deriv : ∃ df : X → X →L[K] Y,
     (∀ x, HasFDerivAt f (df x) x)
@@ -64,7 +76,10 @@ variable {K}
 variable (K) in
 /-- The value and the pullback: `revFDeriv K f x = (f x, (fderiv K f x)†)`. -/
 noncomputable
-def revFDeriv (f : X → Y) (x : X) : Y×(Y→X) := (f x, adjoint K (fun dx => fderiv K f x dx))
+def revFDeriv
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+    (f : X → Y) (x : X) : Y×(Y→X) := (f x, adjoint K (fun dx => fderiv K f x dx))
 
 ----------------------------------------------------------------------------------------------------
 -- API for constructing and deconstructing HasRevFDeriv(Update)  -----------------------------------
@@ -92,7 +107,10 @@ variable (K) in
 (fderiv K f x)† dy)`, the function `HasRevFDerivUpdate` characterizes; `revFDerivUpdate_simproc`
 rewrites it to the engine's program, whose pullback accumulates into `dx` in place (E17). -/
 noncomputable
-def revFDerivUpdate (f : X → Y) (x : X) : Y×(Y→X→X) :=
+def revFDerivUpdate
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+    (f : X → Y) (x : X) : Y×(Y→X→X) :=
   (f x, fun dy dx => dx + adjoint K (fun dx => fderiv K f x dx) dy)
 
 theorem revFDerivUpdate_from_hasRevFDerivUpdate {f : X → Y} {f'}

@@ -74,8 +74,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a x p' =>
 /--
 info: @scale.arg_ax.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
   [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
-  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R)
-  (g : V → R^[n]) {f' : V → R × (R → V)} {g' : V → R^[n] × (R^[n] → V → V)},
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+  [inst_8 : NumLean.AdjointSpace R V] (f : V → R) (g : V → R^[n]) {f' : V → R × (R → V)}
+  {g' : V → R^[n] × (R^[n] → V → V)},
   HasRevFDeriv R f f' →
     HasRevFDerivUpdate R g g' →
       HasRevFDeriv R (fun v => scale (f v) (g v)) fun v =>
@@ -122,8 +123,8 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 /--
 info: @normSq.arg_x.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
   [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
-  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R^[n])
-  {f' : V → R^[n] × (R^[n] → V)},
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+  [inst_8 : NumLean.AdjointSpace R V] (f : V → R^[n]) {f' : V → R^[n] × (R^[n] → V)},
   HasRevFDeriv R f f' →
     HasRevFDeriv R (fun v => normSq (f v)) fun v =>
       let x := f' v;
@@ -200,8 +201,9 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
 /--
 info: @axpy3.arg_axy.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
   [inst_2 : NumLean.LawfulROps R] [inst_3 : NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R]
-  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : AdjointSpace R V] (f : V → R)
-  (g h : V → R^[n]) {f' : V → R × (R → V)} {g' h' : V → R^[n] × (R^[n] → V → V)},
+  {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
+  [inst_8 : NumLean.AdjointSpace R V] (f : V → R) (g h : V → R^[n]) {f' : V → R × (R → V)}
+  {g' h' : V → R^[n] × (R^[n] → V → V)},
   HasRevFDeriv R f f' →
     HasRevFDerivUpdate R g g' →
       HasRevFDerivUpdate R h h' →
@@ -536,7 +538,8 @@ fun {R Rs} [RealModelOps R Rs] x =>
 /--
 info: half.arg_x.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs] [ToReal R] [NumLean.LawfulROps R]
   [NumLean.LawfulTensorRingOps Rs R] [NumLean.LawfulTensorKernelOps Rs R] {V : Type} [NormedAddCommGroup V]
-  [NormedSpace R V] [AdjointSpace R V] (f : V → R) {f' : V → R × (R → V)} (hf : HasRevFDeriv R f f') :
+  [NormedSpace R V] [Inner R V] [NumLean.AdjointSpace R V] (f : V → R) {f' : V → R × (R → V)}
+  (hf : HasRevFDeriv R f f') :
   HasRevFDeriv R (fun v => half (f v)) fun v =>
     let x := f' v;
     let a := x.1;
@@ -752,7 +755,6 @@ warning: declaration uses `sorry`
 #guard_msgs in
 autodiff invDot in a x (rules := rev) (unsafe := true)
 
-
 /-! ### A structural recursion: the derivative goes through it -/
 
 /-- `x^(n+1)` of a vector's squared norm, by recursion on `n`. -/
@@ -797,7 +799,6 @@ def everyOther {R Rs : Type} [RealModelOps R Rs] : (n : ℕ) → (x : R) → R
   | 0, x => x
   | 1, x => x
   | n + 2, x => x * everyOther n x
-
 
 /-! ### `(subsets := true)`
 

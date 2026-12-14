@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Mathlib
-public import NumLeanAD.Mathlib.AdjointSpace.Basic
 public import NumLeanAD.Mathlib.AdjointSpace.Adjoint
 public import NumLeanAD.Mathlib.Analysis.BoundedBilinear
 public import NumLeanAD.Meta.Notation.LetPrime

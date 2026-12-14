@@ -15,8 +15,8 @@ lawful tier `[ToReal R] [LawfulRealModelOps R]`. So no derivative can be stated 
 
 * **Rules are Mathlib-typed theorems at a generic lawful `R`.** Nothing is special to `ℝ` or `Float64`. A rule takes
   `letI := rclikeOfOps R`, which puts `R^[n]` in the analytic hierarchy: `NormedSpace R`, `InnerProductSpace R` with
-  `inner x y = x.dot y` by `rfl`, and `AdjointSpace R` through NumLeanAD's generic instance (`Rules/NumLean/Basic.lean`
-  pins these at a generic `R` and at `ℝ`).
+  `inner x y = x.dot y` by `rfl`, and `AdjointSpace R` through NumLean's instance of an inner product space
+  (`Rules/NumLean/Basic.lean` pins these at a generic `R` and at `ℝ`).
 * **Programs use the operations classes only.** A derivative program is computed under the lawful assumptions and then
   freed of them by `assuming` (below). Running it at `Float64` is instantiation; its theorem holds at every lawful
   scalar.
@@ -33,8 +33,9 @@ so `assuming`'s normalization and the `rfl`s at `ℝ` see through it.
 `AddCommGroup` of a tensor (NumLean's `Tensor.instAddCommGroup` takes `Star R`). The instance found is the operations'
 `star`, so `assuming` has one instance fewer to normalize.
 
-NumLean has its own `NumLean.AdjointSpace` and `NumLean.HasAdjoint`, distinct from NumLeanAD's. The rules use
-NumLeanAD's, name it `_root_.AdjointSpace`, and never `open NumLean` wholesale. Unifying the two is NumLean's open gap.
+`AdjointSpace`, `HasAdjoint`, `adjoint` and the norms (`‖x‖₂`, `‖x‖₂²` of `RNorm`) are NumLean's. `AdjointSpace K X` is
+a proposition about a given `[Inner K X]`, so every space of a reverse relation carries both instances, and the laws are
+found for whatever inner product the space has. A rule file opens the names it uses, never `open NumLean` wholesale.
 
 ## `assuming`
 
@@ -170,7 +171,8 @@ its isometry to `α × β`, gives the `MProd.mk`/`fst`/`snd` rules, and rewrites
 NumLean's `SmallTensor R s` has a fixed shape and is unrolled at `Float64`. `Rules/NumLean/SmallTensor/Basic.lean`
 puts it in the analytic hierarchy at an `RCLike R`: the inner product is pulled back from `EuclideanSpace R (FinHTuple
 s)` along `linearEquivFun`, and at `letI := rclikeOfOps R` NumLean's `+` and `•` are the module's. NumLean's own
-`Inner R (SmallTensor R h(n))` (`dot`) is not definitionally the hierarchy's, so lemmas name `instInnerOfAdjointSpace`.
+`Inner R (SmallTensor R h(n))` (`dot`) is the one instance resolution finds for vectors; `instAdjointSpace` proves the
+laws for it, and `inner_eq_dot` that it is the inner product pulled back.
 `SmallTensor/Rules.lean` has the rules `ba` needs: `ofFn1`, reads at a `Nat` index (the bound a side condition) and at
 a `Fin` index, `dot`, `cross₃`, and `•` by a varying scalar. A small vector is a value, not a buffer: its cotangents are
 built with `ofFn1` and added, never updated in place.
@@ -199,8 +201,8 @@ Every Tensor rule has two test files in `Tests/NumLeanADNumLeanTests/`:
 
 ## Open
 
-* **NumLean's gaps.** NumLean has a second `AdjointSpace` class, and the zero laws of the products and the fast
-  `Star` instance (`starOfRCOps`) belong in NumLean. These are NumLean's to close.
+* **NumLean's gaps.** The zero laws of the products and the fast `Star` instance (`starOfRCOps`) belong in NumLean.
+  These are NumLean's to close.
 * **The engine's limits** the rules work around: E1 (a constant scalar), E3 (the generic `•`), E4 (product index
   types), E5 (bundled classes), E12 (the accumulator's position), and three or more `mut` variables in a loop.
   `docs/design/engine-limits.md`.

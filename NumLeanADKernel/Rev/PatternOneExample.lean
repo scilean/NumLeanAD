@@ -123,7 +123,7 @@ variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type
 /-- **The five-point stencil on a matrix: the one launch is the adjoint of the tangent launch.** The pullback
 is one launch over the entries of the matrix, from zero; no slot buffer. -/
 example (ny nx : Nat) (u : R^[ny, nx]) : letI := rclikeOfOps R
-    _root_.HasAdjoint R
+    HasAdjoint R
       (fun du : R^[ny, nx] => lap2K.tanRun lap2.fwdRules allActive ((ny : Int), (nx : Int), ()) () (↑u, ())
         (↑du, ()) (Fin ny × Fin nx) (Fin ny × Fin nx) (Nat.mul_one _))
       (fun w : R^[ny, nx] => lap2K.pullOne (lap2K.patAt 0) (lap2K.off 0) lap2.fwdRules allActive

@@ -42,6 +42,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps TensorKernelOps LawfulTensorKernelOps IndexType)
 open NumLean.ToReal (toReal)
@@ -88,14 +90,14 @@ set_option linter.unusedVariables false in
 theorem hasRevFDeriv_comp_grad {F : R^[n] → R} {grad : R^[n] → R^[n]} :
     letI := rclikeOfOps R
     ∀ (hF : ∀ x, HasFDerivAt F (innerSL R (grad x)) x)
-      [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n]) {f'}
+      [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n]) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun w => F (f w))
       (fun w =>
         let' (x, df) := f' w
         (F x, fun dr => df (dr • grad x))) := by
   letI := rclikeOfOps R
-  intro hF _ _ f f' hf
+  intro hF _ _ _ f f' hf
   obtain ⟨hfv, df, hfd, hfa⟩ := hf
   refine ⟨fun w => ?_, fun w => (innerSL R (grad (f w))).comp (df w), fun w => ?_, fun w => ?_⟩
   · simp only [hfv]
@@ -114,14 +116,14 @@ set_option linter.unusedVariables false in
 theorem hasRevFDerivUpdate_comp_grad {F : R^[n] → R} {grad : R^[n] → R^[n]} :
     letI := rclikeOfOps R
     ∀ (hF : ∀ x, HasFDerivAt F (innerSL R (grad x)) x)
-      [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n]) {f'}
+      [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n]) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun w => F (f w))
       (fun w =>
         let' (x, df) := f' w
         (F x, fun dr dw => df (dr • grad x) dw)) := by
   letI := rclikeOfOps R
-  intro hF _ _ f f' hf
+  intro hF _ _ _ f f' hf
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   refine ⟨fun w => ?_, fun w => (innerSL R (grad (f w))).comp (df w), fun w => ?_,
     fun w => (df' w).comp ((ContinuousLinearMap.id R R).smulRight (grad (f w))),
@@ -288,7 +290,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.sumExp.arg_x.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n]) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n]) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun w => (f w).sumExp)
       (fun w =>
@@ -300,7 +302,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.sumExp.arg_x.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n]) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n]) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun w => (f w).sumExp)
       (fun w =>
@@ -325,7 +327,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.logSumExp.arg_x.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n + 1]) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n + 1]) {f'}
       (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun w => (f w).logSumExp)
       (fun w =>
@@ -337,7 +339,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.logSumExp.arg_x.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R^[n + 1]) {f'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R^[n + 1]) {f'}
       (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun w => (f w).logSumExp)
       (fun w =>

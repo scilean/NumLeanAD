@@ -26,13 +26,15 @@ forward engine runs `HasVecFwdFDeriv`; `docs/design/vectorized.md`.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace adjoint)
+
 open VecTangent
 
 variable
   {K : Type*} [RCLike K] {I : Type*}
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
   {XI : Type*} [BatchOps XI] [SMul K XI] [VecTangent K I X XI]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
   {YI : Type*} [BatchOps YI] [SMul K YI] [VecTangent K I Y YI]
 
 variable (K I) in

@@ -155,7 +155,7 @@ theorem hasAdjoint_tanRun_direct (rules : List PrimRule) (acts : Nat → Bool) (
         (AnyBuf.ofTensor (A w)).view.read (((IndexType.toFin i).val * K.slots + s : Nat) : Int)
           = K.cotOf φ' (AnyBuf.ofTensor w).view i s) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
       (fun w : Tensor R O => K.ofSlots I (A w) J hn) := by
   refine hasAdjoint_tanRun_of_cot K rules acts hr hcl params bufs xs I O h hS ha r hC D hD _ fun w φ' hφ j => ?_
   obtain ⟨h1, i, k, hbw, hpos⟩ := AccessPattern.Lemmas.Direct.bwd_eq hd (hC 0 []) j
@@ -184,7 +184,7 @@ theorem hasAdjoint_tanRun_tape_direct (rules : List PrimRule) (acts : Nat → Bo
     (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view)
     (hd : p.Direct) (hs : K.slots = p.slots) (ho : K.off a = 0) (hn : nI * K.slots = nJ) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
       (fun w : Tensor R O => K.ofSlots I (K.slotBufTape st params bufs xs w I) J hn) := by
   refine hasAdjoint_tanRun_direct K rules acts hr hcl params bufs xs I O h hS ha r hC D hD hd hs ho hn _
     fun w φ' hφ i s hlt => ?_
@@ -208,7 +208,7 @@ theorem hasAdjoint_tanRun_slots_direct (rules : List PrimRule) (acts : Nat → B
     (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view)
     (hd : p.Direct) (hs : K.slots = p.slots) (ho : K.off a = 0) (hn : nI * K.slots = nJ) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
       (fun w : Tensor R O => K.ofSlots I (K.slotBuf rules acts params bufs xs w I) J hn) := by
   refine hasAdjoint_tanRun_direct K rules acts hr hcl params bufs xs I O h hS ha r hC D hD hd hs ho hn _
     fun w φ' hφ i s hlt => ?_

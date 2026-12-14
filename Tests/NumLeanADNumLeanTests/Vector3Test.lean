@@ -35,6 +35,8 @@ set_option autoImplicit false
 -- Mathlib has a `Vector3`; this one lives in the tests' namespace.
 namespace NumLeanADNumLeanTests
 
+open NumLean (AdjointSpace)
+
 structure Vector3 (R : Type) where
   x : R
   y : R
@@ -116,7 +118,8 @@ info: @z.arg_self.HasFwdFDeriv_simple_rule : ∀ {R : Type} [inst : RCLike R],
 
 /--
 info: @mk.arg_a0a1a2.HasRevFDerivUpdate_comp_rule : ∀ {R : Type} [inst : RCLike R] {W : Type} [inst_1 : NormedAddCommGroup W]
-  [inst_2 : NormedSpace R W] [inst_3 : AdjointSpace R W] (f0 f1 f2 : W → R) {f0' f1' f2' : W → R × (R → W → W)},
+  [inst_2 : NormedSpace R W] [inst_3 : Inner R W] [inst_4 : AdjointSpace R W] (f0 f1 f2 : W → R)
+  {f0' f1' f2' : W → R × (R → W → W)},
   HasRevFDerivUpdate R f0 f0' →
     HasRevFDerivUpdate R f1 f1' →
       HasRevFDerivUpdate R f2 f2' →

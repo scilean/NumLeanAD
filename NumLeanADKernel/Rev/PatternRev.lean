@@ -432,7 +432,7 @@ theorem hasAdjoint_tanRun_of_cot (rules : List PrimRule) (acts : Nat → Bool) (
       ∀ j : J, (PB w)[j] = ∑ k' ∈ Finset.range (r.bcount j),
         r.bterm (fun i k _ => K.cotOf φ' (AnyBuf.ofTensor w).view i (K.off a + k)) j k') :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h) PB := by
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h) PB := by
   letI := rclikeOfOps R
   let := IndexType.fintype I
   let := IndexType.fintype J
@@ -552,7 +552,6 @@ theorem hasAdjoint_tanRun_of_cot (rules : List PrimRule) (acts : Nat → Bool) (
   | none => exact zero_mul _
   | some ik => rfl
 
-
 /-- **Reverse mode of a launch that reads its inputs through access patterns, one input at a time.** For the
 input number `a`, whose pattern `p` computes a relation `r` with its transpose (the items and the sources
 numbered row-major), and tangents `D dx` of the inputs that are the tensor `dx` at that input and zero at the
@@ -570,7 +569,7 @@ theorem hasAdjoint_tanRun (rules : List PrimRule) (acts : Nat → Bool) (hr : �
       (fun j : J => (IndexType.toFin j).val) (K.bctx params (Ins.views K.bufs bufs) i od))
     (D : Tensor R J → Ins R K.xTys) (hD : ∀ dx, InsOnly x (D dx) (AnyBuf.ofTensor dx).view) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
+    HasAdjoint R (fun dx : Tensor R J => K.tanRun rules acts params bufs xs (D dx) I O h)
       (fun w : Tensor R O => K.gather p (K.off a) params bufs (K.slotBuf rules acts params bufs xs w I) 0) := by
   refine hasAdjoint_tanRun_of_cot K rules acts hr hcl params bufs xs I O h hS ha r hC D hD _ fun w φ' hφ j => ?_
   rw [getElem_gather_sum K p _ params bufs _ 0 r _ hC j, Tensor.Lemmas.getElem_zero, zero_add]

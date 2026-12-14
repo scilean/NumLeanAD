@@ -38,6 +38,8 @@ among the variables is read and pulled back in place, one entry per step.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 universe u v
 
 namespace MProd
@@ -125,34 +127,11 @@ end Normed
 
 section Adjoint
 
-variable {K : Type*} [RCLike K] [NormedAddCommGroup α] [NormedAddCommGroup β] [NormedSpace K α]
-  [NormedSpace K β] [AdjointSpace K α] [AdjointSpace K β]
+variable {K : Type*} [RCLike K] [Inner K α] [Inner K β]
 
 /-- The inner product of `α × β`, through `toProd`. -/
-@[instance_reducible]
-noncomputable def innerCore : InnerProductSpace.Core K (MProd α β) where
+noncomputable instance : Inner K (MProd α β) where
   inner p q := inner K (toProd p) (toProd q)
-  conj_inner_symm p q :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).conj_inner_symm (toProd p) (toProd q)
-  re_inner_nonneg p := (inferInstance : InnerProductSpace.Core K (α × β)).re_inner_nonneg (toProd p)
-  add_left p q r :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).add_left (toProd p) (toProd q) (toProd r)
-  smul_left p q a :=
-    (inferInstance : InnerProductSpace.Core K (α × β)).smul_left (toProd p) (toProd q) a
-  definite p h :=
-    toProd_injective ((inferInstance : InnerProductSpace.Core K (α × β)).definite (toProd p) h)
-
-theorem innerCore_inner (p q : MProd α β) :
-    (innerCore (K := K)).inner p q = inner K (toProd p) (toProd q) := rfl
-
-/-- The adjoint space of `α × β`, through `toProd`. -/
-noncomputable instance : AdjointSpace K (MProd α β) where
-  norm₂ p := Norm₂.norm₂ (toProd p)
-  core := innerCore
-  norm₂_sq_eq_re_inner p := AdjointSpace.norm₂_sq_eq_re_inner (𝕜 := K) (toProd p)
-  inner_top_equiv_norm := by
-    obtain ⟨c, d, hc, hd, h⟩ := AdjointSpace.inner_top_equiv_norm (𝕜 := K) (E := α × β)
-    exact ⟨c, d, hc, hd, fun p => h (toProd p)⟩
 
 theorem inner_def (p q : MProd α β) : inner K p q = inner K (toProd p) (toProd q) := rfl
 
@@ -167,6 +146,20 @@ theorem hasAdjoint_ofProd : HasAdjoint K (ofProd (α := α) (β := β)) toProd :
   intro x y
   cases x
   rfl
+
+variable [NormedAddCommGroup α] [NormedAddCommGroup β] [NormedSpace K α] [NormedSpace K β]
+  [AdjointSpace K α] [AdjointSpace K β]
+
+/-- The adjoint space of `α × β`, through `toProd`. -/
+instance : AdjointSpace K (MProd α β) where
+  conj_inner_symm p q := AdjointSpace.conj_inner_symm (toProd p) (toProd q)
+  re_inner_nonneg p := AdjointSpace.re_inner_nonneg (toProd p)
+  add_left p q r := AdjointSpace.add_left (toProd p) (toProd q) (toProd r)
+  smul_left p q a := AdjointSpace.smul_left (toProd p) (toProd q) a
+  definite p h := toProd_injective (AdjointSpace.definite (toProd p) h)
+  inner_top_equiv_norm := by
+    obtain ⟨c, d, hc, hd, h⟩ := AdjointSpace.inner_top_equiv_norm (𝕜 := K) (E := α × β)
+    exact ⟨c, d, hc, hd, fun p => h (toProd p)⟩
 
 end Adjoint
 
@@ -184,11 +177,11 @@ open _root_.NumLeanAD.MProd (toProd ofProd toProdCLE ofProdCLE hasAdjoint_toProd
 -- `MProd Y Z` puts `Y` and `Z` in one universe.
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type v} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type v} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type v} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type v} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.mk.arg_a0a1.HasFwdFDeriv_comp_rule {f : X → Y} {g : X → Z} {f' g'}
     (hf : HasFwdFDeriv K f f') (hg : HasFwdFDeriv K g g') :
@@ -209,7 +202,7 @@ theorem MProd.mk.arg_a0a1.HasFwdFDeriv_comp_rule {f : X → Y} {g : X → Z} {f'
       ContinuousLinearMap.prod_apply]
     rfl
 
-omit [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.fst.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K (fun p : MProd Y Z => p.1) (fun p dp => (p.1, dp.1)) := by
@@ -220,7 +213,7 @@ theorem MProd.fst.arg_self.HasFwdFDeriv_proj_rule :
   · intro p dp
     rfl
 
-omit [AdjointSpace K Y] [AdjointSpace K Z] in
+omit [Inner K Y] [AdjointSpace K Y] [Inner K Z] [AdjointSpace K Z] in
 @[data_synth]
 theorem MProd.snd.arg_self.HasFwdFDeriv_proj_rule :
     HasFwdFDeriv K (fun p : MProd Y Z => p.2) (fun p dp => (p.2, dp.2)) := by
@@ -362,27 +355,27 @@ theorem MProd.decomposition_snd :
   adj₁ := HasAdjoint.snd hasAdjoint_toProd
 
 theorem HasRevFDerivUpdate.restrict.MProd.fst
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     (g : Y → W) {g'} (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K (fun p : MProd Y Z => g p.1)
       (fun p => let' (w, dg) := g' p.1; (w, fun dw dp => ⟨dg dw dp.1, dp.2⟩)) :=
   HasRevFDerivUpdate.restrict MProd.decomposition_fst g hg
 
 theorem HasRevFDerivUpdate.restrict.MProd.snd
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     (g : Z → W) {g'} (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K (fun p : MProd Y Z => g p.2)
       (fun p => let' (w, dg) := g' p.2; (w, fun dw dp => ⟨dp.1, dg dw dp.2⟩)) :=
   HasRevFDerivUpdate.restrict MProd.decomposition_snd g hg
 
 theorem Lens.step.MProd.fst
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     {g : Y → W} {s : W → Y → Y} (h : Lens K g s) :
     Lens K (fun p : MProd Y Z => g p.1) (fun a p => ⟨s a p.1, p.2⟩) :=
   Lens.comp MProd.decomposition_fst h
 
 theorem Lens.step.MProd.snd
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     {g : Z → W} {s : W → Z → Z} (h : Lens K g s) :
     Lens K (fun p : MProd Y Z => g p.2) (fun a p => ⟨p.1, s a p.2⟩) :=
   Lens.comp MProd.decomposition_snd h

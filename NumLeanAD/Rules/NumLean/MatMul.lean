@@ -31,6 +31,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
 open scoped NumLean
@@ -173,7 +175,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[n, m]) (g : X → R^[m, k]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => (f w) *ᵥ (g w))
@@ -187,7 +189,7 @@ theorem Tensor.matMul.arg_a0a1.HasRevFDeriv_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
@@ -211,7 +213,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[n, m]) (g : X → R^[m, k]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => (f w) *ᵥ (g w))
@@ -225,7 +227,7 @@ theorem Tensor.matMul.arg_a0a1.HasRevFDerivUpdate_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
@@ -292,7 +294,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[n, m]) (g : X → Tensor R (Fin m × (Fin a × Fin b))) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => (f w) *ᵥ (g w))
@@ -306,7 +308,7 @@ theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDeriv_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)
@@ -330,7 +332,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[n, m]) (g : X → Tensor R (Fin m × (Fin a × Fin b))) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => (f w) *ᵥ (g w))
@@ -344,7 +346,7 @@ theorem Tensor.matMul.arg_a0a1.blockCols.HasRevFDerivUpdate_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_matMul (R := R) (Rs := Rs) (I := Fin n) (J := Fin m)

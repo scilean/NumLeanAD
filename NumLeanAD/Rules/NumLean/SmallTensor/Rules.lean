@@ -30,6 +30,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint inner_pi_def)
+
 open NumLean (SmallTensor SmallTensorOps ROps ToReal LawfulROps)
 open NumLean.Tensor (Rank Shape)
 open NumLeanAD.SmallTensorAD
@@ -65,7 +67,7 @@ theorem hasAdjoint_ofFn1 :
   letI := rclikeOfOps R
   constructor
   intro f dy
-  rw [pi_inner_apply', inner_eq_sum_fin]
+  rw [inner_pi_def, inner_eq_sum_fin]
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [SmallTensor.Lemmas.getElem_ofFn1, RCLike.inner_apply]
 
@@ -105,11 +107,10 @@ theorem hasAdjoint_getElem (k : ℕ) (hk : k < n) :
   · intro h
     exact absurd (Finset.mem_univ _) h
 
-
 /-- The inner product of vectors is `dotProduct` of their entries (a real scalar: no conjugate). -/
 theorem inner_eq_dotProduct (x y : SmallTensor R h(n)) :
     letI := rclikeOfOps R
-    @inner R (SmallTensor R h(n)) instInnerOfAdjointSpace x y =
+    inner R x y =
       dotProduct (SmallTensor.vecEquiv x) (SmallTensor.vecEquiv y) := by
   letI := rclikeOfOps R
   rw [inner_eq_sum_fin, dotProduct]
@@ -123,7 +124,7 @@ theorem isBoundedBilinearMap_dot :
     IsBoundedBilinearMap R (fun p : SmallTensor R h(n) × SmallTensor R h(n) => p.1.dot p.2) := by
   letI := rclikeOfOps R
   have e : (fun p : SmallTensor R h(n) × SmallTensor R h(n) => p.1.dot p.2) =
-      fun p => @inner R (SmallTensor R h(n)) instInnerOfAdjointSpace p.1 p.2 :=
+      fun p => @inner R (SmallTensor R h(n)) InnerProductSpace.toInner p.1 p.2 :=
     funext fun p => (inner_eq_dot p.1 p.2).symm
   rw [e]
   exact {
@@ -146,7 +147,8 @@ theorem hasAdjoint_dot_right (y : SmallTensor R h(n)) :
   letI := rclikeOfOps R
   constructor
   intro v dr
-  rw [← inner_eq_dot y v, inner_smul_left, RCLike.inner_apply, mul_comm]
+  rw [AdjointSpace.inner_smul_left, RCLike.inner_apply, mul_comm]
+  rfl
 
 /-- The adjoint of `v ↦ v.dot z` is `dr ↦ dr • z`. -/
 theorem hasAdjoint_dot_left (z : SmallTensor R h(n)) :
@@ -155,9 +157,9 @@ theorem hasAdjoint_dot_left (z : SmallTensor R h(n)) :
   letI := rclikeOfOps R
   constructor
   intro v dr
-  rw [← inner_eq_dot v z, inner_smul_left, ← inner_conj_symm z v, RCLike.inner_apply]
+  rw [AdjointSpace.inner_smul_left, ← AdjointSpace.inner_conj_symm z v, RCLike.inner_apply]
   simp only [conj_eq_self]
-  rw [mul_comm]
+  exact mul_comm _ _
 
 /-- `cross₃` as a bilinear map: Mathlib's `⨯₃` along `vecEquiv` (`vecEquiv_cross₃`). -/
 noncomputable def cross₃LM :
@@ -208,30 +210,28 @@ set_option linter.unusedVariables false in
 /-- The adjoint of `dw ↦ c • g dw` at a real scalar: `dy ↦ g' (c • dy)` (no `conj`). -/
 theorem hasAdjoint_smul_left' {X : Type*} [NormedAddCommGroup X] :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (c : R) {g : X → SmallTensor R h(n)} {g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (c : R) {g : X → SmallTensor R h(n)} {g'}
       (hg : HasAdjoint R g g'),
     HasAdjoint R (fun dw => c • g dw) (fun dy => g' (c • dy)) := by
   letI := rclikeOfOps R
-  intro _ _ c g g' hg
+  intro _ _ _ c g g' hg
   refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.smul_left c hg) ?_
   funext dy
   rw [conj_eq_self, ← hg.map_smul]
 
 set_option linter.unusedVariables false in
-/-- The adjoint of `dw ↦ f dw • x` at a real scalar: `dy ↦ f' (x.dot dy)` (no `conj`, and `dot`,
-not the inner product of the analytic hierarchy, which is not NumLean's `SmallTensor.instInner`). -/
+/-- The adjoint of `dw ↦ f dw • x` at a real scalar: `dy ↦ f' (x.dot dy)` (no `conj`). -/
 theorem hasAdjoint_smul_right' {X : Type*} [NormedAddCommGroup X] :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (x : SmallTensor R h(n)) {f : X → R} {f'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (x : SmallTensor R h(n)) {f : X → R} {f'}
       (hf : HasAdjoint R f f'),
     HasAdjoint R (fun dw => f dw • x) (fun dy => f' (x.dot dy)) := by
   letI := rclikeOfOps R
-  intro _ _ x f f' hf
+  intro _ _ _ x f f' hf
   refine HasAdjoint.congr_adj _ _ _ (HasAdjoint.smul_right x hf) ?_
   funext dy
-  rw [conj_eq_self, inner_eq_dot]
-  congr 1
-  rw [← inner_eq_dot, ← inner_eq_dot, ← inner_conj_symm, conj_eq_self]
+  rw [AdjointSpace.inner_conj_symm]
+  rfl
 
 end SmallTensorAD
 
@@ -275,7 +275,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.ofFn1.arg_f.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Fin n → R)
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → Fin n → R)
       {f' : Fin n → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDeriv R (fun x => (SmallTensor.ofFn1 (fun i => f x i) : SmallTensor R h(n)))
@@ -286,7 +286,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDeriv_rule :
             let dyi := dy[(i : ℕ)]
             df' dyi dx) (0 : X))) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   refine ⟨fun x => ?_, fun x =>
@@ -307,7 +307,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDeriv_rule :
         (fun dy => ∑ i, df' i x dy[(i : ℕ)]) := by
       constructor
       intro dx dy
-      rw [sum_inner', ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply,
+      rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply,
         inner_eq_sum_fin]
       refine Finset.sum_congr rfl fun i _ => ?_
       rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.Lemmas.getElem_ofFn1,
@@ -320,7 +320,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.ofFn1.arg_f.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Fin n → R)
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → Fin n → R)
       {f' : Fin n → X → R × (R → X → X)}
       (hf : ∀ i, HasRevFDerivUpdate R (fun x => f x i) (f' i)),
     HasRevFDerivUpdate R (fun x => (SmallTensor.ofFn1 (fun i => f x i) : SmallTensor R h(n)))
@@ -331,7 +331,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDerivUpdate_rule :
             let dyi := dy[(i : ℕ)]
             df' dyi dx) dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   have hv : ∀ i x, (f' i x).1 = f x i := fun i => (hf i).val
   choose df hdf df' hda hdu using fun i => (hf i).deriv
   have h : ∀ x, HasAdjoint R
@@ -340,7 +340,7 @@ theorem SmallTensor.ofFn1.arg_f.HasRevFDerivUpdate_rule :
     intro x
     constructor
     intro dx dy
-    rw [sum_inner', ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply, inner_eq_sum_fin]
+    rw [AdjointSpace.sum_inner, ContinuousLinearMap.comp_apply, SmallTensorAD.ofFn1CLM_apply, inner_eq_sum_fin]
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [(hda i x).adjoint_inner_left dx dy[(i : ℕ)], SmallTensor.Lemmas.getElem_ofFn1,
       ContinuousLinearMap.pi_apply, RCLike.inner_apply]
@@ -428,7 +428,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.dot.arg_xy.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → SmallTensor R h(n)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → SmallTensor R h(n)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => (f x).dot (g x))
       (fun x =>
@@ -441,7 +441,7 @@ theorem SmallTensor.dot.arg_xy.HasRevFDeriv_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := SmallTensorAD.isBoundedBilinearMap_dot (R := R) (Rs := Rs) (n := n)
@@ -488,7 +488,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.cross₃.arg_uv.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → SmallTensor R h(3)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → SmallTensor R h(3)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => SmallTensor.cross₃ (f x) (g x))
       (fun x =>
@@ -501,7 +501,7 @@ theorem SmallTensor.cross₃.arg_uv.HasRevFDeriv_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := SmallTensorAD.isBoundedBilinearMap_cross₃ (R := R) (Rs := Rs)
@@ -524,7 +524,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.dot.arg_xy.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → SmallTensor R h(n)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → SmallTensor R h(n)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => (f x).dot (g x))
       (fun x =>
@@ -537,7 +537,7 @@ theorem SmallTensor.dot.arg_xy.HasRevFDerivUpdate_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := SmallTensorAD.isBoundedBilinearMap_dot (R := R) (Rs := Rs) (n := n)
@@ -568,7 +568,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem SmallTensor.cross₃.arg_uv.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → SmallTensor R h(3)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → SmallTensor R h(3)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => SmallTensor.cross₃ (f x) (g x))
       (fun x =>
@@ -581,7 +581,7 @@ theorem SmallTensor.cross₃.arg_uv.HasRevFDerivUpdate_rule :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := SmallTensorAD.isBoundedBilinearMap_cross₃ (R := R) (Rs := Rs)
@@ -640,7 +640,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_smallTensor_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g : X → SmallTensor R h(n)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R) (g : X → SmallTensor R h(n)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => f w • g w)
       (fun w =>
@@ -652,7 +652,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDeriv_smallTensor_rule :
           let dw := df ds dx
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   refine ⟨fun w => ?_, fun w => f w • dg w + (df w).smulRight (g w), fun w => (hfd w).smul (hgd w),
@@ -668,7 +668,7 @@ set_option linter.unusedVariables false in
 @[data_synth 1100]
 theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_smallTensor_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → R) (g : X → SmallTensor R h(n)) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → R) (g : X → SmallTensor R h(n)) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => f w • g w)
       (fun w =>
@@ -680,7 +680,7 @@ theorem HSMul.hSMul.arg_a0a1.HasRevFDerivUpdate_smallTensor_rule :
           let dw := df ds dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have h : ∀ w, HasAdjoint R (f w • dg w + (df w).smulRight (g w))

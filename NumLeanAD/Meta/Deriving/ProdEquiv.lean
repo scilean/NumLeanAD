@@ -15,7 +15,7 @@ product `P` of its field types that respects the componentwise operations of `S`
 (`map_add`, `map_zero`, `map_neg`, `map_sub`, `map_smul`; `rfl` for a structure whose instances
 are componentwise, against `Prod`'s). From one such value every Mathlib-tier instance of `S` is a
 `def` here: `AddCommGroup`, `Module K`, and from the inner product `⟪a, b⟫ = ⟪e a, e b⟫` (the sum
-of the fields' inner products, since `P`'s `AdjointSpace` is NumLeanAD's `Prod` one) the
+of the fields' inner products, since `P`'s `AdjointSpace` is the one of the `Prod` inner product) the
 `InnerProductSpace.Core` and with it `NormedAddCommGroup` (the `L₂` norm `√⟪a, a⟫`),
 `NormedSpace K` and `InnerProductSpace K`; `AdjointSpace K S` is then the global instance of an
 inner product space. All are instance-reducible, with `toAdd`, `toZero`, `toNeg`, `toSub`,
@@ -36,14 +36,16 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 variable {K : Type*} [RCLike K]
 
 /-! ### Restating a rule's output -/
 
 section Restate
 
-variable {X Y : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
+variable {X Y : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
 
 /-- The update form of a reverse rule from its plain form and the update function stated as the
 structure wants it (`{ dv with x := dv.x + dr }` for `dv + ⟨dr, 0, 0⟩`). -/
@@ -109,37 +111,37 @@ def linearEquiv : letI := d.addCommGroup; letI := d.module; S ≃ₗ[K] P :=
 
 section Inner
 
-variable [hP : AdjointSpace K P]
+variable [Inner K P] [hP : AdjointSpace K P]
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- `toLp ∘ e : S →ₗ[K] WithLp 2 P`, the isometry the norm of `S` is induced along. -/
 def toL2LinearMap : letI := d.addCommGroup; letI := d.module; S →ₗ[K] WithLp 2 P :=
   letI := d.addCommGroup; letI := d.module
   (WithLp.linearEquiv 2 K P).symm.toLinearMap.comp d.linearMap
 
-omit hP in
+omit [Inner K P] hP in
 theorem toL2LinearMap_injective : Function.Injective d.toL2LinearMap :=
   fun _ _ h => d.injective ((WithLp.linearEquiv 2 K P).symm.injective h)
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- The normed group of `S`: the `L₂` norm `√(re ⟪e a, e a⟫)` induced along `toLp ∘ e` from
-`WithLp 2 P` (NumLeanAD's `AdjointSpace.toNormedAddCommGroupWitL2`), on `S`'s own group. -/
+`WithLp 2 P` (NumLean's `AdjointSpace.toNormedAddCommGroupWithL2`), on `S`'s own group. -/
 @[instance_reducible]
 noncomputable def normedAddCommGroup : NormedAddCommGroup S :=
   letI := d.addCommGroup; letI := d.module
-  letI := toNormedAddCommGroupWitL2 (𝕜 := K) (E := P)
+  letI := toNormedAddCommGroupWithL2 (𝕜 := K) (E := P)
   NormedAddCommGroup.induced S (WithLp 2 P) d.toL2LinearMap d.toL2LinearMap_injective
 
 theorem norm_def (a : S) :
     letI := d.normedAddCommGroup
     ‖a‖ = √(RCLike.re (inner K (d.toFun a) (d.toFun a))) := rfl
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- The normed space of `S`, on `S`'s own module. -/
 @[instance_reducible]
 noncomputable def normedSpace : letI := d.normedAddCommGroup; NormedSpace K S :=
   letI := d.addCommGroup; letI := d.module; letI := d.normedAddCommGroup
-  letI := toNormedAddCommGroupWitL2 (𝕜 := K) (E := P)
+  letI := toNormedAddCommGroupWithL2 (𝕜 := K) (E := P)
   letI := toNormedSpaceWithL2 (𝕜 := K) (E := P)
   { toModule := d.module
     norm_smul_le c a := by
@@ -147,7 +149,7 @@ noncomputable def normedSpace : letI := d.normedAddCommGroup; NormedSpace K S :=
       rw [LinearMap.map_smul]
       exact norm_smul_le c (d.toL2LinearMap a) }
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- The inner product space of `S`: `⟪a, b⟫ = ⟪e a, e b⟫`, the laws from `P`'s `AdjointSpace`
 (the norm identity from `WithLp 2 P`'s inner product space). -/
 @[instance_reducible]
@@ -157,9 +159,9 @@ noncomputable def innerProductSpace :
   { inner a b := inner K (d.toFun a) (d.toFun b)
     norm_sq_eq_re_inner a :=
       (toInnerProductSpaceWithL2 (𝕜 := K) (E := P)).norm_sq_eq_re_inner (WithLp.toLp 2 (d.toFun a))
-    conj_inner_symm a b := hP.core.conj_inner_symm (d.toFun a) (d.toFun b)
-    add_left a b x := by simp only [d.map_add]; exact hP.core.add_left _ _ _
-    smul_left a b r := by simp only [d.map_smul]; exact hP.core.smul_left _ _ _ }
+    conj_inner_symm a b := hP.conj_inner_symm (d.toFun a) (d.toFun b)
+    add_left a b x := by simp only [d.map_add]; exact hP.add_left _ _ _
+    smul_left a b r := by simp only [d.map_smul]; exact hP.smul_left _ _ _ }
 
 theorem inner_def (a b : S) :
     letI := d.normedAddCommGroup; letI := d.normedSpace; letI := d.innerProductSpace
@@ -167,7 +169,7 @@ theorem inner_def (a b : S) :
 
 /-! ### The equivalence as its own derivative -/
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- `e` as a continuous linear map: the isometry `S → WithLp 2 P` followed by `fromL2`. -/
 noncomputable def toCLM : letI := d.normedAddCommGroup; letI := d.normedSpace; S →L[K] P :=
   letI := d.addCommGroup; letI := d.module; letI := d.normedAddCommGroup; letI := d.normedSpace
@@ -175,7 +177,7 @@ noncomputable def toCLM : letI := d.normedAddCommGroup; letI := d.normedSpace; S
     rw [one_mul]
     exact le_of_eq rfl
 
-open AdjointSpace in
+open NumLean.AdjointSpace in
 /-- `e.symm` as a continuous linear map: `toL2` followed by the isometry `WithLp 2 P → S`. -/
 noncomputable def invCLM : letI := d.normedAddCommGroup; letI := d.normedSpace; P →L[K] S :=
   letI := d.addCommGroup; letI := d.module; letI := d.normedAddCommGroup; letI := d.normedSpace
@@ -265,7 +267,7 @@ theorem hasRevFDerivUpdate_invFun :
 
 /-- A lens of the product is a lens of the structure, along the equivalence: what a field's lens is
 (`derive_ad_structure`), its statement restated by `rfl`. -/
-theorem lens {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+theorem lens {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     {g : P → W} {s : W → P → P} (h : Lens K g s) :
     letI := d.normedAddCommGroup; letI := d.normedSpace; letI := d.innerProductSpace
     Lens K (fun x => g (d.toFun x)) (fun a x => d.invFun (s a (d.toFun x))) := by

@@ -28,13 +28,16 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 section Generic
 
 variable {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
+omit [AdjointSpace K X] [AdjointSpace K Y] in
 /-- **The adjoint of a linear map on a pair, from the adjoints of its two restrictions.** -/
 theorem HasAdjoint.prod_parts {Λ : X × Y → W} (hΛ : IsLinearMap K Λ) {g₁ : W → X} {g₂ : W → Y}
     (h₁ : HasAdjoint K (fun dx => Λ (dx, 0)) g₁) (h₂ : HasAdjoint K (fun dy => Λ (0, dy)) g₂) :
@@ -45,15 +48,15 @@ theorem HasAdjoint.prod_parts {Λ : X × Y → W} (hΛ : IsLinearMap K Λ) {g₁
     rw [← hΛ.map_add]
     simp
   show inner K (g₁ w) p.1 + inner K (g₂ w) p.2 = inner K w (Λ p)
-  rw [h₁.adjoint_inner_left, h₂.adjoint_inner_left, e, inner_add_right']
+  rw [h₁.adjoint_inner_left, h₂.adjoint_inner_left, e, AdjointSpace.inner_add_right]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] [AdjointSpace K W] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] [Inner K W] [AdjointSpace K W] in
 /-- The restriction of a linear map on a pair to its first argument. -/
 theorem IsLinearMap.restrict_fst {Λ : X × Y → W} (hΛ : IsLinearMap K Λ) : IsLinearMap K (fun dx => Λ (dx, 0)) where
   map_add a b := by rw [← hΛ.map_add]; simp
   map_smul c a := by rw [← hΛ.map_smul]; simp
 
-omit [AdjointSpace K X] [AdjointSpace K Y] [AdjointSpace K W] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] [Inner K W] [AdjointSpace K W] in
 /-- The restriction of a linear map on a pair to its second argument. -/
 theorem IsLinearMap.restrict_snd {Λ : X × Y → W} (hΛ : IsLinearMap K Λ) : IsLinearMap K (fun dy => Λ (0, dy)) where
   map_add a b := by rw [← hΛ.map_add]; simp
@@ -85,7 +88,7 @@ variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToRe
 theorem hasAdjoint_of_local {L : R^[n] → R^[n]} (hL : letI := rclikeOfOps R; IsLinearMap R L)
     (hloc : ∀ (v v' : R^[n]) (i : Fin n), v[i] = v'[i] → (L v)[i] = (L v')[i]) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R L L := by
+    HasAdjoint R L L := by
   letI := rclikeOfOps R
   constructor
   intro dx w
@@ -104,12 +107,12 @@ theorem hasAdjoint_of_local {L : R^[n] → R^[n]} (hL : letI := rclikeOfOps R; I
 scalar parameter: the tangent in the direction `1`, then a dot product (the sum over the work items). -/
 theorem hasAdjoint_scalar_dot {L : R → R^[n]} (hL : letI := rclikeOfOps R; IsLinearMap R L) :
     letI := rclikeOfOps R
-    _root_.HasAdjoint R L (fun w => (L 1).dot w) := by
+    HasAdjoint R L (fun w => (L 1).dot w) := by
   letI := rclikeOfOps R
   constructor
   intro da w
   have e : L da = da • L 1 := by rw [← hL.map_smul, smul_eq_mul, mul_one]
-  rw [e, inner_smul_right', RCLike.inner_apply, ← inner_conj_symm' w (L 1)]
+  rw [e, AdjointSpace.inner_smul_right, RCLike.inner_apply, ← AdjointSpace.inner_conj_symm w (L 1)]
   simp only [conj_eq_self]
   rfl
 

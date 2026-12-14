@@ -32,6 +32,8 @@ universe u v
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType RcoNativeStep rcoNativeEntries rcoNativeEntries_nat_map_val
   foldRcoNativeLoop foldRcoNativeLoop_eq_foldl)
@@ -66,7 +68,7 @@ set_option linter.unusedVariables false in
 tapes. -/
 theorem Tensor.dot.arg_a0a1.HasRevFDerivTape_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {τf τg : Type*}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → Tensor R I) {τf τg : Type*}
       {fP fB gP gB} (hf : HasRevFDerivTapeUpdate R f τf fP fB) (hg : HasRevFDerivTape R g τg gP gB),
     HasRevFDerivTape R (fun x => (f x).dot (g x)) ((Tensor R I × Tensor R I) × (τf × τg))
       (fun x =>
@@ -83,14 +85,14 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivTape_rule :
         let dx := fB tf dy dx
         dx) := by
   letI := rclikeOfOps R
-  intro _ _ f g τf τg fP fB gP gB hf hg
+  intro _ _ _ f g τf τg fP fB gP gB hf hg
   exact Tensor.dot.arg_a0a1.HasRevFDeriv_rule f g hf.toHasRevFDerivUpdate hg.toHasRevFDeriv
 
 set_option linter.unusedVariables false in
 /-- The accumulating form of the `dot` rule. -/
 theorem Tensor.dot.arg_a0a1.HasRevFDerivTapeUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f g : X → Tensor R I) {τf τg : Type*}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f g : X → Tensor R I) {τf τg : Type*}
       {fP fB gP gB} (hf : HasRevFDerivTapeUpdate R f τf fP fB)
       (hg : HasRevFDerivTapeUpdate R g τg gP gB),
     HasRevFDerivTapeUpdate R (fun x => (f x).dot (g x)) ((Tensor R I × Tensor R I) × (τf × τg))
@@ -108,7 +110,7 @@ theorem Tensor.dot.arg_a0a1.HasRevFDerivTapeUpdate_rule :
         let dx := fB tf dy dx
         dx) := by
   letI := rclikeOfOps R
-  intro _ _ f g τf τg fP fB gP gB hf hg
+  intro _ _ _ f g τf τg fP fB gP gB hf hg
   exact Tensor.dot.arg_a0a1.HasRevFDerivUpdate_rule f g hf.toHasRevFDerivUpdate
     hg.toHasRevFDerivUpdate
 
@@ -155,8 +157,8 @@ theorem forAllInAcc_zero_range_eq_fin_foldl {A : Type*} (n : ℕ) (init : A)
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
 
 set_option linter.unusedVariables false in
 /-- The accumulating tape rule of a `for_all_fast` loop over `0...n`: the steps' tapes in a
@@ -229,8 +231,8 @@ set_option linter.unusedVariables false in
 call (`Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule`), both loops over the two-variable state
 (`forAllInAcc₂`), which they do not allocate per step. Not a default rule; a program opts in. -/
 theorem forAllInAcc.arg_initf.HasRevFDerivUpdate_stack_rule {X A : Type v}
-    [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A] (n : ℕ)
+    [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A] (n : ℕ)
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → A)
     {f' : (i : ℕ) → i ∈ (0...n : Std.Rco ℕ) → X × A → A × (A → X × A → X × A)}

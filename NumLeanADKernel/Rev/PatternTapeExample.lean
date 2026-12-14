@@ -315,7 +315,7 @@ variable [ToReal R] [LawfulRealModelOps R]
 /-- **Reverse mode of the stencil on a line with launch A by the tape**: the hypotheses are those of launch A by
 forward runs (`K.closed`, the smoothness of the local function of the kernel). -/
 example (x : R^[n]) : letI := rclikeOfOps R
-    _root_.HasAdjoint R
+    HasAdjoint R
       (fun dx : R^[n] => quadK.tanRun [] allActive ((n : Int), ()) () (AnyBuf.ofTensor x, ())
         (AnyBuf.ofTensor dx, ()) (Fin n) (Fin n) (Nat.mul_one n))
       (fun w : R^[n] => quadK.gather (line3 []) (quadK.off 0) ((n : Int), ()) ()

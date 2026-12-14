@@ -648,7 +648,7 @@ info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_rule {R Rs : T
   {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] (t : Table)
   (colB ptrB itemsB : AnyBuf R Ty.int) [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R]
   (ht : t.check = true) (hs : t.s = 3) (hc : t.connBuf? = some colB) (hp : t.ptrBuf? = some ptrB)
-  (hi : t.itemsBuf? = some itemsB) {V : Type} [NormedAddCommGroup V] [NormedSpace R V] [_root_.AdjointSpace R V]
+  (hi : t.itemsBuf? = some itemsB) {V : Type} [NormedAddCommGroup V] [NormedSpace R V] [Inner R V] [AdjointSpace R V]
   (xf : V → R^[t.n]) (valf : V → R^[t.m * 3]) {xf' : V → R^[t.n] × (R^[t.n] → V)}
   {valf' : V → R^[t.m * 3] × (R^[t.m * 3] → V → V)} (xh : HasRevFDeriv R xf xf')
   (valh : HasRevFDerivUpdate R valf valf') :

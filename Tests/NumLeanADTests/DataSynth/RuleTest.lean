@@ -452,8 +452,9 @@ open Elab Term in
       throwError "{thm}: slots {res.args.extract r.numVars}"
     unless res.args.contains (mkNatLit 3) do throwError "{thm}: n is not assigned: {res.args}"
 
-open NumLeanAD in
 section
+open NumLeanAD
+open NumLean (AdjointSpace)
 variable {K : Type*} [RCLike K] {X : Type*} [NormedAddCommGroup X] [NormedSpace K X]
   {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y]
 
@@ -461,7 +462,8 @@ noncomputable example (f : X → Y) : X → X → Y × Y := fwdFDeriv K f
 example (f : X → Y) {f'} (hf : HasFwdFDeriv K f f') : fwdFDeriv K f = f' :=
   fwdFDeriv_from_hasFwdFDeriv hf
 
-noncomputable example [AdjointSpace K X] [AdjointSpace K Y] (f : X → Y) : X → Y × (Y → X) :=
+noncomputable example [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] (f : X → Y) :
+    X → Y × (Y → X) :=
   revFDeriv K f
 end
 

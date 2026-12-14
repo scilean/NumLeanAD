@@ -10,8 +10,8 @@ and normed spaces:
 
 - `HasFwdFDeriv K f f'`: `f' x dx` is the pair of `f x` and the derivative of `f` at `x` in the direction `dx`.
 - `HasRevFDeriv K f f'`: `f' x` is the pair of `f x` and the pullback, the adjoint of the derivative at `x`. The
-  adjoint is taken in an `AdjointSpace` (`NumLeanAD/Mathlib/AdjointSpace/`), an inner product up to an equivalent
-  norm.
+  adjoint is taken in NumLean's `AdjointSpace` (`NumLean/Mathlib/AdjointSpace/`), an inner product up to an
+  equivalent norm.
 - `HasRevFDerivUpdate K f f'`: as `HasRevFDeriv`, but the pullback adds to a cotangent it is given:
   `(f' x).2 dy dx = dx + df' x dy`. The reverse engine works in this relation, so that a variable used several times
   accumulates its cotangent instead of building it from zero.

@@ -1406,7 +1406,7 @@ every node's and level's output bound as `let p := <the rule's output body over 
 the let levels' context tuples bound too, nothing forced, `f' = fun x => <raw lets>; p₀` and `B`
 ending in the root's `e'`. Nothing is checked: the consumer's kernel check is the only check. -/
 def synthRev (goal : Expr) (normalize := true) (simp := true)
-    (discharge? : Option Discharger := none) : MetaM Result := SymM.run do
+    (discharge? : Option Discharger := none) : MetaM Result := withTupleInsts <| SymM.run do
   let insts ← instCacheSize
   let goal ← shareCommon goal
   let .app goalPre f := goal | throwError "data_synth: not a goal{indentExpr goal}"

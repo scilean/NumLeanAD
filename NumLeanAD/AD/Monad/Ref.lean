@@ -30,6 +30,8 @@ Lean. `docs/design/monadic.md`.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint inner_pi_def)
+
 /-- Read and write references `r : ρ` holding values of `α`. -/
 class MonadRefOf (ρ : Type) (α : outParam Type) (m : Type → Type) where
   getRef : ρ → m α
@@ -154,7 +156,6 @@ theorem setRef_rule {X : Type} [NormedAddCommGroup X] [NormedSpace K X] (r : Fin
 
 end Rules
 
-
 /-! ### Reverse mode: cotangent references
 
 The derivative's model is again a store, of cotangents: the pullback's state (`StateT`'s reverse
@@ -166,12 +167,13 @@ mirror of forward mode's tangent reset. The pullbacks are again programs over re
 section RevRules
 
 variable {K : Type} [RCLike K] {n : ℕ} {α : Type} [NormedAddCommGroup α] [NormedSpace K α]
-  [AdjointSpace K α]
+  [Inner K α] [AdjointSpace K α]
 
+omit [NormedAddCommGroup α] [NormedSpace K α] [AdjointSpace K α] in
 /-- The inner product with an updated store. -/
 theorem inner_update_add (f g : Fin n → α) (r : Fin n) (v : α) :
     inner K (Function.update f r v) g + inner K (f r) (g r) = inner K f g + inner K v (g r) := by
-  rw [pi_inner_apply', pi_inner_apply', ← Finset.add_sum_erase _ _ (Finset.mem_univ r),
+  rw [inner_pi_def, inner_pi_def, ← Finset.add_sum_erase _ _ (Finset.mem_univ r),
     ← Finset.add_sum_erase _ _ (Finset.mem_univ r)]
   have e : ∀ i ∈ Finset.univ.erase r,
       inner K (Function.update f r v i) (g i) = inner K (f i) (g i) := by
@@ -190,9 +192,9 @@ theorem updateCLM_hasAdjoint (r : Fin n) :
   rw [updateCLM_apply]
   have h1 := inner_update_add (K := K) dH hv.1 r 0
   have h2 := inner_update_add (K := K) hv.1 dH r hv.2
-  rw [inner_zero_left', add_zero] at h1
+  rw [AdjointSpace.inner_zero_left, add_zero] at h1
   have h2' := congrArg (starRingEnd K) h2
-  simp only [map_add, inner_conj_symm'] at h2'
+  simp only [map_add, AdjointSpace.inner_conj_symm] at h2'
   linear_combination h1 - h2'
 
 /-- A write, in reverse mode. -/
@@ -206,7 +208,7 @@ theorem update_hasRevFDeriv (r : Fin n) :
   rw [e]; exact (updateCLM K (α := α) r).hasFDerivAt
 
 variable {m m' : Type → Type} [Monad m] [Monad m'] [RevFDerivMonad K m m'] [LawfulMonad m']
-  {X : Type} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+  {X : Type} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
 
 /-- `getRef r`: the pullback adds the value's cotangent to the cotangent of `r`. -/
 theorem getRef_rev_rule (r : Fin n) :
@@ -225,8 +227,8 @@ theorem getRef_rev_rule (r : Fin n) :
     show inner K (0 : X) dxh.1 + inner K (Function.update d.2 r (d.1 + d.2 r)) dxh.2 =
       inner K d.1 (dxh.2 r) + inner K d.2 dxh.2
     have h := inner_update_add (K := K) d.2 dxh.2 r (d.1 + d.2 r)
-    rw [inner_add_left'] at h
-    rw [inner_zero_left']
+    rw [AdjointSpace.inner_add_left] at h
+    rw [AdjointSpace.inner_zero_left]
     linear_combination h
   have h := RevFDerivMonad.pure_rule (K := K) (m := m) hp
   show RevFDerivMonad.HasRevFDerivM (K := K) (m := m)

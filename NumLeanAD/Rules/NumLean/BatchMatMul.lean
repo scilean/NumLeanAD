@@ -27,6 +27,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
 open scoped NumLean
@@ -173,7 +175,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.batchMatMul.arg_a0a1.HasRevFDeriv_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[b, n, m]) (g : X → R^[b, m, k]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun w => Tensor.batchMatMul (f w) (g w))
@@ -189,7 +191,7 @@ theorem Tensor.batchMatMul.arg_a0a1.HasRevFDeriv_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_batchMatMul (R := R) (Rs := Rs) (S := Fin b) (I := Fin n)
@@ -213,7 +215,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.batchMatMul.arg_a0a1.HasRevFDerivUpdate_rule :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X]
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X]
       (f : X → R^[b, n, m]) (g : X → R^[b, m, k]) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun w => Tensor.batchMatMul (f w) (g w))
@@ -229,7 +231,7 @@ theorem Tensor.batchMatMul.arg_a0a1.HasRevFDerivUpdate_rule :
           let dw := df dA dw
           dw)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have hB := Tensor.isBoundedBilinearMap_batchMatMul (R := R) (Rs := Rs) (S := Fin b) (I := Fin n)

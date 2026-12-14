@@ -30,7 +30,7 @@ types, the command generates (`docs/design/autodiff.md`):
    `zero_def`, `smul_def` and the `@[ops_simp]` lemmas `<field>_zero : (0 : S …).field = 0`;
 2. `S.prodEquiv : ProdEquiv R (S …) (T₁ × … × Tₙ)` (all `rfl`) and from it the Mathlib tier
    `instNormedAddCommGroup`, `instNormedSpace`, `instInnerProductSpace` (`AdjointSpace` follows),
-   stated over `[RCLike R]` and `[NormedAddCommGroup P] [NormedSpace R P] [AdjointSpace R P]`
+   stated over `[RCLike R]` and `[NormedAddCommGroup P] [NormedSpace R P] [Inner R P] [AdjointSpace R P]`
    for every non-scalar parameter `P` that is a field type;
 3. the `@[data_synth]` rules `S.<field>.arg_self.<Rel>_simple_rule` and
    `S.mk.arg_a0…aₙ₋₁.<Rel>_comp_rule` for `HasFwdFDeriv`, `HasRevFDeriv`, `HasRevFDerivUpdate`,
@@ -178,7 +178,7 @@ def Info.smulBinders (i : Info) : CommandElabM (Array (TSyntax ``Parser.Term.bra
     bs := bs.push (← `(bracketedBinder| [SMul $(i.scalarTerm) $(mkIdent p)]))
   return bs
 
-/-- The Mathlib-tier binders: `[RCLike R]` and the three classes of each non-scalar parameter
+/-- The Mathlib-tier binders: `[RCLike R]` and the four classes of each non-scalar parameter
 that is a field type. -/
 def Info.mathlibBinders (i : Info) :
     CommandElabM (Array (TSyntax ``Parser.Term.bracketedBinder)) := do
@@ -189,7 +189,8 @@ def Info.mathlibBinders (i : Info) :
     let P := mkIdent p
     bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $P]))
     bs := bs.push (← `(bracketedBinder| [NormedSpace $R $P]))
-    bs := bs.push (← `(bracketedBinder| [AdjointSpace $R $P]))
+    bs := bs.push (← `(bracketedBinder| [Inner $R $P]))
+    bs := bs.push (← `(bracketedBinder| [NumLean.AdjointSpace $R $P]))
   return bs
 
 /-- `_root_.S.n`: a generated name, absolute (the command may run inside a namespace) and
@@ -380,7 +381,7 @@ def emitStructLemmas (i : Info) : CommandElabM Unit := do
   let W := mkIdent `W
   let bs := (← i.paramBinders) ++ (← i.mathlibBinders) ++ #[← `(bracketedBinder| {$W : Type}),
     ← `(bracketedBinder| [NormedAddCommGroup $W]), ← `(bracketedBinder| [NormedSpace $R $W]),
-    ← `(bracketedBinder| [AdjointSpace $R $W])]
+    ← `(bracketedBinder| [Inner $R $W]), ← `(bracketedBinder| [NumLean.AdjointSpace $R $W])]
   let bs₀ := (← i.paramBinders) ++ (← i.mathlibBinders)
   let pe ← i.prodEquivApp
   let (v, a, g, g', hg, h, s₀, dw, dg, dv, w) := (mkIdent `v, mkIdent `a, mkIdent `g, mkIdent `g',
@@ -405,7 +406,7 @@ def emitStructLemmas (i : Info) : CommandElabM Unit := do
     let rname := mkIdent (DataSynth.structLemmaName `_root_.NumLeanAD.HasRevFDerivUpdate.restrict proj)
     let upd ← withField dv (← `($dg $dw $(← i.proj f dv)))
     elabCommand (← `(theorem $rname:ident $bs* {F : Type} [NormedAddCommGroup F] [NormedSpace $R F]
-        [AdjointSpace $R F] ($g : _ → F) {$g':ident} ($hg : HasRevFDerivUpdate $R $g $g') :
+        [Inner $R F] [NumLean.AdjointSpace $R F] ($g : _ → F) {$g':ident} ($hg : HasRevFDerivUpdate $R $g $g') :
         HasRevFDerivUpdate $R (fun $v : $self => $g $pv)
           (fun $v => let' ($w, $dg) := $g' $pv; ($w, fun $dw $dv => $upd)) :=
       HasRevFDerivUpdate.restrictLens $lensName $g $hg))
@@ -422,7 +423,7 @@ def emitCtorRules (i : Info) : CommandElabM Unit := do
   let W := mkIdent `W
   let bs := (← i.paramBinders) ++ (← i.mathlibBinders) ++ #[← `(bracketedBinder| {$W : Type}),
     ← `(bracketedBinder| [NormedAddCommGroup $W]), ← `(bracketedBinder| [NormedSpace $R $W]),
-    ← `(bracketedBinder| [AdjointSpace $R $W])]
+    ← `(bracketedBinder| [Inner $R $W]), ← `(bracketedBinder| [NumLean.AdjointSpace $R $W])]
   let pe ← i.prodEquivApp
   let n := i.fields.size
   let w := mkIdent `w

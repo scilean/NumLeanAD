@@ -39,6 +39,8 @@ Also here: the selections of the derivative operators themselves (`fderiv_select
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace)
+
 open NumLean (Platform HasPlatform platform)
 
 section Rules
@@ -46,10 +48,10 @@ section Rules
 variable
   {R : Type} [HasPlatform R]
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] in
 /-- The forward derivative of a selection: the selection of the branches' forward derivatives. -/
 @[data_synth]
 theorem Platform.select.arg_cpugpu.HasFwdFDeriv_rule (f g : X → Y) {f' g'}
@@ -81,13 +83,13 @@ theorem Platform.select.arg_cpugpu.HasRevFDerivUpdate_rule (f g : X → Y) {f' g
         (Platform.select R y z, fun dy dx => Platform.select R (df dy dx) (dg dy dx))) := by
   cases h : platform R <;> simp only [Platform.select, h] <;> assumption
 
-omit [AdjointSpace K X] [AdjointSpace K Y] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] in
 /-- `fderiv` of a selection is the selection of the `fderiv`s; no differentiability needed. -/
 theorem fderiv_select (f g : X → Y) :
     fderiv K (fun x => Platform.select R (f x) (g x)) = Platform.select R (fderiv K f) (fderiv K g) := by
   cases h : platform R <;> simp only [Platform.select, h]
 
-omit [AdjointSpace K X] [AdjointSpace K Y] in
+omit [Inner K X] [AdjointSpace K X] [Inner K Y] [AdjointSpace K Y] in
 /-- `fwdFDeriv` of a selection is the selection of the `fwdFDeriv`s. -/
 theorem fwdFDeriv_select (f g : X → Y) :
     fwdFDeriv K (fun x => Platform.select R (f x) (g x)) =

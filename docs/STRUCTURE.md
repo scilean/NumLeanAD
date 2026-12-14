@@ -47,8 +47,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 
 - `Analysis/IsContinuousLinearMap.lean` — `IsContinuousLinearMap R f` with its `fun_prop` rules, the side condition
   of `proj_rule`.
-- `Mathlib/AdjointSpace/Basic.lean`, `Adjoint.lean` — `AdjointSpace 𝕜 E` (an inner product up to norm
-  equivalence), `HasAdjoint 𝕜 f f'`, `adjoint` and its calculus.
+- `Mathlib/AdjointSpace/Adjoint.lean` — additions to NumLean's `AdjointSpace` and `HasAdjoint`: finite sums and
+  differences in the inner product, an adjoint as a continuous linear map, the adjoint of a finite sum.
 - `Mathlib/Analysis/BoundedBilinear.lean` — a bilinear map out of finite-dimensional spaces is
   `IsBoundedBilinearMap`.
 - `Mathlib/Data/Fin/Foldl.lean` — `Fin.foldl` of an addition is `init + ∑`.

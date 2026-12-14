@@ -20,7 +20,7 @@ with statements taken from SciLean:
 * `HasFwdFDeriv K f f'`, `f' : X → X → Y × Y`: `(f' x dx).1 = f x`, and `(f' x dx).2` is the Fréchet derivative of
   `f` at `x` applied to `dx`.
 * `HasRevFDeriv K f f'`, `f' : X → Y × (Y → X)`: the value, and a pullback that is the adjoint (`HasAdjoint`) of the
-  derivative. The reverse relations need `AdjointSpace K` on every space.
+  derivative. The reverse relations need `Inner K` and `AdjointSpace K` on every space.
 * `HasRevFDerivUpdate K f f'`, `f' : X → Y × (Y → X → X)`: the accumulating pullback, `(f' x).2 dy dx = dx + df'† dy`.
   Its `comp` rule composes with itself, which is why the reverse engine works in it (below).
 

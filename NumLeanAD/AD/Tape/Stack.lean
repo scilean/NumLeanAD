@@ -28,6 +28,8 @@ tape found by `get_set_same`, the earlier ones untouched by `get_set_other`.
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint hasAdjoint_id)
+
 universe u
 
 /-- Storage `S` for `n` tapes of type `τ`: `set s i t` writes step `i`'s tape, `get s i` reads it,
@@ -68,8 +70,8 @@ end TapeStack
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
 
 /-- `castLE` of a `castSucc` is the `castLE` from the shorter bound. -/
 theorem Fin.castLE_castSucc_eq {k n : ℕ} (hk : k + 1 ≤ n) (i : Fin k) :
@@ -230,8 +232,8 @@ tapes to a `TapeStack` and the backward pass reads them; `init` stays a closure,
 The storage is decided by `TapeStack`'s instance search. Not a default rule: the tape loses on a
 step that is one call on small tensors (`docs/design/tape.md`), so a program opts in. -/
 theorem Fin.foldl.arg_initf.HasRevFDerivUpdate_stack_rule {n : ℕ} {X A : Type u}
-    [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
+    [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
     (init : X → A) {init' : X → A × (A → X → X)} (hinit : HasRevFDerivUpdate K init init')
     (f : X → A → Fin n → A) {f' : Fin n → X × A → A × (A → X × A → X × A)}
     (hf : ∀ i, HasRevFDerivUpdate K (fun xa : X × A => f xa.1 xa.2 i) (f' i))

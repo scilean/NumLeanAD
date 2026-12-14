@@ -247,7 +247,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem shiftT.arg_x.HasRevFDeriv_rule (off : Int) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R V] [_root_.AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDeriv R f f'),
+    ∀ [NormedSpace R V] [Inner R V] [AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDeriv R f f'),
     HasRevFDeriv R (fun v => shiftT off (f v))
       (fun v =>
         let' (a, df) := f' v
@@ -257,7 +257,7 @@ theorem shiftT.arg_x.HasRevFDeriv_rule (off : Int) :
           let dv := df da
           dv)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   exact NumLeanAD.Autodiff.HasRevFDeriv.fn_rule_of_uncurried₁ (shiftT_hasRevFDeriv off) hf
 
 set_option linter.unusedVariables false in
@@ -265,7 +265,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem shiftT.arg_x.HasRevFDerivUpdate_rule (off : Int) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R V] [_root_.AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDerivUpdate R f f'),
+    ∀ [NormedSpace R V] [Inner R V] [AdjointSpace R V] (f : V → R^[n]) {f'} (hf : HasRevFDerivUpdate R f f'),
     HasRevFDerivUpdate R (fun v => shiftT off (f v))
       (fun v =>
         let' (a, df) := f' v
@@ -275,7 +275,7 @@ theorem shiftT.arg_x.HasRevFDerivUpdate_rule (off : Int) :
           let dv := df da dv
           dv)) := by
   letI := rclikeOfOps R
-  intro _ _ f f' hf
+  intro _ _ _ f f' hf
   exact NumLeanAD.Autodiff.HasRevFDerivUpdate.fn_rule_of_uncurried₁ (shiftT_hasRevFDeriv off) hf
 
 end Linear

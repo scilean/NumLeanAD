@@ -28,6 +28,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint inner_prod_def)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
 
@@ -90,7 +92,7 @@ theorem hasAdjoint_set (i : I) :
   classical
   constructor
   intro p dy
-  rw [Lens.inner_prod_eq]
+  rw [inner_prod_def]
   dsimp only
   rw [inner_eq_sum, inner_eq_sum, RCLike.inner_apply, conj_eq_self,
     ← Finset.add_sum_erase _ _ (Finset.mem_univ i), ← Finset.add_sum_erase _ _ (Finset.mem_univ i),
@@ -139,7 +141,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.set.arg_xsv.HasRevFDeriv_rule (i : I) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) (g : X → R) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → Tensor R I) (g : X → R) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDeriv R g g'),
     HasRevFDeriv R (fun x => (f x).set i (g x))
       (fun x =>
@@ -152,7 +154,7 @@ theorem Tensor.set.arg_xsv.HasRevFDeriv_rule (i : I) :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, hga⟩ := hg
   refine ⟨fun x => ?_, fun x => (Tensor.setL (R := R) (Rs := Rs) i).comp ((df x).prod (dg x)),
@@ -174,7 +176,7 @@ set_option linter.unusedVariables false in
 @[data_synth]
 theorem Tensor.set.arg_xsv.HasRevFDerivUpdate_rule (i : I) :
     letI := rclikeOfOps R
-    ∀ [NormedSpace R X] [_root_.AdjointSpace R X] (f : X → Tensor R I) (g : X → R) {f' g'}
+    ∀ [NormedSpace R X] [Inner R X] [AdjointSpace R X] (f : X → Tensor R I) (g : X → R) {f' g'}
       (hf : HasRevFDerivUpdate R f f') (hg : HasRevFDerivUpdate R g g'),
     HasRevFDerivUpdate R (fun x => (f x).set i (g x))
       (fun x =>
@@ -187,7 +189,7 @@ theorem Tensor.set.arg_xsv.HasRevFDerivUpdate_rule (i : I) :
           let dx := df dy dx
           dx)) := by
   letI := rclikeOfOps R
-  intro _ _ f g f' g' hf hg
+  intro _ _ _ f g f' g' hf hg
   obtain ⟨hfv, df, hfd, df', hfa, hfu⟩ := hf
   obtain ⟨hgv, dg, hgd, dg', hga, hgu⟩ := hg
   have h : ∀ x, HasAdjoint R ((Tensor.setL (R := R) (Rs := Rs) i).comp ((df x).prod (dg x)))

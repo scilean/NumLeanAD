@@ -692,7 +692,8 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
             rbs := rbs.push (← `(bracketedBinder| {$V : Type}))
             rbs := rbs.push (← `(bracketedBinder| [NormedAddCommGroup $V]))
             rbs := rbs.push (← `(bracketedBinder| [NormedSpace $RS $V]))
-            rbs := rbs.push (← `(bracketedBinder| [_root_.AdjointSpace $RS $V]))
+            rbs := rbs.push (← `(bracketedBinder| [Inner $RS $V]))
+            rbs := rbs.push (← `(bracketedBinder| [NumLean.AdjointSpace $RS $V]))
             for j in [0:n] do
               rbs := rbs.push (← `(bracketedBinder| ($(fs[j]!) : $V → $(TSs[j]!))))
             rbs := rbs.push (← `(bracketedBinder| {$fs'*}))
@@ -709,7 +710,7 @@ def elabKernelPattern (foo : Name) (namedNames : Array Name) (computes : Array T
                 ∀ $rbs*, $relS $RS (fun $v => $F $apps*) (fun $v => $rbody)))
               (← `(by
                 let := NumLeanAD.rclikeOfOps $RS
-                intro $V:ident _ _ _ $fsT* $fs'T* $hfsT*
+                intro $V:ident _ _ _ _ $fsT* $fs'T* $hfsT*
                 exact $lem (F := $F) $unc $hfsT'*))
               s!"The `{rel.getString!}` rule of the launch `{foo}` in `{namedNames.toList}` (`kernel_rev`): the \
                 pullback is `{revName}`."

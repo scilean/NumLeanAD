@@ -32,6 +32,8 @@ set_option linter.style.haveILetI false
 
 namespace NumLeanAD
 
+open NumLean (HasAdjoint)
+
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
   LawfulTensorRingOps IndexType)
 open NumLean.Tensor.Lemmas (getElem_add getElem_smul getElem_zero getElem_set_eq

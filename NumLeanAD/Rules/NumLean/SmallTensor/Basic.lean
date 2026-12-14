@@ -15,10 +15,11 @@ NumLean's `SmallTensor R s` (a fixed-shape tensor in the representation the scal
 unboxed and unrolled at `Float64`) has `AddCommGroup`, `Module R` (`SmallTensor/Module.lean`) and
 `linearEquivFun : SmallTensor R s ≃ₗ[R] (FinHTuple s → R)`, but no Mathlib norm. Here, at an
 `RCLike R`, the inner product pulled back along `linearEquivFun` from `EuclideanSpace R (FinHTuple
-s)`: `core`, then `NormedAddCommGroup` and `InnerProductSpace` from it, and `AdjointSpace` through
-NumLeanAD's generic instance. At a lawful real scalar (`letI := rclikeOfOps R`) the module's `+` and
-`•` are NumLean's operations at reducible-and-instances transparency (pinned below), and the inner
-product is `SmallTensor.dot` (`inner_eq_dot`).
+s)`: `core`, then `NormedAddCommGroup` and `InnerProductSpace` from it. At a lawful real
+scalar (`letI := rclikeOfOps R`) the module's `+` and `•` are NumLean's operations at
+reducible-and-instances transparency (pinned below), and the inner product is `SmallTensor.dot`
+(`inner_eq_dot`). At rank 1 NumLean has its own `Inner` (`SmallTensor.instInner`, the `dot`), the one
+instance resolution finds; `instAdjointSpace` proves the laws of `AdjointSpace` for it.
 
 Why: `ba`'s 2-, 3- and 11-vectors as `SmallTensor` make its primal 7.25× faster, as fast as the C++
 (`docs/performance/primals.md`, 2026-11-17, E5); the AD rules are in `SmallTensor/Rules.lean`.
@@ -67,27 +68,39 @@ theorem inner_eq_sum [RCLike R] (x y : SmallTensor R s) :
   rw [PiLp.inner_apply]
   rfl
 
-/-- The inner product of vectors entrywise, over `Fin n`. At rank 1 NumLean has its own
-`Inner R (SmallTensor R h(n))` (`dot`, `SmallTensor.instInner`), which `inner R x y` elaborates to:
-the inner product of the analytic hierarchy (the one `HasAdjoint` uses) is named explicitly. -/
-theorem inner_eq_sum_fin [RCLike R] {n : Nat} (x y : SmallTensor R h(n)) :
-    @inner R (SmallTensor R h(n)) instInnerOfAdjointSpace x y =
+/-- The inner product of `instInnerProductSpace` on vectors entrywise, over `Fin n`. At rank 1
+`inner R x y` elaborates to NumLean's `SmallTensor.instInner` (`dot`), so this one is named. -/
+theorem core_inner_eq_sum_fin [RCLike R] {n : Nat} (x y : SmallTensor R h(n)) :
+    @inner R (SmallTensor R h(n)) InnerProductSpace.toInner x y =
       ∑ i : Fin n, inner R x[(i : ℕ)] y[(i : ℕ)] :=
   (inner_eq_sum x y).trans (Fintype.sum_equiv (FinHTuple.leafEquiv n).symm _ _ fun _ => rfl).symm
 
 variable {R : Type} [ROps R] [ToReal R] [LawfulROps R]
   {Rs : {r : Rank} → Shape r → Type} [SmallTensorOps R Rs]
 
-/-- At a real scalar the inner product of vectors is `dot` (NumLean's `SmallTensor.instInner`). -/
+/-- At a real scalar the inner product of `instInnerProductSpace` on vectors is `dot` (NumLean's
+`SmallTensor.instInner`). -/
 theorem inner_eq_dot {n : Nat} (x y : SmallTensor R h(n)) :
-    letI := rclikeOfOps R; @inner R (SmallTensor R h(n)) instInnerOfAdjointSpace x y = x.dot y := by
+    letI := rclikeOfOps R
+    @inner R (SmallTensor R h(n)) InnerProductSpace.toInner x y = x.dot y := by
   letI := rclikeOfOps R
-  rw [inner_eq_sum_fin]
+  rw [core_inner_eq_sum_fin]
   simp [SmallTensor.dot, conj_eq_self, mul_comm]
 
-noncomputable example {n : Nat} :
-    letI := rclikeOfOps R; _root_.AdjointSpace R (SmallTensor R h(n)) := by
-  letI := rclikeOfOps R; infer_instance
+/-- Vectors with NumLean's inner product `SmallTensor.instInner` are an `AdjointSpace` at a lawful real
+scalar (`dot` does not conjugate, so not at a complex one). -/
+instance instAdjointSpace {n : Nat} :
+    letI := rclikeOfOps R; AdjointSpace R (SmallTensor R h(n)) := by
+  letI := rclikeOfOps R
+  have e : (InnerProductSpace.toInner : Inner R (SmallTensor R h(n))) = SmallTensor.instInner :=
+    congrArg Inner.mk (funext₂ inner_eq_dot)
+  exact e ▸ instAdjointSpaceOfInnerProductSpace
+
+/-- The inner product of vectors entrywise, over `Fin n`. -/
+theorem inner_eq_sum_fin {n : Nat} (x y : SmallTensor R h(n)) :
+    letI := rclikeOfOps R; inner R x y = ∑ i : Fin n, inner R x[(i : ℕ)] y[(i : ℕ)] := by
+  letI := rclikeOfOps R
+  exact (inner_eq_dot x y).symm.trans (core_inner_eq_sum_fin x y)
 
 /-- The module's `+` is NumLean's at reducible-and-instances transparency. -/
 example {n : Nat} (x y : SmallTensor R h(n)) :

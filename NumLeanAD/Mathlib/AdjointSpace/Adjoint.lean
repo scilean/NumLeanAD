@@ -4,176 +4,63 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import NumLeanAD.Mathlib.AdjointSpace.Basic
-public import Mathlib.Analysis.InnerProductSpace.Adjoint
+public import NumLean.Mathlib.AdjointSpace.Adjoint
 public import Mathlib.Topology.Algebra.Module.FiniteDimension
 /-!
 
-# Adjoint of a linear map
+# Additions to NumLean's `AdjointSpace` and `HasAdjoint`
 
-This module defines the adjoint of a linear map `f : E → F` where
-`E` and `F` carry the instances of `AdjointSpace` over a field `𝕜`.
+NumLeanAD states its reverse-mode relations over NumLean's `AdjointSpace 𝕜 E` (a `Prop` over a given `Inner 𝕜 E`:
+an inner product up to norm equivalence) and NumLean's `HasAdjoint 𝕜 f f'`, `adjoint` and their calculus. This file
+adds what NumLean does not have, in NumLean's namespace and with its naming:
 
-This is a generalization of the usual adjoint defined on `InnerProductSpace` for
-continuous linear maps.
+* `AdjointSpace.inner_sub_left`, `inner_sub_right`, `inner_sum`, `sum_inner`: the inner product of differences and
+  of finite sums;
+* `HasAdjoint.toLinearMap`, `HasAdjoint.continuous`, `HasAdjoint.clm`: the adjoint of a continuous linear map is a
+  continuous linear map; `HasAdjoint.sum`: the adjoint of a finite sum.
 
 -/
 
 @[expose] public section
-variable {𝕜 : Type*} {E F G : Type*} [RCLike 𝕜]
-  [NormedAddCommGroup E] [NormedSpace 𝕜 E] [AdjointSpace 𝕜 E]
-  [NormedAddCommGroup F] [NormedSpace 𝕜 F] [AdjointSpace 𝕜 F]
-  [NormedAddCommGroup G] [NormedSpace 𝕜 G] [AdjointSpace 𝕜 G]
+
+namespace NumLean
+
+open scoped NumLean.AdjointSpace
+open NumLean.AdjointSpace
+
+variable {𝕜 : Type*} {E F : Type*} [RCLike 𝕜]
+  [NormedAddCommGroup E] [NormedSpace 𝕜 E] [Inner 𝕜 E] [AdjointSpace 𝕜 E]
+  [NormedAddCommGroup F] [NormedSpace 𝕜 F] [Inner 𝕜 F] [AdjointSpace 𝕜 F]
 
 local notation "⟪" x ", " y "⟫" => inner 𝕜 x y
 
-variable (𝕜) in
-/-- Adjoint of a linear map `f` such that `∀ x y, ⟪adjoint 𝕜 f y, x⟫ = ⟪y, f x⟫`.
+/-! ### The inner product -/
 
-This computes adjoint of a linear map the same way as `ContinuousLinearMap.adjoint` but it is
-defined over `AdjointSpace`, which is a generalization of `InnerProductSpace` that provides
-instances for products and function types. These instances make it easier to perform computations
-compared to using the standard `InnerProductSpace` class.
--/
-structure HasAdjoint (f : E → F) (f' : F → E) where
-  adjoint_inner_left (x : E) (y : F) : ⟪f' y, x⟫ = ⟪y, f x⟫
+protected lemma AdjointSpace.inner_sub_left (x y z : E) : ⟪x - y, z⟫ = ⟪x, z⟫ - ⟪y, z⟫ :=
+  _root_.inner_sub_left (E := WithLp 2 E) _ _ _
 
-open Classical in
-variable (𝕜) in
-@[inherit_doc HasAdjoint]
-noncomputable
-def adjoint (f : E → F) :=
-  if h : ∃ f', HasAdjoint 𝕜 f f' then
-    choose h
-  else 0
+protected lemma AdjointSpace.inner_sub_right (x y z : E) : ⟪x, y - z⟫ = ⟪x, y⟫ - ⟪x, z⟫ :=
+  _root_.inner_sub_right (E := WithLp 2 E) _ _ _
 
-lemma HasAdjoint.adjoint_inner_right {f : E → F} (hf : HasAdjoint 𝕜 f f') :
-    ⟪x, f' y⟫ = ⟪f x, y⟫ := by
-  rw [← inner_conj_symm']
-  rw [hf.adjoint_inner_left]
-  rw [inner_conj_symm']
+@[simp]
+protected lemma AdjointSpace.inner_sum {ι : Type*} (s : Finset ι) (x : E) (g : ι → E) :
+    ⟪x, ∑ i ∈ s, g i⟫ = ∑ i ∈ s, ⟪x, g i⟫ :=
+  map_sum (AddMonoidHom.mk' (fun y => ⟪x, y⟫) (AdjointSpace.inner_add_right x)) g s
 
-open AdjointSpace in
-lemma ContinuousLinearMap.hasAdjoint [CompleteSpace E] [CompleteSpace F] (f : E →L[𝕜] F) :
-    HasAdjoint 𝕜 f (fun y => fromL2 𝕜 (((toL2 𝕜) ∘L f ∘L (fromL2 𝕜)).adjoint (toL2 𝕜 y))) where
-  adjoint_inner_left := by intros; simp[fromL2_inner_left,adjoint_inner_left]; rfl
+protected lemma AdjointSpace.sum_inner {ι : Type*} (s : Finset ι) (g : ι → E) (x : E) :
+    ⟪∑ i ∈ s, g i, x⟫ = ∑ i ∈ s, ⟪g i, x⟫ :=
+  map_sum (AddMonoidHom.mk' (fun y => ⟪y, x⟫) fun y z => AdjointSpace.inner_add_left y z x) g s
 
-open AdjointSpace in
-lemma adjoint_eq_clm_adjoint [CompleteSpace E] [CompleteSpace F] (f : E →L[𝕜] F) :
-    _root_.adjoint 𝕜 f = fromL2 𝕜 ∘L (toL2 𝕜 ∘L f ∘L fromL2 𝕜).adjoint ∘L (toL2 𝕜) := by
-  ext y; apply ext_inner_right' 𝕜; intro x; simp
-  rw [f.hasAdjoint.adjoint_inner_left]
-  have h : ∃ f', HasAdjoint 𝕜 f f' := ⟨_,f.hasAdjoint⟩
-  simp[_root_.adjoint,h,h.choose_spec.adjoint_inner_left]
-
-lemma HasAdjoint.adjoint_apply_zero {f : E → F} {f' : F → E}
-    (hf : HasAdjoint 𝕜 f f') : f' 0 = 0 := by
-  simpa using hf.adjoint_inner_left (f' 0) 0
-
-lemma HasAdjoint.adjoint
-    {f : E → F} {f' : F → E}
-    (hf : HasAdjoint 𝕜 f f') : adjoint 𝕜 f = f' := by
-  funext y
-  apply ext_inner_right' 𝕜
-  unfold _root_.adjoint
-  have h : ∃ f', HasAdjoint 𝕜 f f' := ⟨f', hf⟩
-  have := h.choose_spec.adjoint_inner_left
-  simp_all
-  simp [hf.adjoint_inner_left]
-
-lemma HasAdjoint.map_smul {f : E → F} {f' : F → E}
-    (hf : HasAdjoint 𝕜 f f') (c : 𝕜) (y : F) : f' (c • y) = c • f' y := by
-  apply ext_inner_right' 𝕜
-  intro x
-  rw [hf.adjoint_inner_left, inner_smul_left', inner_smul_left', hf.adjoint_inner_left]
-
-lemma HasAdjoint.map_neg {f : E → F} {f' : F → E}
-    (hf : HasAdjoint 𝕜 f f') (y : F) : f' (-y) = -f' y := by
-  simpa only [neg_smul, one_smul] using hf.map_smul (-1 : 𝕜) y
-
-lemma ContinuousLinearMap.hasAdjoint_adjoint [CompleteSpace E] [CompleteSpace F]
-    (f : E →L[𝕜] F) : HasAdjoint 𝕜 f (_root_.adjoint 𝕜 f) := by
-  have hf := f.hasAdjoint
-  rw [hf.adjoint]
-  exact hf
-
-lemma HasAdjoint.congr_adj (f : E → F) (f' g')
-    (adjoint : HasAdjoint 𝕜 f g')
-    (eq : g' = f') : HasAdjoint 𝕜 f f' := by simp[← eq,adjoint]
-
-lemma hasAdjoint_id : HasAdjoint 𝕜 (fun x : E => x) (fun x => x) := by
-  constructor; intros; rfl
-
-lemma hasAdjoint_zero : HasAdjoint 𝕜 (fun _ : E => (0 : F)) (fun _ => 0) := by
-  constructor; intros; simp
-
-lemma HasAdjoint.comp {f : F → G} {g : E → F} {f' g'}
-    (hf : HasAdjoint 𝕜 f f') (hg : HasAdjoint 𝕜 g g') :
-    HasAdjoint 𝕜 (fun x : E => f (g x)) (fun x => g' (f' x)) := by
-  constructor; intros; simp[hf.adjoint_inner_left, hg.adjoint_inner_left]
-
-set_option backward.isDefEq.respectTransparency false in
-lemma HasAdjoint.prodMk {f : E → F} {g : E → G} {f' g'}
-    (hf : HasAdjoint 𝕜 f f') (hg : HasAdjoint 𝕜 g g') :
-    HasAdjoint 𝕜 (fun x : E => (f x, g x)) (fun yz => f' yz.1 + g' yz.2) := by
-  constructor; intros
-  simp [inner_add_left',
-      hf.adjoint_inner_left, hg.adjoint_inner_left]
-
-set_option backward.isDefEq.respectTransparency false in
-lemma HasAdjoint.fst {f : E → F×G} {f'} (hf : HasAdjoint 𝕜 f f') :
-    HasAdjoint 𝕜 (fun x : E => (f x).1) (fun y => f' (y, 0)) := by
-  constructor; intros
-  simp[hf.adjoint_inner_left]
-
-set_option backward.isDefEq.respectTransparency false in
-lemma HasAdjoint.snd {f : E → F×G} {f'} (hf : HasAdjoint 𝕜 f f') :
-    HasAdjoint 𝕜 (fun x : E => (f x).2) (fun z => f' (0, z)) := by
-  constructor; intros
-  simp[hf.adjoint_inner_left]
-
-lemma HasAdjoint.neg {f : E → F} {f'} (hf : HasAdjoint 𝕜 f f') :
-    HasAdjoint 𝕜 (fun x : E => -f x) (fun y => -f' y) := by
-  constructor; intros
-  simp[hf.adjoint_inner_left]
-
-lemma HasAdjoint.add {f g : E → F} {f' g'}
-    (hf : HasAdjoint 𝕜 f f') (hg : HasAdjoint 𝕜 g g') :
-    HasAdjoint 𝕜 (fun x : E => f x + g x) (fun y => f' y + g' y) := by
-  constructor; intros
-  simp[inner_add_left', inner_add_right',
-      hf.adjoint_inner_left, hg.adjoint_inner_left]
-
-lemma HasAdjoint.sub {f g : E → F} {f' g'}
-    (hf : HasAdjoint 𝕜 f f') (hg : HasAdjoint 𝕜 g g') :
-    HasAdjoint 𝕜 (fun x : E => f x - g x) (fun y => f' y - g' y) := by
-  constructor; intros
-  simp[sub_eq_add_neg, inner_add_left', inner_add_right',
-      hf.adjoint_inner_left, hg.adjoint_inner_left]
-
-open ComplexConjugate in
-lemma HasAdjoint.smul_left {f : E → F} {f'} (c : 𝕜)
-    (hf : HasAdjoint 𝕜 f f') :
-    HasAdjoint 𝕜 (fun x : E => c • f x) (fun y => (conj c) • f' y) := by
-  constructor; intros
-  simp[inner_smul_left', inner_smul_right', hf.adjoint_inner_left]
-
-set_option backward.isDefEq.respectTransparency false in
-open ComplexConjugate in
-lemma HasAdjoint.smul_right {f : E → 𝕜} {f'} (v : F)
-    (hf : HasAdjoint 𝕜 f f') :
-    HasAdjoint 𝕜 (fun x : E => f x • v) (fun y => f' (conj ⟪y, v⟫)) := by
-  constructor; intros
-  simp[inner_smul_right', hf.adjoint_inner_left]
+/-! ### The adjoint as a continuous linear map -/
 
 /-- The adjoint `f'` of `f` as a linear map: `HasAdjoint` determines `f'` on the right of the inner
 product, so it is additive and homogeneous. -/
 def HasAdjoint.toLinearMap {f : E → F} {f'} (hf : HasAdjoint 𝕜 f f') : F →ₗ[𝕜] E where
   toFun := f'
   map_add' y z := by
-    apply ext_inner_right' 𝕜
+    apply AdjointSpace.ext_inner_right 𝕜
     intro v
-    simp only [inner_add_left', hf.adjoint_inner_left]
+    simp only [AdjointSpace.inner_add_left, hf.adjoint_inner_left]
   map_smul' c y := by simp only [hf.map_smul, RingHom.id_apply]
 
 @[simp]
@@ -189,7 +76,6 @@ noncomputable def HasAdjoint.toContinuousLinearMap [FiniteDimensional 𝕜 F] {f
 theorem HasAdjoint.toContinuousLinearMap_apply [FiniteDimensional 𝕜 F] {f : E → F} {f'}
     (hf : HasAdjoint 𝕜 f f') (y : F) : hf.toContinuousLinearMap y = f' y := rfl
 
-open AdjointSpace in
 /-- The adjoint of a continuous linear map is continuous:
 `‖f' y‖² = re ⟪y, A (f' y)⟫ ≤ ‖y‖ ‖A‖ ‖f' y‖` in the inner-product norm of `WithLp 2`, which is
 equivalent to the norm. -/
@@ -202,7 +88,7 @@ theorem HasAdjoint.continuous {A : E →L[𝕜] F} {f' : F → E} (hf : HasAdjoi
     intro y x
     simp only [g, G, LinearMap.comp_apply, ContinuousLinearMap.coe_coe,
       HasAdjoint.toLinearMap_apply, ContinuousLinearMap.comp_apply]
-    rw [toL2_inner_left, hf.adjoint_inner_left, ← fromL2_inner_left]
+    exact hf.adjoint_inner_left (fromL2 𝕜 x) (fromL2 𝕜 y)
   have hb : ∀ y, ‖g y‖ ≤ ‖G‖ * ‖y‖ := by
     intro y
     have h1 : ‖g y‖ ^ 2 ≤ ‖y‖ * (‖G‖ * ‖g y‖) :=
@@ -235,5 +121,7 @@ theorem HasAdjoint.sum {ι : Type*} [Fintype ι] {f : ι → E → F} {f' : ι �
     HasAdjoint 𝕜 (fun x => ∑ i, f i x) (fun y => ∑ i, f' i y) := by
   constructor
   intro x y
-  rw [sum_inner', inner_sum']
+  rw [AdjointSpace.sum_inner, AdjointSpace.inner_sum]
   exact Finset.sum_congr rfl fun i _ => (hf i).adjoint_inner_left x y
+
+end NumLean

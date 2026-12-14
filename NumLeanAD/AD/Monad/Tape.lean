@@ -27,11 +27,13 @@ in closure form; `get` and `set` have tapes `Unit` and the tape of the new value
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace)
+
 variable {K : Type} [RCLike K] {m m' : Type → Type} [Monad m] [Monad m']
   [RevFDerivMonad K m m'] [LawfulMonad m']
-  {X : Type} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
+  {X : Type} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
 variable (K) in
 /-- Reverse mode with a tape: the closure relation of `fun x => (y, fB t)` for `(y, t) ← fP x`. -/
@@ -81,7 +83,7 @@ end HasRevFDerivTapeM
 
 section StateT
 
-variable {S : Type} [NormedAddCommGroup S] [NormedSpace K S] [AdjointSpace K S]
+variable {S : Type} [NormedAddCommGroup S] [NormedSpace K S] [Inner K S] [AdjointSpace K S]
 
 /-- `get`: no tape; the backward pass adds the value's cotangent to the state's. -/
 theorem StateT.get_tape_rule :

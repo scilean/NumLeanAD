@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import NumLeanAD.Mathlib.AdjointSpace.Basic
+public import NumLeanAD.Mathlib.AdjointSpace.Adjoint
 public import NumLean
 
 /-!
@@ -15,18 +15,19 @@ which `Float64` has). The AD relations are stated over `[RCLike K]` and Mathlib'
 which `Tensor` has only at the lawful tier `[ToReal R] [LawfulRealModelOps R]`, through NumLean's
 bridge `rclikeOfRCOps R : RCLike R` (a `def`, not an instance: `RCLike` has a `semiOutParam`).
 With `letI := rclikeOfRCOps R` in scope, `R^[n]` is a `NormedSpace R`, an `InnerProductSpace R`
-(`inner x y = x.dot y` by `rfl`) and, through NumLeanAD's generic instance, an
-`AdjointSpace R` (`_root_.AdjointSpace`, NumLeanAD's). The `example`s below pin that, at a generic
+(`inner x y = x.dot y` by `rfl`) and, through NumLean's instance of an inner product space, an
+`AdjointSpace R`. The `example`s below pin that, at a generic
 `R` and at `ℝ`, where `rclikeOfRCOps ℝ` is Mathlib's `RCLike ℝ` at instance transparency.
 
-NumLean has its own `NumLean.AdjointSpace` and `NumLean.HasAdjoint` (a NumLean gap);
-the modules under `NumLeanAD/Rules/NumLean/` name NumLeanAD's (`_root_.AdjointSpace`) explicitly and
-never `open NumLean` wholesale.
+`AdjointSpace`, `HasAdjoint` and `adjoint` are NumLean's (`NumLean/Mathlib/AdjointSpace/`); the
+modules under `NumLeanAD/Rules/NumLean/` open the names they use, never `open NumLean` wholesale.
 -/
 
 @[expose] public section
 
 namespace NumLeanAD
+
+open NumLean (AdjointSpace)
 
 open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal ROps LawfulROps rclikeOfRCOps)
 
@@ -65,8 +66,8 @@ noncomputable example : letI := rclikeOfOps R; NormedSpace R (R^[n]) := by
 noncomputable example : letI := rclikeOfOps R; InnerProductSpace R (R^[n]) := by
   letI := rclikeOfOps R; infer_instance
 
-noncomputable example : letI := rclikeOfOps R; _root_.AdjointSpace R (R^[n]) := by
-  letI := rclikeOfOps R; infer_instance
+example : letI := rclikeOfOps R; AdjointSpace R (R^[n]) := by
+  let := rclikeOfOps R; infer_instance
 
 /-- The inner product of the `AdjointSpace` is NumLean's `dot`. -/
 example (x y : R^[n]) : letI := rclikeOfOps R; @inner R (R^[n]) _ x y = x.dot y := rfl
@@ -86,7 +87,7 @@ example : rclikeOfOps ℝ = (inferInstance : RCLike ℝ) := by
 noncomputable example : NormedAddCommGroup (ℝ^[n]) := inferInstance
 noncomputable example : NormedSpace ℝ (ℝ^[n]) := inferInstance
 noncomputable example : InnerProductSpace ℝ (ℝ^[n]) := inferInstance
-noncomputable example : _root_.AdjointSpace ℝ (ℝ^[n]) := inferInstance
+example : AdjointSpace ℝ (ℝ^[n]) := inferInstance
 
 /-- The generic instances at `R := ℝ` are the `ℝ` ones. -/
 example : (letI := rclikeOfOps ℝ; (inferInstance : InnerProductSpace ℝ (ℝ^[n]))) =

@@ -14,7 +14,7 @@ meta import NumLean
 
 `structure Particle (X : Type) where (pos vel : X)` names no scalar;
 `derive_ad_structure Particle (scalar := R)` generates every declaration over `{R : Type}
-[RCLike R]` and `{X : Type} [NormedAddCommGroup X] [NormedSpace R X] [AdjointSpace R X]` (Ops
+[RCLike R]` and `{X : Type} [NormedAddCommGroup X] [NormedSpace R X] [Inner R X] [AdjointSpace R X]` (Ops
 tier: `[Add X]`, …, `[SMul R X]`), as the engine's `Prod` rules are generic over `X × Y`. The
 tensor field is an instantiation: at `X := R^[3]` and a generic lawful scalar `R` the engine
 differentiates `fun p => p.pos.dot p.vel` (gradient `(vel, pos)`), `assuming` produces a program
@@ -28,6 +28,8 @@ set_option linter.style.haveILetI false
 set_option autoImplicit false
 
 namespace NumLeanADNumLeanTests
+
+open NumLean (AdjointSpace)
 
 structure Particle (X : Type) where
   pos : X
@@ -44,18 +46,19 @@ namespace Particle
 /--
 info: @instNormedAddCommGroup : {X R : Type} →
   [inst : RCLike R] →
-    [inst_1 : NormedAddCommGroup X] → [inst_2 : NormedSpace R X] → [AdjointSpace R X] → NormedAddCommGroup (Particle X)
+    [inst_1 : NormedAddCommGroup X] →
+      [inst_2 : NormedSpace R X] → [inst_3 : Inner R X] → [AdjointSpace R X] → NormedAddCommGroup (Particle X)
 -/
 #guard_msgs in #check @instNormedAddCommGroup
 
 /--
 info: @pos.arg_self.HasRevFDerivUpdate_simple_rule : ∀ {X R : Type} [inst : RCLike R] [inst_1 : NormedAddCommGroup X]
-  [inst_2 : NormedSpace R X] [inst_3 : AdjointSpace R X],
+  [inst_2 : NormedSpace R X] [inst_3 : Inner R X] [inst_4 : AdjointSpace R X],
   HasRevFDerivUpdate R (fun v => v.pos) fun v => (v.pos, fun dr dv => { pos := dv.pos + dr, vel := dv.vel })
 -/
 #guard_msgs in #check @pos.arg_self.HasRevFDerivUpdate_simple_rule
 
-variable {K X : Type} [RCLike K] [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
+variable {K X : Type} [RCLike K] [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
 
 /-- The two tiers coincide. -/
 example : (instNormedAddCommGroup (R := K) (X := X)).toAdd = instAdd := by

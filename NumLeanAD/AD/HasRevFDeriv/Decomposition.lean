@@ -30,12 +30,13 @@ of a registered structure, a projection chain):
 
 namespace NumLeanAD
 
+open NumLean (AdjointSpace HasAdjoint hasAdjoint_id)
+
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
 
 /-- A continuous linear map, as the predicate. -/
 theorem IsContinuousLinearMap.of_clm {K : Type*} [Semiring K]
@@ -52,7 +53,8 @@ of `get`. The engine's lenses read several disjoint projection chains of its var
 order, as a right-nested tuple (`x ↦ (x.2.2, x.1)`, `(a, x) ↦ (a.2, (x.2.1, a.1))`): the
 arguments of a primitive with several named arguments, so that its accumulating pullback updates
 those components of the cotangent in place (E17); `lens_prove` proves the laws of such a lens. -/
-structure Lens {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+structure Lens {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
     (get : X → X₁) (set : X₁ → X → X) : Prop where
   set_get : ∀ x, set (get x) x = x
   get_clm : IsContinuousLinearMap K get
@@ -60,20 +62,16 @@ structure Lens {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Ad
   adj : HasAdjoint K get (fun a => set a 0)
 
 /-- `set` is additive in the part and the whole together. -/
-theorem Lens.set_add {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+theorem Lens.set_add {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
     {get : X → X₁} {set : X₁ → X → X} (h : Lens K get set) (a a' : X₁) (x x' : X) :
     set (a + a') (x + x') = set a x + set a' x' :=
   h.set_clm.linear.map_add (a, x) (a', x')
-
-/-- The inner product of a pair, componentwise (`rfl`; `prod_inner_apply'` is stated at a local
-instance): what `lens_prove` unfolds. -/
-theorem Lens.inner_prod_eq (x y : X × Y) : inner K x y = inner K x.1 y.1 + inner K x.2 y.2 := rfl
 
 namespace Lens
 
 /-- The whole space as its own part. -/
 theorem self (K : Type*) [RCLike K] (X : Type*) [NormedAddCommGroup X] [NormedSpace K X]
-    [AdjointSpace K X] : Lens K (fun x : X => x) (fun a _ => a) where
+    [Inner K X] [AdjointSpace K X] : Lens K (fun x : X => x) (fun a _ => a) where
   set_get _ := rfl
   get_clm := by fun_prop
   set_clm := by fun_prop
@@ -81,10 +79,10 @@ theorem self (K : Type*) [RCLike K] (X : Type*) [NormedAddCommGroup X] [NormedSp
 
 /-- A part of the first component of a pair. -/
 theorem fst {K : Type*} [RCLike K]
-    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
     {g : X → X₁} {s : X₁ → X → X} (h : Lens K g s)
-    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y] :
+    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y] :
     Lens K (fun xy : X × Y => g xy.1) (fun a xy => (s a xy.1, xy.2)) where
   set_get xy := by simp only [h.set_get]
   get_clm := by have := h.get_clm; fun_prop
@@ -95,14 +93,14 @@ theorem fst {K : Type*} [RCLike K]
         (fun ax : X₁ × X => s ax.1 ax.2) hs) _ (by fun_prop)
   adj := ⟨fun xy a => by
     show inner K (s a 0) xy.1 + inner K (0 : Y) xy.2 = inner K a (g xy.1)
-    rw [h.adj.adjoint_inner_left, inner_zero_left', add_zero]⟩
+    rw [h.adj.adjoint_inner_left, AdjointSpace.inner_zero_left, add_zero]⟩
 
 /-- A part of the second component of a pair. -/
 theorem snd {K : Type*} [RCLike K]
-    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
     {g : X → X₁} {s : X₁ → X → X} (h : Lens K g s)
-    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y] :
+    (Y : Type*) [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y] :
     Lens K (fun xy : Y × X => g xy.2) (fun a xy => (xy.1, s a xy.2)) where
   set_get xy := by simp only [h.set_get]
   get_clm := by have := h.get_clm; fun_prop
@@ -113,14 +111,14 @@ theorem snd {K : Type*} [RCLike K]
         (fun ax : X₁ × X => s ax.1 ax.2) hs)
   adj := ⟨fun xy a => by
     show inner K (0 : Y) xy.1 + inner K (s a 0) xy.2 = inner K a (g xy.2)
-    rw [h.adj.adjoint_inner_left, inner_zero_left', zero_add]⟩
+    rw [h.adj.adjoint_inner_left, AdjointSpace.inner_zero_left, zero_add]⟩
 
 /-- Two lenses with disjoint parts (`hd`: setting the second part leaves the first; `rfl` for two
 disjoint projection chains) as one, their parts paired. -/
 theorem pair {K : Type*} [RCLike K]
-    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     {g₁ : X → X₁} {s₁ : X₁ → X → X} {g₂ : X → X₂} {s₂ : X₂ → X → X}
     (h₁ : Lens K g₁ s₁) (h₂ : Lens K g₂ s₂) (hd : ∀ b x, g₁ (s₂ b x) = g₁ x) :
     Lens K (fun x => (g₁ x, g₂ x)) (fun ab x => s₁ ab.1 (s₂ ab.2 x)) where
@@ -146,7 +144,7 @@ theorem pair {K : Type*} [RCLike K]
         _ = s₁ ab.1 0 + s₁ 0 (s₂ ab.2 0) := h₁.set_add _ _ _ _
         _ = s₁ ab.1 0 + s₂ ab.2 0 := by rw [hz]
     show inner K (s₁ ab.1 (s₂ ab.2 0)) x = inner K ab.1 (g₁ x) + inner K ab.2 (g₂ x)
-    rw [hs, inner_add_left', h₁.adj.adjoint_inner_left, h₂.adj.adjoint_inner_left]⟩
+    rw [hs, AdjointSpace.inner_add_left, h₁.adj.adjoint_inner_left, h₂.adj.adjoint_inner_left]⟩
 
 end Lens
 
@@ -160,8 +158,9 @@ projection chains of a tuple bracketed as a tree and their reassembly (`Rev.next
 with one component live and one dead (`fst`, `snd`), with one component whole and the other
 decomposed (`consLive`, `consDead`, `snocLive`, `snocDead`), with both decomposed (`prod`), the
 live part re-bracketed (`mapLive`), and nothing dead (`id`, the dead part `PUnit`). -/
-structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+structure Decomposition {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     (p₁ : X → X₁) (p₂ : X → X₂) (q : X₁ → X₂ → X) : Prop where
   mk_proj : ∀ x, q (p₁ x) (p₂ x) = x
   proj₁_mk : ∀ a b, p₁ (q a b) = a
@@ -174,8 +173,8 @@ structure Decomposition {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K 
 namespace Decomposition
 
 variable
-  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
 
 /-- `q` is additive: `q (a + a') (b + b') = q a b + q a' b'`. -/
 theorem q_add {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
@@ -284,8 +283,8 @@ theorem snocDead {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → 
 
 /-- A pair of decomposed tuples: the live parts pair up, and the dead parts. -/
 theorem prod
-    {Y₁ : Type*} [NormedAddCommGroup Y₁] [NormedSpace K Y₁] [AdjointSpace K Y₁]
-    {Y₂ : Type*} [NormedAddCommGroup Y₂] [NormedSpace K Y₂] [AdjointSpace K Y₂]
+    {Y₁ : Type*} [NormedAddCommGroup Y₁] [NormedSpace K Y₁] [Inner K Y₁] [AdjointSpace K Y₁]
+    {Y₂ : Type*} [NormedAddCommGroup Y₂] [NormedSpace K Y₂] [Inner K Y₂] [AdjointSpace K Y₂]
     {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
     {r₁ : Y → Y₁} {r₂ : Y → Y₂} {s : Y₁ → Y₂ → Y} (h' : Decomposition K r₁ r₂ s) :
     Decomposition K (fun xy : X × Y => (p₁ xy.1, r₁ xy.2)) (fun xy => (p₂ xy.1, r₂ xy.2))
@@ -329,7 +328,8 @@ any bracketing). The context of a let level is kept balanced by pushing a new en
 of the tuple down to a leaf (`Rev.letChain`): `pushL`/`pushR` one level, `mapL`/`mapR` inside a
 component, `comp` in sequence; `Decomposition.mapLive` re-brackets the live part of a
 decomposition. -/
-structure Reassoc {X' : Type*} [NormedAddCommGroup X'] [NormedSpace K X'] [AdjointSpace K X']
+structure Reassoc {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+    {X' : Type*} [NormedAddCommGroup X'] [NormedSpace K X'] [Inner K X'] [AdjointSpace K X']
     (r : X → X') (r' : X' → X) : Prop where
   left_inv : ∀ x, r' (r x) = x
   right_inv : ∀ a, r (r' a) = a
@@ -340,10 +340,10 @@ structure Reassoc {X' : Type*} [NormedAddCommGroup X'] [NormedSpace K X'] [Adjoi
 namespace Reassoc
 
 variable
-  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [AdjointSpace K A]
-  {B : Type*} [NormedAddCommGroup B] [NormedSpace K B] [AdjointSpace K B]
-  {A' : Type*} [NormedAddCommGroup A'] [NormedSpace K A'] [AdjointSpace K A']
-  {B' : Type*} [NormedAddCommGroup B'] [NormedSpace K B'] [AdjointSpace K B']
+  {A : Type*} [NormedAddCommGroup A] [NormedSpace K A] [Inner K A] [AdjointSpace K A]
+  {B : Type*} [NormedAddCommGroup B] [NormedSpace K B] [Inner K B] [AdjointSpace K B]
+  {A' : Type*} [NormedAddCommGroup A'] [NormedSpace K A'] [Inner K A'] [AdjointSpace K A']
+  {B' : Type*} [NormedAddCommGroup B'] [NormedSpace K B'] [Inner K B'] [AdjointSpace K B']
 
 /-- The entry in front joins the first component: `(y, (a, b)) ↦ ((y, a), b)`. -/
 theorem pushL : Reassoc K (fun yab : Y × (A × B) => ((yab.1, yab.2.1), yab.2.2))
@@ -396,11 +396,11 @@ end Reassoc
 namespace Decomposition
 
 variable
-  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+  {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+  {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
 
 /-- The live part of a decomposition re-bracketed. -/
-theorem mapLive {X₁' : Type*} [NormedAddCommGroup X₁'] [NormedSpace K X₁'] [AdjointSpace K X₁']
+theorem mapLive {X₁' : Type*} [NormedAddCommGroup X₁'] [NormedSpace K X₁'] [Inner K X₁'] [AdjointSpace K X₁']
     {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (h : Decomposition K p₁ p₂ q)
     {r : X₁ → X₁'} {r' : X₁' → X₁} (hr : Reassoc K r r') :
     Decomposition K (fun x => r (p₁ x)) p₂ (fun a b => q (r' a) b) where
@@ -418,9 +418,9 @@ theorem mapLive {X₁' : Type*} [NormedAddCommGroup X₁'] [NormedSpace K X₁']
 /-- A part of the live part of a decomposition is a part of the whole: the step of a lens along a
 field of a structure (`Lens.step.<proj>`, `Fwd.lensOfChains`). -/
 theorem _root_.NumLeanAD.Lens.comp
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X} (hD : Decomposition K p₁ p₂ q)
     {g : X₁ → W} {s : W → X₁ → X₁} (h : Lens K g s) :
     Lens K (fun x => g (p₁ x)) (fun a x => q (s a (p₁ x)) (p₂ x)) where
@@ -452,8 +452,8 @@ end Decomposition
 /-- A part of a part is a part: the step of a lens along a field whose own lens is `hO`
 (`Lens.step.<proj>`, what `derive_ad_structure` generates). -/
 theorem Lens.compose
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
     {G : X → X₁} {S : X₁ → X → X} (hO : Lens K G S)
     {g : X₁ → W} {s : W → X₁ → X₁} (h : Lens K g s) :
     Lens K (fun x => g (G x)) (fun a x => S (s a (G x)) x) where
@@ -484,15 +484,16 @@ alias Lens.step.Prod.snd := Lens.snd
 end NumLeanAD
 
 open NumLeanAD ComplexConjugate
+open NumLean (AdjointSpace HasAdjoint hasAdjoint_id)
 
 set_option linter.unusedVariables false
 
 variable
   {K : Type*} [RCLike K]
-  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [AdjointSpace K X]
-  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [AdjointSpace K Y]
-  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [AdjointSpace K Z]
-  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [AdjointSpace K W]
+  {X : Type*} [NormedAddCommGroup X] [NormedSpace K X] [Inner K X] [AdjointSpace K X]
+  {Y : Type*} [NormedAddCommGroup Y] [NormedSpace K Y] [Inner K Y] [AdjointSpace K Y]
+  {Z : Type*} [NormedAddCommGroup Z] [NormedSpace K Z] [Inner K Z] [AdjointSpace K Z]
+  {W : Type*} [NormedAddCommGroup W] [NormedSpace K W] [Inner K W] [AdjointSpace K W]
 
 /-- `g` on the live part `p₁ x` of an orthogonal split of the domain (`Decomposition K p₁ p₂ q`):
 the update lands on that part of the cotangent, the dead part `p₂ dx` passes through, and `q`
@@ -501,8 +502,8 @@ variable at the component and wraps it along the chain (`Fwd.restrictPieces`), s
 one entry of a tensor in a pair writes one entry of its cotangent; `restrict.<proj>` (`restrict.Prod.fst`, …)
 are the steps of a chain. -/
 theorem NumLeanAD.HasRevFDerivUpdate.restrict
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
-    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [AdjointSpace K X₂]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
+    {X₂ : Type*} [NormedAddCommGroup X₂] [NormedSpace K X₂] [Inner K X₂] [AdjointSpace K X₂]
     {p₁ : X → X₁} {p₂ : X → X₂} {q : X₁ → X₂ → X}
     (hD : Decomposition K p₁ p₂ q) (g : X₁ → Z) {g'} (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K (fun x => g (p₁ x))
@@ -533,7 +534,7 @@ rest passes through. With the lens of several
 disjoint projection chains, a primitive with several named arguments accumulates into their
 components in place (E17); `restrict` is the special case of one component. -/
 theorem NumLeanAD.HasRevFDerivUpdate.restrictLens
-    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [AdjointSpace K X₁]
+    {X₁ : Type*} [NormedAddCommGroup X₁] [NormedSpace K X₁] [Inner K X₁] [AdjointSpace K X₁]
     {get : X → X₁} {set : X₁ → X → X}
     (hL : Lens K get set) (g : X₁ → Z) {g'} (hg : HasRevFDerivUpdate K g g') :
     HasRevFDerivUpdate K (fun x => g (get x))
@@ -567,8 +568,8 @@ macro "lens_prove" : tactic => `(tactic| exact
     get_clm := by fun_prop
     set_clm := by fun_prop
     adj := ⟨fun _ _ => by
-      simp only [NumLeanAD.Lens.inner_prod_eq, Prod.fst_zero, Prod.snd_zero, inner_zero_left',
-        inner_zero_right', add_zero, zero_add]
+      simp only [NumLean.inner_prod_def, Prod.fst_zero, Prod.snd_zero, AdjointSpace.inner_zero_left,
+        AdjointSpace.inner_zero_right, add_zero, zero_add]
       try ac_rfl⟩ })
 
 /-- `g` on the first component of a pair: `restrict` at `Decomposition.fst`. -/

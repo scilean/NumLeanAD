@@ -689,7 +689,9 @@ def Context.ruleStmt (c : Context) (rel : Name) (output : Term) : TermElabM Term
   bs := bs.push (← `(bracketedBinder| {$(i.V) : Type}))
   bs := bs.push (← `(bracketedBinder| [NormedAddCommGroup $(i.V)]))
   bs := bs.push (← `(bracketedBinder| [NormedSpace $R $(i.V)]))
-  unless fwd do bs := bs.push (← `(bracketedBinder| [_root_.AdjointSpace $R $(i.V)]))
+  unless fwd do
+    bs := bs.push (← `(bracketedBinder| [Inner $R $(i.V)]))
+    bs := bs.push (← `(bracketedBinder| [NumLean.AdjointSpace $R $(i.V)]))
   for j in [0:n] do
     bs := bs.push (← `(bracketedBinder| ($(i.fs[j]!) : $(i.V) → $(c.types[j]!))))
   let fs' := i.fs'.extract 0 n
@@ -888,7 +890,7 @@ def Context.generateTape (c : Context) (ys : Array Expr) (revName uncName : Name
     let ruleName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_tape_rule
     addTheorem ruleName ys
       (← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutputTape RP RB))
-      (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) tapeUnc ys 3)
+      (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) tapeUnc ys 4)
       s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` in tape form (`autodiff`): the pullback \
         reads the tape `{foo}.Tape` through `{pullbackName}`."
     -- local: which callers store the tape is the program's choice; another file opts in with
@@ -1149,13 +1151,13 @@ def Context.generateRev (c : Context) (ys : Array Expr) : TermElabM Unit := do
   let updName := foo ++ c.argSuffix ++ `HasRevFDerivUpdate_rule
   let ruleStmt ← c.ruleStmt ``NumLeanAD.HasRevFDeriv (← c.revOutput RD false)
   addTheorem ruleName ys ruleStmt
-    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDeriv) uncName ys 3)
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDeriv) uncName ys 4)
     s!"The `HasRevFDeriv` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}`."
   addRule ruleName ``NumLeanAD.HasRevFDeriv foo
   let updStmt ← c.ruleStmt ``NumLeanAD.HasRevFDerivUpdate (← c.revOutput RD true)
   addTheorem updName ys updStmt
-    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) uncName ys 3)
+    (← c.ruleProof (c.arityLemma ``NumLeanAD.HasRevFDerivUpdate) uncName ys 4)
     s!"The `HasRevFDerivUpdate` rule of `{foo}` in `{names}` (`autodiff`): the pullback calls \
       `{revName}` and accumulates."
   addRule updName ``NumLeanAD.HasRevFDerivUpdate foo
