@@ -63,3 +63,14 @@ example {n : ℕ} : ∀ y : R^[n], Tensor.sumExp y + 2 ≠ 0 := by scalar_ne_zer
 
 /-- `(n : R) * exp x + 1 ≠ 0` by positivity. -/
 example (m : ℕ) : ∀ x : R, (m : R) * ROps.exp x + 1 ≠ 0 := by scalar_ne_zero
+
+/-- `x ^ 2 + 1 ≠ 0` by positivity. -/
+example : ∀ x : R, x ^ 2 + 1 ≠ 0 := by scalar_ne_zero
+
+/-- `‖x‖₂² + 1 ≠ 0` by positivity, for a tensor and for the scalar. -/
+example {n : ℕ} : ∀ x : R^[n], ‖x‖₂² + 1 ≠ 0 := by scalar_ne_zero
+example : ∀ x : R, ‖x‖₂² + 1 ≠ 0 := by scalar_ne_zero
+
+/-- So the norm of the whole space, smoothed at `0`, is differentiable with no hypothesis. -/
+example {n : ℕ} : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => ROps.sqrt (‖x‖₂² + 1)) f' := ⟨_, by data_synth (disch := scalar_ne_zero)⟩

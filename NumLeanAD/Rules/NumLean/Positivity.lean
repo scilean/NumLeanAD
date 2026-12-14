@@ -6,6 +6,7 @@ module
 
 public import NumLeanAD.Rules.NumLean.Scalar
 public import NumLeanAD.Rules.NumLean.LogSumExp
+public import NumLeanAD.Rules.NumLean.Norm
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Positivity.Finset
 public meta import Lean
@@ -16,7 +17,7 @@ public meta import Lean
 The `log`, `sqrt` and division rules leave `∀ x, f x ≠ 0` to the discharger; at a lawful real
 scalar `R` the engine's default (`intros; first | assumption | norm_num`) proves only numerals.
 `scalar_ne_zero` reads the scalar through `toReal` (`ne_zero_of_toReal_pos`), pushes `toReal`
-through `+ − * /`, `exp`, `sumExp` and the numerals (`toReal_simp`), and closes `0 < …` with
+through `+ − * / ^`, `exp`, `sumExp`, `‖x‖₂²` and the numerals (`toReal_simp`), and closes `0 < …` with
 Mathlib's `positivity`; so `1 + exp (−x) ≠ 0` and `sumExp y + 2 ≠ 0` are discharged, as in
 `autodiff sigmoid in x (disch := scalar_ne_zero)` (`Benchmarks/NumLeanADGradBench/Lstm.lean`).
 -/
@@ -54,6 +55,11 @@ theorem toReal_sub (x y : R) : toReal (x - y) = toReal x - toReal y := LawfulROp
 
 theorem toReal_div (x y : R) : toReal (x / y) = toReal x / toReal y := LawfulROps.toReal_div x y
 
+theorem toReal_pow (x : R) (n : ℕ) : toReal (x ^ n) = toReal x ^ n := LawfulROps.toReal_pow x n
+
+theorem toReal_rnormSq (x : R) : toReal ‖x‖₂² = toReal x ^ 2 := by
+  rw [rnormSq_eq_mul, toReal_mul, sq]
+
 theorem toReal_one : toReal (1 : R) = 1 := LawfulROps.toReal_one_eq
 
 theorem toReal_ofNat (n : ℕ) [n.AtLeastTwo] :
@@ -67,14 +73,24 @@ theorem toReal_natCast (n : ℕ) : toReal (n : R) = n := by
 
 end NumLeanAD.Scalar
 
+/-- `‖x‖₂²` of a tensor is a sum of squares. -/
+theorem NumLeanAD.Tensor.toReal_rnormSq {R Rs : Type} [NumLean.RealModelOps R Rs] [NumLean.ToReal R]
+    [NumLean.LawfulRealModelOps R] {I : Type} {nI : ℕ} [NumLean.IndexType I nI] [Fintype I]
+    (x : NumLean.Tensor R I) :
+    NumLean.ToReal.toReal ‖x‖₂² = ∑ i : I, NumLean.ToReal.toReal x[i] ^ 2 := by
+  letI := rclikeOfOps R
+  have e : ‖x‖₂² = ∑ i : I, x[i] * x[i] := (RNormInner.rnormSq_eq_inner x).trans (Tensor.inner_eq_sum x x)
+  rw [e, toReal_sum]
+  simp only [Scalar.toReal_mul, sq]
+
 public meta section
 
 /-- `scalar_ne_zero`: prove `f x ≠ 0` at a real scalar `R` by showing `0 < f x` with `positivity`.
 
 The rules of `/`, `log` and `sqrt` leave goals like `∀ x, 1 + ROps.exp (-x) ≠ 0`. At a generic
 scalar `R` (`[RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]`) Mathlib's `positivity` does
-not apply directly; the tactic moves the goal to `ℝ` through `toReal` (exact for `+ - * /`, `exp`,
-numerals and `Tensor.sumExp`) and runs `positivity` there. `@[autodiff]` always tries it, so such
+not apply directly; the tactic moves the goal to `ℝ` through `toReal` (exact for `+ - * / ^`, `exp`,
+numerals, `Tensor.sumExp` and `‖x‖₂²`) and runs `positivity` there. `@[autodiff]` always tries it, so such
 side conditions need no `(disch := …)`. -/
 macro "scalar_ne_zero" : tactic =>
   `(tactic| (intros
@@ -83,5 +99,7 @@ macro "scalar_ne_zero" : tactic =>
                NumLeanAD.Scalar.toReal_mul, NumLeanAD.Scalar.toReal_sub,
                NumLeanAD.Scalar.toReal_div, NumLeanAD.Scalar.toReal_exp,
                NumLeanAD.Scalar.toReal_one, NumLeanAD.Scalar.toReal_ofNat,
-               NumLeanAD.Scalar.toReal_natCast, NumLeanAD.Tensor.toReal_sumExp]
+               NumLeanAD.Scalar.toReal_natCast, NumLeanAD.Scalar.toReal_pow,
+               NumLeanAD.Scalar.toReal_rnormSq, NumLeanAD.Tensor.toReal_rnormSq,
+               NumLeanAD.Tensor.toReal_sumExp]
              positivity))
