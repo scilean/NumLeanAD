@@ -15,7 +15,7 @@ accumulating reverse and vectorized forward mode, for tensors, `SmallTensor` vec
 product. `‖x‖₂²` is differentiable everywhere; the rule of `‖x‖₂` has the side condition `f x ≠ 0`.
 -/
 
-open NumLean (Tensor SmallTensor RealModelOps LawfulRealModelOps ToReal)
+open NumLean (Tensor SmallTensor RealModelOps LawfulRealModelOps ToReal ROps)
 open NumLeanAD NumLeanADNumLeanTests
 open scoped NumLean
 
@@ -90,54 +90,65 @@ info: fun x =>
 example (A : R^[m, n]) (b : R^[m]) : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : R^[n] => ‖A *ᵥ x - b‖₂²) f' := ⟨_, by data_synth_trace⟩
 
-/-! ## `‖x‖₂` of a tensor, away from `0` -/
+/-! ## `‖f x‖₂` of a tensor, where `f` is nowhere `0`
+
+The side condition is over the whole domain, so plain `‖x‖₂` and `‖x - b‖₂` never satisfy it. Here `f` can:
+`b` outside the range of `A`, or a line that misses the origin. -/
 
 /--
 info: fun x =>
-  let y₁ := x - b;
+  let y₁ := A *ᵥ x;
+  let y₁ := y₁ - b;
   let s := ‖y₁‖₂;
   (s, fun dy =>
     let dy := (dy / s) • y₁;
-    dy)
--/
-#guard_msgs in
-example (b : R^[n]) (h : ∀ x : R^[n], x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : R^[n] => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
-
-/--
-info: fun x =>
-  let y₁ := x - b;
-  let s := ‖y₁‖₂;
-  (s, fun dr dx =>
-    let dy := (dr / s) • y₁;
-    let dx := dx + dy;
+    let dx := dy *ᵥ A;
     dx)
 -/
 #guard_msgs in
-example (b : R^[n]) (h : ∀ x : R^[n], x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (A : R^[m, n]) (b : R^[m]) (h : ∀ x : R^[n], A *ᵥ x - b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R^[n] => ‖A *ᵥ x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+
+/--
+info: fun x =>
+  let y₁ := A *ᵥ x;
+  let y₁ := y₁ - b;
+  let s := ‖y₁‖₂;
+  (s, fun dr dx =>
+    let dy := (dr / s) • y₁;
+    let dx_1 := dy *ᵥ A;
+    let dw := dx + dx_1;
+    dw)
+-/
+#guard_msgs in
+example (A : R^[m, n]) (b : R^[m]) (h : ∀ x : R^[n], A *ᵥ x - b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasRevFDerivUpdate R (fun x : R^[n] => ‖A *ᵥ x - b‖₂) f' := ⟨_, by data_synth_trace⟩
 
 /--
 info: fun x x' =>
-  let y₁ := x - b;
+  let y₁ := A *ᵥ x;
+  let y₂ := A *ᵥ x';
+  let y₁ := y₁ - b;
   let s := ‖y₁‖₂;
-  let y₂ := y₁.dot x' / s;
+  let y₂ := y₁.dot y₂ / s;
   (s, y₂)
 -/
 #guard_msgs in
-example (b : R^[n]) (h : ∀ x : R^[n], x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasFwdFDeriv R (fun x : R^[n] => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (A : R^[m, n]) (b : R^[m]) (h : ∀ x : R^[n], A *ᵥ x - b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R^[n] => ‖A *ᵥ x - b‖₂) f' := ⟨_, by data_synth_trace⟩
 
 /--
-info: fun x x' =>
-  let y₁ := x - b;
+info: fun t t' =>
+  let y₁ := t • a;
+  let y₂ := ⊞ im => a[im.1] * t'[im.2];
+  let y₁ := y₁ + b;
   let s := ‖y₁‖₂;
-  let y₂ := s⁻¹ • y₁ *ᵥ x';
+  let y₂ := s⁻¹ • y₁ *ᵥ y₂;
   (s, y₂)
 -/
 #guard_msgs in
-example (b : R^[n]) (h : ∀ x : R^[n], x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasVecFwdFDeriv R (Fin m) (YI := R^[m]) (fun x : R^[n] => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (a b : R^[n]) (h : ∀ t : R, t • a + b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasVecFwdFDeriv R (Fin m) (YI := R^[m]) (fun t : R => ‖t • a + b‖₂) f' := ⟨_, by data_synth_trace⟩
 
 -- without the hypothesis the rule does not apply
 /--
@@ -184,38 +195,40 @@ example : letI := rclikeOfOps R
 
 /--
 info: fun x =>
-  let y₁ := x - b;
-  let s := ‖y₁‖₂;
+  let y := ROps.exp x;
+  let s := ‖y‖₂;
   (s, fun dy =>
-    let dy := (dy / s) • y₁;
-    dy)
+    let dy := (dy / s) • y;
+    let dx := dy * y;
+    dx)
 -/
 #guard_msgs in
-example (b : R) (h : ∀ x : R, x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : R => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (h : ∀ x : R, ROps.exp x ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun x : R => ‖ROps.exp x‖₂) f' := ⟨_, by data_synth_trace⟩
 
 /--
 info: fun x x' =>
-  let y₁ := x - b;
-  let y₂ := x' - 0;
-  let s := ‖y₁‖₂;
-  let y₂ := y₁ * y₂ / s;
+  let y := ROps.exp x;
+  let y₂ := x' * y;
+  let s := ‖y‖₂;
+  let y₂ := y * y₂ / s;
   (s, y₂)
 -/
 #guard_msgs in
-example (b : R) (h : ∀ x : R, x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasFwdFDeriv R (fun x : R => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (h : ∀ x : R, ROps.exp x ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun x : R => ‖ROps.exp x‖₂) f' := ⟨_, by data_synth_trace⟩
 
 /--
 info: fun x x' =>
-  let y₁ := x - b;
-  let s := ‖y₁‖₂;
-  let y₂ := (y₁ / s) • x';
+  let e := ROps.exp x;
+  let y₂ := e • x';
+  let s := ‖e‖₂;
+  let y₂ := (e / s) • y₂;
   (s, y₂)
 -/
 #guard_msgs in
-example (b : R) (h : ∀ x : R, x - b ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasVecFwdFDeriv R (Fin m) (YI := R^[m]) (fun x : R => ‖x - b‖₂) f' := ⟨_, by data_synth_trace⟩
+example (h : ∀ x : R, ROps.exp x ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasVecFwdFDeriv R (Fin m) (YI := R^[m]) (fun x : R => ‖ROps.exp x‖₂) f' := ⟨_, by data_synth_trace⟩
 
 /-! ## `SmallTensor` vectors -/
 
@@ -241,25 +254,35 @@ example : letI := rclikeOfOps R
     ∃ f', HasFwdFDeriv R (fun x : SmallTensor R h(3) => ‖x‖₂²) f' := ⟨_, by data_synth_trace⟩
 
 /--
-info: fun x =>
-  let s := ‖x‖₂;
+info: fun t =>
+  let y₁ := t • a;
+  let y₁ := y₁ + b;
+  let s := ‖y₁‖₂;
   (s, fun dy =>
-    let dx := (dy / s) • x;
-    dx)
+    let dy := (dy / s) • y₁;
+    let ds := a.dot dy;
+    ds)
 -/
 #guard_msgs in
-example (h : ∀ x : SmallTensor R h(3), x ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasRevFDeriv R (fun x : SmallTensor R h(3) => ‖x‖₂) f' := ⟨_, by data_synth_trace⟩
+example (a b : SmallTensor R h(3)) (h : ∀ t : R, t • a + b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasRevFDeriv R (fun t : R => ‖t • a + b‖₂) f' := by
+  let := rclikeOfOps R
+  exact ⟨_, by data_synth_trace⟩
 
 /--
-info: fun x x' =>
-  let s := ‖x‖₂;
-  let y₂ := x.dot x' / s;
+info: fun t t' =>
+  let y₁ := t • a;
+  let y₂ := t' • a;
+  let y₁ := y₁ + b;
+  let s := ‖y₁‖₂;
+  let y₂ := y₁.dot y₂ / s;
   (s, y₂)
 -/
 #guard_msgs in
-example (h : ∀ x : SmallTensor R h(3), x ≠ 0) : letI := rclikeOfOps R
-    ∃ f', HasFwdFDeriv R (fun x : SmallTensor R h(3) => ‖x‖₂) f' := ⟨_, by data_synth_trace⟩
+example (a b : SmallTensor R h(3)) (h : ∀ t : R, t • a + b ≠ 0) : letI := rclikeOfOps R
+    ∃ f', HasFwdFDeriv R (fun t : R => ‖t • a + b‖₂) f' := by
+  let := rclikeOfOps R
+  exact ⟨_, by data_synth_trace⟩
 
 /-! ## A product (reverse mode) -/
 

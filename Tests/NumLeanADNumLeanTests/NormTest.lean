@@ -13,10 +13,11 @@ meta import NumLean
 
 The engine's derivatives of `x ↦ ‖A *ᵥ x - b‖₂²` and `x ↦ ‖A *ᵥ x - b‖₂`, synthesized under the lawful
 assumptions and freed of them by `assuming`, run at `Float64` against central finite differences. The
-derivative of the norm is stated under `A *ᵥ x ≠ b` for every `x`, the side condition of its rule.
+derivative of the norm is stated under `A *ᵥ x ≠ b` for every `x`, the side condition of its rule. The other norms are of
+functions that are nowhere `0` too: `exp`, entrywise or of a scalar, and a line `t • a + b` of small vectors.
 -/
 
-open NumLean (Tensor RealModelOps LawfulRealModelOps ToReal Float64)
+open NumLean (Tensor SmallTensor ROps RealModelOps LawfulRealModelOps ToReal Float64)
 open NumLeanAD NumLeanADNumLeanTests
 open scoped NumLean
 
@@ -49,10 +50,11 @@ def tanNorm (A : R^[m, n]) (b : R^[m]) (x dx : R^[n]) : R × R :=
     fwdFDeriv R (fun x => ‖A *ᵥ x - b‖₂) x dx
   rewrite_by simp only [fwdFDeriv_simproc, ops_simp]
 
-/-- The gradient of `(x, t) ↦ ‖(x, t)‖₂² + ‖t - c‖₂`: the norm of a product, and the norm of the scalar. -/
-def gradPair (c : R) (p : R^[n] × R) : R^[n] × R :=
-  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ p : R^[n] × R, p.2 - c ≠ 0) in
-    (revFDeriv R (fun p : R^[n] × R => ‖p‖₂² + ‖p.2 - c‖₂) p).2 1
+/-- The gradient of `(x, t) ↦ ‖(x, t)‖₂² + ‖exp t‖₂`: the norm of a product, and the norm of the scalar. -/
+def gradPair (p : R^[n] × R) : R^[n] × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) 
+      (h : ∀ p : R^[n] × R, ROps.exp p.2 ≠ 0) in
+    (revFDeriv R (fun p : R^[n] × R => ‖p‖₂² + ‖ROps.exp p.2‖₂) p).2 1
   rewrite_by simp only [revFDeriv_simproc, ops_simp]
 
 /-- The derivatives of `x ↦ ‖x - b‖₂²` in the directions of the columns of `dX`. -/
@@ -61,12 +63,38 @@ def batchSq {k : ℕ} (b x : R^[n]) (dX : R^[n, k]) : R × R^[k] :=
     vecFwdFDeriv R (Fin k) (fun x => ‖x - b‖₂²) x dX
   rewrite_by simp -zeta only [vecFwdFDeriv_simproc]
 
-/-- The derivatives of `x ↦ ‖x - b‖₂` in the directions of the columns of `dX`. -/
-def batchNorm {k : ℕ} (b x : R^[n]) (dX : R^[n, k]) : R × R^[k] :=
+/-- The derivatives of `x ↦ ‖⊞ i => exp x[i]‖₂` in the directions of the columns of `dX`. -/
+def batchNorm {k : ℕ} (x : R^[n]) (dX : R^[n, k]) : R × R^[k] :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R)
-      (h : ∀ x : R^[n], x - b ≠ 0) in
-    vecFwdFDeriv R (Fin k) (fun x => ‖x - b‖₂) x dX
+      (h : ∀ x : R^[n], (Tensor.ofFn fun i : Fin n => ROps.exp x[i] : R^[n]) ≠ 0) in
+    vecFwdFDeriv R (Fin k) (fun x => ‖(Tensor.ofFn fun i : Fin n => ROps.exp x[i] : R^[n])‖₂) x dX
   rewrite_by simp -zeta only [vecFwdFDeriv_simproc]
+
+/-! The scalar, and `SmallTensor` vectors along a line `t ↦ t • a + b` that misses the origin. -/
+
+/-- The value and the derivative of `t ↦ ‖exp t‖₂ * ‖t‖₂²`, forward mode. -/
+def tanScalar (t dt : R) : R × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ t : R, ROps.exp t ≠ 0) in
+    fwdFDeriv R (fun t => ‖ROps.exp t‖₂ * ‖t‖₂²) t dt
+  rewrite_by simp only [fwdFDeriv_simproc, ops_simp]
+
+/-- The value and the derivatives of `t ↦ ‖exp t‖₂ * ‖t‖₂²` in the directions `dT`, vectorized. -/
+def batchScalar {k : ℕ} (t : R) (dT : R^[k]) : R × R^[k] :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ t : R, ROps.exp t ≠ 0) in
+    vecFwdFDeriv R (Fin k) (fun t => ‖ROps.exp t‖₂ * ‖t‖₂²) t dT
+  rewrite_by simp -zeta only [vecFwdFDeriv_simproc]
+
+/-- The value and the derivative of `t ↦ ‖t • a + b‖₂ + ‖t • b‖₂²` on small vectors, forward mode. -/
+def tanSmall (a b : SmallTensor R h(3)) (t dt : R) : R × R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ t : R, t • a + b ≠ 0) in
+    fwdFDeriv R (fun t => ‖t • a + b‖₂ + ‖t • b‖₂²) t dt
+  rewrite_by simp only [fwdFDeriv_simproc, ops_simp]
+
+/-- The same derivative, reverse mode. -/
+def gradSmall (a b : SmallTensor R h(3)) (t : R) : R :=
+  assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) (h : ∀ t : R, t • a + b ≠ 0) in
+    (revFDeriv R (fun t => ‖t • a + b‖₂ + ‖t • b‖₂²) t).2 1
+  rewrite_by simp only [revFDeriv_simproc, ops_simp]
 
 end
 
@@ -105,13 +133,38 @@ def eye2 : Float64^[2, 2] := Tensor.ofFn fun ij => if ij.1 = ij.2 then 1 else 0
 
 /-- info: true -/
 #guard_msgs in
-#eval maxAbsDiff (batchNorm c x eye2).2 (fdGrad (fun x => ‖x - c‖₂) x 1e-6) ≤ 1e-6
+#eval maxAbsDiff (batchNorm x eye2).2
+  (fdGrad (fun x => ‖(Tensor.ofFn fun i : Fin 2 => ROps.exp x[i] : Float64^[2])‖₂) x 1e-6) ≤ 1e-6
 
 /-- info: true -/
 #guard_msgs in
-#eval maxAbsDiff (gradPair 0.75 (x, 2.0)).1 (fdGrad (fun x => ‖(x, (2.0 : Float64))‖₂²) x 1e-6) ≤ 1e-6
+#eval maxAbsDiff (gradPair (x, 2.0)).1 (fdGrad (fun x => ‖(x, (2.0 : Float64))‖₂²) x 1e-6) ≤ 1e-6
 
 /-- info: true -/
 #guard_msgs in
-#eval NumLean.ROps.abs ((gradPair 0.75 (x, 2.0)).2
-  - fdDeriv (fun t => ‖(x, t)‖₂² + ‖t - 0.75‖₂) 2.0 1e-6) ≤ 1e-6
+#eval NumLean.ROps.abs ((gradPair (x, 2.0)).2
+  - fdDeriv (fun t => ‖(x, t)‖₂² + ‖ROps.exp t‖₂) 2.0 1e-6) ≤ 1e-6
+
+/-- `t ↦ ‖exp t‖₂ * ‖t‖₂²`, at a negative `t`. -/
+def fScalar (t : Float64) : Float64 := ‖ROps.exp t‖₂ * ‖t‖₂²
+
+/-- info: true -/
+#guard_msgs in
+#eval ROps.abs ((tanScalar (-1.2 : Float64) 1).2 - fdDeriv fScalar (-1.2) 1e-6) ≤ 1e-8
+
+/-- info: true -/
+#guard_msgs in
+#eval maxAbsDiff (batchScalar (-1.2 : Float64) (⊞[1.0, -2.0] : Float64^[2])).2
+  (fdDeriv fScalar (-1.2) 1e-6 • (⊞[1.0, -2.0] : Float64^[2])) ≤ 1e-8
+
+def u : SmallTensor Float64 h(3) := SmallTensor.ofFn1 fun i => i.val.toFloat + 0.5
+def v : SmallTensor Float64 h(3) := SmallTensor.ofFn1 fun i => 0.3 - 2 * i.val.toFloat
+def fSmall (t : Float64) : Float64 := ‖t • u + v‖₂ + ‖t • v‖₂²
+
+/-- info: true -/
+#guard_msgs in
+#eval ROps.abs ((tanSmall u v 0.7 1).2 - fdDeriv fSmall 0.7 1e-6) ≤ 1e-7
+
+/-- info: true -/
+#guard_msgs in
+#eval ROps.abs (gradSmall u v 0.7 - fdDeriv fSmall 0.7 1e-6) ≤ 1e-7
