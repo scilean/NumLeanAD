@@ -384,9 +384,18 @@ classes at every factor: `∇! (p := (a, b, c, d, e, f, g, h)), …` over eight 
 
 ## E45: a shared subterm is generalized before the side condition is stated
 
-In reverse mode `fun t => ‖t • a + b‖₂ + ‖t • a‖₂²` shares `t • a`: it becomes a variable `c`, and the rule of the norm asks for
-`∀ c, c + b ≠ 0`, which is false, although `∀ t, t • a + b ≠ 0` can hold. The derivative fails with the condition printed.
-Forward mode of the same function works. Seen 2026-12-14 on `SmallTensor` vectors.
+In reverse mode a subterm used twice becomes a variable `c`, and the rules of the terms around it ask for their side condition
+at every `c`, not at the values the subterm takes. A true condition becomes a false one, and the derivative fails with a
+condition that is not in the source. It affects every rule with a condition: `log`, `sqrt`, `/` and `‖·‖₂`.
 
-- Workaround: write the function so that the two terms share nothing, as `NormTest` does.
+| Function | Condition of the function | Asked for |
+|---|---|---|
+| `√(‖x‖₂² + 1) + ‖x‖₂²` | `∀ x, ‖x‖₂² + 1 ≠ 0`, which `scalar_ne_zero` proves | `∀ c, c + 1 ≠ 0` |
+| `‖A *ᵥ x - b‖₂ + ‖A *ᵥ x - b‖₂²` | `∀ x, A *ᵥ x - b ≠ 0` | `∀ c, c ≠ 0` |
+| `‖t • a + b‖₂ + ‖t • a‖₂²` | `∀ t, t • a + b ≠ 0` | `∀ c, c + b ≠ 0` |
+| `log (t * a + b) + (t * a) * (t * a)` | `∀ t, t * a + b ≠ 0` | `∀ c, c + b ≠ 0` |
+
+Older than the rules of the norms: the last row fails the same way before them. Forward mode is not affected. Seen 2026-12-14.
+
+- Workaround: write the function so that the two terms share nothing: `√(‖x‖₂² + 1) + x.dot x` works.
 - Status: open.
