@@ -32,7 +32,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `HasRevFDeriv/` (imported by `HasRevFDeriv.lean`) — the same split for `HasRevFDeriv`, `HasRevFDerivUpdate`,
   `revFDeriv`, `revFDerivUpdate`; `Decomposition.lean`: `Decomposition K p₁ p₂ q` (an orthogonal `X ≃ X₁ × X₂`, the
   hypothesis of the two `proj_rule`s), `Lens K get set`, `Reassoc K r r'`, and the restrictions
-  `HasRevFDerivUpdate.restrict`, `restrictLens`, `restrict.Prod.fst`/`snd`.
+  `HasRevFDerivUpdate.restrict`, `restrictLens`, `restrict.Prod.fst`/`snd`; `Gradient.lean`: `∇` is Mathlib's
+  `gradient` (imported by `NumLeanAD.lean`, it needs the notation).
 - `HasVecFwdFDeriv/` (imported by `HasVecFwdFDeriv.lean`) — vectorized forward mode: `Basic.lean` (`VecTangent`,
   `VecSpread`, `HasVecFwdFDeriv`, `vecFwdFDeriv`), `Lambda.lean`, `Uncurry.lean`, `Fold.lean`, `Rev.lean`
   (`vecRevFDeriv` through `revFDeriv`).

@@ -77,3 +77,4 @@ public import NumLeanAD.Meta.Deriving.ProdEquiv
 public import NumLeanAD.Meta.Deriving.Structure
 public import NumLeanAD.Meta.Autodiff
 public import NumLeanAD.Meta.Notation.Deriv
+public import NumLeanAD.AD.HasRevFDeriv.Gradient

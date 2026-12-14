@@ -12,6 +12,7 @@ import NumLeanADNumLeanTests.SetRuleTest
 import NumLeanADNumLeanTests.ScalarRuleTest
 import NumLeanADNumLeanTests.PowRuleTest
 import NumLeanADNumLeanTests.PowTest
+import NumLeanADNumLeanTests.GradientTest
 import NumLeanADNumLeanTests.GetElemRuleTest
 import NumLeanADNumLeanTests.RealFunRuleTest
 import NumLeanADNumLeanTests.RealFunTest
