@@ -16,7 +16,7 @@ require mathlib from git
 -- NumLean `main` 07e8dc8e (2026-12-09; Lean and Mathlib v4.37.0-rc2, the host fast paths of the matrix product):
 -- `RealModelOps` carries `HasPlatform`, `TensorKernelOps` and the small tensors. The kernel language is in `NumLean/Kernel/`.
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "07e8dc8e2efb986a0ab094f2d8c42f473c4a94f6"
+  "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
