@@ -59,6 +59,7 @@ public import NumLeanAD.Rules.NumLean.MatVecMul
 public import NumLeanAD.Rules.NumLean.VecMatMul
 public import NumLeanAD.Rules.NumLean.VecFwd
 public import NumLeanAD.Rules.NumLean.VecFwdSparse
+public import NumLeanAD.Rules.NumLean.Norm
 public import NumLeanAD.Rules.NumLean.MatMul
 public import NumLeanAD.Rules.NumLean.BatchMatMul
 public import NumLeanAD.Rules.NumLean.SparseMatMul

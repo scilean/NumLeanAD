@@ -177,6 +177,15 @@ laws for it, and `inner_eq_dot` that it is the inner product pulled back.
 a `Fin` index, `dot`, `cross₃`, and `•` by a varying scalar. A small vector is a value, not a buffer: its cotangents are
 built with `ofFn1` and added, never updated in place.
 
+## The norms
+
+`‖x‖₂²` (`RNorm.rnormSq`) and `‖x‖₂` (`RNorm.rnorm`) have rules in `Rules/NumLean/Norm.lean`: the squared norm
+everywhere, with the derivative `2 ⟪x, dx⟫`; the norm under the side condition `∀ x, f x ≠ 0`, with `⟪x, dx⟫ / ‖x‖₂`. Both
+pullbacks scale the argument once. The reverse rules hold on every space `Y` with `RNormInner R Y` (the norms are those
+of the inner product): tensors, `SmallTensor` vectors, the scalar, products. The forward output contains the inner
+product, which no premise determines, so the forward rules are stated per space and a product has none: write
+`‖p.1‖₂² + ‖p.2‖₂²` there.
+
 ## `Platform.select`
 
 `Platform.select R (cpu := a) (gpu := b)` (NumLean, `docs/design/platform.md` there) runs a different algorithm per

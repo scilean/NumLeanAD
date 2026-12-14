@@ -6,6 +6,7 @@ module
 
 import NumLeanAD
 import NumLeanADNumLeanTests.DotRuleTest
+import NumLeanADNumLeanTests.NormRuleTest
 import NumLeanADNumLeanTests.SmallTensorRuleTest
 import NumLeanADNumLeanTests.SetRuleTest
 import NumLeanADNumLeanTests.ScalarRuleTest
@@ -22,6 +23,7 @@ import NumLeanADNumLeanTests.ForAllInRuleTest
 import NumLeanADNumLeanTests.ForAllInTest
 import NumLeanADNumLeanTests.OfFnRuleTest
 import NumLeanADNumLeanTests.DotTest
+import NumLeanADNumLeanTests.NormTest
 import NumLeanADNumLeanTests.SmallTensorTest
 import NumLeanADNumLeanTests.SetTest
 import NumLeanADNumLeanTests.VecFwdTest

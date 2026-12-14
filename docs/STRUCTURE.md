@@ -97,6 +97,8 @@ Module names do not carry the `srcDir`: `Tests/NumLeanADTests/DataSynth/RevTest.
 - `Basic.lean` — `R^[n]` in the analytic hierarchy at a generic lawful real scalar through `rclikeOfRCOps R`;
   `starOfRCOps`.
 - `Dot.lean` — `dot`, the pattern every Tensor rule follows.
+- `Norm.lean` — `‖x‖₂²` everywhere and `‖x‖₂` away from `0`, for tensors, `SmallTensor` vectors, the scalar and
+  (reverse mode) their products.
 - `MatVecMul.lean`, `VecMatMul.lean`, `MatMul.lean` — `A *ᵥ x`, `x *ᵥ A`, `A *ᵥ B` (also with block columns
   `Fin a × Fin b`).
 - `BatchMatMul.lean` — `Tensor.batchMatMul` (slice `s` is `A[s] *ᵥ B[s]`); its vectorized forward rule is in
@@ -241,10 +243,10 @@ proofs, the commands, the sites) are in the module system; the examples and the 
 - `FiniteDifference.lean` — `fdGrad`, `fdDeriv`, `maxAbsDiff` at `Float64`; `DataSynthTrace.lean` —
   `data_synth_trace`.
 - `<Op>RuleTest.lean` — the engine applied to `<Op>` at a generic `R`, the raw and the normalized outputs pinned:
-  `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`, `Ite`,
+  `Dot`, `Norm`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `GetElem`, `RealFun`, `Trig`, `Ite`,
   `Platform`, `Scalar`, `OfFn`, `Map`, `Replicate`, `Set`, `ForAllIn`, `DivConst`, `SmallTensor`, `Stack`.
 - `<Op>Test.lean` — the pullback extracted with `assuming`, pinned, run at `Float64` against the exact gradient and
-  finite differences: `Dot`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Map`, `Replicate`, `Trig`,
+  finite differences: `Dot`, `Norm`, `MatVecMul`, `VecMatMul`, `MatMul`, `LogSumExp`, `TensorOps`, `Map`, `Replicate`, `Trig`,
   `RealFun`, `Ite`, `Platform`, `Set`, `ForAllIn`, `SmallTensor`, `VecFwd`.
 - `BatchMatMulRuleTest.lean`, `BatchMatMulTest.lean` — `batchMatMul`'s rules through the engine, and its
   pullbacks at `Float64` against central differences.
