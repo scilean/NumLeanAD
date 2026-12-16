@@ -26,8 +26,7 @@ open NumLeanADKernel.PatternExample
 
 namespace NumLeanADKernel.PatternTapeExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] {n : Nat}
+variable {R Rs : Type} [RealModelOps R Rs] {n : Nat}
 
 /-! ### What has a transpose -/
 
@@ -220,11 +219,8 @@ kernel_rev lap2T in u (computes := fun i od => star5_computes ny nx i od)
 
 /--
 info: def NumLeanADKernel.PatternTapeExample.lap2O.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
+  [inst : RealModelOps R Rs] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
+fun {R Rs} [RealModelOps R Rs] ny nx u =>
   (lap2O ny nx u, fun w =>
     flux2K.pullOne (flux2K.patAt 0) (flux2K.off 0) lap2O.fwdRules allActive (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w
       0 (Fin ny × Fin nx) (flux2K.oneK (flux2K.patAt 0) (flux2K.off 0) hp(•, •).size lap2O.fwdRules).toKernel ⋯)
@@ -234,11 +230,8 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
 
 /--
 info: def NumLeanADKernel.PatternTapeExample.lap2T.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
+  [inst : RealModelOps R Rs] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
+fun {R Rs} [RealModelOps R Rs] ny nx u =>
   (lap2T ny nx u, fun w =>
     let A :=
       flux2K.slotBufTape lap2T.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx)
@@ -283,11 +276,8 @@ kernel_rev dot1 in x y (computes := fun _ _ => line3_computes [] n _ rfl, fun _ 
 
 /--
 info: def NumLeanADKernel.PatternTapeExample.dot1.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → {n : ℕ} → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n] × R^[n]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x y =>
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n] × R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x y =>
   (dot1 x y, fun w =>
     let A :=
       dotK.slotBuf dot1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, AnyBuf.ofTensor y, ()) w (Fin n)

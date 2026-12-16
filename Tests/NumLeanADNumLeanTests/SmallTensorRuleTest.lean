@@ -17,12 +17,11 @@ At a generic lawful real scalar `R` with `letI := rclikeOfOps R` the engine appl
 hierarchy's `inner`, which is not NumLean's `SmallTensor.instInner`). One raw output is pinned.
 -/
 
-open NumLean (SmallTensor SmallTensorOps RealModelOps LawfulRealModelOps ToReal)
-open NumLean.Tensor (Rank Shape)
+open NumLean (SmallTensor RealModelOps LawfulRealModelOps ToReal)
 open NumLeanAD NumLeanADNumLeanTests
 
 variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]
-  {Rs' : {r : Rank} → Shape r → Type} [SmallTensorOps R Rs'] (c y : SmallTensor R h(3))
+  (c y : SmallTensor R h(3))
 
 example : letI := rclikeOfOps R
     ∃ f', HasRevFDeriv R (fun x : SmallTensor R h(3) => x.dot y) f' := ⟨_, by data_synth⟩

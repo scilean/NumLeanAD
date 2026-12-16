@@ -19,8 +19,7 @@ open NumLeanADKernel.PatternExample
 
 namespace NumLeanADKernel.PatternBroadcastExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] {n : Nat}
+variable {R Rs : Type} [RealModelOps R Rs] {n : Nat}
 
 /-- `a₀ (u₀ - 2 u₁ + u₂)`: the three slot values of `u` and the one slot value of `a`. -/
 def diffFn : ElemKernel .real := kernel% (u : real[3]) (a : real[1]) (n : int) [] =>
@@ -38,9 +37,8 @@ kernel_rev diffuse in u a
     fun _ _ => AccessPattern.Lemmas.broadcast_computes_toFin _ (Fin n) _ (fun _ => rfl))
 
 /--
-info: NumLeanADKernel.PatternBroadcastExample.diffuse.arg_ua.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
+info: NumLeanADKernel.PatternBroadcastExample.diffuse.arg_ua.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs] {n : ℕ}
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
   HasRevFDeriv R (fun p => diffuse p.1 p.2) fun p => diffuse.revDeriv p.1 p.2
 -/
 #guard_msgs in

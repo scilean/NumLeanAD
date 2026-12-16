@@ -13,7 +13,7 @@ meta import NumLean
 Two pullbacks of functions of `x : SmallTensor R h(3)`, synthesized under the lawful assumptions
 (`assuming … in … rewrite_by simp only [revFDeriv_simproc, ops_simp]`, `ops_simp` removing the
 `conj` of the scalar products) and freed of them, so programs over
-`[RealModelOps R Rs] [SmallTensorOps R Rs']` only, run at `Float64`:
+`[RealModelOps R Rs]` only (the small vectors are those of the model), run at `Float64`:
 
 * `f x = (x ⨯ c) · y + (x · x) x₂` (`cross₃`, `dot`, a read at a `Fin` index), whose gradient is
   `c ⨯ y + 2 x₂ x + (x · x) e₂`;
@@ -23,21 +23,18 @@ Two pullbacks of functions of `x : SmallTensor R h(3)`, synthesized under the la
 Both are compared with central finite differences, and `f`'s with its exact gradient.
 -/
 
-open NumLean (SmallTensor SmallTensorOps RealModelOps LawfulRealModelOps ToReal Float64)
-open NumLean.Tensor (Rank Shape)
+open NumLean (SmallTensor RealModelOps LawfulRealModelOps ToReal Float64)
 open NumLeanAD
 
 /-- The pullback of `f` at `x`, applied to `dr`: an Ops-tier program. -/
-def pullbackF {R Rs : Type} [RealModelOps R Rs] {Rs' : {r : Rank} → Shape r → Type}
-    [SmallTensorOps R Rs'] (c y x : SmallTensor R h(3)) (dr : R) : SmallTensor R h(3) :=
+def pullbackF {R Rs : Type} [RealModelOps R Rs] (c y x : SmallTensor R h(3)) (dr : R) : SmallTensor R h(3) :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x : SmallTensor R h(3) =>
       (SmallTensor.cross₃ x c).dot y + (x.dot x) * x[(2 : Fin 3)]) x).2 dr
   rewrite_by simp only [revFDeriv_simproc, ops_simp]
 
 /-- The pullback of `g` at `x`, applied to `dy`: an Ops-tier program. -/
-def pullbackG {R Rs : Type} [RealModelOps R Rs] {Rs' : {r : Rank} → Shape r → Type}
-    [SmallTensorOps R Rs'] (x dy : SmallTensor R h(3)) : SmallTensor R h(3) :=
+def pullbackG {R Rs : Type} [RealModelOps R Rs] (x dy : SmallTensor R h(3)) : SmallTensor R h(3) :=
   assuming [ToReal R] [LawfulRealModelOps R] (_ : RCLike R := rclikeOfOps R) in
     (revFDeriv R (fun x : SmallTensor R h(3) =>
       (x.dot x) • (⊞ (i : Fin 3) => x[i] * x[(2 : Fin 3)] : SmallTensor R h(3))) x).2 dy
