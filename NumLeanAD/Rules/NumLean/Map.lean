@@ -10,8 +10,8 @@ public meta import NumLeanAD.Meta.Tactic.DataSynth.Preprocess
 /-!
 # `Tensor.map` and `Tensor.zipWith` in a differentiated function: the specification
 
-`x.map f` is one launch of the kernel of the tree that NumLean compiled from `f` (`NumLean/Tensor/Operations.lean`),
-and it is the tensor `Tensor.ofFn fun i => f x[i]` (`NumLean.Tensor.Lemmas.map_eq_ofFn`); `x.zipWith f y` is
+`x.map f` is a Lean loop or one launch of the kernel that NumLean compiled from `f` (`NumLean/Kernel/Map.lean`), and
+it is the tensor `Tensor.ofFn fun i => f x[i]` (`NumLean.Tensor.Lemmas.map_eq_ofFn`); `x.zipWith f y` is
 `Tensor.ofFn fun i => f x[i] y[i]` (`zipWith_eq_ofFn`). So a function written with them is differentiated as it
 is: the preprocessor `mapSpec` rewrites every map that is still in the function of a goal to its specification,
 and the rules of `Tensor.ofFn` apply.
@@ -47,10 +47,10 @@ def mapSpec : DataSynth.Preprocessor := fun pre => do
     -- its parameters
     -- the equations hold for a storage with lawful kernels: without the instance the map is left as it is
     let h? : Option Expr ← (observing? do
-      if e.isAppOfArity `NumLean.Tensor.map 16 then
-        mkAppM `NumLean.Tensor.Lemmas.map_eq_ofFn #[args[9]!, args[10]!, args[14]!, args[15]!]
-      else if e.isAppOfArity `NumLean.Tensor.zipWith 17 then
-        mkAppM `NumLean.Tensor.Lemmas.zipWith_eq_ofFn #[args[9]!, args[10]!, args[11]!, args[15]!, args[16]!]
+      if e.isAppOfArity `NumLean.Tensor.map 22 then
+        mkAppM `NumLean.Tensor.Lemmas.map_eq_ofFn #[args[19]!, args[20]!, args[21]!]
+      else if e.isAppOfArity `NumLean.Tensor.zipWith 23 then
+        mkAppM `NumLean.Tensor.Lemmas.zipWith_eq_ofFn #[args[19]!, args[20]!, args[21]!, args[22]!]
       else failure : MetaM (Option Expr))
     let some h := h? | return .continue
     let some (_, _, rhs) := (← inferType h).eq? | return .continue

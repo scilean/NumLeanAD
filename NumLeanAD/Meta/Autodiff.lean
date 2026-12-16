@@ -1370,8 +1370,7 @@ def elabAutodiffOne (req : Request) : TermElabM Unit := do
     let lawful ← `(bracketedBinder| [NumLean.ToReal $Rstx])
     let lawful' ← `(bracketedBinder| [NumLean.LawfulROps $Rstx])
     let lawful'' ← `(bracketedBinder| [NumLean.LawfulTensorRingOps $Rs $Rstx])
-    let lawfulKernel ← `(bracketedBinder| [NumLean.LawfulTensorKernelOps $Rs $Rstx])
-    elabBinders ((#[lawful, lawful', lawful'', lawfulKernel] ++ req.extra).map (·.raw)) fun zs => do
+    elabBinders ((#[lawful, lawful', lawful''] ++ req.extra).map (·.raw)) fun zs => do
       -- one context for every program, statement and proof of the primitive: the scalar's
       -- `RCLike` a let-bound local instance, inlined in what is elaborated under it
       -- (`inlineScalarInsts`), so that an instance problem is solved once (the cache is by local

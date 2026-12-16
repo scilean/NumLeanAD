@@ -9,6 +9,7 @@ public import NumLeanAD.Rules.NumLean.Scalar
 public import NumLeanAD.Rules.NumLean.GetElem
 public import NumLean.Tensor.Operations
 public import NumLean.Tensor.OperationsLemmas
+public import NumLean.Kernel.SoftmaxLemmas
 public import NumLean.Mathlib.Data.Fin.Foldl
 public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
@@ -45,7 +46,8 @@ namespace NumLeanAD
 open NumLean (AdjointSpace HasAdjoint)
 
 open NumLean (Tensor ArrayType HasDefaultFlatRepr ROps ToReal LawfulROps TensorRingOps
-  LawfulTensorRingOps TensorKernelOps LawfulTensorKernelOps IndexType)
+  LawfulTensorRingOps IndexType SmallTensorOps)
+open NumLean.KernelLang (KernelOps)
 open NumLean.ToReal (toReal)
 
 variable {R Rs : Type} [ArrayType Rs R] [HasDefaultFlatRepr R Rs] [ROps R] [ToReal R] [LawfulROps R]
@@ -207,7 +209,7 @@ theorem hasFDerivAt_sumExp (x : R^[n]) :
 
 /-! ### `logSumExp` and `softmax` -/
 
-variable [TensorKernelOps Rs R] [LawfulTensorKernelOps Rs R]
+variable {Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [SmallTensorOps R Rt] [KernelOps R]
 
 omit [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- The shifted sum `sumExpSub` (one `mapSum`) is the sum. -/
@@ -310,7 +312,7 @@ theorem Tensor.sumExp.arg_x.HasRevFDerivUpdate_rule :
         (x.sumExp, fun dr dw => df (dr • Tensor.ofFn fun i => ROps.exp x[i]) dw)) :=
   Tensor.hasRevFDerivUpdate_comp_grad (R := R) (Rs := Rs) Tensor.hasFDerivAt_sumExp
 
-variable [TensorKernelOps Rs R] [LawfulTensorKernelOps Rs R]
+variable {Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [SmallTensorOps R Rt] [KernelOps R]
 
 set_option linter.unusedVariables false in
 @[data_synth]
