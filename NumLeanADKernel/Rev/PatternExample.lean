@@ -40,8 +40,7 @@ open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests N
 
 namespace NumLeanADKernel.PatternExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] {n : Nat}
+variable {R Rs : Type} [RealModelOps R Rs] {n : Nat}
 
 /-- A deterministic tensor of test data. -/
 def data (seed : Nat) (I : Type) {nI : Nat} [IndexType I nI] : Tensor Float64 I :=
@@ -99,10 +98,8 @@ kernel_rev quad1 in x (computes := fun _ _ => line3_computes [] n _ rfl)
 
 /--
 info: def NumLeanADKernel.PatternExample.quad1.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] → [KernelOps R] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x =>
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
+fun {R Rs} [RealModelOps R Rs] {n} x =>
   (quad1 x, fun w =>
     let A :=
       quadK.slotBufTape quad1.revTape (↑n, ()) () (AnyBuf.ofTensor x, ()) w (Fin n) (quadK.tapeK quad1.revTape).toKernel
@@ -114,10 +111,8 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
 
 /--
 info: def NumLeanADKernel.PatternExample.quad1.fwdDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] → [KernelOps R] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} x dx =>
+  [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
+fun {R Rs} [RealModelOps R Rs] {n} x dx =>
   (quad1 x,
     quadK.tanRun quad1.fwdRules allActive (↑n, ()) () (AnyBuf.ofTensor x, ()) (AnyBuf.ofTensor dx, ()) (Fin n) (Fin n) ⋯
       (quadK.tanK quad1.fwdRules).toKernel ⋯)
@@ -126,8 +121,7 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
 #print quad1.fwdDeriv
 
 /--
-info: NumLeanADKernel.PatternExample.quad1.arg_x.HasFwdFDeriv_rule {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} [inst : ToReal R]
+info: NumLeanADKernel.PatternExample.quad1.arg_x.HasFwdFDeriv_rule {R Rs : Type} [RealModelOps R Rs] {n : ℕ} [inst : ToReal R]
   [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V] [NormedSpace R V]
   (xf : V → R^[n]) {xf' : V → V → R^[n] × R^[n]} (xh : HasFwdFDeriv R xf xf') :
   HasFwdFDeriv R (fun v => quad1 (xf v)) fun v dv =>
@@ -140,18 +134,16 @@ info: NumLeanADKernel.PatternExample.quad1.arg_x.HasFwdFDeriv_rule {R Rs : Type}
 #check quad1.arg_x.HasFwdFDeriv_rule
 
 /--
-info: NumLeanADKernel.PatternExample.quad1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
+info: NumLeanADKernel.PatternExample.quad1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs] {n : ℕ}
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
   HasRevFDeriv R (fun p => quad1 p) fun p => quad1.revDeriv p
 -/
 #guard_msgs in
 #check quad1.arg_x.HasRevFDeriv_uncurried
 
 /--
-info: NumLeanADKernel.PatternExample.quad1.arg_x.HasRevFDerivUpdate_inPlace {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
+info: NumLeanADKernel.PatternExample.quad1.arg_x.HasRevFDerivUpdate_inPlace {R Rs : Type} [RealModelOps R Rs] {n : ℕ}
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
   HasRevFDerivUpdate R (fun p => quad1 p) fun p => (quad1 p, fun w dp => quad1.pullbackInto p w dp)
 -/
 #guard_msgs in
@@ -293,9 +285,8 @@ kernel_rev slope1 in x (computes := fun _ _ => line3_computes [.real] n _ rfl)
   (assuming := (heps : 0 < eps)) (smooth := fun _ => slopeK_smooth _ _ heps _)
 
 /--
-info: NumLeanADKernel.PatternExample.slope1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} (eps : R) [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] (heps : 0 < eps) :
+info: NumLeanADKernel.PatternExample.slope1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (eps : R)
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] (heps : 0 < eps) :
   HasRevFDeriv R (fun p => slope1 eps p) fun p => slope1.revDeriv eps p
 -/
 #guard_msgs in
@@ -353,11 +344,8 @@ kernel_rev lap2 in u (computes := fun i od => star5_computes ny nx i od)
 
 /--
 info: def NumLeanADKernel.PatternExample.lap2.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u =>
+  [inst : RealModelOps R Rs] → (ny nx : ℕ) → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
+fun {R Rs} [RealModelOps R Rs] ny nx u =>
   (lap2 ny nx u, fun w =>
     let A :=
       lap2K.slotBufTape lap2.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, ()) w (Fin ny × Fin nx)
@@ -583,13 +571,10 @@ kernel_rev ellMul in x val
 /--
 info: def NumLeanADKernel.PatternExample.ellMul.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] →
-          (t : Table) →
-            AnyBuf R Ty.int →
-              AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.m] × (R^[t.m] → R^[t.n] × R^[t.m * 3]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] t colB ptrB itemsB x val =>
+    (t : Table) →
+      AnyBuf R Ty.int →
+        AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.m] × (R^[t.m] → R^[t.n] × R^[t.m * 3]) :=
+fun {R Rs} [RealModelOps R Rs] t colB ptrB itemsB x val =>
   (ellMul t colB ptrB itemsB x val, fun w =>
     let A :=
       ellK.slotBufTape ellMul.revTape (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
@@ -605,13 +590,10 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
 /--
 info: def NumLeanADKernel.PatternExample.ellMul.fwdDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] →
-          (t : Table) →
-            AnyBuf R Ty.int →
-              AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.n] → R^[t.m * 3] → R^[t.m] × R^[t.m] :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] t colB ptrB itemsB x val dx dval =>
+    (t : Table) →
+      AnyBuf R Ty.int →
+        AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.n] → R^[t.m * 3] → R^[t.m] × R^[t.m] :=
+fun {R Rs} [RealModelOps R Rs] t colB ptrB itemsB x val dx dval =>
   (ellMul t colB ptrB itemsB x val,
     ellK.tanRun ellMul.fwdRules allActive (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
       (AnyBuf.ofTensor x, AnyBuf.ofTensor val, ()) (AnyBuf.ofTensor dx, AnyBuf.ofTensor dval, ()) (Fin t.m) (Fin t.m) ⋯
@@ -621,8 +603,7 @@ fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps 
 #print ellMul.fwdDeriv
 
 /--
-info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] (t : Table)
+info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs] (t : Table)
   (colB ptrB itemsB : AnyBuf R Ty.int) [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R]
   (ht : t.check = true) (hs : t.s = 3) (hc : t.connBuf? = some colB) (hp : t.ptrBuf? = some ptrB)
   (hi : t.itemsBuf? = some itemsB) :
@@ -632,8 +613,7 @@ info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_uncurried {R R
 #check ellMul.arg_xval.HasRevFDeriv_uncurried
 
 /--
-info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDerivUpdate_inPlace {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] (t : Table)
+info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDerivUpdate_inPlace {R Rs : Type} [RealModelOps R Rs] (t : Table)
   (colB ptrB itemsB : AnyBuf R Ty.int) [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R]
   (ht : t.check = true) (hs : t.s = 3) (hc : t.connBuf? = some colB) (hp : t.ptrBuf? = some ptrB)
   (hi : t.itemsBuf? = some itemsB) :
@@ -644,8 +624,7 @@ info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDerivUpdate_inPlace 
 #check ellMul.arg_xval.HasRevFDerivUpdate_inPlace
 
 /--
-info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] (t : Table)
+info: NumLeanADKernel.PatternExample.ellMul.arg_xval.HasRevFDeriv_rule {R Rs : Type} [RealModelOps R Rs] (t : Table)
   (colB ptrB itemsB : AnyBuf R Ty.int) [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R]
   (ht : t.check = true) (hs : t.s = 3) (hc : t.connBuf? = some colB) (hp : t.ptrBuf? = some ptrB)
   (hi : t.itemsBuf? = some itemsB) {V : Type} [NormedAddCommGroup V] [NormedSpace R V] [Inner R V] [AdjointSpace R V]
@@ -784,9 +763,8 @@ def grad1 (x : R^[n]) : R^[n, 2] := gradK.run ((n : Int), ()) () (↑x, ()) (Fin
 kernel_rev grad1 in x (computes := fun _ _ => line3_computes [] n _ rfl)
 
 /--
-info: NumLeanADKernel.PatternExample.grad1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
+info: NumLeanADKernel.PatternExample.grad1.arg_x.HasRevFDeriv_uncurried {R Rs : Type} [RealModelOps R Rs] {n : ℕ}
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] :
   HasRevFDeriv R (fun p => grad1 p) fun p => grad1.revDeriv p
 -/
 #guard_msgs in
@@ -825,13 +803,9 @@ kernel_rev ellMulV in val (computes := fun _ _ => AccessPattern.Lemmas.block_com
 /--
 info: def NumLeanADKernel.PatternExample.ellMulV.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] →
-          (t : Table) →
-            AnyBuf R Ty.int →
-              AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.m] × (R^[t.m] → R^[t.m * 3]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] t colB ptrB itemsB x val =>
+    (t : Table) →
+      AnyBuf R Ty.int → AnyBuf R Ty.int → AnyBuf R Ty.int → R^[t.n] → R^[t.m * 3] → R^[t.m] × (R^[t.m] → R^[t.m * 3]) :=
+fun {R Rs} [RealModelOps R Rs] t colB ptrB itemsB x val =>
   (ellMulV t colB ptrB itemsB x val, fun w =>
     let A :=
       ellK.slotBufTape ellMulV.revTape (↑t.m, ↑t.n, ()) (colB, ptrB, itemsB, ())
@@ -997,11 +971,10 @@ def ratio1 (x : R^[n]) : R^[n] := ratioK.run ((n : Int), ()) () (↑x, ()) (Fin 
 kernel_fwd ratio1 in x
 
 /--
-info: @ratio1.arg_x.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type}
-  [inst_1 : SmallTensorOps R fun {r} => Rt] [inst_2 : KernelOps R] {n : ℕ} [inst_3 : ToReal R] [inst_4 : LawfulROps R]
-  [inst_5 : LawfulTensorRingOps Rs R],
+info: @ratio1.arg_x.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ} [inst_1 : ToReal R]
+  [inst_2 : LawfulROps R] [inst_3 : LawfulTensorRingOps Rs R],
   (∀ (v : R), v ≠ 0) →
-    ∀ {V : Type} [inst_6 : NormedAddCommGroup V] [inst_7 : NormedSpace R V] (xf : V → R^[n])
+    ∀ {V : Type} [inst_4 : NormedAddCommGroup V] [inst_5 : NormedSpace R V] (xf : V → R^[n])
       {xf' : V → V → R^[n] × R^[n]},
       HasFwdFDeriv R xf xf' →
         HasFwdFDeriv R (fun v => ratio1 (xf v)) fun v dv =>
@@ -1014,8 +987,7 @@ info: @ratio1.arg_x.HasFwdFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R
 #check @ratio1.arg_x.HasFwdFDeriv_rule
 
 /--
-info: @ratio1.fwdKernel_smooth : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type}
-  [inst_1 : SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ},
+info: @ratio1.fwdKernel_smooth : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ},
   (∀ (v : R), v ≠ 0) →
     ∀ (i : ℕ) (od : List ℕ) (V : R^⟦ratioK.slots⟧),
       ratioK.SmoothAt ratio1.fwdRules allActive (ratioK.bctx (↑n, ()) (Ins.views ratioK.bufs ()) i od) V

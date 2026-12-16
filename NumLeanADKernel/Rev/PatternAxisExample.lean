@@ -22,8 +22,7 @@ open NumLeanADKernel.PatternExample (data dotF maxDiff)
 
 namespace NumLeanADKernel.PatternAxisExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R]
+variable {R Rs : Type} [RealModelOps R Rs]
 
 /-! ### A vector along each axis -/
 
@@ -52,11 +51,8 @@ kernel_rev outer in x y
 
 /--
 info: def NumLeanADKernel.PatternAxisExample.outer.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → (n m : ℕ) → R^[n] → R^[m] → R^[n, m] × (R^[n, m] → R^[n] × R^[m]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] n m x y =>
+  [inst : RealModelOps R Rs] → (n m : ℕ) → R^[n] → R^[m] → R^[n, m] × (R^[n, m] → R^[n] × R^[m]) :=
+fun {R Rs} [RealModelOps R Rs] n m x y =>
   (outer n m x y, fun w =>
     let A :=
       outerK.slotBufTape outer.revTape (↑(n * m), ↑m, ()) () (AnyBuf.ofTensor x, AnyBuf.ofTensor y, ()) w

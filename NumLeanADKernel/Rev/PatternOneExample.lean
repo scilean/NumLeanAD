@@ -117,8 +117,7 @@ info: [0.000000,1.000000,0.000000,0.000000]
 
 section Theorems
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] [ToReal R] [LawfulRealModelOps R]
+variable {R Rs : Type} [RealModelOps R Rs] [ToReal R] [LawfulRealModelOps R]
 
 /-- **The five-point stencil on a matrix: the one launch is the adjoint of the tangent launch.** The pullback
 is one launch over the entries of the matrix, from zero; no slot buffer. -/

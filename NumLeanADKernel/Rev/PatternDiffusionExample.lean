@@ -30,8 +30,7 @@ open NumLeanADKernel.PatternExample
 
 namespace NumLeanADKernel.PatternDiffusionExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] {n : Nat}
+variable {R Rs : Type} [RealModelOps R Rs] {n : Nat}
 
 /-- The local function: the five slot values `v` (the point, then the rows above and below, the columns left and
 right) and the parameter `a[0]`. -/
@@ -70,11 +69,8 @@ kernel_rev step in u κ (computes := fun i od => star5_computes ny nx i od, fun 
 
 /--
 info: def NumLeanADKernel.PatternDiffusionExample.step.revDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → (ny nx : ℕ) → R^[ny, nx] → R^[1] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx] × R^[1]) :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] ny nx u κ =>
+  [inst : RealModelOps R Rs] → (ny nx : ℕ) → R^[ny, nx] → R^[1] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx] × R^[1]) :=
+fun {R Rs} [RealModelOps R Rs] ny nx u κ =>
   (step ny nx u κ, fun w =>
     let A :=
       stepK.slotBufTape step.revTape (↑ny, ↑nx, ()) () (AnyBuf.ofTensor u, AnyBuf.ofTensor κ, ()) w (Fin ny × Fin nx)

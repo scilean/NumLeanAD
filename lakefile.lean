@@ -13,8 +13,9 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.0-rc2"
 
--- NumLean's tag `v4.37.0-rc2`, df10f8e8 (2026-12-14; Lean and Mathlib v4.37.0-rc2, fast small powers, the norm `‖x‖₂²`):
--- `RealModelOps` carries `HasPlatform`, `TensorKernelOps` and the small tensors. The kernel language is in `NumLean/Kernel/`.
+-- NumLean's tag `v4.37.0-rc2`, 1183feef (2026-12-16; Lean and Mathlib v4.37.0-rc2, one kernel launch for every kernel):
+-- `RealModelOps` carries the small tensors and the backend of its scalar (`toKernelOps`). The kernel language is in
+-- `NumLean/Kernel/`.
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"
 
@@ -44,8 +45,8 @@ and the derivative notation. -/
 `lstm`, `ba`, `ht`, `particle`, `saddle`; see `docs/design/gradbench.md`. -/
 lean_lib «NumLeanADGradBench» where
   srcDir := "Benchmarks"
-  -- the `Float64` fast paths launch kernels compiled by `@[kernel_extern]` inside the C of their
-  -- modules; `#eval` in the reference tests calls them through the library's shared library
+  -- the kernels of the primals are compiled by `@[jit_precompile Float64]` inside the C of their modules; `#eval` in
+  -- the reference tests calls them through the library's shared library
   precompileLibrary := true
   roots := #[`NumLeanADGradBench]
   globs := #[Glob.one `NumLeanADGradBench]

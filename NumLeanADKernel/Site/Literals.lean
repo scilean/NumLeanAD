@@ -201,7 +201,7 @@ theorem Lemmas.ofFnK_eq_launch_lits [KernelOps R] (f : J → R) (c : OfFnKernel 
     (L : {τ : Ty} → Var c.kernel.sig.params τ → ParamLit τ)
     (hL : ∀ {τ : Ty} (v : Var c.kernel.sig.params τ), (L v).Holds (c.params.get v)) :
     ofFnK f c = ((c.kernel.lits L).launch c.params c.ins sh.toList nJ).reindex (J := J) rfl :=
-  ((show ofFnK f c = c.kernel.run c.params c.ins J from c.result_eq).trans
+  ((show ofFnK f c = c.kernel.run c.params c.ins J from rfl).trans
     (ElemKernel.Lemmas.run_lits c.kernel L c.params hL c.ins J).symm).trans
     (ElemKernel.Lemmas.run_eq_launch (c.kernel.lits L) c.params c.ins J)
 

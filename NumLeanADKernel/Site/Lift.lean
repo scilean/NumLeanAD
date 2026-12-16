@@ -28,7 +28,7 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
 1. **The launch.** The site is `(L … p₀ … b₀ …).reindex rfl` (`Tensor.Lemmas.ofFnK_eq_launch`), where `L` is a new
    definition, one launch `Kernel.run` of the closed program `c.kernel.toKernel`, with one argument per
    parameter of the kernel (`p₀`, `p₁`, …: the captured scalars and numbers) and per buffer (`b₀`, `b₁`, …: the
-   captured tensors). It is named after the compiled launch of the site, `foo.jitOfFn_1.launch`.
+   captured tensors). It is named after the kernel of the site, `foo.ofFnK_1.launch`.
 2. **The active inputs.** An argument is active when its term at the site depends on the variable of the goal
    (it mentions a variable bound inside the function). The other arguments are constants of the rule.
 3. **The rules.** `kernel_rev L in <the active arguments>` (`Fwd/Command.lean`), once per launch and choice of
@@ -39,7 +39,7 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
 4. **The launch through access patterns.** A goal on a launch whose rule is refused (a reverse goal on a
    program that reads an active tensor away from the index of its work item, or at it in the row-major form of
    a launch with two axes; a goal of either mode on a program with an operation that has no derivative
-   everywhere): the site is the launch `foo.jitOfFn_1.reads_p₀…b₀…`, a `PatternKernel.run` of the
+   everywhere): the site is the launch `foo.ofFnK_1.reads_p₀…b₀…`, a `PatternKernel.run` of the
    kernel with the reads of its active tensors and its active scalars as the slots of access patterns
    (`patternSite?`, `Site/Pattern.lean`). Its rules are those of `Rev/PatternCommand.lean`: forward, one launch
    of the tangent program; reverse, the sweep of the item into the buffer of the slot cotangents, and the
@@ -51,13 +51,13 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
    `⊞ (k : Fin 3) => x[i, k]`), with its loops of literal bounds as their iterations (`Site/Unroll.lean`:
    `Fin.foldl 3 fun s k => s + x[i, k]`) and with its integer operations on literals evaluated
    (`Site/FoldInt.lean`), which is the same launch (`Tensor.Lemmas.ofFnK_eq_launch_folded`). That program is
-   written out once, as the definition `foo.jitOfFn_1.folded` (`foldedKernel?`, `Site/Pattern.lean`;
+   written out once, as the definition `foo.ofFnK_1.folded` (`foldedKernel?`, `Site/Pattern.lean`;
    `Tensor.Lemmas.ofFnK_eq_launch_prepared`).
 
-5. **Maps.** `x.map f` and `x.zipWith f y` are sites of the kernel of their tree (`mapSite?`, `Site/Map.lean`):
+5. **Maps.** `x.map f` and `x.zipWith f y` carry a kernel as a `Tensor.ofFnK` does (`mapSite?`, `Site/Map.lean`):
    the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
-   then a launch by the steps above, named `foo.map_3.launch`. A map that is not covered is left to its
-   specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
+   then a launch by the steps above. A map that is not covered (its entries are not scalars, or the reader refuses
+   its kernel) is left to its specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
 
 The arguments of a launch are visited after the site is lifted: a tensor that a site captures can be a site.
 
@@ -122,8 +122,8 @@ structure Refused where
 
 initialize refusedExt : EnvExtension Refused ← registerEnvExtension (pure {}) (asyncMode := .local)
 
-/-- A site `Tensor.ofFnK f c` of scalars whose certificate is a literal: its kernel, the tuples of its parameters
-and buffers with their entries, and the compiled launch. -/
+/-- A site `Tensor.ofFnK f c` of scalars whose certificate is a literal: its kernel, and the tuples of its parameters
+and buffers with their entries. -/
 structure KSite where
   e : Expr
   f : Expr
@@ -131,7 +131,6 @@ structure KSite where
   K : Expr
   params : Expr
   ins : Expr
-  result : Expr
   pEntries : Array Expr
   pTys : Array Expr
   bEntries : Array Expr
@@ -145,13 +144,12 @@ def KSite.parse? (e : Expr) : MetaM (Option KSite) := do
   let f := args[22]!
   let c := args[23]!
   let cw ← whnfR c
-  unless cw.isAppOf ``NumLean.KernelLang.OfFnKernel.mk && cw.getAppNumArgs ≥ 6 do return none
+  unless cw.isAppOf ``NumLean.KernelLang.OfFnKernel.mk && cw.getAppNumArgs ≥ 4 do return none
   let cargs := cw.getAppArgs
   let n := cargs.size
-  let K := cargs[n - 6]!
-  let params := cargs[n - 5]!
-  let ins := cargs[n - 4]!
-  let result := cargs[n - 2]!
+  let K := cargs[n - 4]!
+  let params := cargs[n - 3]!
+  let ins := cargs[n - 2]!
   if K.hasFVar || K.hasMVar || K.hasLevelParam then return none
   let sig ← mkAppM ``NumLean.KernelLang.ElemKernel.sig #[K]
   let pEntries ← tupleEntries params
@@ -159,7 +157,7 @@ def KSite.parse? (e : Expr) : MetaM (Option KSite) := do
   let bEntries ← tupleEntries ins
   let bTys ← listEntries (← mkAppM ``NumLean.KernelLang.Sig.bufs #[sig])
   unless pEntries.size == pTys.size && bEntries.size == bTys.size do return none
-  return some { e, f, c, K, params, ins, result, pEntries, pTys, bEntries }
+  return some { e, f, c, K, params, ins, pEntries, pTys, bEntries }
 
 /-- A right-nested tuple with its entries replaced, by position. -/
 partial def rebuildTuple (e : Expr) (new : Array Expr) (i : Nat := 0) : Expr :=
@@ -171,9 +169,16 @@ partial def rebuildTuple (e : Expr) (new : Array Expr) (i : Nat := 0) : Expr :=
 def bufTensor? (e : Expr) : Option Expr :=
   if e.isAppOf ``NumLean.KernelLang.AnyBuf.ofTensor && e.getAppNumArgs ≥ 1 then some e.appArg! else none
 
-/-- The name of the launch of a site: after its compiled launch (`foo.jitOfFn_1.launch`), else a fresh one. -/
+/-- The tensor of a buffer without NumLean's `flatT`, which has no rules: `flatT u` is `u.reindex rfl`, which has, and
+on a `u` that is flat already (the buffer of a map, `flatT (flatT x)`) it is `u`. -/
+partial def unflat (t : Expr) : MetaM Expr := do
+  unless t.isAppOf ``NumLean.KernelLang.flatT do return t
+  if (← inferType t.appArg!) == (← inferType t) then unflat t.appArg!
+  else return ((← delta? t).getD t).headBeta
+
+/-- The name of the launch of a site: after its kernel (`foo.ofFnK_1.launch`), else a fresh one. -/
 def launchName (s : KSite) : MetaM Name := do
-  match s.result.getAppFn with
+  match s.K with
   | .const n _ => return n ++ `launch
   | _ => return (← mkAuxDeclName `_kernelSite) ++ `launch
 
@@ -237,7 +242,7 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
           | some (hok, view') =>
             let K' ← mkAppM ``NumLean.KernelLang.ElemKernel.cfold
               #[← mkAppM ``NumLean.KernelLang.ElemKernel.unroll #[K₁]]
-            -- the transformed program is a definition, `foo.jitOfFn_1.folded`: evaluated once
+            -- the transformed program is a definition, `foo.ofFnK_1.folded`: evaluated once
             match ← foldedKernel? launch s.K K' view' with
             | some (Kc, hB) =>
               let h ← mkAppM ``NumLean.Tensor.Lemmas.ofFnK_eq_launch_prepared
@@ -286,10 +291,8 @@ def patternSite? (s : KSite) (h₀ rhs : Expr) (launch : Name) (decls : Array (N
 
 /-- **A site as a launch that has rules**: the new term and the proof that the site is equal to it, or `none`
 when the site is not covered (the caller takes its specification). `outer` is the context of the goal: a
-variable that is not in it is bound inside the function of the goal. `name?` names the site when its certificate
-does not (a map). -/
-def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Name := none) :
-    MetaM (Option (Expr × Expr)) := do
+variable that is not in it is bound inside the function of the goal. -/
+def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) : MetaM (Option (Expr × Expr)) := do
   -- a variable that is bound inside the function of the goal. The variable of a `let` at the head of the function
   -- (`rewriteBelowLets`) is one whatever its value: the rule of the engine for a `let` differentiates the body in
   -- the variable too
@@ -320,11 +323,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
     match bufTensor? b with
     | some t =>
       decls := decls.push (name, ← inferType t)
-      -- `flatT u` is `u.reindex rfl`, which has rules; on a `u` that is flat already it is `u`
-      let t' ← if t.isAppOf ``NumLean.KernelLang.flatT then
-          if (← inferType t.appArg!) == (← inferType t) then pure t.appArg!
-          else pure (((← delta? t).getD t).headBeta)
-        else pure t
+      let t' ← unflat t
       actuals := actuals.push t'
       if dep b then active := active.push name
       activeBufs := activeBufs.push (dep b)
@@ -358,9 +357,7 @@ def liftSite? (e : Expr) (outer : LocalContext) (mode : Mode) (name? : Option Na
     let value ← mkLambdaFVars xs body
     return (value, ← inferType value)
   let cl ← Closure.mkValueTypeClosure type value (zetaDelta := false)
-  let name ← match name? with
-    | some n => pure (n ++ `launch)
-    | none => launchName s
+  let name ← launchName s
   match (← getEnv).find? name with
   | some info =>
     unless info.value? == some cl.value do
@@ -415,11 +412,11 @@ def kernelSites : NumLeanAD.DataSynth.Preprocessor := fun pre => withDefault do
       | some (e', h) => return .visit { expr := e', proof? := some h }
       -- left as it is: the preprocessor of the specification takes it (`NumLeanAD/Rules/NumLean/OfFnK.lean`)
       | none => return .done { expr := e }
-    else if e.isAppOfArity ``NumLean.Tensor.map 16 || e.isAppOfArity ``NumLean.Tensor.zipWith 17 then
+    else if e.isAppOfArity ``NumLean.Tensor.map 22 || e.isAppOfArity ``NumLean.Tensor.zipWith 23 then
       let lifted? ← withTraceNode `NumLeanAD.kernelSite (fun _ => return m!"map{indentExpr e}") <| withDefault do
         -- the map as the site of its entries (`Site/Map.lean`), then the site as its launch
         let some m ← mapSite? e | return none
-        let some (e', h) ← liftSite? m.site outer mode m.name? | return none
+        let some (e', h) ← liftSite? m.site outer mode | return none
         match m.wrap? with
         | none => return some (e', ← mkEqTrans m.proof h)
         | some wrap => return some ((mkApp wrap e').headBeta, ← mkEqTrans m.proof (← mkCongrArg wrap h))

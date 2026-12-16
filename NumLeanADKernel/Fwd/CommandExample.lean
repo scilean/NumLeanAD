@@ -28,8 +28,7 @@ open NumLean NumLean.KernelLang NumLean.Tensor NumLeanAD NumLeanADNumLeanTests N
 
 namespace NumLeanADKernel.CommandExample
 
-variable {R Rs : Type} [RealModelOps R Rs] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [KernelOps R] {n : Nat}
+variable {R Rs : Type} [RealModelOps R Rs] {n : Nat}
 
 /-- `a x + y` by a launch of `axpy` in groups of 64. -/
 def axpyL (a : R) (x y : R^[n]) : R^[n] :=
@@ -45,10 +44,10 @@ axpyL.kernel.fwd [false, false] [true, true] axpyL.fwdKernel_rules axpyL.fwdKern
 #print axpyL.fwdKernel
 
 /--
-info: NumLeanADKernel.CommandExample.axpyL.arg_xy.HasFwdFDeriv_rule {R Rs : Type} [RealModelOps R Rs]
-  {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n : ℕ} (a : R) [inst : ToReal R]
-  [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V] [NormedSpace R V]
-  (xf yf : V → R^[n]) {xf' yf' : V → V → R^[n] × R^[n]} (xh : HasFwdFDeriv R xf xf') (yh : HasFwdFDeriv R yf yf') :
+info: NumLeanADKernel.CommandExample.axpyL.arg_xy.HasFwdFDeriv_rule {R Rs : Type} [RealModelOps R Rs] {n : ℕ} (a : R)
+  [inst : ToReal R] [inst✝ : LawfulROps R] [inst✝¹ : LawfulTensorRingOps Rs R] {V : Type} [NormedAddCommGroup V]
+  [NormedSpace R V] (xf yf : V → R^[n]) {xf' yf' : V → V → R^[n] × R^[n]} (xh : HasFwdFDeriv R xf xf')
+  (yh : HasFwdFDeriv R yf yf') :
   HasFwdFDeriv R (fun v => axpyL a (xf v) (yf v)) fun v dv =>
     let x := xf' v dv;
     let xv := x.1;
@@ -223,11 +222,8 @@ autodiff dotK in x y (rules := fwd)
 -- the derivative is two launches too, each of a derivative program
 /--
 info: @[irreducible] def NumLeanADKernel.CommandExample.dotK.fwdDeriv : {R Rs : Type} →
-  [inst : RealModelOps R Rs] →
-    {Rt : {r : Rank} → Shape r → Type} →
-      [inst_1 : SmallTensorOps R fun {r} => Rt] →
-        [KernelOps R] → {n : ℕ} → ℕ → R^[n] → R^[n] → R^[n] × R^[n] → R^[1] × R^[1] :=
-fun {R Rs} [RealModelOps R Rs] {Rt} [SmallTensorOps R fun {r} => Rt] [KernelOps R] {n} G x y p' =>
+  [inst : RealModelOps R Rs] → {n : ℕ} → ℕ → R^[n] → R^[n] → R^[n] × R^[n] → R^[1] × R^[1] :=
+fun {R Rs} [RealModelOps R Rs] {n} G x y p' =>
   have y₂ := p'.1;
   have y₂_1 := p'.2;
   have y₁ := x;

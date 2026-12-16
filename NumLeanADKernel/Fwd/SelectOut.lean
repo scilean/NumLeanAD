@@ -13,8 +13,8 @@ public import NumLeanADKernel.Fwd.KernelCorrect
 outputs are erased, everything else is kept. So the derivative program, whose outputs are the outputs and their
 tangents, gives the program of one tangent, an ordinary single-output program for `Kernel.run`.
 
-(It is what the compiled code of a forward derivative launches, `foo.tanKernel` of `kernel_fwd`: the host
-compiles a launch of one output. With a compiled launch of several outputs it is not needed.)
+(It is what the compiled code of a forward derivative launches, `foo.tanKernel` of `kernel_fwd`: a pullback that
+uses the tangent only runs the launch of the tangent.)
 
 * `Expr.reOuts`, `Stmt.selOuts`, `Prog.selOuts`: the program over another list of outputs, with the map of the
   outputs that are kept (`OutSel`);

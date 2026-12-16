@@ -615,7 +615,7 @@ theorem Lemmas.ofFnK_eq_launch_folded [KernelOps R] (f : J → R) (c : OfFnKerne
     (hok : (c.kernel.lits L).unrollOk = true) :
     ofFnK f c
       = ((((c.kernel.lits L).unroll).cfold).launch c.params c.ins sh.toList nJ).reindex (J := J) rfl :=
-  ((show ofFnK f c = c.kernel.run c.params c.ins J from c.result_eq).trans
+  ((show ofFnK f c = c.kernel.run c.params c.ins J from rfl).trans
     ((ElemKernel.Lemmas.run_cfold ((c.kernel.lits L).unroll) c.params c.ins J).trans
       ((ElemKernel.Lemmas.run_unroll (c.kernel.lits L) hok c.params c.ins J).trans
         (ElemKernel.Lemmas.run_lits c.kernel L c.params hL c.ins J))).symm).trans
