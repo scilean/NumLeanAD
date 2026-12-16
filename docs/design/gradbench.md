@@ -222,8 +222,8 @@ do no work.
   `kmeans` (`minDists`, the minimum over the centroids a loop of the kernel; `sqDists` for the assignment) and `ba`
   (`reprojErr`, `wErr`). The engine differentiates a definition with a site as it is (`docs/design/kernels.md`,
   "Kernel sites"), so there is one definition per primal. `ht`'s residuals on the triangles (`baryResiduals`) are a
-  `Tensor.ofFn`, not a site: their kernel would read the lookup maps of the mesh, and NumLean has no typed launch
-  from scalar-generic code for a kernel with a buffer of integers.
+  `Tensor.ofFn`, not a site: their kernel reads the lookup maps of the mesh, which NumLean's launch takes since
+  2026-12-16, and the primal has not been changed yet.
   `Kernel.lean` has the `@[kernel_rewrite]` equations the translator needs (`sum` as a fold, reads at a
   `TriangularIndex`).
 * **Norms.** Squared norms are `Tensor.dot` (`sqnorm` in `gmm`), a scalar loop in `kmeans` (`sqDist`, no temporary

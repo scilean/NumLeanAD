@@ -36,8 +36,8 @@ the command `kernel_fwd foo in x y` generates, as `autodiff foo in x y` does for
 * `foo.fwdKernel_independent`: the launch of the derivative program is independent, from the proof `h` of `foo`;
 * `foo.fwdDeriv … dx dy : W × W`: **one launch** of the derivative program, the value and the tangent;
 * `foo.tanKernel`, `foo.fwdDerivImpl`, `foo.fwdDeriv_eq_impl` (`@[csimp]`): its compiled code, the launch `foo`
-  and the launch of the program of the tangent output alone (`foo.tanKernel`, `Kernel.selectOut`), because the
-  host compiles a launch of one output and interprets a launch of two;
+  and the launch of the program of the tangent output alone (`foo.tanKernel`, `Kernel.selectOut`), so that a
+  pullback that uses the tangent only runs one of them;
 * `foo.arg_xy.HasFwdFDeriv_rule`, a `@[data_synth]` rule with one premise per named argument: the engine
   differentiates functions that call `foo`.
 
@@ -346,7 +346,7 @@ def elabKernelFwd (foo : Name) (namedNames : Array Name)
         s!"The forward derivative of the launch `{foo}` in `{namedNames.toList}` (`kernel_fwd`): one launch of \
           `{kernName}`, the value and the tangent." (inline := false)
       -- its compiled code: the launch `foo` and the launch of the program of the tangent output, two launches of
-      -- one output (the host compiles a launch of one output and interprets a launch of two)
+      -- one output (a pullback that uses the tangent only runs one of them)
       let implName := gen ++ `fwdDerivImpl
       let tanName := gen ++ `tanKernel
       addConst tanName (mkConst ``NumLean.KernelLang.Kernel)

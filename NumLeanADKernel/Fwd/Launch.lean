@@ -123,9 +123,7 @@ theorem independent_selectOut_snd (k : Kernel) {params : Env R k.sig.params} {bu
 
 omit [ToReal R] [LawfulROps R] [TensorRingOps Rs R] [LawfulTensorRingOps Rs R] in
 /-- **The second output of a launch that returns two outputs is the launch of the program of that output**
-(`Kernel.selectOut`), a launch of one output. A backend that compiles the launches of one output only (the
-host, `NumLean/Kernel/Host/Jit/KernelOps.lean`) runs the right-hand side compiled and the left-hand side by the
-interpreter. -/
+(`Kernel.selectOut`), a launch of one output. A caller that needs the second output only runs the right-hand side. -/
 theorem runAll_two_snd (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat)
     {m₀ m₁ : Nat} (t₀ : R^[m₀]) (t₁ : R^[m₁])
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims [m₀, m₁]) (j : Var k.sig.outs .real)

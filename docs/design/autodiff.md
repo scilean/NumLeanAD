@@ -48,10 +48,9 @@ simp -zeta only [revFDeriv_simproc, fwdFDeriv_simproc, vecFwdFDeriv_simproc, ops
 `-zeta` keeps the `let`s of `foo`'s body, which the engine's `let_rule` shares. The accumulating program uses
 `revFDerivUpdate_simproc` in place of `revFDeriv_simproc`, also inside a user's `(conv := …)`.
 
-The theorems are at the lawful tier: `foo`'s remaining binders, `[ToReal R] [LawfulROps R] [LawfulTensorRingOps Rs R]
-[LawfulTensorKernelOps Rs R]`, the `(assuming := …)` binders, and `letI := rclikeOfOps R`. The lawful tier is in its
-component form because the rule compiler cannot read a bundled `[LawfulRealModelOps R]`, which occurs only under a
-projection (E5). An uncurried theorem is proved by the `conv` on the goal (each step under `try`), then the engine,
+The theorems are at the lawful tier: `foo`'s remaining binders, `[ToReal R] [LawfulROps R] [LawfulTensorRingOps Rs R]`,
+the `(assuming := …)` binders, and `letI := rclikeOfOps R`. The lawful tier is in its component form because
+the rule compiler cannot read a bundled `[LawfulRealModelOps R]`, which occurs only under a projection (E5). An uncurried theorem is proved by the `conv` on the goal (each step under `try`), then the engine,
 then the program against the engine's output (`simp -zeta only [foo.revDeriv, ops_simp]; try rfl`). The rules follow
 from it by the arity lemmas `NumLeanAD.Autodiff.<Rel>.fn_rule_of_uncurried₁` to `₄`
 (`NumLeanAD/AD/*/Uncurry.lean`). After registration the command checks that each rule compiled to a selectable kind

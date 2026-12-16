@@ -201,14 +201,14 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   1. `Tensor.Lemmas.ofFnK_eq_launch`: the site is `(c.kernel.launch c.params c.ins sh.toList nJ).reindex rfl`,
      where `ElemKernel.launch` is one `Kernel.run` of the work-group program `c.kernel.toKernel` into a tensor
      over `Fin m` (`Site/Launch.lean`). Over `Fin n` the reindexing is dropped.
-  2. The launch becomes a definition `foo.jitOfFn_1.launch p₀ … b₀ …` (named after the compiled launch of the
-     site), whose arguments are the entries of the tuples of the certificate: a parameter, or the tensor of a
-     buffer. The tensors are passed flat (`x.reindex rfl`, which has rules).
+  2. The launch becomes a definition `foo.ofFnK_1.launch p₀ … b₀ …` (named after the kernel of the site,
+     the constant `foo.ofFnK_1` that NumLean makes), whose arguments are the entries of the tuples of the
+     certificate: a parameter, or the tensor of a buffer. The tensors are passed flat (`x.reindex rfl`, which has rules).
   3. **Activity is read off the goal**: an argument is differentiated when its entry mentions a variable that is
      bound inside the function of the goal. An active parameter must be a real; an active buffer a tensor of reals.
   4. The rules of the launch in its active arguments are generated once: `kernel_rev` (forward and reverse), and
      `kernel_fwd` alone when `kernel_rev` refuses. They are ordinary `@[data_synth]` rules of the constant
-     `foo.jitOfFn_1.launch`, kept in the environment, so a second goal over the same site finds them.
+     `foo.ofFnK_1.launch`, kept in the environment, so a second goal over the same site finds them.
   5. **Reverse mode through access patterns** (`Site/Reads.lean`, `Site/Pattern.lean`), when the reverse rules
      of step 4 are refused. The kernel is split into a gather and a local
      function *by a function of the kernel language*: `Body.abs` replaces every read `load x e` of an active
@@ -216,7 +216,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      as a slot of the pattern of the buffer; the buffers that are not active stay buffers. The check
      `Body.absOk` is decided by evaluation, and `PatternKernel.Lemmas.ofSite_run` says that the pattern kernel
      runs to the launch of the site, for every lawful scalar. The site is rewritten to the definition
-     `foo.jitOfFn_1.reads_b₀… = PatternKernel.run …` and its rules are those of `kernel_rev` for pattern
+     `foo.ofFnK_1.reads_b₀… = PatternKernel.run …` and its rules are those of `kernel_rev` for pattern
      kernels: `one` (the reverse sweep writes the cotangent of the own entry: one launch) when every read is at
      the own index, else the sweep into the buffer of slot cotangents and one gather per active tensor.
      Recognised: the read at the index of the work item (`gid`, or `gaxis 2 1 + nx · gaxis 2 0` in a launch with
@@ -229,7 +229,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
      is one input however it is read** (`readKinds?`): the kinds of its reads are side by side in one pattern
      (`ReadKind.app`, `AccessPattern.append`, `Rev/PatternAppend.lean`: the slots of the first kind, then
      those of the next), so `x[i] * x[j]` of the item `(i, j)` makes a launch with one input and two slots,
-     `foo.jitOfFn_1.reads_b0 x`, and its cotangent is one launch over the entries of `x` that adds what every
+     `foo.ofFnK_1.reads_b0 x`, and its cotangent is one launch over the entries of `x` that adds what every
      kind delivers. A read is the slot of the first kind that recognises the index.
      In a launch with one axis, `gid + c` with a literal `c ≥ 0` is the read at an offset (`ReadKind.offset c`,
      `Rev/PatternOffset.lean`): `x[i.succ] - x[i.castSucc]` over `Fin n` with `x : R^[n + 1]` is the offsets `1`
@@ -260,22 +260,17 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   module that imports it). The GradBench programs do not import it yet: none of their derivatives goes
   through a site that is covered (`KMeans.minDists` reads under loops, `Ba.reprojErr` has small tensors as
   elements, `Ht` reads integer tables), so they get the specification.
-* **Maps are sites** (`Site/Map.lean`). `x.map f` and `x.zipWith f y` run a tree `k : MapExpr R _ _` that
-  NumLean compiled from `f`, and NumLean gives the tree as a per-element kernel of the IR
-  (`MapExpr.elemKernel k`: the item `g` reads the entry `g` of every input; the captured scalars and the
-  literals of `f` are its parameters) with the theorem that it computes the tree (`evalAt_elemKernel`). So the
-  map is `Tensor.ofFnK` of its entries with that kernel as the certificate (`Tensor.Lemmas.map_eq_ofFnK`,
-  `OfFnKernel.ofEval`), over the entries in storage order, and it takes the route of every other site: the
-  function `f` is not differentiated, the kernel of its tree is. The preprocessor evaluates
-  `MapExpr.elemKernel k` to a closed term and writes the tuple of the parameters (`mapSite?`); the equation is
-  checked by the kernel of Lean, by evaluation. The launch is named `foo.map_3.launch` after the auxiliary
-  theorem `foo._proof_3` of the map. Without the kernel library a map is its specification (`mapSpec`,
-  `NumLeanAD/Rules/NumLean/Map.lean`).
+* **Maps are sites** (`Site/Map.lean`). `x.map f` and `x.zipWith f y` carry a kernel that NumLean's `compile_map`
+  translated from `f`, with the translator of `Tensor.ofFnK`: for every tensor `x`, the certificate
+  `(c x).toOfFn : OfFnKernel R fun i => f x[i]`. So the map is the `Tensor.ofFnK` of its entries in storage order with
+  that certificate (`Tensor.Lemmas.map_eq_ofFnK`), and it takes the route of every other site: the function `f` is
+  not differentiated, its kernel is. Its launch is named as the others, `foo.ofFnK_2.launch`. Without the kernel
+  library a map is its specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
 * **Sites inside sites.** The arguments of a lifted launch are visited, so a tensor that a site captures can be a
   site (`squash` in `Site/Example.lean`: a map of a `Tensor.ofFnK`).
 * **Sites in sequence.** `let s := Tensor.ofFnK …; Tensor.ofFnK fun i => x[i] * s[i]` is the usual way to write
   two launches, and the certificate that `compile_ofFn` writes for the second site is about the value of `s`
-  (its `result` is a function of the variables of the definition, with the `let` unfolded). The body of the `let`
+  (its buffers are functions of the variables of the definition, with the `let` unfolded). The body of the `let`
   therefore depends on the value, and `Simp`, by which the preprocessors rewrite, only simplifies by definition
   there: until 2026-12-10 such a function was not differentiable at all, with or without the kernel library ("no
   rule for `Tensor.ofFnK`"). `DataSynth.rewriteBelowLets` (`NumLeanAD/Meta/Tactic/DataSynth/Preprocess.lean`)
@@ -329,7 +324,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   steps leave (the entry `(b + 2 * a) + 4 * gid` of the matrix of an item, with `a` and `b` staged or loop
   indices: `frob`, `rowsDot` in `Site/Example.lean`), and `PatternKernel.ofSite` is applied to that kernel: the
   reads are block reads, and everything after is as for `x[i, c]` with a literal `c`. A parameter that is a literal is not an argument of the launch
-  (`rowNorm2.jitOfFn_1.reads_b0 : R^[n * 3] → R^[n]`). The value of a variable that the fold assigns is unfolded
+  (`rowNorm2.ofFnK_1.reads_b0 : R^[n * 3] → R^[n]`). The value of a variable that the fold assigns is unfolded
   in the conditions of smoothness (`normRatio`, `Site/Example.lean`: a division by the result of a fold asks
   `∀ v v_1, 0 + v ^ 2 + v_1 ^ 2 ≠ 0`). The reader looks at the reads in a copy of the program with the
   literals written in and the loops evaluated; what it reads off is checked on the transformed kernel by
@@ -374,9 +369,9 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   **The transformed program is a definition** (2026-12-10). The transformations are proved functions on
   programs (`ElemKernel.lits`, `unroll`, `cfold`), and the elaborator has them again as functions on terms
   (`siteLits`, `siteUnroll?`, `foldViewAt`, `Site/Pattern.lean`), which is fast. The two are now tied: the
-  elaborator computes the program, the site names it (`foo.jitOfFn_1.folded : ElemKernel .real`, a term of
+  elaborator computes the program, the site names it (`foo.ofFnK_1.folded : ElemKernel .real`, a term of
   constructors that `#print` shows), and the kernel of Lean checks once that it is the program of the proved
-  transformations (`foo.jitOfFn_1.folded.body_eq : (c.kernel.lits L).unroll.cfold.body = folded.body`, by
+  transformations (`foo.ofFnK_1.folded.body_eq : (c.kernel.lits L).unroll.cfold.body = folded.body`, by
   `rfl`). The site is then the launch of `folded` (`Tensor.Lemmas.ofFnK_eq_launch_prepared`), and the reads are
   looked at, the traversal is checked (`Body.absOk`) and the pattern kernel is built on that term. Before, each
   of those evaluated the transformations again (`whnfD` of `absOk` on the unevaluated kernel, the check of the
@@ -459,7 +454,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   applied at variables and instantiated (`Expr.inst`), which gives their values without a hypothesis that a
   pattern function commutes with substitution. At the site, `ReadKind.app κ ρ` is that pattern
   (`ReadKind.Lemmas.slotVal_of_slot` by induction on the kind), `BufRole.input a` is one input, and the
-  derivative of `stencil5` is `stencil5.jitOfFn_1.reads_b0.revDeriv u`: one sweep, one launch for the
+  derivative of `stencil5` is `stencil5.ofFnK_1.reads_b0.revDeriv u`: one sweep, one launch for the
   cotangent, no sum on the host. A kind alone stays its own pattern, so a tensor that is only read at the
   item keeps the direct path (`AccessPattern.Direct`).
 * **Which operations a covered site may use.** A launch that passes the check of smoothness
@@ -476,7 +471,7 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
 
   ```lean
   def softplus (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => ROps.log (1 + ROps.exp x[i])
-  -- softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : (∀ v : R, 1 + ROps.exp v ≠ 0) → …
+  -- softplus.ofFnK_1.reads_b0.arg_b0.HasRevFDeriv_rule : (∀ v : R, 1 + ROps.exp v ≠ 0) → …
   autodiff softplus in x                       -- `scalar_ne_zero`, the default discharger of `autodiff`
 
   def unitFst (eps : R) (x : R^[n, 2]) : R^[n] :=
@@ -501,8 +496,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
 * **The launches of a generated definition take `[KernelOps R]` as a binder.** With the instance that
   `RealModelOps` gives, the unifier unfolds a launch to the semantics of its program when it compares two
   launches (the pattern rules: 25 to 100 s, then the heartbeat limit); with the instance opaque the same
-  comparison is immediate. `foo.jitOfFn_1.reads_…` and its theorem `eq_launch` therefore abstract the instance,
-  and the site instantiates it. The launch `foo.jitOfFn_1.launch` of step 2 does not do this yet.
+  comparison is immediate. `foo.ofFnK_1.reads_…` and its theorem `eq_launch` therefore abstract the instance,
+  and the site instantiates it. The launch `foo.ofFnK_1.launch` of step 2 does not do this yet.
 * **Tests**: `Site/Example.lean` (values, tangents and pullbacks at `Float64`, the programs pinned).
 
 ## Direction: one scheme for every launch (2026-12-09)
@@ -588,20 +583,14 @@ it.
 
 **Asked of NumLean** (not changed from here; each with where it was hit):
 
-1. *A typed launch from scalar-generic code for a kernel with a buffer of integers.* `Host.plainSig` wants every
-   buffer real, so a generic `Tensor.ofFnK` whose kernel reads a lookup table is an error of `kernel_extern`
-   even under `@[jit_precompile Float64]`. Hit: `Ht.baryResiduals` (three lookup maps of the mesh), which keeps
-   its second `Float64` definition for this reason. Also every kernel site that reads through a lookup table:
-   `Tensor.ofFnK fun i => x[t.get i] * y[i]` with `t : Tensor.LookupMap n m` has no certificate (`kernel_extern`:
-   "a typed launch into the JIT needs a kernel with a plain signature"), so the table class of reads cannot be
-   reached from a site (2026-12-10). Proposed: `int64_t*` operands in the typed launch.
-2. *Compiled launches of a constant kernel from generic code* (`Kernel.run`, `runAll` of a closed kernel at a
-   host float: now the uniform launch of `KernelOps`, compiled at the first call, about 2 µs of fixed cost; a
-   compiler at run time). Hit: every derivative launch. Proposed: `@[jit_precompile]` (or an elaboration hook)
-   for a definition whose body is a launch of a closed kernel, as for `ofFnK` sites. The uniform launch also
-   runs on one thread (`team = 1` in `jitFresh`, `Host/Jit/KernelOps.lean`), whatever `NUMLEAN_THREADS` says:
-   the sweep and the gathers of a large site do not scale with the cores, the forward launch of the site does.
-   Proposed with the same change: the team of the typed launch.
+1. *Answered (2026-12-16): a launch from scalar-generic code for a kernel with a buffer of integers.*
+   `Tensor.ofFnK fun i => x[t.get i] * y[i]` with `t : Tensor.LookupMap n m` has a certificate, also under
+   `@[jit_precompile Float64]`. `Ht.baryResiduals` can be a site now, and the table class of reads can be reached from
+   one; neither is done.
+2. *Answered (2026-12-16): compiled launches of a constant kernel from generic code.* Every launch is the launch of
+   `KernelOps`, with the team that its work asks for, and `@[jit_precompile Float64]` on a declaration compiles the
+   kernels that it launches. Open here: the generated derivatives (`foo.revDeriv`, …) do not carry the attribute, so
+   their kernels are compiled at the first call.
 3. *`load x gid` for a read at the index of the launch*, whatever the index type (now the row-major arithmetic
    over `gaxis` and a parameter). Hit: `sq2` in `Site/Example.lean`; every site over a matrix.
 4. *A per-element kernel with several outputs* (already under "Open"): one launch for the sweep and the stores
@@ -609,27 +598,12 @@ it.
 5. *An accumulating store with an order* (`out[dest] += v`, the terms added in the order of the items), or a
    reduction of small arrays over the items: the delivery of the table and loop classes inside a kernel. Today
    the choice is a transposed table or `Tensor.scatterAdd` on the host.
-6. *A site with a scalar parameter does not compile at a concrete float type.* The generated
-   `<f>.jitOfFn_1.impl` passes the parameter as `unsafeCast a` to `launch32`/`launch64`; specialised at
-   `Float64` the IR check of the compiler refuses it (`compiler IR check failed at
-   f.jitOfFn_1.impl._at_.….spec_0. Error: unexpected type 'float', object expected`). Hit: `#eval` (and a
-   monomorphic `def`) of `fun (a : R) (x : R^[n]) => Tensor.ofFnK fun i => a * x[i]` at `Float64`; the same
-   with a natural number cast to `R`. A site without parameters is fine, and so are the derivative launches
-   (they do not go through `impl`), which is why `blend` in `Site/Example.lean` is compared with the function
-   written with `Tensor.ofFn`. Proposed: convert the scalar through `HostScalar` (or a boxed cast) instead of
-   `unsafeCast` on an unboxed value.
-
-7. *A compiled launch with several outputs.* On the host, `Kernel.runAll` with two outputs is run by the
-   interpreter (`Host/Jit/KernelOps.lean`: compiled code for one output only), and the interpreter stops the
-   program above `semanticsSmall = 2^16` work items. Hit: the derivative program of forward mode, whose outputs
-   are the value and the tangent; before the work-around below, the pullback of a map over 16 000 entries took
-   0.37 s. Proposed: `launchNewWith`/`launchWith` compiled for a list of outputs. With it `fwdDerivImpl` goes
-   away and the value and the tangent are one pass again.
-
-8. *`Tensor.map` and `Tensor.zipWith` with `tanh`.* `compile_map` knows `abs`, `sqrt`, `exp`, `log`, `sin`,
-   `cos`, `min`, `max`; `x.map fun a => ROps.tanh a` is an error ("compile_map: unsupported term"), while
-   `Tensor.ofFnK fun i => ROps.tanh x[i]` compiles to the call of `Lib.tanh`. Hit: the probe of `tanh` sites
-   for this document. Proposed: the same translation in `compile_map`.
+6. *Answered (2026-12-16): a site with a scalar parameter at a concrete float type*
+   (`fun (a : R) (x : R^[n]) => Tensor.ofFnK fun i => a * x[i]` at `Float64`).
+7. *Answered (2026-12-16): a compiled launch with several outputs.* The host compiles a launch for any number of
+   outputs. `fwdDerivImpl` ("Compiled launches" below) is not needed for that any more; with it a pullback that uses the
+   tangent only runs one launch, without it the value and the tangent are one pass. Which is better is not measured.
+8. *Answered (2026-12-16): `Tensor.map` and `Tensor.zipWith` with `tanh`*, and whatever else `compile_ofFn` translates.
 
 9. *An access pattern whose number of slots is a number of the launch.* `AccessPattern.slots : Nat`
    (`Kernel/Relation/AccessPattern.lean`) is fixed when the pattern is written, and the slot buffer is
@@ -647,7 +621,7 @@ What the compiled code of a derivative runs, and three things that made it slow.
 (`Benchmarks/NumLeanADSiteBench.lean`): the value and the pullback of one cotangent, through the launches and
 through the differentiated specification (`autodiff.kernelSites false`, loops of the host).
 
-* **The launch of two outputs is interpreted** (item 7 above). `foo.fwdDeriv` is logically one launch of the
+* **The launch of two outputs was interpreted** (until 2026-12-16, item 7 above). `foo.fwdDeriv` is logically one launch of the
   derivative program, `runAll`, and the theorems are about that. Its compiled code is `foo.fwdDerivImpl`
   (`@[csimp]`, `foo.fwdDeriv_eq_impl`): the launch `foo` and the launch of the program of the tangent output
   alone, `Kernel.selectOut` (`Kernel.Lemmas.runAll_two_snd`, `fwd_runAll_fst`, `Fwd/Launch.lean`). Two launches
