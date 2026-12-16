@@ -498,6 +498,8 @@ the scalar, and `autodiff` (or `∇!`, `data_synth`) differentiates it as it is.
   launches (the pattern rules: 25 to 100 s, then the heartbeat limit); with the instance opaque the same
   comparison is immediate. `foo.ofFnK_1.reads_…` and its theorem `eq_launch` therefore abstract the instance,
   and the site instantiates it. The launch `foo.ofFnK_1.launch` of step 2 does not do this yet.
+  Since NumLean 1183feef the backend of a model is a field (`RealModelOps.toKernelOps`), which is opaque by itself
+  in generic code; whether the binder is still needed was not tried.
 * **Tests**: `Site/Example.lean` (values, tangents and pullbacks at `Float64`, the programs pinned).
 
 ## Direction: one scheme for every launch (2026-12-09)
@@ -624,8 +626,9 @@ through the differentiated specification (`autodiff.kernelSites false`, loops of
 * **The launch of two outputs was interpreted** (until 2026-12-16, item 7 above). `foo.fwdDeriv` is logically one launch of the
   derivative program, `runAll`, and the theorems are about that. Its compiled code is `foo.fwdDerivImpl`
   (`@[csimp]`, `foo.fwdDeriv_eq_impl`): the launch `foo` and the launch of the program of the tangent output
-  alone, `Kernel.selectOut` (`Kernel.Lemmas.runAll_two_snd`, `fwd_runAll_fst`, `Fwd/Launch.lean`). Two launches
-  of one output, both compiled; a pullback that uses the tangent only runs one of them.
+  alone, `Kernel.selectOut` (`Kernel.Lemmas.runAll_two_snd`, `fwd_runAll_fst`, `Fwd/Launch.lean`). The host compiles
+  a launch of two outputs now, so that reason is gone; what is left is that a caller that uses the tangent only runs
+  one launch, against two passes for a caller that uses both.
 * **The kernel object of a pattern launch was built at every call.** `PatternKernel.run`, `tanRun`, `slotBuf`,
   `slotBufTape`, `gather` and `pullOne` computed their program (`K.forward.toKernel`, `(K.tapeK st).toKernel`,
   …) inside the function, where `K` is an argument; the memo of the host then hashed and compared the new object
@@ -634,6 +637,12 @@ through the differentiated specification (`autodiff.kernelSites false`, loops of
   constant, so the object is a closed term that the compiled code builds once. For `pullOne` the number of axes
   of the items is `q.size` of the rank of the index type instead of `sh.toList.length`, which is not closed
   when the extents are variables.
+* **The first call of a nine-point stencil takes about a minute** (open, 2026-12-16). The pullback of `stencil9`
+  (`Site/Example.lean`) on a 3 × 4 grid takes 53 and 85 s at its first call in a process (two runs, loaded machine) and
+  0.1 to 0.4 s at every later one; that of `stencil5` takes 0.1 to 0.3 s, then 1 to 3 ms. It is older than the launch of
+  NumLean 1183feef: at NumLean 07e8dc8e the first call took 224 s. All of this is under `#eval`, with the modules of the
+  example interpreted; a compiled program was not timed. The cause is not known; the first suspect is the bounds
+  analysis at the first launch of a kernel (`Host.Plan.of` in NumLean).
 * **Three launches for a read of the item's own row.** The value, launch A (the cotangents of the slots) and
   launch B (the gather), which for such an input copies the slot buffer. It is no longer run ("No launch B for
   a direct input" above): the pullback is launch A and a view.

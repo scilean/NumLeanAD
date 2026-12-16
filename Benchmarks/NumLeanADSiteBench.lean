@@ -18,7 +18,7 @@ launches of the derivatives of their kernels (`NumLeanADKernel/Site/Lift.lean`),
 * `gray`: a function of the three channels of every pixel of an image `n × n × 3` (the rows of the items of a
   launch with two axes: the reverse sweep and one gather);
 * `weighted`: a row of a matrix `n² × 2` and a vector at the index of the item;
-* `smooth`: a map over `n²` entries (the derivative program of the kernel of the tree);
+* `smooth`: a map over `n²` entries (the derivative program of the kernel of the map);
 * `pdist`: the squared distances of all pairs of `n` points and `n` centres of the plane, differentiated in the
   centres (a read along the second axis: the reverse sweep, and a launch over the entries of the centres that
   sums over the points);

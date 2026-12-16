@@ -56,7 +56,8 @@ simprocs, `autodiff`, the notation) rewrites each site of the function of a goal
 
 5. **Maps.** `x.map f` and `x.zipWith f y` carry a kernel as a `Tensor.ofFnK` does (`mapSite?`, `Site/Map.lean`):
    the map becomes the `Tensor.ofFnK` of its entries in storage order with that kernel as the certificate, and
-   then a launch by the steps above. A map that is not covered is left to its specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
+   then a launch by the steps above. A map that is not covered (its entries are not scalars, or the reader refuses
+   its kernel) is left to its specification (`mapSpec`, `NumLeanAD/Rules/NumLean/Map.lean`).
 
 The arguments of a launch are visited after the site is lifted: a tensor that a site captures can be a site.
 
