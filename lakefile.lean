@@ -13,8 +13,8 @@ package «NumLeanAD» where
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.0-rc2"
 
--- NumLean's tag `v4.37.0-rc2`, d19a3fe3 (2026-12-16; Lean and Mathlib v4.37.0-rc2, one kernel launch for every kernel):
--- `RealModelOps` carries `HasPlatform`, the small tensors and the host launch of `KernelOps`. The kernel language is in
+-- NumLean's tag `v4.37.0-rc2`, 1183feef (2026-12-16; Lean and Mathlib v4.37.0-rc2, one kernel launch for every kernel):
+-- `RealModelOps` carries the small tensors and the backend of its scalar (`toKernelOps`). The kernel language is in
 -- `NumLean/Kernel/`.
 require NumLean from git
   "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"
