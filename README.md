@@ -40,7 +40,8 @@ The example is from `Tests/NumLeanADNumLeanTests/NotationTest.lean`, which also 
 
 ## Usage
 
-Add NumLeanAD to your Lake project, with the compiler flags that NumLean needs:
+The easiest way to start is to fork the [example project](https://github.com/scilean/SciLeanExample). To add NumLeanAD to a Lake
+project of your own, also set the compiler flags that NumLean needs:
 
 ```lean
 -- lakefile.lean
