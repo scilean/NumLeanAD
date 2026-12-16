@@ -43,9 +43,8 @@ def mapSpec : DataSynth.Preprocessor := fun pre => do
     (simpTheorems := #[]) (congrTheorems := ← getSimpCongrTheorems)
   let site : Simp.Simproc := fun e => do
     let args := e.getAppArgs
-    -- `map f x hk c` and `zipWith f x y hk c`, after the types, the instances, and before `hk` the tree and
-    -- its parameters
-    -- the equations hold for a storage with lawful kernels: without the instance the map is left as it is
+    -- `map f x c` and `zipWith f x y c`, with `c` the kernel of the map, after 19 types and instances; if the
+    -- equation does not elaborate at these arguments, the map is left as it is
     let h? : Option Expr ← (observing? do
       if e.isAppOfArity `NumLean.Tensor.map 22 then
         mkAppM `NumLean.Tensor.Lemmas.map_eq_ofFn #[args[19]!, args[20]!, args[21]!]
