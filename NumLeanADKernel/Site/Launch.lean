@@ -71,7 +71,7 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 and buffers, one work item per index of `J`. -/
 theorem Lemmas.ofFnK_eq_launch [KernelOps R] (f : J → R) (c : OfFnKernel R f) :
     ofFnK f c = (c.kernel.launch c.params c.ins sh.toList nJ).reindex (J := J) rfl :=
-  (show ofFnK f c = c.kernel.run c.params c.ins J from c.result_eq).trans
+  (show ofFnK f c = c.kernel.run c.params c.ins J from rfl).trans
     (ElemKernel.Lemmas.run_eq_launch c.kernel c.params c.ins J)
 
 end NumLean.Tensor

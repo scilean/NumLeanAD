@@ -44,19 +44,19 @@ that for one launch, as a step of the preprocessor of `Site/Lift.lean`:
    of literal bounds as their iterations (`siteUnroll?`, `Site/Unroll.lean`) and the integer operations on
    literals evaluated (`Site/FoldInt.lean`). The elaborator computes the program of that kernel as a term of
    constructors (`siteLits`, `siteUnroll?`, `foldViewAt`: the transformations again, on terms), and the site
-   names it: `foo.jitOfFn_1.folded`, with `foo.jitOfFn_1.folded.body_eq`, the check by the kernel of Lean that it
+   names it: `foo.ofFnK_1.folded`, with `foo.ofFnK_1.folded.body_eq`, the check by the kernel of Lean that it
    is the program of the proved transformations (`foldedKernel?`). So the transformations are evaluated once,
    and the loads are looked at, and the traversal is checked, in a program that is written out. When the two are
    not equal by definition (a function of a staged index, `Expr.vofFn`: the fold of its entries is not the fold
    under its binder), the site goes on with the transformations as they are, and the loads are looked at in the
    computed program (`PatternInput.view?`) while the check is on the kernel itself.
-2. **The pattern kernel.** `foo.jitOfFn_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
+2. **The pattern kernel.** `foo.ofFnK_1.reads_b0.kernel : PatternKernel`, a closed term: the kept buffers, the
    patterns, and the body after the traversal, evaluated to a literal (`absNF`), so that what the commands and
    the reader see is a program and not the traversal of one.
-3. **The launch.** `foo.jitOfFn_1.reads_b0 p₀ … b₀ … := kernel.run …`, with the arguments of the launch of the
+3. **The launch.** `foo.ofFnK_1.reads_b0 p₀ … b₀ … := kernel.run …`, with the arguments of the launch of the
    site (an active parameter as a tensor with one entry; the parameter that holds an extent is not an argument,
    nor is one that is a literal at the site),
-   and `foo.jitOfFn_1.reads_b0.eq_launch`: at `Tensor.replicate a` for an active parameter `a`, it is the launch
+   and `foo.ofFnK_1.reads_b0.eq_launch`: at `Tensor.replicate a` for an active parameter `a`, it is the launch
    of the kernel of the site (`PatternKernel.Lemmas.ofSite_run`).
 4. **The rules.** `kernel_rev` of that launch in the active arguments (`Rev/PatternCommand.lean`), with the
    proofs that the patterns compute their relations (`identity_computes`, `block_computes`,
@@ -150,9 +150,13 @@ partial def gidPlus? (e : Expr) : Option Int :=
     | _, _ => none
   else none
 
+/-- A natural number literal, `OfNat.ofNat n` or the raw numeral that `compile_ofFn` writes for the rank and the axis
+of `gaxis`. -/
+def natE? (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit?
+
 /-- The index `k` of the work item of a launch with two axes. -/
 def isAxis (e : Expr) (k : Nat) : Bool :=
-  e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 && (e.getArg! 2).nat? == some 2 && (e.getArg! 3).nat? == some k
+  e.isAppOfArity ``NumLean.KernelLang.Expr.gaxis 4 && natE? (e.getArg! 2) == some 2 && natE? (e.getArg! 3) == some k
 
 /-- An index expression `a + v * gaxis 2 0` of a launch with two axes: `a` and the number of the parameter
 `v`. -/
@@ -618,7 +622,7 @@ def siteUnroll? (K view : Expr) : TermElabM (Option (Expr × Expr)) := do
 
 /-- **The transformed program of a site as a definition**: for the kernel `K` of the site and its transformed
 kernel `K'` (the literals written in, the loops unrolled, the integer operations folded: a term that is not
-evaluated), with `view'` the program that the elaborator computed for it, the kernel `foo.jitOfFn_1.folded` whose
+evaluated), with `view'` the program that the elaborator computed for it, the kernel `foo.ofFnK_1.folded` whose
 program is `view'`, and the proof that the program of `K'` is its program, which is the check by the kernel of
 Lean that the two are equal by definition. So the program is evaluated once, by the kernel of Lean, and what is
 read off it and checked on it afterwards is read off and checked on a term of constructors. `none` when the two

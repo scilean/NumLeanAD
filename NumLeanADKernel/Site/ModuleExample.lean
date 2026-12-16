@@ -14,7 +14,7 @@ public import NumLeanADKernel.Site.Lift
 The library is in the module system, so a `module` file (the GradBench programs are) that imports
 `NumLeanADKernel.Site.Lift` gets the derivatives of its kernel sites as launches. Two functions with sites and
 their derivatives, as in `Site/Example.lean`, and two sites in sequence; `Site/ModuleExampleTest.lean` imports this file and runs them, so
-the definitions that the preprocessor generates here (`weighted.jitOfFn_1.reads_b1.revDeriv`, …) are checked to
+the definitions that the preprocessor generates here (`weighted.ofFnK_1.reads_b1.revDeriv`, …) are checked to
 be visible and compiled for a module that imports this one.
 -/
 
@@ -39,7 +39,7 @@ info: @[irreducible] def NumLeanADKernel.Site.ModuleExample.weighted.revDeriv : 
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n, 2] → R^[n] × (R^[n] → R^[n, 2]) :=
 fun {R Rs} [RealModelOps R Rs] {n} y x =>
   have y₁ := x.reindex ⋯;
-  have x := weighted.jitOfFn_1.reads_b1.revDeriv y y₁;
+  have x := weighted.ofFnK_1.reads_b1.revDeriv y y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -60,7 +60,7 @@ autodiff smooth in x
 info: @[irreducible] def NumLeanADKernel.Site.ModuleExample.smooth.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := smooth.map_1.launch.arg_b0.revDeriv 2 x;
+  have x := smooth.ofFnK_1.launch.arg_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -85,16 +85,9 @@ info: @[irreducible] def NumLeanADKernel.Site.ModuleExample.scaled.revDeriv : {R
 fun {R Rs} [RealModelOps R Rs] {n} x y =>
   have y₁ :=
     Tensor.ofFnK (fun i => y[i] ^ 2)
-      {
-        kernel :=
-          { sig := { params := [], bufs := [KernelLang.Ty.real] },
-            body :=
-              KernelLang.Body.ret
-                (KernelLang.Expr.runa (KernelLang.RUn.npow 2)
-                  (KernelLang.Expr.load KernelLang.Var.here KernelLang.Expr.gid)) },
-        params := PUnit.unit, ins := (KernelLang.AnyBuf.ofTensor (KernelLang.flatT y), PUnit.unit), evalAt_eq := ⋯,
-        result := scaled.jitOfFn_1 y, result_eq := ⋯ };
-  have x := scaled.jitOfFn_2.launch.arg_b0b1.revDeriv x y₁;
+      { kernel := scaled.ofFnK_1, params := PUnit.unit,
+        ins := (KernelLang.AnyBuf.ofTensor (KernelLang.flatT y), PUnit.unit), evalAt_eq := ⋯ };
+  have x := scaled.ofFnK_2.launch.arg_b0b1.revDeriv x y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>

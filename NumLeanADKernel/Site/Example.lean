@@ -41,7 +41,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y p' =>
   have y₂_1 := p'.2;
   have y₁ := x;
   have y₁_1 := y;
-  have y := quad.jitOfFn_1.launch.arg_b0b1.fwdDeriv a y₁ y₁_1 y₂ y₂_1;
+  have y := quad.ofFnK_1.launch.arg_b0b1.fwdDeriv a y₁ y₁_1 y₂ y₂_1;
   y
 -/
 #guard_msgs in
@@ -53,7 +53,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.quad.revDeriv : {R Rs : Ty
 fun {R Rs} [RealModelOps R Rs] {n} a x y =>
   have y₁ := x;
   have y₁_1 := y;
-  have x := quad.jitOfFn_1.launch.arg_b0b1.revDeriv a y₁ y₁_1;
+  have x := quad.ofFnK_1.launch.arg_b0b1.revDeriv a y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -100,7 +100,7 @@ autodiff cubic in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.cubic.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R × (R → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x y =>
-  let x_1 := cubic.jitOfFn_1.launch.arg_b0.revDeriv x y;
+  let x_1 := cubic.ofFnK_1.launch.arg_b0.revDeriv x y;
   let w := x_1.1;
   let dF := x_1.2;
   let y₁ := w.dot x;
@@ -138,7 +138,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
   have y₁ := x;
   have y₁ := y₁.reindex ⋯;
   have y₁_1 := y;
-  have x := mix.jitOfFn_1.reads_b0b1.revDeriv a y₁ y₁_1;
+  have x := mix.ofFnK_1.reads_b0b1.revDeriv a y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -153,7 +153,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x y =>
 
 -- the kernel of the site with its reads as slots: the row of `x` (the block pattern), the entry of `y`
 /--
-info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
+info: def NumLeanADKernel.Site.Example.mix.ofFnK_1.reads_b0b1.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
   [AccessPattern.block { params := [Ty.int, Ty.int, Ty.real], bufs := [] } 2,
     AccessPattern.identity { params := [Ty.int, Ty.int, Ty.real], bufs := [] }]
@@ -165,32 +165,32 @@ PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
       (Expr.runa (RUn.npow 2) ((Expr.param Var.here).comp (Expr.litInt 1)))))
 -/
 #guard_msgs in
-#print mix.jitOfFn_1.reads_b0b1.kernel
+#print mix.ofFnK_1.reads_b0b1.kernel
 
 -- launch A (one reverse sweep per item, into the slot buffer), then launch B per input
 /--
-info: def NumLeanADKernel.Site.Example.mix.jitOfFn_1.reads_b0b1.revDeriv : {R Rs : Type} →
+info: def NumLeanADKernel.Site.Example.mix.ofFnK_1.reads_b0b1.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
     {n : ℕ} → [inst_1 : KernelOps R] → R → R^[n * 2] → R^[n] → R^[n] × (R^[n] → R^[n * 2] × R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} [KernelOps R] p0 b0 b1 =>
-  (mix.jitOfFn_1.reads_b0b1 p0 b0 b1, fun w =>
+  (mix.ofFnK_1.reads_b0b1 p0 b0 b1, fun w =>
     let A :=
-      mix.jitOfFn_1.reads_b0b1.kernel.slotBufTape mix.jitOfFn_1.reads_b0b1.revTape (↑n, ↑1, p0, ()) ()
+      mix.ofFnK_1.reads_b0b1.kernel.slotBufTape mix.ofFnK_1.reads_b0b1.revTape (↑n, ↑1, p0, ()) ()
         (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n)
-        (mix.jitOfFn_1.reads_b0b1.kernel.tapeK mix.jitOfFn_1.reads_b0b1.revTape).toKernel ⋯;
-    (mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 0) (↑n, ↑1, p0, ()) () A 0
-        (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-            (mix.jitOfFn_1.reads_b0b1.kernel.off 0)).toKernel
+        (mix.ofFnK_1.reads_b0b1.kernel.tapeK mix.ofFnK_1.reads_b0b1.revTape).toKernel ⋯;
+    (mix.ofFnK_1.reads_b0b1.kernel.gather (mix.ofFnK_1.reads_b0b1.kernel.patAt 0) (mix.ofFnK_1.reads_b0b1.kernel.off 0)
+        (↑n, ↑1, p0, ()) () A 0
+        (mix.ofFnK_1.reads_b0b1.kernel.gatherT (mix.ofFnK_1.reads_b0b1.kernel.patAt 0)
+            (mix.ofFnK_1.reads_b0b1.kernel.off 0)).toKernel
         ⋯,
-      mix.jitOfFn_1.reads_b0b1.kernel.gather (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-        (mix.jitOfFn_1.reads_b0b1.kernel.off 1) (↑n, ↑1, p0, ()) () A 0
-        (mix.jitOfFn_1.reads_b0b1.kernel.gatherT (mix.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-            (mix.jitOfFn_1.reads_b0b1.kernel.off 1)).toKernel
+      mix.ofFnK_1.reads_b0b1.kernel.gather (mix.ofFnK_1.reads_b0b1.kernel.patAt 1) (mix.ofFnK_1.reads_b0b1.kernel.off 1)
+        (↑n, ↑1, p0, ()) () A 0
+        (mix.ofFnK_1.reads_b0b1.kernel.gatherT (mix.ofFnK_1.reads_b0b1.kernel.patAt 1)
+            (mix.ofFnK_1.reads_b0b1.kernel.off 1)).toKernel
         ⋯))
 -/
 #guard_msgs in
-#print mix.jitOfFn_1.reads_b0b1.revDeriv
+#print mix.ofFnK_1.reads_b0b1.revDeriv
 
 -- at `a = 2`, `x = ((1, 2), (3, 4), (5, 6))`, `y = (1, 2, 3)`, with the cotangent `(1, 10, 100)`:
 -- `∂/∂xᵢ₀ = a yᵢ wᵢ`, `∂/∂xᵢ₁ = 2 xᵢ₁ wᵢ`, `∂/∂yᵢ = a xᵢ₀ wᵢ`
@@ -214,7 +214,7 @@ autodiff weighted in x (rules := rev)
 
 -- `y` is the first buffer of the kernel of the site (`b0`), `x` the second
 /--
-info: def NumLeanADKernel.Site.Example.weighted.jitOfFn_1.reads_b1.kernel : PatternKernel :=
+info: def NumLeanADKernel.Site.Example.weighted.ofFnK_1.reads_b1.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int] [Ty.real]
   [AccessPattern.block { params := [Ty.int, Ty.int], bufs := [Ty.real] } 2]
   (Body.ret
@@ -223,7 +223,7 @@ PatternKernel.ofReal [Ty.int, Ty.int] [Ty.real]
         (Expr.runa (RUn.npow 2) ((Expr.param Var.here).comp (Expr.litInt 1))))))
 -/
 #guard_msgs in
-#print weighted.jitOfFn_1.reads_b1.kernel
+#print weighted.ofFnK_1.reads_b1.kernel
 
 -- `∂/∂xᵢ₀ = yᵢ wᵢ`, `∂/∂xᵢ₁ = 2 yᵢ xᵢ₁ wᵢ`
 /--
@@ -255,7 +255,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
   have x₁ := replicate y₁;
   have y₁ := x;
   have y₁ := y₁.reindex ⋯;
-  have x := scaled.jitOfFn_1.reads_p0b0.revDeriv x₁ y₁;
+  have x := scaled.ofFnK_1.reads_p0b0.revDeriv x₁ y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -270,7 +270,7 @@ fun {R Rs} [RealModelOps R Rs] {n} a x =>
 #print scaled.revDeriv
 
 /--
-info: def NumLeanADKernel.Site.Example.scaled.jitOfFn_1.reads_p0b0.kernel : PatternKernel :=
+info: def NumLeanADKernel.Site.Example.scaled.ofFnK_1.reads_p0b0.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
   [AccessPattern.broadcast { params := [Ty.int, Ty.int, Ty.real], bufs := [] } fun {x} => Expr.param Var.here,
     AccessPattern.block { params := [Ty.int, Ty.int, Ty.real], bufs := [] } 2]
@@ -281,7 +281,7 @@ PatternKernel.ofReal [Ty.int, Ty.int, Ty.real] []
       (Expr.runa (RUn.npow 2) ((Expr.param Var.here.there).comp (Expr.litInt 1)))))
 -/
 #guard_msgs in
-#print scaled.jitOfFn_1.reads_p0b0.kernel
+#print scaled.ofFnK_1.reads_p0b0.kernel
 
 -- at `a = 2`, `x = ((1, 2), (3, 4), (5, 6))`, with the cotangent `(1, 10, 100)`:
 -- `∂/∂a = ∑ᵢ xᵢ₀ wᵢ = 531`, `∂/∂xᵢ₀ = a wᵢ`, `∂/∂xᵢ₁ = 2 xᵢ₁ wᵢ`
@@ -312,7 +312,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.sq2.fwdDeriv : {R Rs : Typ
 fun {R Rs} [RealModelOps R Rs] {n m} x p' =>
   have y₁ := x.reindex ⋯;
   have y₂ := p'.reindex ⋯;
-  have y := sq2.jitOfFn_1.launch.arg_b0.fwdDeriv (↑m) y₁ y₂;
+  have y := sq2.ofFnK_1.launch.arg_b0.fwdDeriv (↑m) y₁ y₂;
   have x := y.1;
   have dx := y.2;
   have y₁ := x.reindex ⋯;
@@ -327,7 +327,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.sq2.revDeriv : {R Rs : Typ
   [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m] → R^[n, m] × (R^[n, m] → R^[n, m]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} x =>
   have y₁ := x.reindex ⋯;
-  have x := sq2.jitOfFn_1.reads_b0.revDeriv y₁;
+  have x := sq2.ofFnK_1.reads_b0.revDeriv y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -339,18 +339,18 @@ fun {R Rs} [RealModelOps R Rs] {n m} x =>
 #print sq2.revDeriv
 
 /--
-info: def NumLeanADKernel.Site.Example.sq2.jitOfFn_1.reads_b0.revDeriv : {R Rs : Type} →
+info: def NumLeanADKernel.Site.Example.sq2.ofFnK_1.reads_b0.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n m : ℕ} → [inst_1 : KernelOps R] → R^[n * m] → R^[n, m] × (R^[n, m] → R^[n * m]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 =>
-  (sq2.jitOfFn_1.reads_b0 b0, fun w =>
-    sq2.jitOfFn_1.reads_b0.kernel.pullOne (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
-      sq2.jitOfFn_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m)
-      (sq2.jitOfFn_1.reads_b0.kernel.oneK (sq2.jitOfFn_1.reads_b0.kernel.patAt 0) (sq2.jitOfFn_1.reads_b0.kernel.off 0)
-          hp(•, •).size sq2.jitOfFn_1.reads_b0.fwdRules).toKernel
+  (sq2.ofFnK_1.reads_b0 b0, fun w =>
+    sq2.ofFnK_1.reads_b0.kernel.pullOne (sq2.ofFnK_1.reads_b0.kernel.patAt 0) (sq2.ofFnK_1.reads_b0.kernel.off 0)
+      sq2.ofFnK_1.reads_b0.fwdRules allActive (↑(n * m), ↑m, ↑m, ()) () (AnyBuf.ofTensor b0, ()) w 0 (Fin n × Fin m)
+      (sq2.ofFnK_1.reads_b0.kernel.oneK (sq2.ofFnK_1.reads_b0.kernel.patAt 0) (sq2.ofFnK_1.reads_b0.kernel.off 0)
+          hp(•, •).size sq2.ofFnK_1.reads_b0.fwdRules).toKernel
       ⋯)
 -/
 #guard_msgs in
-#print sq2.jitOfFn_1.reads_b0.revDeriv
+#print sq2.ofFnK_1.reads_b0.revDeriv
 
 /--
 info: ([2.000000,4.000000]
@@ -379,7 +379,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.gray.revDeriv : {R Rs : Ty
   [inst : RealModelOps R Rs] → {n m : ℕ} → R^[n, m, 3] → R^[n, m] × (R^[n, m] → R^[n, m, 3]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} x =>
   have y₁ := x.reindex ⋯;
-  have x := gray.jitOfFn_1.reads_b0.revDeriv (↑2) y₁;
+  have x := gray.ofFnK_1.reads_b0.revDeriv (↑2) y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -391,19 +391,19 @@ fun {R Rs} [RealModelOps R Rs] {n m} x =>
 #print gray.revDeriv
 
 /--
-info: def NumLeanADKernel.Site.Example.gray.jitOfFn_1.reads_b0.revDeriv : {R Rs : Type} →
+info: def NumLeanADKernel.Site.Example.gray.ofFnK_1.reads_b0.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
     {n m : ℕ} → [inst_1 : KernelOps R] → R → R^[n * (m * 3)] → R^[n, m] × (R^[n, m] → R^[n * (m * 3)]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] p1 b0 =>
-  (gray.jitOfFn_1.reads_b0 p1 b0, fun w =>
+  (gray.ofFnK_1.reads_b0 p1 b0, fun w =>
     let A :=
-      gray.jitOfFn_1.reads_b0.kernel.slotBufTape gray.jitOfFn_1.reads_b0.revTape (↑(n * m), ↑m, ↑(m * 3), p1, ()) ()
+      gray.ofFnK_1.reads_b0.kernel.slotBufTape gray.ofFnK_1.reads_b0.revTape (↑(n * m), ↑m, ↑(m * 3), p1, ()) ()
         (AnyBuf.ofTensor b0, ()) w (Fin n × Fin m)
-        (gray.jitOfFn_1.reads_b0.kernel.tapeK gray.jitOfFn_1.reads_b0.revTape).toKernel ⋯;
-    gray.jitOfFn_1.reads_b0.kernel.ofSlots (Fin n × Fin m) A (Fin (n * (m * 3))) ⋯)
+        (gray.ofFnK_1.reads_b0.kernel.tapeK gray.ofFnK_1.reads_b0.revTape).toKernel ⋯;
+    gray.ofFnK_1.reads_b0.kernel.ofSlots (Fin n × Fin m) A (Fin (n * (m * 3))) ⋯)
 -/
 #guard_msgs in
-#print gray.jitOfFn_1.reads_b0.revDeriv
+#print gray.ofFnK_1.reads_b0.revDeriv
 
 -- `∂/∂x₀ = w`, `∂/∂x₁ = 2 x₂ w`, `∂/∂x₂ = 2 x₁ w`
 /--
@@ -470,7 +470,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.outer.revDeriv : {R Rs : T
 fun {R Rs} [RealModelOps R Rs] {n m} x y =>
   have y₁ := x;
   have y₁_1 := y;
-  have x := outer.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have x := outer.ofFnK_1.reads_b0b1.revDeriv y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -483,7 +483,7 @@ fun {R Rs} [RealModelOps R Rs] {n m} x y =>
 #print outer.revDeriv
 
 /--
-info: def NumLeanADKernel.Site.Example.outer.jitOfFn_1.reads_b0b1.kernel : PatternKernel :=
+info: def NumLeanADKernel.Site.Example.outer.ofFnK_1.reads_b0b1.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int] []
   [AccessPattern.axisFst { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here.there,
     AccessPattern.axisSnd { params := [Ty.int, Ty.int], bufs := [] } 1 (fun {x} => Expr.param Var.here) fun {x} =>
@@ -496,31 +496,31 @@ PatternKernel.ofReal [Ty.int, Ty.int] []
         (Expr.runa (RUn.npow 2) ((Expr.param Var.here.there).comp (Expr.litInt 0))))))
 -/
 #guard_msgs in
-#print outer.jitOfFn_1.reads_b0b1.kernel
+#print outer.ofFnK_1.reads_b0b1.kernel
 
 /--
-info: def NumLeanADKernel.Site.Example.outer.jitOfFn_1.reads_b0b1.revDeriv : {R Rs : Type} →
+info: def NumLeanADKernel.Site.Example.outer.ofFnK_1.reads_b0b1.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] →
     {n m : ℕ} → [inst_1 : KernelOps R] → R^[n] → R^[m] → R^[n, m] × (R^[n, m] → R^[n] × R^[m]) :=
 fun {R Rs} [RealModelOps R Rs] {n m} [KernelOps R] b0 b1 =>
-  (outer.jitOfFn_1.reads_b0b1 b0 b1, fun w =>
+  (outer.ofFnK_1.reads_b0b1 b0 b1, fun w =>
     let A :=
-      outer.jitOfFn_1.reads_b0b1.kernel.slotBufTape outer.jitOfFn_1.reads_b0b1.revTape (↑(n * m), ↑m, ()) ()
+      outer.ofFnK_1.reads_b0b1.kernel.slotBufTape outer.ofFnK_1.reads_b0b1.revTape (↑(n * m), ↑m, ()) ()
         (AnyBuf.ofTensor b0, AnyBuf.ofTensor b1, ()) w (Fin n × Fin m)
-        (outer.jitOfFn_1.reads_b0b1.kernel.tapeK outer.jitOfFn_1.reads_b0b1.revTape).toKernel ⋯;
-    (outer.jitOfFn_1.reads_b0b1.kernel.gather (outer.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-        (outer.jitOfFn_1.reads_b0b1.kernel.off 0) (↑(n * m), ↑m, ()) () A 0
-        (outer.jitOfFn_1.reads_b0b1.kernel.gatherT (outer.jitOfFn_1.reads_b0b1.kernel.patAt 0)
-            (outer.jitOfFn_1.reads_b0b1.kernel.off 0)).toKernel
+        (outer.ofFnK_1.reads_b0b1.kernel.tapeK outer.ofFnK_1.reads_b0b1.revTape).toKernel ⋯;
+    (outer.ofFnK_1.reads_b0b1.kernel.gather (outer.ofFnK_1.reads_b0b1.kernel.patAt 0)
+        (outer.ofFnK_1.reads_b0b1.kernel.off 0) (↑(n * m), ↑m, ()) () A 0
+        (outer.ofFnK_1.reads_b0b1.kernel.gatherT (outer.ofFnK_1.reads_b0b1.kernel.patAt 0)
+            (outer.ofFnK_1.reads_b0b1.kernel.off 0)).toKernel
         ⋯,
-      outer.jitOfFn_1.reads_b0b1.kernel.gather (outer.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-        (outer.jitOfFn_1.reads_b0b1.kernel.off 1) (↑(n * m), ↑m, ()) () A 0
-        (outer.jitOfFn_1.reads_b0b1.kernel.gatherT (outer.jitOfFn_1.reads_b0b1.kernel.patAt 1)
-            (outer.jitOfFn_1.reads_b0b1.kernel.off 1)).toKernel
+      outer.ofFnK_1.reads_b0b1.kernel.gather (outer.ofFnK_1.reads_b0b1.kernel.patAt 1)
+        (outer.ofFnK_1.reads_b0b1.kernel.off 1) (↑(n * m), ↑m, ()) () A 0
+        (outer.ofFnK_1.reads_b0b1.kernel.gatherT (outer.ofFnK_1.reads_b0b1.kernel.patAt 1)
+            (outer.ofFnK_1.reads_b0b1.kernel.off 1)).toKernel
         ⋯))
 -/
 #guard_msgs in
-#print outer.jitOfFn_1.reads_b0b1.revDeriv
+#print outer.ofFnK_1.reads_b0b1.revDeriv
 
 -- `∂/∂x[i] = Σ_j w[i, j] (y[j] + y[j]²)`, `∂/∂y[j] = Σ_i w[i, j] x[i] (1 + 2 y[j])`, at `x = (1, 2)`,
 -- `y = (1, 2, 3)` and `w = 1`
@@ -617,7 +617,7 @@ autodiff gram in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.gram.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n, n] × (R^[n, n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := gram.jitOfFn_1.reads_b0.revDeriv x;
+  have x := gram.ofFnK_1.reads_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -687,7 +687,7 @@ autodiff diff in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.diff.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n + 1] → R^[n] × (R^[n] → R^[n + 1]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := diff.jitOfFn_1.reads_b0.revDeriv x;
+  have x := diff.ofFnK_1.reads_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -698,7 +698,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 #print diff.revDeriv
 
 /--
-info: def NumLeanADKernel.Site.Example.diff.jitOfFn_1.reads_b0.kernel : PatternKernel :=
+info: def NumLeanADKernel.Site.Example.diff.ofFnK_1.reads_b0.kernel : PatternKernel :=
 PatternKernel.ofReal [Ty.int, Ty.int] []
   [(AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 1 fun {x} => Expr.param Var.here).append
       (AccessPattern.offset { params := [Ty.int, Ty.int], bufs := [] } 0 fun {x} => Expr.param Var.here)]
@@ -707,7 +707,7 @@ PatternKernel.ofReal [Ty.int, Ty.int] []
       ((Expr.param Var.here).comp (Expr.litInt 1))))
 -/
 #guard_msgs in
-#print diff.jitOfFn_1.reads_b0.kernel
+#print diff.ofFnK_1.reads_b0.kernel
 
 -- `∂/∂x[j] = 2 x[j] w[j - 1] − w[j]`, at `x = (1, 2, 3, 4)` and `w = (1, 10, 100)`
 /-- info: [-1.000000,-6.000000,-40.000000,800.000000] -/
@@ -728,7 +728,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.window.revDeriv : {R Rs : 
 fun {R Rs} [RealModelOps R Rs] {n} y x =>
   have y₁ := y;
   have y₁_1 := x;
-  have x := window.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have x := window.ofFnK_1.reads_b0b1.revDeriv y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -785,7 +785,7 @@ autodiff lap in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.lap.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := lap.jitOfFn_1.reads_b0.revDeriv x;
+  have x := lap.ofFnK_1.reads_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -822,7 +822,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x k =>
   have y₁ := k;
   have x₁ := replicate y₁;
   have y₁ := x;
-  have x := heat2.jitOfFn_1.reads_p1b0.revDeriv x₁ y₁;
+  have x := heat2.ofFnK_1.reads_p1b0.revDeriv x₁ y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -897,7 +897,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.stencil5.revDeriv : {R Rs 
   [inst : RealModelOps R Rs] → {ny nx : ℕ} → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
 fun {R Rs} [RealModelOps R Rs] {ny nx} u =>
   have y₁ := u.reindex ⋯;
-  have x := stencil5.jitOfFn_1.reads_b0.revDeriv y₁;
+  have x := stencil5.ofFnK_1.reads_b0.revDeriv y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -956,7 +956,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.stencil9.revDeriv : {R Rs 
   [inst : RealModelOps R Rs] → {ny nx : ℕ} → R^[ny, nx] → R^[ny, nx] × (R^[ny, nx] → R^[ny, nx]) :=
 fun {R Rs} [RealModelOps R Rs] {ny nx} u =>
   have y₁ := u.reindex ⋯;
-  have x := stencil9.jitOfFn_1.reads_b0.revDeriv y₁;
+  have x := stencil9.ofFnK_1.reads_b0.revDeriv y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -992,9 +992,9 @@ the loop unrolled, with `a` a literal, and `Expr.cfold` joins the literals of an
 (`Expr.ibinLit`, `Expr.icmpC`), so that the three reads are the neighbours of `lap`: `max (gid - 1) 0` under
 `0 < gid`; `gid` (the guard `1 ≤ gid + 1` holds, and `max gid 0` is `gid`); `gid + 1` under `gid + 2 < n + 1`,
 the kind `ReadKind.shift 1 p 1`, whose bound is the number of items plus one. The weights are read at literals
-(`ReadKind.fixed`). The transformed program is the definition `conv1.jitOfFn_1.folded`: the elaborator computes
+(`ReadKind.fixed`). The transformed program is the definition `conv1.ofFnK_1.folded`: the elaborator computes
 it, the kernel of Lean checks that it is the program of the proved transformations
-(`conv1.jitOfFn_1.folded.body_eq`), and the reads are looked at in it. -/
+(`conv1.ofFnK_1.folded.body_eq`), and the reads are looked at in it. -/
 def conv1 {n : Nat} (w : R^[3]) (x : R^[n]) : R^[n] :=
   Tensor.ofFnK fun i =>
     Fin.foldl 3 (fun s (a : Fin 3) =>
@@ -1004,7 +1004,7 @@ def conv1 {n : Nat} (w : R^[3]) (x : R^[n]) : R^[n] :=
 autodiff conv1 in w x
 
 /--
-info: def NumLeanADKernel.Site.Example.conv1.jitOfFn_1.folded : ElemKernel Ty.real :=
+info: def NumLeanADKernel.Site.Example.conv1.ofFnK_1.folded : ElemKernel Ty.real :=
 { sig := { params := [Ty.int], bufs := [Ty.real, Ty.real] },
   body :=
     Body.letMut (Expr.litNat 0)
@@ -1039,7 +1039,7 @@ info: def NumLeanADKernel.Site.Example.conv1.jitOfFn_1.folded : ElemKernel Ty.re
         (Body.ret (Expr.var Var.here))) }
 -/
 #guard_msgs in
-#print conv1.jitOfFn_1.folded
+#print conv1.ofFnK_1.folded
 
 -- the value, the cotangents, and `⟪tangent(dw, dx), c⟫ = ⟪(dw, dx), pullback(c)⟫`
 /-- info: ([4.000000,9.000000,18.000000,36.000000,-24.000000], (([84210.000000,168421.000000,16842.000000], [8.000000,83.000000,830.000000,8300.000000,-17000.000000]), (-65193.500000, -65193.500000))) -/
@@ -1105,7 +1105,7 @@ fun {R Rs} [RealModelOps R Rs] {n} w x =>
   have y₁ := w;
   have y₁ := y₁.reindex ⋯;
   have y₁_1 := x;
-  have x := cell.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have x := cell.ofFnK_1.reads_b0b1.revDeriv y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1152,7 +1152,7 @@ autodiff ratio in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.ratio.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R → R^[n] → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} h x y =>
-  have x := ratio.jitOfFn_1.launch.arg_b0.revDeriv h x y;
+  have x := ratio.ofFnK_1.launch.arg_b0.revDeriv h x y;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1181,17 +1181,17 @@ def softplus {n : Nat} (x : R^[n]) : R^[n] :=
 autodiff softplus in x
 
 /--
-info: @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+info: @softplus.ofFnK_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v : R), 1 + ROps.exp v ≠ 0) →
     ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
       [inst_8 : AdjointSpace R V] (b0f : V → R^[n]) {b0f' : V → R^[n] × (R^[n] → V)},
       HasRevFDeriv R b0f b0f' →
-        HasRevFDeriv R (fun v => softplus.jitOfFn_1.reads_b0 (b0f v)) fun v =>
+        HasRevFDeriv R (fun v => softplus.ofFnK_1.reads_b0 (b0f v)) fun v =>
           let x := b0f' v;
           let b0v := x.1;
           let b0pb := x.2;
-          let x := softplus.jitOfFn_1.reads_b0.revDeriv b0v;
+          let x := softplus.ofFnK_1.reads_b0.revDeriv b0v;
           let w := x.1;
           let dF := x.2;
           (w, fun dw =>
@@ -1200,13 +1200,13 @@ info: @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} 
             dv)
 -/
 #guard_msgs in
-#check @softplus.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule
+#check @softplus.ofFnK_1.reads_b0.arg_b0.HasRevFDeriv_rule
 
 /--
 info: @[irreducible] def NumLeanADKernel.Site.Example.softplus.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := softplus.jitOfFn_1.reads_b0.revDeriv x;
+  have x := softplus.ofFnK_1.reads_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1232,18 +1232,18 @@ autodiff unitFst in x (assuming := (hpos : ∀ a b : R, 0 < a ^ 2 + b ^ 2 + eps)
   (disch := intros; first | exact Scalar.ne_zero_of_pos (hpos _ _) | exact Scalar.sqrt_ne_zero_of_pos (hpos _ _))
 
 /--
-info: @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+info: @unitFst.ofFnK_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] (p0 : R) [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v v_1 : R), v ^ 2 + v_1 ^ 2 + p0 ≠ 0) →
     (∀ (v v_1 : R), ROps.sqrt (v ^ 2 + v_1 ^ 2 + p0) ≠ 0) →
       ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
         [inst_8 : AdjointSpace R V] (b0f : V → R^[n * 2]) {b0f' : V → R^[n * 2] × (R^[n * 2] → V)},
         HasRevFDeriv R b0f b0f' →
-          HasRevFDeriv R (fun v => unitFst.jitOfFn_1.reads_b0 p0 (b0f v)) fun v =>
+          HasRevFDeriv R (fun v => unitFst.ofFnK_1.reads_b0 p0 (b0f v)) fun v =>
             let x := b0f' v;
             let b0v := x.1;
             let b0pb := x.2;
-            let x := unitFst.jitOfFn_1.reads_b0.revDeriv p0 b0v;
+            let x := unitFst.ofFnK_1.reads_b0.revDeriv p0 b0v;
             let w := x.1;
             let dF := x.2;
             (w, fun dw =>
@@ -1252,7 +1252,7 @@ info: @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule : ∀ {R Rs : Type} [
               dv)
 -/
 #guard_msgs in
-#check @unitFst.jitOfFn_1.reads_b0.arg_b0.HasRevFDeriv_rule
+#check @unitFst.ofFnK_1.reads_b0.arg_b0.HasRevFDeriv_rule
 
 -- with `r² = a² + b² + eps`: `∂/∂a = (b² + eps) / r³`, `∂/∂b = -a b / r³`. At the rows `(1, 2)`, `(3, 4)`,
 -- `eps = 0.5`, `w = (1, -3)`: `4.5 / 5.5^1.5`, `-2 / 5.5^1.5`; `-3 · 16.5 / 25.5^1.5`, `3 · 12 / 25.5^1.5`
@@ -1278,7 +1278,7 @@ fun {R Rs} [RealModelOps R Rs] {n m} x s =>
   have y₁ := x;
   have y₁ := y₁.reindex ⋯;
   have y₁_1 := s;
-  have x := normalize.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_1;
+  have x := normalize.ofFnK_1.reads_b0b1.revDeriv y₁ y₁_1;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1320,7 +1320,7 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.rowNorm2.revDeriv : {R Rs 
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, 3] → R^[n] × (R^[n] → R^[n, 3]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
   have y₁ := x.reindex ⋯;
-  have x := rowNorm2.jitOfFn_1.reads_b0.revDeriv y₁;
+  have x := rowNorm2.ofFnK_1.reads_b0.revDeriv y₁;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1332,11 +1332,11 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 #print rowNorm2.revDeriv
 
 /--
-info: @rowNorm2.jitOfFn_1.reads_b0 : {R Rs : Type} →
+info: @rowNorm2.ofFnK_1.reads_b0 : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → [inst_1 : KernelOps R] → R^[n * 3] → R^[n]
 -/
 #guard_msgs in
-#check @rowNorm2.jitOfFn_1.reads_b0
+#check @rowNorm2.ofFnK_1.reads_b0
 
 -- the rows `(1, 2, 3)` and `(4, 5, 6)`: the norms `14` and `77`, and `∂/∂x_{ik} = 2 x_{ik} wᵢ`
 /--
@@ -1366,7 +1366,7 @@ fun {R Rs} [RealModelOps R Rs] {n} eps x y =>
   have y₁ := y₁.reindex ⋯;
   have y₁_1 := y;
   have y₁_2 := y₁_1.reindex ⋯;
-  have x := rowDist.jitOfFn_1.reads_b0b1.revDeriv eps y₁ y₁_2;
+  have x := rowDist.ofFnK_1.reads_b0b1.revDeriv eps y₁ y₁_2;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1411,7 +1411,7 @@ fun {R Rs} [RealModelOps R Rs] {n m} w img =>
   have y₁ := w;
   have y₁_1 := img;
   have y₁_2 := y₁_1.reindex ⋯;
-  have x := lum.jitOfFn_1.reads_b0b1.revDeriv y₁ y₁_2;
+  have x := lum.ofFnK_1.reads_b0b1.revDeriv y₁ y₁_2;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1446,11 +1446,11 @@ def spread {n : Nat} (P : R^[n, 2]) (C : R^[2, 2]) : R^[n] :=
 autodiff spread in C
 
 /--
-info: @spread.jitOfFn_1.reads_b1 : {R Rs : Type} →
+info: @spread.ofFnK_1.reads_b1 : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → [inst_1 : KernelOps R] → R^[n * 2] → R^[2 * 2] → R^[n]
 -/
 #guard_msgs in
-#check @spread.jitOfFn_1.reads_b1
+#check @spread.ofFnK_1.reads_b1
 
 -- the points `(1, 2)`, `(3, 4)` and the centres `(0, 0)`, `(1, 1)`: `5 + 1` and `25 + 13`; with the cotangent
 -- `(1, 10)`: `∂/∂C_{jl} = −2 Σᵢ wᵢ (P_{il} − C_{jl})`
@@ -1477,7 +1477,7 @@ autodiff normRatio in x y (assuming := (hpos : ∀ a : R, 0 < a))
   (disch := intros; exact Scalar.ne_zero_of_pos (hpos _))
 
 /--
-info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
+info: @normRatio.ofFnK_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : Type} [inst : RealModelOps R Rs] {n : ℕ}
   [inst_1 : KernelOps R] [inst_2 : ToReal R] [inst_3 : LawfulROps R] [inst_4 : LawfulTensorRingOps Rs R],
   (∀ (v v_1 : R), 0 + v ^ 2 + v_1 ^ 2 ≠ 0) →
     ∀ {V : Type} [inst_5 : NormedAddCommGroup V] [inst_6 : NormedSpace R V] [inst_7 : Inner R V]
@@ -1485,14 +1485,14 @@ info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : T
       {b1f' : V → R^[n * 2] × (R^[n * 2] → V → V)},
       HasRevFDeriv R b0f b0f' →
         HasRevFDerivUpdate R b1f b1f' →
-          HasRevFDeriv R (fun v => normRatio.jitOfFn_1.reads_b0b1 (b0f v) (b1f v)) fun v =>
+          HasRevFDeriv R (fun v => normRatio.ofFnK_1.reads_b0b1 (b0f v) (b1f v)) fun v =>
             let x := b0f' v;
             let b0v := x.1;
             let b0pb := x.2;
             let x := b1f' v;
             let b1v := x.1;
             let b1pb := x.2;
-            let x := normRatio.jitOfFn_1.reads_b0b1.revDeriv b0v b1v;
+            let x := normRatio.ofFnK_1.reads_b0b1.revDeriv b0v b1v;
             let w := x.1;
             let dF := x.2;
             (w, fun dw =>
@@ -1504,7 +1504,7 @@ info: @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule : ∀ {R Rs : T
               dv)
 -/
 #guard_msgs in
-#check @normRatio.jitOfFn_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule
+#check @normRatio.ofFnK_1.reads_b0b1.arg_b0b1.HasRevFDeriv_rule
 
 -- `x = (1, 2)`, `y = (3, 4)`: `5 / 25`, `∂/∂x = 2 x / 25`, `∂/∂y = −5 · 2 y / 25²`
 /-- info: ([0.200000], ([[0.080000,0.160000]], [[-0.048000,-0.064000]])) -/
@@ -1593,13 +1593,13 @@ autodiff chain in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.chain.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  let x_1 := chain.jitOfFn_1.launch.arg_b0.revDeriv x;
+  let x_1 := chain.ofFnK_1.launch.arg_b0.revDeriv x;
   let w := x_1.1;
   let dF := x_1.2;
-  let x_2 := chain.jitOfFn_2.launch.arg_b0b1.revDeriv w x;
+  let x_2 := chain.ofFnK_2.launch.arg_b0b1.revDeriv w x;
   let w := x_2.1;
   let dF_1 := x_2.2;
-  let x := chain.jitOfFn_3.launch.arg_b0b1.revDeriv x w;
+  let x := chain.ofFnK_3.launch.arg_b0b1.revDeriv x w;
   let w := x.1;
   let dF_2 := x.2;
   (w, fun dy =>
@@ -1639,8 +1639,8 @@ autodiff chainSpec in x
 
 /-! ### Maps -/
 
-/-- `Tensor.map` is a site: its tree is a kernel of the IR (`MapExpr.elemKernel`, `Site/Map.lean`), with the
-literal `2` of the function as a parameter. Both modes are launches of the derivative of that kernel. -/
+/-- `Tensor.map` is a site: it carries a kernel as a `Tensor.ofFnK` does (`Site/Map.lean`), the literal `2` of
+the function written in it. Both modes are launches of the derivative of that kernel. -/
 def smooth {n : Nat} (x : R^[n]) : R^[n] :=
   x.map fun v => v ^ 2 + 2 * ROps.sin v
 
@@ -1650,7 +1650,7 @@ autodiff smooth in x
 info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.revDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] × (R^[n] → R^[n]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
-  have x := smooth.map_1.launch.arg_b0.revDeriv 2 x;
+  have x := smooth.ofFnK_1.launch.arg_b0.revDeriv x;
   have w := x.1;
   have dF := x.2;
   (w, fun dy =>
@@ -1664,7 +1664,7 @@ fun {R Rs} [RealModelOps R Rs] {n} x =>
 info: @[irreducible] def NumLeanADKernel.Site.Example.smooth.fwdDeriv : {R Rs : Type} →
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n] → R^[n] → R^[n] × R^[n] :=
 fun {R Rs} [RealModelOps R Rs] {n} x p' =>
-  have y := smooth.map_1.launch.arg_b0.fwdDeriv 2 x p';
+  have y := smooth.ofFnK_1.launch.arg_b0.fwdDeriv x p';
   y
 -/
 #guard_msgs in
@@ -1692,7 +1692,7 @@ fun {R Rs} [RealModelOps R Rs] {n m} a x y =>
   have x₁_1 := y₁_1.2;
   have y₁_2 := x₁.reindex ⋯;
   have y₁_3 := x₁_1.reindex ⋯;
-  have x := damp.map_2.launch.arg_p0b0b1.revDeriv y₁ y₁_2 y₁_3;
+  have x := damp.ofFnK_1.launch.arg_p0b0b1.revDeriv y₁ y₁_2 y₁_3;
   have w := x.1;
   have dF := x.2;
   have y₁ := w.reindex ⋯;
@@ -1743,10 +1743,10 @@ info: @[irreducible] def NumLeanADKernel.Site.Example.squash.revDeriv : {R Rs : 
   [inst : RealModelOps R Rs] → {n : ℕ} → R^[n, 2] → R^[n] × (R^[n] → R^[n, 2]) :=
 fun {R Rs} [RealModelOps R Rs] {n} x =>
   have y₁ := x.reindex ⋯;
-  have x := squash.jitOfFn_1.reads_b0.revDeriv y₁;
+  have x := squash.ofFnK_1.reads_b0.revDeriv y₁;
   have w := x.1;
   have dF := x.2;
-  have x := squash.map_3.launch.arg_b0.revDeriv w;
+  have x := squash.ofFnK_2.launch.arg_b0.revDeriv w;
   have w := x.1;
   have dF_1 := x.2;
   (w, fun dy =>

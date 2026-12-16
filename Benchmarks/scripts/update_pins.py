@@ -17,7 +17,7 @@ while i < len(log):
         i += 1; continue
     f = m.group(1); i += 1
     old, new = [], []
-    while i < len(log) and not log[i].startswith("error:") and not log[i].startswith("Some required") \
+    while i < len(log) and not log[i].startswith(("error:", "info:", "warning:", "Some required")) \
             and not log[i].startswith("✖") and not log[i].startswith("⚠"):
         l = log[i]
         if l.startswith("- ") or l == "-":
