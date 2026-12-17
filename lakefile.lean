@@ -17,7 +17,7 @@ require mathlib from git
 -- `RealModelOps` carries the small tensors and the backend of its scalar (`toKernelOps`). The kernel language is in
 -- `NumLean/Kernel/`.
 require NumLean from git
-  "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"
+  "https://github.com/scilean/NumLean.git" @ "v4.37.0-rc2"
 
 /-- The library: the AD engine, the rules for NumLean's `Tensor`, `autodiff`, `derive_ad_structure`
 and the derivative notation. -/
