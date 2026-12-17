@@ -30,13 +30,23 @@ The example is from `Tests/NumLeanADNumLeanTests/NotationTest.lean`, which also 
   keeps the sharing of the input program, and the kernel checks its proof in time about linear in the size of the
   program.
 - Derivative rules for NumLean's `Tensor`: products, `dot`, reads and writes, `ofFn`, `for` loops, `exp`, `log`,
-  `logSumExp`, small tensors, and others. Every rule is proved.
+  `logSumExp`, small tensors, and others. Every rule is proved: the library has no `sorry`, `axiom` or
+  `native_decide`, and a side condition that cannot be discharged fails instead of being assumed.
 - `autodiff foo in x y`: a function of the user becomes a primitive with its own derivative programs and rules.
   `derive_ad_structure S` does the same for a structure.
 - The notation `∂`, `∂>`, `<∂`, `∇`, and the forms `∂!`, `∂>!`, `<∂!`, `∇!` that compute the derivative.
 - Experimental: vectorized forward mode and sparse tangents, reverse mode with an explicit tape, derivatives of
   monadic programs, and derivatives of the kernels of NumLean's kernel language (library `NumLeanADKernel`).
-- The twelve GradBench benchmarks written over `Tensor`, and a GradBench tool that runs them.
+- The twelve [GradBench](https://github.com/gradbench/gradbench) benchmarks written over `Tensor`, and a GradBench
+  tool that runs them.
+
+## References
+
+- [User manual](https://scilean.github.io/manual/Part-II___-Differentiation-_LPAR_NumLeanAD_RPAR_/)
+- [Reference documentation](https://scilean.github.io/reference/NumLeanAD.html)
+- [Announcement blog post](https://scilean.github.io/blog/001)
+- [Performance comparisons](https://scilean.github.io/benchmarks/ad/) (GradBench, against hand-written C++)
+- Related projects: [NumLean](https://github.com/scilean/NumLean), [NumLeanOpenCL](https://github.com/scilean/NumLeanOpenCL), [SciLean](https://github.com/scilean/SciLean) (where `data_synth` started)
 
 ## Usage
 
@@ -48,13 +58,13 @@ project of your own, also set the compiler flags that NumLean needs:
 package «my_pkg» where
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
-require NumLeanAD from git "https://github.com/scilean/LeanAD" @ "main"
+require NumLeanAD from git "https://github.com/scilean/NumLeanAD" @ "v4.37.0-rc2"
 ```
 
 To build the library on its own:
 
 ```sh
-git clone https://github.com/scilean/LeanAD NumLeanAD
+git clone https://github.com/scilean/NumLeanAD
 cd NumLeanAD
 lake exe cache get
 lake build
@@ -63,24 +73,10 @@ lake build
 `lake build` builds the library, `NumLeanADKernel` and the two test libraries. The GradBench benchmarks are
 `lake build NumLeanADGradBench NumLeanADGradBenchTests gradbench`.
 
-## Soundness
-
-The derivative rules and the engine's proofs are checked by Lean's kernel; the library has no `sorry`, no
-`axiom` and no `native_decide`. A rule whose side condition cannot be discharged fails instead of assuming it
-(unless the option `data_synth.sorrySides`, meant for exploration, is set).
-Derivative programs run NumLean's compiled code, so the trust that NumLean states in its `docs/TRUSTED.md` applies
-to them too.
-
-## References
-
-- The design documents, `docs/design/`, starting with `docs/design/overview.md`
-- Related projects: NumLean, SciLean (where `data_synth` started), NumLeanOpenCL
-- GradBench: https://github.com/gradbench/gradbench
-
 ## More information
 
-This README is short on purpose. The rest is in `docs/`, starting with `docs/README.md`; `AGENTS.md` points there
-too.
+This README is short on purpose: nobody reads them anyway. The rest is in `docs/`, starting with `docs/README.md`
+(the design documents are in `docs/design/`); your AI already knows, because `AGENTS.md` points there.
 
 ## License
 
